@@ -7418,10 +7418,6 @@ Download it now?</source>
         <source>Transcribing %1…</source>
         <translation type="unfinished">جاري التّصوير %1…</translation>
     </message>
-    <message>
-        <source>Transcribing %1 (%2 of %3)…</source>
-        <translation type="unfinished">جاري التّصوير %1 (%2 من %3)…</translation>
-    </message>
     <message numerus="yes">
         <source>Transcribed %n clip(s): %1 words</source>
         <translation type="unfinished">
@@ -24997,6 +24993,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Grain as Decoded: %1 of %2 shots carry grain as parameters</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>a media item is gone</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -28258,6 +28258,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>No input %1</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This display does not show HDR</source>
+        <translation type="unfinished">هذا العرض لا يظهر تقرير التنمية البشرية</translation>
     </message>
 </context>
 <context>
@@ -32685,6 +32689,18 @@ works on, in its working space; read when the playhead stops</source>
     <message>
         <source>Done.</source>
         <translation type="unfinished">تم</translation>
+    </message>
+    <message>
+        <source>Install Packages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 needs these Python packages, installed into an environment of its own (the computer&apos;s Python and other scripts are left as they are):
+
+%2
+
+Install them now?</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
