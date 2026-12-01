@@ -112,6 +112,7 @@ extern "C" {
 #include "AudioMeterWidget.h"
 #include "audio/PluginEffect.h"
 #include "audio/SpectralRepair.h"
+#include "audio/SpeechCleanup.h"
 #include "audio/TapeRepair.h"
 #include "core/Surround.h"
 #include "core/ColorGroups.h"
@@ -425,12 +426,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto* cacheTimer = new QTimer(this);
     connect(cacheTimer, &QTimer::timeout, this, [this] {
         const Sequence* s = state_->sequence();
+        const CleanupProgress cleaning = cleanupProgress();  // (a long recording's sound cleanup, as tape repair, in the background)
         statusInfo_->setText(tr("%1 · %2×%3 · %4 fps · cache %5 MB")
                                  .arg(QString::fromStdString(s ? s->name : ""))
                                  .arg(s ? s->width : 0)
                                  .arg(s ? s->height : 0)
                                  .arg(s ? s->fpsValue() : 0, 0, 'f', 3)
-                                 .arg(MediaPool::instance().frameCacheBytes() / (1024 * 1024)));
+                                 .arg(MediaPool::instance().frameCacheBytes() / (1024 * 1024)) +
+                             (cleaning.running > 0 ? tr(" · cleaning up sound %1 %").arg(int(std::lround(std::max(0.0, cleaning.fraction) * 100)))
+                                                   : QString()));
     });
     cacheTimer->start(1000);
 

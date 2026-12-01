@@ -77,6 +77,13 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
                             bool blocking, bool keep = false);
 // Number of cleanups still running in the background.
 int cleanupsRunning();
+// The cleanups running in the background and how far they have come together (0..1; -1 with none running): each by
+// its effects done, wow and flutter's by its own progress.
+struct CleanupProgress {
+    int running = 0;
+    double fraction = -1;
+};
+CleanupProgress cleanupProgress();
 // Forgets the cleaned copies that left an effect out for want of its model, so they are made again (after a download).
 void retryCleanupsMissingModels();
 
