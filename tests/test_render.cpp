@@ -28005,6 +28005,47 @@ colorspaces:
         }
     }
 
+    // The first asking for an address answered 437 Allocation Mismatch: the relay holds an address already for the
+    // bridge's UDP port, one a bridge let go of without the relay hearing (macOS hands a new socket the port one just
+    // gave up). The bridge asks again from another port, three times at most; only the port it is carried on is its own.
+    void reviewRelayAllocationMismatchAskedFromAnotherPort() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        using montage::reviewtest::allocateAt;
+        std::string why;
+        FakeRelay::Config config;
+        config.udp = true;
+        config.user = "reviewer";
+        config.password = "relay-password-41";
+        const TurnLogin login{"reviewer", "relay-password-41"};
+        FakeRelay relay(config);
+        QVERIFY2(relay.start(&why), why.c_str());
+        {
+            // Two ports in a row held: the third is taken.
+            relay.staleTuples = 2;
+            RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+            const std::string said = allocateAt(bridge);
+            QVERIFY2(said.empty(), (said + "; " + relay.told().toStdString()).c_str());
+            QCOMPARE(relay.mismatches.load(), 2);
+            QCOMPARE(relay.allocations.load(), 1);
+            QVERIFY(!bridge.relayedAddress().empty());
+            QCOMPARE(int(bridge.ports().size()), 1);
+            QCOMPARE(bridge.lastError(), std::string());
+        }
+        QTRY_COMPARE(relay.released.load(), 1);
+        {
+            // Every port held: asked from four in all, then the relay's refusal is said.
+            relay.staleTuples = 10;
+            RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+            const std::string said = allocateAt(bridge);
+            QVERIFY2(said.find("437") != std::string::npos, said.c_str());
+            QCOMPARE(relay.mismatches.load(), 2 + 4);
+            QCOMPARE(relay.allocations.load(), 1);
+            QCOMPARE(bridge.lastError(), said);
+            relay.staleTuples = 0;
+        }
+    }
+
     // Nightly 27 Nov: a 401 or 438 challenge that is not signed, made up by someone on the way and arriving ahead of
     // the relay's own answer to each Refresh, does not end the bridge, put it in error or change its login. With no
     // nonce, or a realm of its own, it is counted and not used, and the relay's signed answer keeps the address; a

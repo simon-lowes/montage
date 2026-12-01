@@ -59,6 +59,8 @@ public:
     // Asks the relay for an address, once: of the family `prefer` says (4: IPv4, 6: IPv6), and of the other where
     // the relay has none of that one. `done` is called once, on the bridge's thread, with "" when there is one or
     // with why not (no answer in about six seconds, the relay's refusal, or a certificate that is not the relay's).
+    // Over UDP, a 437 (the relay holds an address for that port of ours already) is asked again from another port,
+    // three times at most.
     void allocate(std::function<void(const std::string& error)> done) { allocate(4, std::move(done)); }
     void allocate(int prefer, std::function<void(const std::string& error)> done);
     // The address at the relay that viewers send to ("" and 0 before there is one).

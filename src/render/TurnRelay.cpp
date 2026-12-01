@@ -83,6 +83,7 @@ const int kLifetimeAsked = 600;          // seconds
 const int kPermissionEveryMs = 240000;   // (a permission lasts five minutes)
 const int kPermissionAgainMs = 1000;     // a CreatePermission unanswered is asked again this soon after
 const int kRefusedAgainMs = 5000;        // and a Refresh or CreatePermission refused this soon after
+const int kOtherPorts = 3;               // the first Allocate asked again from another port at most this often after a 437
 const int kResendMs[] = {300, 600, 1200, 2400, 1500};  // the waits after each sending of a request: six seconds in all
 const int kLookupMs = 5000;   // how long the relay's name is looked up for
 const int kReleaseMs = 250;   // how long the address given back waits for the relay's answer, each time
@@ -632,6 +633,8 @@ struct RelayBridge::Impl {
     bool allocated = false, asked = false, refreshing = false, lookingUp = false, connected = false, ended = false;
     bool relayedV6 = false;
     int families[2] = {4, 6}, familyAt = 0;
+    QHostAddress relayAt;      // the relay's address, as connected to
+    int otherPorts = 0;        // times the first Allocate was asked again from another port after a 437
     std::string refreshRefused;  // the relay's refusal of the last Refresh, until one is taken
     std::string permitRefused;   // and of the last CreatePermission, until one is taken
     std::string certificateRefused;  // why the relay's certificate was not taken
@@ -974,6 +977,7 @@ struct RelayBridge::Impl {
     // an address.
     void connectTo(const QHostAddress& address) {
         if (address.isNull()) return allocated_("The TURN relay's address (" + relay.host + ") was not found");
+        relayAt = address;
         setState("Connecting to the relay" + over());
         connectBy = now() + std::accumulate(std::begin(kResendMs), std::end(kResendMs), 0);
         if (relay.transport == RelayAddress::Transport::Udp) {
@@ -1085,6 +1089,11 @@ struct RelayBridge::Impl {
                     familyAt = 1;
                     return askForAddress();
                 }
+                // (437 to the first asking: the relay still holds an address for this port of ours, one a bridge
+                // let go of without the relay hearing, whose port the system has handed this socket again. RFC 8656
+                // has the client ask from another; a few times at most)
+                if (errorCode(*answer) == 437 && relay.transport == RelayAddress::Transport::Udp && otherPorts < kOtherPorts)
+                    return fromAnotherPort();
                 return allocated_(refusal(answer));
             }
             Address a;
@@ -1105,6 +1114,21 @@ struct RelayBridge::Impl {
             allocated_({});
         };
         send(std::move(r));
+    }
+    // The socket to the relay given up for a new one on another port (the old one held until the new one has its
+    // port, so the system cannot hand back the same), and the relay asked for an address again from there.
+    void fromAnotherPort() {
+        ++otherPorts;
+        QAbstractSocket* old = outer;
+        QObject::disconnect(old, nullptr, ctx, nullptr);
+        connected = false;
+        connectTo(relayAt);
+        {
+            std::lock_guard lock(m);
+            ports.erase(std::remove(ports.begin(), ports.end(), old->localPort()), ports.end());
+        }
+        old->abort();
+        old->deleteLater();
     }
     void allocated_(const std::string& why) {
         if (!why.empty()) {
@@ -1211,7 +1235,7 @@ struct RelayBridge::Impl {
                 if (n <= 0) continue;
                 d.truncate(n);
                 heard(d);
-                if (!outer) return;
+                if (outer != udp) return;  // (ended, or given up for a socket on another port)
             }
             return;
         }

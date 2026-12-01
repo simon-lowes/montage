@@ -59,6 +59,9 @@ public:
     std::atomic<bool> silent{false};          // nothing answered, and nothing carried either way
     std::atomic<bool> refuseRefresh{false};   // a Refresh that keeps the address is answered 508 (it keeps it all the same)
     std::atomic<bool> forget{false};          // the next Refresh finds the address gone: 437, as after a restart
+    // The next this many client addresses (UDP: address and port) to ask for an address are taken as holding one
+    // already, one a client let go of without its release arriving: every Allocate from them is answered 437.
+    std::atomic<int> staleTuples{0};
     std::atomic<bool> refusePermission{false};  // a CreatePermission answered 403 (the peer is not let in)
     std::atomic<bool> unsignedRefusals{false};  // a refusal sent unsigned, as one made up on the way would be
     // A challenge made up on the way, unsigned, that reaches the client ahead of the relay's own answer to each Refresh
@@ -71,7 +74,7 @@ public:
     std::atomic<quint32> mangle{0};
     // What it has done.
     std::atomic<int> connections{0}, allocations{0}, refreshes{0}, released{0}, permissions{0}, channelBinds{0};
-    std::atomic<int> loginsRefused{0}, loginsExpired{0}, familiesRefused{0}, challengesMadeUp{0};
+    std::atomic<int> loginsRefused{0}, loginsExpired{0}, familiesRefused{0}, challengesMadeUp{0}, mismatches{0};
     std::atomic<quint64> sendIndications{0}, channelData{0}, toPeers{0}, fromPeers{0};
     std::atomic<quint64> bytesOverUdp{0}, bytesOverStream{0};
     // The connectivity checks it carried that say they are from the controlling end (ICE-CONTROLLING), and those of
@@ -172,6 +175,7 @@ private:
         quint16 fromPort = 0;
         QByteArray inbox;
         QUdpSocket* back = nullptr;  // its relayed port, once it has one
+        bool stale = false;          // taken as holding an address already (staleTuples)
         QList<QHostAddress> allowed;
         QHash<quint16, QPair<QHostAddress, quint16>> channels;
         QByteArray key;
@@ -513,10 +517,15 @@ private:
         if (type == 0x0003) {
             const int mine = config_.v6 || config_.pretendV6 ? 6 : 4;
             const int asked = family ? family : config_.strictFamily ? 4 : mine;
+            if (!c.stream && !c.back && !c.stale && staleTuples > 0) {
+                --staleTuples;
+                c.stale = true;
+            }
             if (asked != mine) {
                 ++familiesRefused;
                 refuse("0428", "Address Family not Supported");  // 440
-            } else if (c.back) {
+            } else if (c.back || c.stale) {
+                ++mismatches;
                 refuse("0425", "Allocation Mismatch");  // 437
             } else {
                 c.back = new QUdpSocket(home_);
