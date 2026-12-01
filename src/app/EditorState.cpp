@@ -1630,7 +1630,9 @@ void EditorState::checkSharedState(bool renewNow) {
     }
 }
 
-void EditorState::newProject() {
+void EditorState::newProject() { newProject(makeDefaultProject()); }
+
+void EditorState::newProject(Project start) {
     releaseLock();
     if (readOnly_ || !lockHolder_.isEmpty()) {
         readOnly_ = false;
@@ -1642,7 +1644,7 @@ void EditorState::newProject() {
     ++projectGeneration_;
     maskObjects_.clear();
     paintEffect_ = 0;
-    project_ = makeDefaultProject();
+    project_ = std::move(start);
     MediaPool::instance().clear();  // let the last project's files go
     history_.clear();
     savedRevision_ = history_.revision();

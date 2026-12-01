@@ -304,6 +304,12 @@
 #include "StillEdit.h"
 #include "PreferencesDialog.h"
 #include "core/Preferences.h"
+#include <QToolBar>
+#include "ProposalBar.h"
+#include "StartWindow.h"
+#include "TemplatesDialog.h"
+#include "core/ProjectTemplates.h"
+#include "core/ProposedEdit.h"
 #include "PlaybackController.h"
 #include "Recovery.h"
 #include "RenderQueue.h"
@@ -25254,6 +25260,443 @@ print("added " .. ui.name)
         QVERIFY(win_->scriptPanel("console"));
         appSettings().remove("scripts/panels");
         qobject_cast<QDockWidget*>(win_->scriptPanel("console")->parentWidget())->close();
+    }
+
+    // Full mode as the editor sees it: every menu's commands (named, with their shortcuts, shown or not), the panels and
+    // the toolbars (shown or not). Undo and Redo name the last step, so only their shortcuts count.
+    QStringList fullModeShape() {
+        QStringList out;
+        std::function<void(QMenu*, const QString&)> walk = [&](QMenu* m, const QString& path) {
+            for (QAction* a : m->actions()) {
+                if (a->isSeparator()) continue;
+                const bool undoRedo = a->text().startsWith(QStringLiteral("Undo")) || a->text().startsWith(QStringLiteral("Redo")) ||
+                                      a->text().startsWith(QStringLiteral("&Undo")) || a->text().startsWith(QStringLiteral("&Redo"));
+                const QString name = undoRedo ? a->text().section(QLatin1Char(' '), 0, 0) : a->text();
+                out << path + " › " + name + " [" + a->shortcut().toString() + "]" + (a->isVisible() ? "" : " (hidden)");
+                if (a->menu()) walk(a->menu(), path + " › " + a->text());
+            }
+        };
+        for (QAction* a : win_->menuBar()->actions())
+            if (a->menu()) walk(a->menu(), a->text());
+        for (QDockWidget* d : win_->findChildren<QDockWidget*>()) out << "panel " + d->objectName() + (d->isVisible() ? " shown" : "");
+        for (QToolBar* t : win_->findChildren<QToolBar*>()) out << "toolbar " + t->objectName() + (t->isVisible() ? " shown" : "");
+        return out;
+    }
+
+    // The open project as a file would hold it.
+    QByteArray projectBytes(const QString& name) {
+        const QString path = dir_.filePath(name);
+        if (!saveProject(state()->project(), path.toStdString())) return {};
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+
+    void projectAndSequenceTemplatesFromTheMenus() {
+        // Templates of this run's own, and the export preset the shipped ones set put back afterwards.
+        const QString folder = dir_.filePath(QStringLiteral("project-templates"));
+        qputenv("MONTAGE_PROJECT_TEMPLATES", folder.toUtf8());
+        const QVariant presetWas = appSettings().value(QStringLiteral("export/preset"));
+        auto back = qScopeGuard([&] {
+            qunsetenv("MONTAGE_PROJECT_TEMPLATES");
+            if (presetWas.isValid()) appSettings().setValue(QStringLiteral("export/preset"), presetWas);
+            else appSettings().remove(QStringLiteral("export/preset"));
+        });
+        QCOMPARE(templates::userFolder(), folder);
+        for (const char* name : {"newProjectFromTemplate", "saveProjectAsTemplate", "newSequenceFromTemplate", "saveSequenceAsTemplate",
+                                 "openSampleProject", "showStartWindow"})
+            QVERIFY2(win_->findChild<QAction*>(name), name);
+
+        // The open project saved as a template (its sequences, tracks and titles; never its media), and its sequence.
+        loadDemo();
+        QString why;
+        const QString show = win_->saveAsTemplate(false, "My Show", "Our weekly show", &why);
+        QVERIFY2(!show.isEmpty() && QFileInfo(show).dir() == QDir(folder), qPrintable(why));
+        QVERIFY(!win_->saveAsTemplate(true, "Lower thirds", {}, &why).isEmpty());
+        // And through File › Save Project as Template…, named in its dialog.
+        whenModal<QInputDialog>(this, [](QInputDialog* d) {
+            d->setTextValue(QStringLiteral("From the Menu"));
+            d->accept();
+        });
+        win_->findChild<QAction*>("saveProjectAsTemplate")->trigger();
+        QStringList mine;
+        for (const templates::Template& t : templates::userTemplates()) mine << t.name;
+        mine.sort();
+        QCOMPARE(mine, (QStringList{"From the Menu", "Lower thirds", "My Show"}));
+
+        // The dialog: Montage's own first (never deletable), then the editor's (deletable).
+        {
+            TemplatesDialog d(false, win_.get());
+            QCOMPARE(d.listed().size(), templates::shipped().size() + 3);
+            auto rowOf = [&](const QString& name) {
+                for (size_t i = 0; i < d.listed().size(); ++i)
+                    if (d.listed()[i].name == name) return int(i);
+                return -1;
+            };
+            auto* remove = d.findChild<QPushButton*>("templateDelete");
+            d.pick(rowOf("HD film, 24 fps"));
+            QVERIFY(d.picked() && d.picked()->shipped && !remove->isEnabled());
+            QVERIFY(d.findChild<QLabel*>("templateAbout")->text().contains("1920 × 1080 at 24 fps"));
+            QVERIFY(!d.deletePicked(false));
+            d.pick(rowOf("From the Menu"));
+            QVERIFY(remove->isEnabled() && d.deletePicked(false));
+            QCOMPARE(d.listed().size(), templates::shipped().size() + 2);
+            QCOMPARE(rowOf("From the Menu"), -1);
+        }
+
+        // A new project from the editor's template: its sequence, tracks and titles, untitled, with nothing to undo.
+        templates::Template myShow;
+        for (const templates::Template& t : templates::userTemplates())
+            if (t.name == "My Show") myShow = t;
+        state()->newProject();
+        QVERIFY(win_->newProjectFromTemplate(myShow));
+        QVERIFY(state()->filePath().isEmpty() && !state()->canUndo());
+        QVERIFY(clipNamed(*state()->sequence(), "Red") && clipNamed(*state()->sequence(), "Blue"));
+        QCOMPARE(state()->sequence()->width, 320);
+        // From one of Montage's: its size and rate, and its export preset where exports start from.
+        const templates::Template& vertical = templates::shipped()[2];
+        QCOMPARE(vertical.name, QString("Vertical video, 30 fps"));
+        QVERIFY(win_->newProjectFromTemplate(vertical));
+        QCOMPARE(state()->sequence()->width, 1080);
+        QCOMPARE(state()->sequence()->height, 1920);
+        QCOMPARE(appSettings().value("export/preset").toString(), vertical.exportPreset);
+
+        // Sequence › New Sequence from Template…: the template's sequence added beside it, one undo step.
+        const size_t sequences = state()->project().sequences.size();
+        whenModal<TemplatesDialog>(this, [](TemplatesDialog* d) {
+            for (size_t i = 0; i < d->listed().size(); ++i)
+                if (d->listed()[i].name == "Lower thirds") d->pick(int(i));
+            d->accept();
+        });
+        win_->findChild<QAction*>("newSequenceFromTemplate")->trigger();
+        QCOMPARE(state()->project().sequences.size(), sequences + 1);
+        QCOMPARE(state()->sequence()->width, 320);  // the demo's sequence, now active
+        QVERIFY(clipNamed(*state()->sequence(), "Red"));
+        QCOMPARE(state()->undoText(), QStringLiteral("New Sequence from Template"));
+        state()->undo();
+        QCOMPARE(state()->project().sequences.size(), sequences);
+        QCOMPARE(state()->sequence()->width, 1080);
+        state()->newProject();
+    }
+
+    void startWindowOffersWaysToStart() {
+        // Shown the first time Montage starts; after that only when the editor keeps it on.
+        appSettings().remove("welcome");
+        QVERIFY(StartWindow::showAtStart());
+        // A recent project to offer.
+        loadDemo();
+        const QString recent = dir_.filePath(QStringLiteral("recent-start.montage"));
+        QVERIFY(state()->save(recent));
+        const QVariant recentWas = appSettings().value("recentProjects");
+        appSettings().setValue("recentProjects", QStringList{recent, dir_.filePath("gone.montage")});
+        auto back = qScopeGuard([&] {
+            appSettings().setValue("recentProjects", recentWas);
+            appSettings().remove("welcome");
+        });
+        state()->newProject();
+        win_->showStartWindowAtStart();
+        // (the one shown: one closed may wait to be deleted)
+        auto shownStart = [&]() -> StartWindow* {
+            for (StartWindow* w : win_->findChildren<StartWindow*>())
+                if (w->isVisible()) return w;
+            return nullptr;
+        };
+        QPointer<StartWindow> sw;
+        QTRY_VERIFY(sw = shownStart());
+        // The place held for the question of how to start: there, empty and hidden.
+        QVERIFY(sw->startChoice() && !sw->startChoice()->isVisible() && sw->startChoice()->findChildren<QWidget*>().isEmpty());
+        QCOMPARE(sw->recentList()->count(), 2);
+        QVERIFY(sw->recentList()->item(0)->flags() & Qt::ItemIsEnabled);
+        QVERIFY(!(sw->recentList()->item(1)->flags() & Qt::ItemIsEnabled));  // (no longer on disk)
+        QCOMPARE(sw->templateList()->count(), int(templates::all().size()));
+        // Help › Start Window… brings the same one forward.
+        win_->findChild<QAction*>("showStartWindow")->trigger();
+        int open = 0;
+        for (StartWindow* w : win_->findChildren<StartWindow*>()) open += w->isVisible();
+        QCOMPARE(open, 1);
+        // Closed: seen, so not shown at the next start; kept on, it is.
+        sw->reject();
+        QTRY_VERIFY(sw.isNull() || !sw->isVisible());
+        QVERIFY(!StartWindow::showAtStart());
+        StartWindow::setSeen(true);
+        QVERIFY(StartWindow::showAtStart());
+        StartWindow::setSeen(false);
+
+        // A recent project chosen opens it, and the window goes.
+        win_->showStartWindow();
+        QTRY_VERIFY(sw = shownStart());
+        emit sw->recentList()->itemActivated(sw->recentList()->item(0));
+        QCOMPARE(state()->filePath(), recent);
+        QTRY_VERIFY(sw.isNull() || !sw->isVisible());
+        // A template chosen starts a new project from it.
+        const QVariant presetWas = appSettings().value(QStringLiteral("export/preset"));
+        win_->showStartWindow();
+        QTRY_VERIFY(sw = shownStart());
+        int interview = -1;
+        const auto all = templates::all();
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i].shipped && all[i].name == "Interview, 25 fps") interview = int(i);
+        QVERIFY(interview >= 0);
+        emit sw->templateList()->itemActivated(sw->templateList()->item(interview));
+        QVERIFY(state()->filePath().isEmpty());
+        QCOMPARE(state()->sequence()->fps, (Rational{25, 1}));
+        QCOMPARE(QString::fromStdString(state()->sequence()->videoTracks[0].name), QString("Interview"));
+        if (presetWas.isValid()) appSettings().setValue(QStringLiteral("export/preset"), presetWas);
+        else appSettings().remove(QStringLiteral("export/preset"));
+        // Its other buttons say what was chosen (the window's own commands then run).
+        {
+            StartWindow alone;
+            QSignalSpy sample(&alone, &StartWindow::openSample);
+            alone.findChild<QPushButton*>("startSample")->click();
+            QCOMPARE(sample.count(), 1);
+            StartWindow again;
+            QSignalSpy empty2(&again, &StartWindow::newEmpty);
+            again.findChild<QPushButton*>("startEmpty")->click();
+            QCOMPARE(empty2.count(), 1);
+        }
+
+        // The sample project: made here the first time from Montage's own generators and music, then opened as it is.
+        state()->newProject();
+        const QString sampleFolder = dir_.filePath(QStringLiteral("sample"));
+        QVERIFY(win_->openSampleProject(sampleFolder));
+        QCOMPARE(QFileInfo(state()->filePath()).fileName(), QString("Sample Project.montage"));
+        int shots = 0, sounds = 0;
+        for (const MediaItem& m : state()->project().media) {
+            shots += m.kind == MediaKind::Video && m.hasVideo;
+            sounds += m.kind == MediaKind::Audio;
+            if (m.kind != MediaKind::Sequence) QVERIFY2(QFileInfo(QString::fromStdString(m.path)).absolutePath().startsWith(sampleFolder), m.path.c_str());
+        }
+        QCOMPARE(shots, 3);
+        QCOMPARE(sounds, 1);
+        QVERIFY(state()->sequence()->duration() > 0);
+        const QDateTime made = QFileInfo(state()->filePath()).lastModified();
+        state()->newProject();
+        QVERIFY(win_->openSampleProject(sampleFolder));
+        QCOMPARE(QFileInfo(state()->filePath()).lastModified(), made);  // (opened, not made again)
+        state()->newProject();
+    }
+
+    void proposedEditsOfferedPreviewedAndUsed() {
+        // A project with a picture and a recording, saved, and the window's shape before anything is offered.
+        state()->newProject();
+        QImage still(320, 180, QImage::Format_RGB32);
+        still.fill(QColor(30, 120, 200));
+        const QString stillPath = dir_.filePath(QStringLiteral("proposal-still.png"));
+        QVERIFY(still.save(stillPath));
+        const auto ids = state()->importFiles({stillPath, QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")});
+        QCOMPARE(int(ids.size()), 2);
+        QVERIFY(state()->save(dir_.filePath(QStringLiteral("proposal.montage"))));
+        state()->setPlayhead(7);  // (where the editor is: a preview leaves it there)
+        const QByteArray before = projectBytes("proposal-before.montage");
+        QVERIFY(!before.isEmpty());
+        ProposalBar* bar = win_->proposals();
+        QVERIFY(bar && !bar->isVisible() && bar->waiting() == 0);
+        const QStringList shape = fullModeShape();
+        const size_t sequences = state()->project().sequences.size();
+        const Id was = state()->project().activeSequence;
+
+        auto call = [](LiveLink& through, const QString& tool, const QJsonObject& args) {
+            QByteArray answer;
+            const QJsonObject m{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", QJsonObject{{"name", tool}, {"arguments", args}}}};
+            through.handle(QJsonDocument(m).toJson(QJsonDocument::Compact), [&](QByteArray a) { answer = a; });
+            QElapsedTimer waited;
+            waited.start();
+            while (answer.isEmpty() && waited.elapsed() < 20000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            return QJsonDocument::fromJson(answer).object().value("result").toObject();
+        };
+        const QJsonObject planJson{{"title", "Blue, then the speech"},
+                                   {"proposer", "test"},
+                                   {"moments", QJsonArray{QJsonObject{{"media", "proposal-still.png"}, {"in", 0}, {"out", 2}},
+                                                          QJsonObject{{"media", "jfk.wav"}, {"in", 1}, {"out", 3}}}},
+                                   {"title_text", "Ask not"}};
+        // Offered through the agent link: it waits in the bar; nothing in the project changed.
+        QJsonObject r = call(*win_->liveLink(), "montage_offer_edit", {{"action", "offer"}, {"plan", planJson}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const QString fp = r.value("structuredContent").toObject().value("fingerprint").toString();
+        QVERIFY(fp.startsWith("sha256:"));
+        QVERIFY(bar->isVisible() && bar->waiting() == 1);
+        QVERIFY(bar->findChild<QLabel*>("proposalText")->text().contains("Blue, then the speech"));
+        QCOMPARE(call(*win_->liveLink(), "montage_offer_edit", {{"action", "status"}, {"fingerprint", fp}}).value("structuredContent").toObject().value("status").toString(),
+                 QString("waiting"));
+        QCOMPARE(projectBytes("proposal-now.montage"), before);
+        QVERIFY(!state()->isModified());
+
+        // Previewed: the Program monitor plays the temporary cut; the project, the timeline and the playhead stay.
+        auto shownSequence = [&]() -> const Sequence* {
+            for (PlaybackController* pc : win_->findChildren<PlaybackController*>())
+                if (pc->sequence() && !state()->project().findSequence(pc->sequence()->id)) return pc->sequence();
+            return nullptr;
+        };
+        bar->findChild<QPushButton*>("proposalPreview")->click();
+        QVERIFY(bar->previewing());
+        const Sequence* shown = shownSequence();
+        QVERIFY(shown);
+        QCOMPARE(shown->duration(), FrameTime(std::llround(4.0 * state()->sequence()->fpsValue())));
+        QCOMPARE(projectBytes("proposal-now.montage"), before);
+        QCOMPARE(fullModeShape(), shape);
+        bar->findChild<QPushButton*>("proposalPreview")->click();
+        QVERIFY(!bar->previewing() && !shownSequence());
+        QCOMPARE(state()->playhead(), FrameTime(7));
+        QCOMPARE(projectBytes("proposal-now.montage"), before);
+
+        // Used: a new version of the cut beside the old one, made active, in one undo step that takes it back exactly.
+        const int steps = int(state()->history().undoCount());
+        bar->findChild<QPushButton*>("proposalUse")->click();
+        QCOMPARE(state()->project().sequences.size(), sequences + 1);
+        QVERIFY(state()->project().activeSequence != was);
+        QCOMPARE(state()->sequence()->name, state()->project().findSequence(was)->name + " v2");
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        QCOMPARE(state()->undoText(), QStringLiteral("Use Proposed Edit"));
+        QVERIFY(!bar->isVisible());
+        QCOMPARE(bar->statusOf(fp.toStdString()), QString("used"));
+        state()->undo();
+        QCOMPARE(projectBytes("proposal-now.montage"), before);
+        QCOMPARE(state()->project().activeSequence, was);
+        QCOMPARE(fullModeShape(), shape);
+
+        // Dismissed ("Not this"): kept for good in the user's store, and refused when offered again.
+        QJsonObject second = planJson;
+        second["moments"] = QJsonArray{QJsonObject{{"media", "jfk.wav"}, {"in", 4}, {"out", 6}}};
+        second["title"] = "Only the speech";
+        r = call(*win_->liveLink(), "montage_offer_edit", {{"plan", second}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const QString fp2 = r.value("structuredContent").toObject().value("fingerprint").toString();
+        QVERIFY(fp2 != fp);
+        bar->findChild<QPushButton*>("proposalDismiss")->click();
+        QVERIFY(!bar->isVisible() && proposal::isDismissed(fp2.toStdString()));
+        r = call(*win_->liveLink(), "montage_offer_edit", {{"plan", second}});
+        QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("dismissed"), QJsonDocument(r).toJson().constData());
+        // Set aside ("Later"): neither used nor dismissed.
+        QJsonObject third = second;
+        third["moments"] = QJsonArray{QJsonObject{{"media", "jfk.wav"}, {"in", 7}, {"out", 8}}};
+        r = call(*win_->liveLink(), "montage_offer_edit", {{"plan", third}});
+        const std::string fp3 = r.value("structuredContent").toObject().value("fingerprint").toString().toStdString();
+        bar->findChild<QPushButton*>("proposalAside")->click();
+        QVERIFY(!bar->isVisible() && !proposal::isDismissed(fp3));
+        QCOMPARE(bar->statusOf(fp3), QString("set aside"));
+        QCOMPARE(projectBytes("proposal-now.montage"), before);
+
+        // A script offers one too (scripts call the link's tools by their short names).
+        if (scriptingAvailable()) {
+            QVERIFY2(win_->scriptConsole()->run("montage.offer_edit{plan = {title = 'From a script', moments = {{media = 'jfk.wav', ['in'] = 2, out = 5}}}}",
+                                                "offer.lua"),
+                     qPrintable(win_->scriptConsole()->output()));
+            QVERIFY(bar->isVisible() && bar->current() && bar->current()->title == "From a script");
+            bar->setAside();
+        }
+
+        // The agent's own tool: previewed (nothing changes) and applied as one undo step, as any agent edit is.
+        r = call(*win_->liveLink(), "montage_propose_edit", {{"action", "preview"}, {"plan", planJson}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(r.value("structuredContent").toObject().value("fingerprint").toString(), fp);
+        QCOMPARE(int(state()->history().undoCount()), steps);
+        QJsonObject onto = planJson;
+        onto["apply_as"] = "current";
+        r = call(*win_->liveLink(), "montage_propose_edit", {{"action", "apply"}, {"plan", onto}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(state()->project().sequences.size(), sequences);
+        QVERIFY(state()->sequence()->duration() > 0);
+        QVERIFY2(state()->undoText().startsWith("Assistant: "), qPrintable(state()->undoText()));
+        state()->undo();
+        QCOMPARE(projectBytes("proposal-now.montage"), before);
+        r = call(*win_->liveLink(), "montage_propose_edit", {{"action", "apply"}, {"plan", second}});
+        QVERIFY(r.value("isError").toBool());  // (dismissed)
+
+        // Preferences lists what was dismissed; one forgotten is offered again; Forget All empties the store.
+        PreferencesDialog* prefsDialog = PreferencesDialog::open(win_.get());
+        auto* list = prefsDialog->findChild<QListWidget*>("dismissedEdits");
+        QVERIFY(list);
+        QListWidgetItem* found = nullptr;
+        for (int i = 0; i < list->count(); ++i)
+            if (list->item(i)->data(Qt::UserRole).toString() == fp2) found = list->item(i);
+        QVERIFY(found && found->text().contains("Only the speech"));
+        found->setSelected(true);
+        prefsDialog->findChild<QToolButton*>("dismissedForget")->click();
+        QVERIFY(!proposal::isDismissed(fp2.toStdString()));
+        r = call(*win_->liveLink(), "montage_offer_edit", {{"plan", second}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        bar->dismiss();
+        prefsDialog->refresh();
+        QVERIFY(list->count() >= 1 && list->item(0)->data(Qt::UserRole).toString() == fp2);  // (newest first)
+        prefsDialog->findChild<QToolButton*>("dismissedClear")->click();
+        QVERIFY(proposal::dismissed().empty());
+        QCOMPARE(list->count(), 1);
+        QVERIFY(!(list->item(0)->flags() & Qt::ItemIsEnabled));  // ("None")
+        prefsDialog->close();
+
+        // Through all of it, Full mode's menus, panels and shortcuts stayed as they were.
+        QVERIFY(!bar->isVisible());
+        QCOMPARE(fullModeShape(), shape);
+        state()->newProject();
+    }
+
+    void proposedEditsOverMcp() {
+        // montage_propose_edit on a project file: preview (a frame, nothing written), apply (one step montage_undo takes
+        // back to the same bytes), dismiss (refused from then on).
+        QImage still(160, 90, QImage::Format_RGB32);
+        still.fill(QColor(200, 60, 40));
+        const QString stillPath = dir_.filePath(QStringLiteral("mcp-still.png"));
+        QVERIFY(still.save(stillPath));
+        state()->newProject();
+        QCOMPARE(int(state()->importFiles({stillPath, QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")}).size()), 2);
+        const QString path = dir_.filePath(QStringLiteral("propose-mcp.montage"));
+        QVERIFY(state()->save(path));
+        state()->newProject();
+        auto bytes = [&] {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray before = bytes();
+        McpServer server;
+        QByteArray png;
+        auto call = [&](const QString& tool, const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", QJsonObject{{"name", tool}, {"arguments", args}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            const QJsonObject result = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            png.clear();
+            for (const QJsonValue& c : result.value("content").toArray())
+                if (c.toObject().value("type") == "image") png = QByteArray::fromBase64(c.toObject().value("data").toString().toLatin1());
+            return result;
+        };
+        const QJsonObject plan{{"title", "Red, then the speech"},
+                               {"moments", QJsonArray{QJsonObject{{"media", stillPath}, {"in", 0}, {"out", 2}},
+                                                      QJsonObject{{"media", "jfk.wav"}, {"in", "00:00:01:00"}, {"out", 4}}}},
+                               {"music", "jfk.wav"}};
+        QJsonObject r = call("montage_propose_edit", {{"project", path}, {"plan", plan}, {"frame_at", 0.5}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const QJsonObject cut = r.value("structuredContent").toObject();
+        const QString fp = cut.value("fingerprint").toString();
+        QVERIFY(fp.startsWith("sha256:") && fp.size() == 7 + 64);
+        QCOMPARE(cut.value("duration_seconds").toDouble(), 5.0);
+        QImage frame = QImage::fromData(png);
+        QVERIFY(!frame.isNull());
+        const QColor mid = frame.pixelColor(frame.width() / 2, frame.height() / 2);
+        QVERIFY2(mid.red() > 150 && mid.blue() < 100, qPrintable(mid.name()));  // the red still
+        QCOMPARE(bytes(), before);
+        // The same plan, the same fingerprint, every time.
+        QCOMPARE(call("montage_propose_edit", {{"project", path}, {"plan", plan}}).value("structuredContent").toObject().value("fingerprint").toString(), fp);
+        r = call("montage_propose_edit", {{"project", path}, {"action", "apply"}, {"plan", plan}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QVERIFY(bytes() != before);
+        Project applied;
+        QVERIFY(loadProject(path.toStdString(), applied));
+        QCOMPARE(applied.sequences.size(), size_t(2));
+        QCOMPARE(QString::fromStdString(applied.active()->name), r.value("structuredContent").toObject().value("sequence").toString());
+        r = call("montage_undo", {{"project", path}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(bytes(), before);
+        r = call("montage_propose_edit", {{"project", path}, {"action", "dismiss"}, {"plan", plan}});
+        QVERIFY(!r.value("isError").toBool() && proposal::isDismissed(fp.toStdString()));
+        for (const char* action : {"preview", "apply"}) {
+            r = call("montage_propose_edit", {{"project", path}, {"action", action}, {"plan", plan}});
+            QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("dismissed"), QJsonDocument(r).toJson().constData());
+        }
+        QCOMPARE(bytes(), before);
+        // A plan that does not check is refused with why.
+        QJsonObject bad = plan;
+        bad["moments"] = QJsonArray{QJsonObject{{"media", "nothing.mov"}, {"in", 0}, {"out", 1}}};
+        r = call("montage_propose_edit", {{"project", path}, {"plan", bad}});
+        QVERIFY(r.value("isError").toBool());
+        proposal::clearDismissed();
     }
 
     void scriptsInTheApp() {

@@ -112,6 +112,10 @@ class CaptureDialog;
 class LiveFeed;
 class Multiviewer;
 class ScriptPanelWidget;
+class ProposalBar;
+namespace templates {
+struct Template;
+}
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -313,6 +317,19 @@ public:
     // dialog with how to connect.
     LiveLink* liveLink() const { return liveLink_; }
     ScriptConsole* scriptConsole() const { return scripts_; }
+    // Templates (core/ProjectTemplates.h; app/MainWindowStart.cpp): a new project, or a sequence in this one, from a
+    // template, and this project or its sequence saved as one in the templates folder (its path; "" when it could not
+    // be, with why in `error`). Each new sequence is one undo step.
+    bool newProjectFromTemplate(const templates::Template& t);
+    Id newSequenceFromTemplate(const templates::Template& t);
+    QString saveAsTemplate(bool sequenceOnly, const QString& name, const QString& description = {}, QString* error = nullptr);
+    // The start window (app/StartWindow.h), from Help; and as Montage starts, the first time or when asked to.
+    void showStartWindow();
+    void showStartWindowAtStart();
+    // The sample project (render/SampleProject.h) opened, made first in `folder` (its own place when "") if need be.
+    bool openSampleProject(const QString& folder = {});
+    // Proposed edits offered by scripts and agents, waiting over the timeline (app/ProposalBar.h).
+    ProposalBar* proposals() const { return proposals_; }
     // Scripts' own panels (montage.panel), by key (their script's file, or "console"), and those open when Montage
     // last closed opened again (their scripts run as far as montage.panel, with no tools).
     ScriptPanelWidget* scriptPanel(const QString& key) const;
@@ -663,8 +680,13 @@ private:
     // Markers reviewers sent from a remote review (one undo step), on the sequence streamed.
     int applyRemoteMarkers(Id sequence, const std::vector<output::RemoteMarker>& markers, const QString& undoLabel = QString());
     void about();
+    ProposalBar* makeProposalBar(QWidget* parent);
+    void newProjectFromTemplateDialog();
+    void newSequenceFromTemplateDialog();
+    void saveAsTemplateDialog(bool sequenceOnly);
 
     EditorState* state_;
+    ProposalBar* proposals_ = nullptr;
     LiveLink* liveLink_ = nullptr;
     QAction* agentLinkAction_ = nullptr;
     PlaybackController* program_;

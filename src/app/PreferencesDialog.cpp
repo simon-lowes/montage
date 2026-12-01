@@ -21,6 +21,7 @@
 
 #include "Language.h"
 #include "core/Preferences.h"
+#include "core/ProposedEdit.h"
 
 namespace montage {
 
@@ -117,6 +118,44 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
                    QLatin1Char(' ') + QString::fromUtf8(s.description) + QLatin1Char(' ') + s.key)
                       .toLower();
         rows_[s.key] = r;
+    }
+    // Proposed edits said no to ("Not this"): this user's own, never offered again until forgotten here.
+    {
+        QGridLayout* grid = grids[size_t(std::max(0, int(prefs::pages().indexOf(QStringLiteral("Editing")))))];
+        QWidget* page = grid->parentWidget();
+        auto* name = new QLabel(tr("Dismissed proposed edits"), page);
+        dismissed_ = new QListWidget(page);
+        dismissed_->setObjectName(QStringLiteral("dismissedEdits"));
+        dismissed_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        dismissed_->setMaximumHeight(dismissed_->fontMetrics().lineSpacing() * 8);
+        auto* buttons = new QWidget(page);
+        auto* v = new QVBoxLayout(buttons);
+        v->setContentsMargins(0, 0, 0, 0);
+        auto* forget = new QToolButton(buttons);
+        forget->setObjectName(QStringLiteral("dismissedForget"));
+        forget->setText(tr("Forget"));
+        auto* clear = new QToolButton(buttons);
+        clear->setObjectName(QStringLiteral("dismissedClear"));
+        clear->setText(tr("Forget All"));
+        v->addWidget(forget);
+        v->addWidget(clear);
+        v->addStretch(1);
+        auto* about = new QLabel(tr("A proposed edit dismissed with Not this is never offered again; forget it to have it offered again."), page);
+        about->setWordWrap(true);
+        about->setEnabled(false);  // (drawn quieter)
+        const int at = grid->rowCount();
+        grid->addWidget(name, at, 0, Qt::AlignTop);
+        grid->addWidget(dismissed_, at, 1);
+        grid->addWidget(buttons, at, 2);
+        grid->addWidget(about, at + 1, 1, 1, 2);
+        connect(forget, &QToolButton::clicked, this, [this] {
+            for (QListWidgetItem* item : dismissed_->selectedItems()) proposal::forget(item->data(Qt::UserRole).toString().toStdString());
+            showDismissed();
+        });
+        connect(clear, &QToolButton::clicked, this, [this] {
+            proposal::clearDismissed();
+            showDismissed();
+        });
     }
     for (QGridLayout* grid : grids) grid->setRowStretch(grid->rowCount(), 1);
 
@@ -324,7 +363,22 @@ void PreferencesDialog::refresh() {
     problem_->setText(problem);
     problem_->setVisible(!problem.isEmpty());
     for (const auto& [key, row] : rows_) showRow(key);
+    showDismissed();
     search(search_->text());
+}
+
+void PreferencesDialog::showDismissed() {
+    dismissed_->clear();
+    for (const proposal::Dismissed& d : proposal::dismissed()) {
+        const QString title = d.title.empty() ? tr("A proposed edit") : QString::fromStdString(d.title);
+        auto* item = new QListWidgetItem(tr("%1 (%2)").arg(title, locale().toString(d.when.toLocalTime(), QLocale::ShortFormat)), dismissed_);
+        item->setData(Qt::UserRole, QString::fromStdString(d.fingerprint));
+        item->setToolTip(QString::fromStdString(d.fingerprint));
+    }
+    if (dismissed_->count() == 0) {
+        auto* none = new QListWidgetItem(tr("None"), dismissed_);
+        none->setFlags(Qt::NoItemFlags);
+    }
 }
 
 void PreferencesDialog::search(const QString& words) {

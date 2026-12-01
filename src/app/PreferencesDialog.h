@@ -54,12 +54,15 @@ private:
     void showRow(const QString& key);
     void setFrom(const QString& key, const QVariant& value);
     QString shownValue(const QString& key, const QVariant& value) const;
+    // The proposed edits dismissed for good (core/ProposedEdit.h), listed again.
+    void showDismissed();
 
     QLineEdit* search_ = nullptr;
     QListWidget* pages_ = nullptr;
     QStackedWidget* stack_ = nullptr;
     QLabel* problem_ = nullptr;
     QLabel* nothing_ = nullptr;
+    QListWidget* dismissed_ = nullptr;
     std::map<QString, Row> rows_;
     bool filling_ = false;
 };

@@ -67,5 +67,7 @@ int main(int argc, char** argv) {
     if (parser.isSet(panel))
         for (const QString& n : parser.value(panel).split(',')) w.raisePanel(n.trimmed());
     if (parser.isSet(screenshot)) w.scheduleScreenshot(parser.value(screenshot), 3500);
+    // The start window, the first time (or every time, when asked), unless a project or media was named to open.
+    else if (parser.positionalArguments().isEmpty()) w.showStartWindowAtStart();
     return app.exec();
 }

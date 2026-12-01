@@ -171,6 +171,7 @@ extern "C" {
 #include "core/ProjectLock.h"
 #include "core/ProjectIO.h"
 #include "ProjectManagerDialog.h"
+#include "ProposalBar.h"
 #include "LinkMediaDialog.h"
 #include "EffectPresetStore.h"
 #include "media/Inference.h"
@@ -349,6 +350,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (!qualityRuns_.empty()) showQualityLane();
     });
     connect(program_, &PlaybackController::positionChanged, this, [this](FrameTime t) {
+        if (proposals_ && proposals_->previewing()) return;  // (a proposed cut playing: the editor's playhead stays)
         state_->setPlayhead(t);
         if (program_->isPlaying()) {
             timeline_->followPlayhead(t);
@@ -472,6 +474,8 @@ void MainWindow::buildPanels() {
         auto* pluginFailures = new PluginFailureBar(centre);
         connect(pluginFailures, &PluginFailureBar::pluginsChanged, this, [this] { effects_->reload(); });
         v->addWidget(pluginFailures);
+        // A proposed edit waiting (from a script or an assistant): hidden until one is offered.
+        v->addWidget(makeProposalBar(centre));
         v->addWidget(sequenceTabs_);
         v->addWidget(timeline_, 1);
         setCentralWidget(centre);
@@ -1449,11 +1453,17 @@ void MainWindow::buildMenus() {
     // ---- File
     QMenu* file = menuIn(menuBar(), QT_TR_NOOP("&File"));
     add(file, QT_TR_NOOP("&New Project"), QKeySequence::New, [this] { newProject(); });
+    add(file, QT_TR_NOOP("New Project from &Template…"), QKeySequence(), [this] { newProjectFromTemplateDialog(); })
+        ->setObjectName(QStringLiteral("newProjectFromTemplate"));
     add(file, QT_TR_NOOP("&Open Project…"), QKeySequence::Open, [this] { openDialog(); });
     recentMenu_ = menuIn(file, QT_TR_NOOP("Open &Recent"));
     rebuildRecentMenu();
     add(file, QT_TR_NOOP("&Save"), QKeySequence::Save, [this] { save(); });
     add(file, QT_TR_NOOP("Save &As…"), QKeySequence("Ctrl+Shift+S"), [this] { saveAs(); });
+    add(file, QT_TR_NOOP("Save Project as Template…"), QKeySequence(), [this] { saveAsTemplateDialog(false); })
+        ->setObjectName(QStringLiteral("saveProjectAsTemplate"));
+    add(file, QT_TR_NOOP("Open the Sample Project"), QKeySequence(), [this] { openSampleProject(); })
+        ->setObjectName(QStringLiteral("openSampleProject"));
     add(file, QT_TR_NOOP("Open Auto-Save S&napshot…"), QKeySequence(), [this] { openSnapshot(); });
     file->addSeparator();
     add(file, QT_TR_NOOP("&Import Media…"), QKeySequence("Ctrl+I"), [this] { bin_->importDialog(); });
@@ -2397,6 +2407,10 @@ void MainWindow::buildMenus() {
     QMenu* seqM = menuIn(menuBar(), QT_TR_NOOP("&Sequence"));
     add(seqM, QT_TR_NOOP("Sequence &Settings…"), QKeySequence(), [this] { SequenceSettingsDialog::editActive(state_, this); });
     add(seqM, QT_TR_NOOP("&New Sequence…"), QKeySequence("Ctrl+Alt+N"), [this] { newSequence(); });
+    add(seqM, QT_TR_NOOP("New Sequence from Template…"), QKeySequence(), [this] { newSequenceFromTemplateDialog(); })
+        ->setObjectName(QStringLiteral("newSequenceFromTemplate"));
+    add(seqM, QT_TR_NOOP("Save Sequence as Template…"), QKeySequence(), withSeq([this] { saveAsTemplateDialog(true); }))
+        ->setObjectName(QStringLiteral("saveSequenceAsTemplate"));
     add(seqM, QT_TR_NOOP("Save as Graphics Template…"), QKeySequence(), withSeq([this] { saveSequenceAsGraphicsTemplate(state_, this); }))
         ->setObjectName(QStringLiteral("saveGraphicsTemplate"));
     add(seqM, QT_TR_NOOP("Graphic Fields…"), QKeySequence(), withSeq([this] {
@@ -3444,6 +3458,7 @@ void MainWindow::buildMenus() {
         d->raise();
         d->activateWindow();
     })->setObjectName("hardwareSelfTest");
+    add(help, QT_TR_NOOP("Start &Window…"), QKeySequence(), [this] { showStartWindow(); })->setObjectName(QStringLiteral("showStartWindow"));
     add(help, QT_TR_NOOP("&Licences…"), QKeySequence(), [this] { LicencesDialog(this).exec(); })->setObjectName("showLicences");
     add(help, QT_TR_NOOP("About &Qt"), QKeySequence(), [] { QApplication::aboutQt(); });
     add(help, QT_TR_NOOP("&About Montage"), QKeySequence(), [this] { about(); });

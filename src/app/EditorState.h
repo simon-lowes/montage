@@ -239,6 +239,8 @@ public:
     enum class Access { Auto, Edit, ReadOnly };
     bool open(const QString& path, QString* error = nullptr, Access access = Access::Auto);
     void newProject();
+    // A new, unsaved project that starts as `start` (a template's: core/ProjectTemplates.h), with no undo history.
+    void newProject(Project start);
     // A project opened read-only: nothing can change it (edits are refused with a message saying who is editing it),
     // it reloads by itself when its editor saves, and once they let it go it can be taken to edit.
     bool readOnly() const { return readOnly_; }
