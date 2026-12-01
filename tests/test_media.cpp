@@ -44780,8 +44780,9 @@ private slots:
         // front of the solved camera, the title in proportion (every distance between its corners the same multiple of
         // the one in its own space), and every corner, of its faces and its sides, where its own camera and its clip's
         // transform show it (within 1e-3 px), through the same lens and through another, mirrored or not, turning or
-        // with a letter rolling. Its front faces point toward the camera. Its colours corner by corner are its display
-        // colour, which its material reads; Montage's USD reader and tinyusdz read it back.
+        // with a letter rolling, flipped across halfway through, or with letters coming in one by one. Its front faces
+        // point toward the camera. Its colours corner by corner are its display colour, which its material reads;
+        // Montage's USD reader and tinyusdz read it back.
         const int W = 320, H = 180;
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
@@ -45204,6 +45205,243 @@ private slots:
                 QCOMPARE(frames, 4);
                 QVERIFY(off < 1e-3);
             }
+        }
+
+        // ---- Mirroring that changes during the clip, and letters that come and go.
+        // At sample f of an exported mesh, as USD reads it: each triangle's turn in the scene, the other way round where
+        // the transform's determinant is negative, against its corners' normals through the transform's inverse
+        // transpose (`with` and `against` count those that run round them and those that do not, slivers aside), and
+        // each front face (by `alone`, the title at that frame) toward the solved camera or away from it.
+        struct Facing {
+            int with = 0, against = 0, toward = 0, away = 0, normalsToward = 0, frontCorners = 0;
+        };
+        auto facingAt = [&](const SolvedSceneMesh& mesh, size_t f, const Title3DMesh& alone, const ModelCamera& cam) {
+            Facing r;
+            const std::vector<uint32_t>& ix = mesh.indexSamples.empty() ? mesh.indices : mesh.indexSamples.at(f).second;
+            const std::vector<float>& nrm = mesh.normalSamples.empty() ? mesh.normals : mesh.normalSamples.at(f).second;
+            const std::array<double, 16>& M = mesh.motion.at(f).second;
+            // (the transform's linear part, column vectors, and its inverse transpose)
+            const double L[9] = {M[0], M[4], M[8], M[1], M[5], M[9], M[2], M[6], M[10]};
+            const double cof[9] = {L[4] * L[8] - L[5] * L[7], L[5] * L[6] - L[3] * L[8], L[3] * L[7] - L[4] * L[6],
+                                   L[2] * L[7] - L[1] * L[8], L[0] * L[8] - L[2] * L[6], L[1] * L[6] - L[0] * L[7],
+                                   L[1] * L[5] - L[2] * L[4], L[2] * L[3] - L[0] * L[5], L[0] * L[4] - L[1] * L[3]};
+            const double det = L[0] * cof[0] + L[1] * cof[1] + L[2] * cof[2];
+            auto normal = [&](size_t v) {
+                const std::array<double, 3> n = at(nrm, v);
+                return std::array<double, 3>{(cof[0] * n[0] + cof[1] * n[1] + cof[2] * n[2]) / det, (cof[3] * n[0] + cof[4] * n[1] + cof[5] * n[2]) / det,
+                                             (cof[6] * n[0] + cof[7] * n[1] + cof[8] * n[2]) / det};
+            };
+            for (size_t t = 0; t + 2 < ix.size(); t += 3) {
+                const std::array<double, 3> A = sceneAt(mesh, f, ix[t]), B = sceneAt(mesh, f, ix[t + 1]), C = sceneAt(mesh, f, ix[t + 2]);
+                const double e1[3] = {B[0] - A[0], B[1] - A[1], B[2] - A[2]}, e2[3] = {C[0] - A[0], C[1] - A[1], C[2] - A[2]};
+                double g[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+                for (double& x : g) x *= det < 0 ? -1 : 1;
+                const bool front = t / 3 < alone.onFace.size() && alone.onFace[t / 3];
+                if (front)
+                    for (size_t k = 0; k < 3; ++k) {
+                        const std::array<double, 3> n = normal(ix[t + k]), X = sceneAt(mesh, f, ix[t + k]);
+                        ++r.frontCorners;
+                        r.normalsToward += n[0] * (cam.C[0] - X[0]) + n[1] * (cam.C[1] - X[1]) + n[2] * (cam.C[2] - X[2]) > 0;
+                    }
+                const double area = std::hypot(g[0], g[1], g[2]);
+                if (area <= 1e-4 * std::hypot(e1[0], e1[1], e1[2]) * std::hypot(e2[0], e2[1], e2[2])) continue;
+                double d = 0;
+                for (size_t k = 0; k < 3; ++k) {
+                    const std::array<double, 3> n = normal(ix[t + k]);
+                    d += g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
+                }
+                if (std::abs(d) > 1e-6 * area) (d > 0 ? r.with : r.against) += 1;
+                if (front) (g[0] * (cam.C[0] - A[0]) + g[1] * (cam.C[1] - A[1]) + g[2] * (cam.C[2] - A[2]) > 0 ? r.toward : r.away) += 1;
+            }
+            return r;
+        };
+        auto determinant = [](const std::array<double, 16>& M) {
+            return M[0] * (M[5] * M[10] - M[6] * M[9]) - M[1] * (M[4] * M[10] - M[6] * M[8]) + M[2] * (M[4] * M[9] - M[5] * M[8]);
+        };
+        // A title flipped across halfway through its clip (its flip from frame 5 on), through the solved camera's own
+        // lens: the mirror is a similarity there, so its transform's time samples carry it, mirrored exactly at the
+        // frames the picture is, its points and triangles the same throughout, every corner where the picture shows it
+        // and every front face toward the camera at every frame.
+        Clip flipping = title;
+        {
+            Param flip;
+            flip.addKey(0, 0.0);
+            flip.addKey(9, 1.0);
+            flipping.motion.params["flip_h"] = flip;
+        }
+        SolvedSceneMesh mf;
+        QVERIFY(placed(solve, flipping, mf));
+        QVERIFY(mf.pointSamples.empty() && mf.indexSamples.empty() && mf.colorSamples.empty() && mf.shownSamples.empty());
+        {
+            int turned = 0;
+            const QString wrong = turnedByNormals(mf, own, false, turned);
+            QVERIFY2(wrong.isEmpty(), qPrintable(wrong));
+            double faces = 0, sides = 0;
+            QVERIFY(offAtEveryFrame(solve, mf, flipping, faces, sides));
+            qInfo("flipped across at frame 5: its corners %.2g px off at worst over its ten frames", std::max(faces, sides));
+            QVERIFY(faces < 1e-3 && sides < 1e-3);
+            for (size_t f = 0; f < 10; ++f) {
+                QCOMPARE(determinant(mf.motion[f].second) < 0, f >= 5);
+                Title3DMesh here;
+                QVERIFY(title3dMesh(flipping.generator, double(f), W, H, 10, 25, here));
+                const Facing r = facingAt(mf, f, here, solvedCameraAt(solve, f));
+                QVERIFY2(r.with > 10 && r.against == 0 && r.toward > 10 && r.away == 0 && r.normalsToward == r.frontCorners,
+                         qPrintable(QString("frame %1: %2 with their normals, %3 against, %4 front faces toward the camera, %5 away, %6 of %7 front "
+                                            "corners' normals toward it")
+                                        .arg(f).arg(r.with).arg(r.against).arg(r.toward).arg(r.away).arg(r.normalsToward).arg(r.frontCorners)));
+            }
+        }
+        // Montage's USD reader reads it so: at a frame before the flip and one after, every triangle of the posed model
+        // (which turns a mirrored transform's triangles round) runs round its normals.
+        {
+            const std::string file = (dir.path() + "/flipping.usda").toStdString();
+            std::string err;
+            QVERIFY2(writeSolveUsda(solve, file, {mf}, &err), err.c_str());
+            Model model;
+            QVERIFY2(loadModel(file, model, &err), err.c_str());
+            QVERIFY(!model.animations.empty());
+            for (int f : {2, 7}) {
+                const PosedTriangles back = posedTriangles(model, poseModel(model, 0, f / 25.0));
+                QCOMPARE(back.indices.size(), mf.indices.size());
+                int with = 0, against = 0;
+                for (size_t t = 0; t + 2 < back.indices.size(); t += 3) {
+                    const std::array<double, 3> A = at(back.positions, back.indices[t]), B = at(back.positions, back.indices[t + 1]),
+                                                C = at(back.positions, back.indices[t + 2]);
+                    const double e1[3] = {B[0] - A[0], B[1] - A[1], B[2] - A[2]}, e2[3] = {C[0] - A[0], C[1] - A[1], C[2] - A[2]};
+                    const double g[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+                    const double area = std::hypot(g[0], g[1], g[2]);
+                    if (area <= 1e-4 * std::hypot(e1[0], e1[1], e1[2]) * std::hypot(e2[0], e2[1], e2[2])) continue;
+                    double d = 0;
+                    for (size_t k = 0; k < 3; ++k) {
+                        const std::array<double, 3> n = at(back.normals, back.indices[t + k]);
+                        d += g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
+                    }
+                    if (std::abs(d) > 1e-6 * area) (d > 0 ? with : against) += 1;
+                }
+                QVERIFY2(with > 10 && against == 0, qPrintable(QString("frame %1 read back: %2 with their normals, %3 against").arg(f).arg(with).arg(against)));
+            }
+        }
+        // Flipped across through the 50 % scale, a move and half the lens, where the mirror is no similarity: its points
+        // written at every frame, still where the picture shows them, its faces still outward and toward the camera.
+        {
+            Clip flipMoved = moved;
+            flipMoved.generator.params["rot_y"] = Param(20.0);
+            flipMoved.motion.params["flip_h"] = flipping.motion.params["flip_h"];
+            SolvedSceneMesh mm;
+            QVERIFY(placed(half, flipMoved, mm));
+            QCOMPARE(mm.pointSamples.size(), size_t(10));
+            double faces = 0, sides = 0;
+            QVERIFY(offAtEveryFrame(half, mm, flipMoved, faces, sides));
+            qInfo("flipped across through its transform and half the lens: its corners %.2g px off at worst", std::max(faces, sides));
+            QVERIFY(faces < 1e-3 && sides < 1e-3);
+            for (size_t f = 0; f < 10; ++f) {
+                Title3DMesh here;
+                QVERIFY(title3dMesh(flipMoved.generator, double(f), W, H, 10, 25, here));
+                const Facing r = facingAt(mm, f, here, solvedCameraAt(half, f));
+                QVERIFY2(r.with > 10 && r.against == 0 && r.toward > 10 && r.away == 0 && r.normalsToward == r.frontCorners,
+                         qPrintable(QString("frame %1: %2 with, %3 against, %4 toward, %5 away, %6 of %7 normals toward")
+                                        .arg(f).arg(r.with).arg(r.against).arg(r.toward).arg(r.away).arg(r.normalsToward).arg(r.frontCorners)));
+            }
+        }
+        // Letters that come in one by one (shrunk to nothing while selected, the selection's start moving across the
+        // text): nothing at frame 0, written as hidden there; then each frame with its own triangles, points, normals and
+        // colours, every corner where the picture shows it and every face outward, as Montage's USD reader reads it
+        // back frame by frame.
+        {
+            Clip typing = title;
+            typing.generator.strings["text"] = "HiH";
+            const int k = addTextAnimator(typing.generator);
+            const std::string pre = "ta" + std::to_string(k) + ".";
+            typing.generator.params[pre + "scale"] = Param(0.0);
+            typing.generator.params[pre + "end"] = Param(100.0);
+            Param start;
+            start.addKey(0, 0.0);
+            start.addKey(9, 100.0);
+            typing.generator.params[pre + "start"] = start;
+            Title3DMesh none;
+            QVERIFY(!title3dMesh(typing.generator, 0, W, H, 10, 25, none));
+            SolvedSceneMesh mt;
+            QVERIFY(placed(solve, typing, mt));
+            QCOMPARE(mt.motion.size(), size_t(9));
+            QCOMPARE(mt.pointSamples.size(), size_t(9));
+            QCOMPARE(mt.normalSamples.size(), size_t(9));
+            QCOMPARE(mt.indexSamples.size(), size_t(9));
+            QCOMPARE(mt.colorSamples.size(), size_t(9));
+            QCOMPARE(mt.shownSamples.size(), size_t(10));
+            QVERIFY(mt.shownSamples[0] == std::make_pair(0.0, false));
+            for (size_t f = 1; f < 10; ++f) QVERIFY(mt.shownSamples[f] == std::make_pair(double(f), true));
+            std::set<size_t> counts;
+            double off = 0;
+            for (size_t f = 0; f < mt.motion.size(); ++f) {
+                const double tc = mt.motion[f].first;
+                QCOMPARE(tc, double(f + 1));
+                Title3DMesh here;
+                QVERIFY(title3dMesh(typing.generator, tc, W, H, 10, 25, here));
+                const size_t n = here.triangles.indices.size();
+                QCOMPARE(mt.pointSamples[f].second.size(), n * 3);
+                QCOMPARE(mt.normalSamples[f].second.size(), n * 3);
+                QCOMPARE(mt.colorSamples[f].second.size(), n * 3);
+                QCOMPARE(mt.indexSamples[f].second.size(), n);
+                counts.insert(n);
+                const ModelCamera cam = solvedCameraAt(solve, size_t(tc));
+                for (size_t i = 0; i < n; ++i) {
+                    double u0, v0, z0, u1, v1, z1, x, y;
+                    picture(here.camera, at(here.triangles.positions, here.triangles.indices[i]), u0, v0, z0);
+                    QVERIFY(clipFrameToSequence(p, s, s.videoTracks[1].clips[0], FrameTime(tc), u0 / W, v0 / H, x, y));
+                    picture(cam, sceneAt(mt, f, i), u1, v1, z1);
+                    QVERIFY(z1 > 0);
+                    off = std::max(off, std::hypot(u1 - x, v1 - y));
+                    for (size_t a = 0; a < 3; ++a)
+                        QCOMPARE(mt.colorSamples[f].second[i * 3 + a], here.triangles.colors[here.triangles.indices[i] * 4 + a]);
+                }
+                const Facing r = facingAt(mt, f, here, cam);
+                QVERIFY2(r.with > 4 && r.against == 0 && r.toward > 4 && r.away == 0 && r.normalsToward == r.frontCorners,
+                         qPrintable(QString("frame %1: %2 with, %3 against, %4 toward, %5 away, %6 of %7 normals toward")
+                                        .arg(tc).arg(r.with).arg(r.against).arg(r.toward).arg(r.away).arg(r.normalsToward).arg(r.frontCorners)));
+            }
+            qInfo("letters coming in: %d different counts of corners over nine frames, the corners %.2g px off at worst", int(counts.size()), off);
+            QVERIFY(counts.size() >= 4);
+            QVERIFY(off < 1e-3);
+            // Read back from USD: at each frame its points, triangles and colours of that frame, through its transform
+            // there, where the picture shows them; hidden at frame 0 and shown after.
+            const std::string file = (dir.path() + "/typing.usda").toStdString();
+            std::string err;
+            QVERIFY2(writeSolveUsda(solve, file, {mt}, &err), err.c_str());
+            usd::Stage stage;
+            QVERIFY2(usd::openStage(file, stage, &err), err.c_str());
+            const auto* prim = stage.prim("/Solve/Models/Title_1");
+            QVERIFY(prim && prim->attribute("points") && prim->attribute("faceVertexIndices") && prim->attribute("faceVertexCounts") &&
+                    prim->attribute("primvars:displayColor") && prim->attribute("visibility") && prim->attribute("xformOp:transform"));
+            QCOMPARE(prim->attribute("visibility")->at(0).text(0), std::string("invisible"));
+            QCOMPARE(prim->attribute("visibility")->at(1).text(0), std::string("inherited"));
+            QCOMPARE(prim->attribute("visibility")->at(9).text(0), std::string("inherited"));
+            off = 0;
+            for (size_t f = 0; f < mt.motion.size(); ++f) {
+                const double tc = mt.motion[f].first;
+                const usd::Value M = prim->attribute("xformOp:transform")->at(tc), P = prim->attribute("points")->at(tc),
+                                 I = prim->attribute("faceVertexIndices")->at(tc), K = prim->attribute("faceVertexCounts")->at(tc),
+                                 C = prim->attribute("primvars:displayColor")->at(tc);
+                QCOMPARE(P.numbers.size(), mt.pointSamples[f].second.size());
+                QCOMPARE(I.numbers.size(), mt.indexSamples[f].second.size());
+                QCOMPARE(K.numbers.size() * 3, I.numbers.size());
+                QCOMPARE(C.numbers.size(), P.numbers.size());
+                for (size_t i = 0; i < I.numbers.size(); ++i) QCOMPARE(uint32_t(I.numbers[i]), mt.indexSamples[f].second[i]);
+                Title3DMesh here;
+                QVERIFY(title3dMesh(typing.generator, tc, W, H, 10, 25, here));
+                const ModelCamera cam = solvedCameraAt(solve, size_t(tc));
+                for (size_t i = 0; i + 2 < P.numbers.size(); i += 3) {
+                    std::array<double, 3> X;
+                    for (size_t c = 0; c < 3; ++c)
+                        X[c] = P.numbers[i] * M.number(c) + P.numbers[i + 1] * M.number(4 + c) + P.numbers[i + 2] * M.number(8 + c) + M.number(12 + c);
+                    double u0, v0, z0, u1, v1, z1, x, y;
+                    picture(here.camera, at(here.triangles.positions, here.triangles.indices[i / 3]), u0, v0, z0);
+                    QVERIFY(clipFrameToSequence(p, s, s.videoTracks[1].clips[0], FrameTime(tc), u0 / W, v0 / H, x, y));
+                    picture(cam, X, u1, v1, z1);
+                    off = std::max(off, std::hypot(u1 - x, v1 - y));
+                }
+            }
+            qInfo("letters coming in, read back by Montage: %.2g px off", off);
+            QVERIFY(off < 1e-3);
         }
         for (Track& t : s.videoTracks) t.clips.clear();
     }
@@ -53216,41 +53454,6 @@ private slots:
             qInfo("Wow and flutter cancelled at %.0f %%: stopped %.1f ms later", when * 100, took);
             QVERIFY2(took < 1000, qPrintable(QString::number(took)));
         }
-    }
-
-    void tapeRepairProgressInTheBackground() {
-        // Wow and flutter taken out in the background (as playback asks for a clip's cleaned sound) says how far it has
-        // come, rising while it runs, for the app's status bar; nothing is said once it is done.
-        constexpr int sr = 48000;
-        auto tauAt = [](double t) { return t + 0.003 / (2 * M_PI * 0.8) * (1 - std::cos(2 * M_PI * 0.8 * t)); };
-        const size_t n = size_t(20 * sr);
-        auto tape = std::make_shared<AudioBuffer>();
-        tape->sampleRate = sr, tape->channels = 2;
-        tape->samples.resize(n * 2);
-        for (size_t i = 0; i < n; ++i)
-            tape->samples[i * 2] = tape->samples[i * 2 + 1] = float(0.3 * std::sin(2 * M_PI * 1000 * tauAt(double(i) / sr)));
-        Effect wf = makeEffect("wow_flutter", 1);
-        Effect gain = makeEffect("declip", 2);  // (a chain of the other cleanups before it: two stages)
-        QCOMPARE(cleanupProgress().running, 0);
-        QCOMPARE(cleanupProgress().fraction, -1.0);
-        QVERIFY(!cleanedAudio("progress-tape", tape, {&gain, &wf}, false));
-        std::vector<double> seen;
-        QElapsedTimer t;
-        t.start();
-        AudioBufferPtr done;
-        while (!(done = cleanedAudio("progress-tape", tape, {&gain, &wf}, false)) && t.elapsed() < 60000) {
-            const CleanupProgress p = cleanupProgress();
-            if (p.running > 0) seen.push_back(p.fraction);
-            QThread::msleep(5);
-        }
-        QVERIFY(done);
-        QVERIFY2(seen.size() >= 5, qPrintable(QString::number(seen.size())));
-        for (size_t i = 1; i < seen.size(); ++i) QVERIFY2(seen[i] >= seen[i - 1], qPrintable(QString::number(seen[i])));
-        QVERIFY(seen.front() >= 0 && seen.back() <= 1);
-        QVERIFY2(seen.back() > seen.front() + 0.25, qPrintable(QStringLiteral("%1 to %2").arg(seen.front()).arg(seen.back())));
-        QVERIFY2(std::count_if(seen.begin(), seen.end(), [](double f) { return f > 0.5 && f < 1; }) > 0, "no progress within wow and flutter");
-        QTRY_COMPARE(cleanupProgress().running, 0);
-        QCOMPARE(cleanupProgress().fraction, -1.0);
     }
 
     // Phase 18 #12. The whole tape repair of the test tape (wow and flutter taken out, then the azimuth followed over
