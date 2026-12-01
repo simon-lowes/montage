@@ -909,3 +909,13 @@ montage_copy_runtime(montage-pluginhost)
 set_target_properties(montage-pluginhost PROPERTIES AUTOMOC OFF
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/app)
 install(TARGETS montage-pluginhost RUNTIME DESTINATION bin)
+
+# Montage's own Python (automation/PythonHost.h, src/tools/montage_python.cpp), beside the editor as the probe is. Not
+# installed yet: a package would need Python's standard library beside it.
+if(MONTAGE_WITH_EMBEDDED_PYTHON)
+  add_executable(montage-python tools/montage_python.cpp)
+  target_link_libraries(montage-python PRIVATE Python3::Python)
+  target_compile_definitions(montage-python PRIVATE MONTAGE_PYTHON_HOME="${MONTAGE_PYTHON_HOME}")
+  set_target_properties(montage-python PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/app)
+endif()

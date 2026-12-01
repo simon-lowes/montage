@@ -2,6 +2,7 @@
 #include <clocale>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -183,10 +184,12 @@ int usage() {
                  "              (Content Credentials: made in Montage, with the project's AI use and its sources' credentials)\n"
                  "  montage-cli convert-voice <speech> --voice sample.wav -o out.wav --consent [--from S] [--to S]\n"
                  "              [--voice-from S] [--voice-to S]   (the speech said again in the sample's voice, as long as it was)\n"
-                 "  montage-cli script [--project <project.montage>] [--press <button> [--set id=value]...] <file.lua|.py> [arg...]\n"
+                 "  montage-cli script [--project <project.montage>] [--press <button> [--set id=value]...] [--install-packages] <file.lua|.py> [arg...]\n"
                  "                                       (a Lua or Python script driving Montage's tools; montage.add_title{text =\n"
                  "                                        \"Hi\"} (Python: montage.add_title(text=\"Hi\")) calls montage_add_title.\n"
-                 "                                        Python is the computer's ($MONTAGE_PYTHON, else python3; 3.8 or later).\n"
+                 "                                        Python is the computer's ($MONTAGE_PYTHON, else python3; 3.8 or later),\n"
+                 "                                        else Montage's own. Packages a Python script names (# /// script)\n"
+                 "                                        go into its own environment with --install-packages.\n"
                  "                                        A script with a panel prints it, or with\n"
                  "                                        --press runs as if that button were pressed, --set filling its controls)\n"
                  "  montage-cli mcp [--live]              (Model Context Protocol server on stdio, for AI agents;\n"
@@ -2180,9 +2183,11 @@ int cmdScript(const std::vector<std::string>& args) {
     QString press;
     std::vector<std::pair<QString, QString>> sets;
     QStringList rest;
+    bool install = false;
     for (size_t i = 0; i < args.size(); ++i) {
         if (!file.empty()) rest << QString::fromStdString(args[i]);
         else if ((args[i] == "--project" || args[i] == "-p") && i + 1 < args.size()) project = args[++i];
+        else if (args[i] == "--install-packages") install = true;
         else if (args[i] == "--press" && i + 1 < args.size()) press = QString::fromStdString(args[++i]);
         else if (args[i] == "--set" && i + 1 < args.size()) {
             const QString kv = QString::fromStdString(args[++i]);
@@ -2206,12 +2211,13 @@ int cmdScript(const std::vector<std::string>& args) {
                                  : "error: this build of Montage has no Lua\n");
         return 1;
     }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    // (Read through Qt: a name beyond ASCII opens on Windows too.)
+    QFile in(QString::fromStdString(file));
+    if (!in.open(QIODevice::ReadOnly)) {
         std::fprintf(stderr, "error: cannot read %s\n", file.c_str());
         return 1;
     }
-    const std::string code((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string code = in.readAll().toStdString();
     McpServer server;
     ScriptOptions o = toolScriptOptions(server, project.empty() ? QString() : QFileInfo(QString::fromStdString(project)).absoluteFilePath());
     o.args = rest;
@@ -2226,6 +2232,13 @@ int cmdScript(const std::vector<std::string>& args) {
         gCancel = true;
     });
     o.stopped = [] { return gCancel.load(); };
+    // A Python script's packages (its own environment) are installed only when --install-packages says so.
+    o.allowInstall = [install](const QString& name, const QStringList& packages) {
+        if (!install)
+            std::fprintf(stderr, "%s needs packages installed in its own environment: run it again with --install-packages to allow %s\n",
+                         name.toUtf8().constData(), packages.join(QStringLiteral(", ")).toUtf8().constData());
+        return install;
+    };
     // A panel: printed (and the script ends there), or answered as if --press's button were pressed.
     std::optional<PanelSpec> panel;
     bool pressed = false;
@@ -2306,7 +2319,14 @@ int main(int argc, char** argv) {
     // (Qt takes the C library's locale from the environment; numbers in files must not follow it, as in the app.)
     std::setlocale(LC_NUMERIC, "C");
     initInference();  // (the provider libraries and Tools › AI Models Run On, as the app has them)
+#ifdef Q_OS_WIN
+    // (argv is in the ANSI code page on Windows: the command line's own UTF-16, as the UTF-8 Montage's strings are,
+    // keeps names and arguments beyond it)
+    std::vector<std::string> args;
+    for (const QString& a : QCoreApplication::arguments().mid(1)) args.push_back(a.toStdString());
+#else
     std::vector<std::string> args(argv + 1, argv + argc);
+#endif
     if (args.empty()) return usage();
     std::string cmd = args[0];
     args.erase(args.begin());

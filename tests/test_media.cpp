@@ -24820,6 +24820,179 @@ if ui["pressed"] == "add":
         QVERIFY(error.contains("no panel"));
     }
 
+    void embeddedPythonScripts() {
+        // Montage's own Python (montage-python, built where Python's embedding files were found) runs scripts when the
+        // computer has no Python, and when the setting names it ("builtin"): the same tools, errors and Stop as any
+        // other Python, the script's interpreter being Montage's program.
+#ifndef MONTAGE_TEST_EMBEDDED_PYTHON
+        QSKIP("built without Montage's own Python (MONTAGE_WITH_EMBEDDED_PYTHON)");
+#else
+        const QString own = QStringLiteral(MONTAGE_TEST_EMBEDDED_PYTHON);
+        const QByteArray oldPython = qgetenv("MONTAGE_PYTHON"), oldPath = qgetenv("PATH"), oldOwn = qgetenv("MONTAGE_EMBEDDED_PYTHON");
+        const auto restore = qScopeGuard([&] {
+            oldPython.isNull() ? void(qunsetenv("MONTAGE_PYTHON")) : void(qputenv("MONTAGE_PYTHON", oldPython));
+            qputenv("PATH", oldPath);
+            oldOwn.isNull() ? void(qunsetenv("MONTAGE_EMBEDDED_PYTHON")) : void(qputenv("MONTAGE_EMBEDDED_PYTHON", oldOwn));
+        });
+        qputenv("MONTAGE_EMBEDDED_PYTHON", own.toUtf8());
+        QTemporaryDir dir;
+        // No Python on the PATH (an empty folder): Montage's own is found.
+        qunsetenv("MONTAGE_PYTHON");
+        qputenv("PATH", QDir::toNativeSeparators(dir.path()).toUtf8());
+        QVERIFY(pythonAvailable());
+        QVERIFY(pythonIsBuiltin());
+        QCOMPARE(QFileInfo(pythonInterpreter()).canonicalFilePath(), QFileInfo(own).canonicalFilePath());
+        qputenv("PATH", oldPath);
+        // Named in the setting.
+        qputenv("MONTAGE_PYTHON", "builtin");
+        QVERIFY(pythonIsBuiltin());
+        // Its tools, results, errors with their lines, and Stop.
+        const QString project = dir.path() + "/own.montage";
+        McpServer server;
+        ScriptOptions o = toolScriptOptions(server, project);
+        QStringList printed;
+        o.print = [&](const QString& line) { printed << line; };
+        QString err;
+        const QString code = R"py(
+import sys, json
+import montage
+montage.create_project(width=640, height=360, fps=25)
+t = montage.add_title(text="Own", at=0)
+print(sys.executable)
+print(json.dumps({"id": isinstance(t["id"], (int, str))}))
+)py";
+        QVERIFY2(runScript(code, "own.py", o, &err), qPrintable(err + " | " + printed.join('|')));
+        QCOMPARE(QFileInfo(printed.value(0)).canonicalFilePath(), QFileInfo(own).canonicalFilePath());
+        QCOMPARE(printed.value(1), QStringLiteral("{\"id\": true}"));
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        QCOMPARE(back.active()->width, 640);
+        QVERIFY(!runScript("\n\nraise ValueError('mine')", "bad.py", o, &err));
+        QVERIFY2(err == "bad.py:3: ValueError: mine", qPrintable(err));
+        QElapsedTimer t;
+        t.start();
+        o.stopped = [&] { return t.elapsed() > 500; };
+        QVERIFY(!runScript("while True:\n    try:\n        pass\n    except BaseException:\n        pass\n", "busy.py", o, &err));
+        QCOMPARE(err, QStringLiteral("Stopped"));
+#endif
+    }
+
+    void pythonScriptEnvironments() {
+        // A script naming the packages it needs (its "# /// script" block) runs in an environment of its own, made
+        // with `python -m venv` on its first run. Nothing is installed until the host allows it: refused, the script
+        // does not run and no environment is made. Allowed, the package is installed there only (a wheel on disk, no
+        // network): the script imports it, another script and the computer's Python cannot. A second run asks
+        // nothing; a package named later is asked for alone. A script naming none runs as before.
+        if (!pythonAvailable()) QSKIP("no Python 3.8 or later here");
+        const QString python = pythonInterpreter();
+        {
+            QProcess p;
+            p.start(python, {"-I", "-c", "import venv, ensurepip"});
+            if (!p.waitForFinished(30000) || p.exitCode() != 0) QSKIP("this Python cannot make environments with pip (venv, ensurepip)");
+        }
+        // What the block says.
+        QCOMPARE(scriptRequirements("# /// script\n# requires-python = \">=3.8\"\n# dependencies = [\n#   \"a[x]>=1\",  # the first\n#   'b'\n# ]\n# ///\nprint(1)\n"),
+                 (QStringList{"a[x]>=1", "b"}));
+        QVERIFY(scriptRequirements("# dependencies = [\"a\"]\nprint(1)\n").isEmpty());  // (not in a block)
+        QVERIFY(scriptRequirements("print(1)").isEmpty());
+        QTemporaryDir dir;
+        // Two wheels, made here.
+        const QString wheels = dir.filePath("wheels");
+        QVERIFY(QDir().mkpath(wheels));
+        const char* makeWheel = R"py(
+import sys, zipfile, os
+out, name, value = sys.argv[1], sys.argv[2], sys.argv[3]
+dist = name.replace("-", "_")
+path = os.path.join(out, "%s-1.0-py3-none-any.whl" % dist)
+with zipfile.ZipFile(path, "w") as z:
+    z.writestr(dist + "/__init__.py", "VALUE = %s\n" % value)
+    info = "%s-1.0.dist-info/" % dist
+    z.writestr(info + "METADATA", "Metadata-Version: 2.1\nName: %s\nVersion: 1.0\n" % name)
+    z.writestr(info + "WHEEL", "Wheel-Version: 1.0\nGenerator: montage-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+    z.writestr(info + "RECORD", "%s/__init__.py,,\n%sMETADATA,,\n%sWHEEL,,\n%sRECORD,,\n" % (dist, info, info, info))
+print(path)
+)py";
+        auto wheel = [&](const QString& name, int value) {
+            QProcess p;
+            p.start(python, {"-I", "-c", makeWheel, wheels, name, QString::number(value)});
+            p.waitForFinished(30000);
+            return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+        };
+        const QString first = wheel("montage-test-first", 7), second = wheel("montage-test-second", 9);
+        QVERIFY(QFileInfo::exists(first) && QFileInfo::exists(second));
+        const QByteArray oldEnvs = qgetenv("MONTAGE_SCRIPT_ENVS"), oldIndex = qgetenv("PIP_NO_INDEX");
+        const auto restore = qScopeGuard([&] {
+            oldEnvs.isNull() ? void(qunsetenv("MONTAGE_SCRIPT_ENVS")) : void(qputenv("MONTAGE_SCRIPT_ENVS", oldEnvs));
+            oldIndex.isNull() ? void(qunsetenv("PIP_NO_INDEX")) : void(qputenv("PIP_NO_INDEX", oldIndex));
+        });
+        qputenv("MONTAGE_SCRIPT_ENVS", dir.filePath("envs").toUtf8());
+        qputenv("PIP_NO_INDEX", "1");  // (nothing from the network)
+        const QString req1 = "montage-test-first @ " + QUrl::fromLocalFile(first).toString();
+        const QString req2 = "montage-test-second @ " + QUrl::fromLocalFile(second).toString();
+        auto script = [](const QStringList& reqs, const QString& body) {
+            QString deps;
+            for (const QString& r : reqs) deps += "\"" + r + "\", ";
+            return "# /// script\n# dependencies = [" + deps + "]\n# ///\n" + body;
+        };
+        const QString file = dir.filePath("needs.py");
+        ScriptOptions o;
+        QStringList printed, asked;
+        bool allow = false;
+        int asks = 0;
+        o.print = [&](const QString& line) { printed << line; };
+        o.file = file;
+        o.allowInstall = [&](const QString& name, const QStringList& packages) {
+            ++asks;
+            asked = packages;
+            return name == "needs.py" && allow;
+        };
+        const QString body = "import sys, montage_test_first\nprint(montage_test_first.VALUE, sys.prefix != sys.base_prefix)\n";
+        QString err;
+        // Refused: not run, nothing made.
+        QVERIFY(!runScript(script({req1}, body), "needs.py", o, &err));
+        QVERIFY2(err.contains("montage-test-first") && err.contains("allow"), qPrintable(err));
+        QCOMPARE(asks, 1);
+        QCOMPARE(asked, QStringList{req1});
+        const QString env = scriptEnvironmentFolder("needs.py", file);
+        QVERIFY(env.startsWith(dir.filePath("envs")));
+        QVERIFY(!QFileInfo::exists(env));
+        // Allowed: made, installed, run in it.
+        allow = true;
+        printed.clear();
+        QVERIFY2(runScript(script({req1}, body), "needs.py", o, &err), qPrintable(err + " | " + printed.join('|')));
+        QCOMPARE(asks, 2);
+        QVERIFY2(printed.contains("7 True"), qPrintable(printed.join('|')));
+        QVERIFY(QFileInfo::exists(env));
+        // Again: nothing asked.
+        printed.clear();
+        QVERIFY2(runScript(script({req1}, body), "needs.py", o, &err), qPrintable(err));
+        QCOMPARE(asks, 2);
+        QCOMPARE(printed, QStringList{"7 True"});
+        // Another script (no packages named), and the computer's Python, do not have it.
+        o.file = dir.filePath("plain.py");
+        QVERIFY(!runScript("import montage_test_first\n", "plain.py", o, &err));
+        QVERIFY2(err.contains("ModuleNotFoundError"), qPrintable(err));
+        QCOMPARE(asks, 2);
+        {
+            QProcess p;
+            p.start(python, {"-I", "-c", "import montage_test_first"});
+            QVERIFY(p.waitForFinished(30000));
+            QVERIFY(p.exitCode() != 0);
+        }
+        // A second package named later: asked for alone, installed beside the first.
+        o.file = file;
+        printed.clear();
+        QVERIFY2(runScript(script({req1, req2}, "import montage_test_first as a, montage_test_second as b\nprint(a.VALUE + b.VALUE)\n"), "needs.py", o, &err),
+                 qPrintable(err + " | " + printed.join('|')));
+        QCOMPARE(asks, 3);
+        QCOMPARE(asked, QStringList{req2});
+        QVERIFY2(printed.contains("16"), qPrintable(printed.join('|')));
+        // With no host to ask (montage-cli without --install-packages): refused.
+        o.allowInstall = nullptr;
+        o.file = dir.filePath("other.py");
+        QVERIFY(!runScript(script({req1}, body), "other.py", o, &err) && err.contains("allow them"));
+    }
+
     void consolidateKeepsGraphicPictures() {
         // A picture only a graphic's picture field shows is used: collected with the project, and copied whole.
         QTemporaryDir dir;
