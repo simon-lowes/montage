@@ -4353,22 +4353,29 @@ private slots:
         o.decks = {cable.endA()};
 #endif
         // A Tangent hub on a port of its own, greeting whoever connects with its panels.
+        // (it waits as long as the run takes to reach it: the clips come first, slow under valgrind)
         std::promise<int> hubPort;
-        std::thread hub([&hubPort] {
+        std::atomic<bool> hubDone{false};
+        std::thread hub([&hubPort, &hubDone] {
             QTcpServer server;
             if (!server.listen(QHostAddress::LocalHost)) {
                 hubPort.set_value(0);
                 return;
             }
             hubPort.set_value(server.serverPort());
-            if (!server.waitForNewConnection(10000)) return;
+            bool came = false;
+            while (!came && !hubDone) came = server.waitForNewConnection(100);
+            if (!came) return;
             QTcpSocket* peer = server.nextPendingConnection();
             const std::string hello = tangent::initiateComms(5, {{0x0C, 1}, {0x0D, 2}});
             peer->write(hello.data(), qint64(hello.size()));
             peer->waitForBytesWritten(2000);
             peer->waitForDisconnected(3000);
         });
-        auto joinHub = qScopeGuard([&] { hub.join(); });
+        auto joinHub = qScopeGuard([&] {
+            hubDone = true;
+            hub.join();
+        });
         o.tangentPort = hubPort.get_future().get();
         QVERIFY(o.tangentPort > 0);
 
