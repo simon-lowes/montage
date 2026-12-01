@@ -551,7 +551,7 @@ bool readOne(lua_State* L, Pipe& p, int arg) {
             qsizetype i = 0;
             while (i < p.in.size() && std::isspace(static_cast<unsigned char>(p.in[i]))) ++i;
             qsizetype j = i;
-            while (j < p.in.size() && j - i < 200 && (std::isxdigit(static_cast<unsigned char>(p.in[j])) || std::strchr("xX.+-pP", p.in[j]))) ++j;
+            while (j < p.in.size() && j - i < 200 && (std::isxdigit(static_cast<unsigned char>(p.in[j])) || (p.in[j] && std::strchr("xX.+-pP", p.in[j])))) ++j;
             const QByteArray text = p.in.mid(i, j - i);
             p.in.remove(0, j);
             if (text.isEmpty() || lua_stringtonumber(L, text.constData()) == 0) {
@@ -651,6 +651,17 @@ int pipeGc(lua_State* L) {
     return 0;
 }
 
+// A to-be-closed pipe going out of scope is closed as close() closes it (its program waited for); the object itself
+// goes with __gc.
+int pipeCloseVariable(lua_State* L) {
+    auto* p = static_cast<Pipe*>(luaL_checkudata(L, 1, kPipeMeta));
+    if (p->proc) {
+        lua_settop(L, 1);
+        pipeClose(L);
+    }
+    return 0;
+}
+
 int pipeToString(lua_State* L) {
     auto* p = static_cast<Pipe*>(luaL_checkudata(L, 1, kPipeMeta));
     if (p->proc) lua_pushfstring(L, "file (%p)", static_cast<void*>(p));
@@ -728,7 +739,7 @@ void installShellCalls(lua_State* L) {
         lua_setfield(L, -2, "__index");
         lua_pushcfunction(L, pipeGc);
         lua_setfield(L, -2, "__gc");
-        lua_pushcfunction(L, pipeGc);
+        lua_pushcfunction(L, pipeCloseVariable);
         lua_setfield(L, -2, "__close");
         lua_pushcfunction(L, pipeToString);
         lua_setfield(L, -2, "__tostring");

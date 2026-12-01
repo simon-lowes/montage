@@ -24508,6 +24508,14 @@ if __name__ == '__main__':
         QVERIFY(written.open(QIODevice::ReadOnly));
         QCOMPARE(written.readAll().replace("\r", ""), QByteArray("x\n42\n"));
         written.close();
+        // A to-be-closed pipe is closed as it goes out of scope (its program waited for), then collected.
+        printed.clear();
+        QVERIFY2(runScript("local g\n"
+                           "do local f <close> = io.popen('echo x'); g = f; print(f:read('l')) end\n"
+                           "print(io.type(g)); g = nil; collectgarbage()",
+                           "tbc.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed, (QStringList{"x", "closed file"}));
         // A closed pipe refuses more; a bad mode is an error.
         QVERIFY(!runScript("local f = io.popen('echo x'); f:close(); f:read('l')", "closed.lua", o, &e) && e.contains("closed file"));
         QVERIFY(!runScript("io.popen('echo x', 'rw')", "mode.lua", o, &e) && e.contains("invalid mode"));
