@@ -680,7 +680,7 @@ void Multiviewer::clear() {
 }
 
 void Multiviewer::relayout() {
-    while (grid_->count()) grid_->takeAt(0);
+    while (grid_->count()) delete grid_->takeAt(0);  // (the layout's item, not the tile)
     const int n = inputCount();
     const int cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
     for (int i = 0; i < n; ++i) grid_->addWidget(inputs_[size_t(i)]->widget, i / cols, i % cols);
