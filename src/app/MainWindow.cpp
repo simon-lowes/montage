@@ -1384,6 +1384,7 @@ void MainWindow::buildActions() {}
 
 void MainWindow::applyHdrViewer() {
     const bool on = hdrViewer_ && hdrViewer_->isChecked();
+    if (multiviewer_) multiviewer_->setHdrViewer(on);  // (its focused tile)
     for (MonitorPanel* m : {sourcePanel_, programPanel_}) {
         if (!m) continue;
         m->setHdrViewer(on);
@@ -3498,6 +3499,7 @@ Multiviewer* MainWindow::multiviewer() {
     if (!multiviewer_) {
         multiviewer_ = new Multiviewer(state_, this);
         connect(multiviewer_, &Multiviewer::showOnSource, this, &MainWindow::showLive);
+        multiviewer_->setHdrViewer(hdrViewer_ && hdrViewer_->isChecked());
     }
     return multiviewer_;
 }

@@ -4522,10 +4522,141 @@ private slots:
         QCOMPARE(panelSizes(), sizesWere);
     }
 
+    // A live PQ feed in the multiviewer's focused tile: a tile clicked is focused (drawn with a white edge), and while
+    // the HDR viewer is on its picture is HDR light, as the Source monitor makes a live feed's, shown on an HDR surface
+    // of its own (on a stand-in HDR display) with the tile's label, tally and meters drawn over it and the picture's area
+    // left clear; the Rec box under the surface still takes a click. Focused elsewhere, or with the viewer off, the
+    // tile has no HDR picture. Without the HDR viewer in the build, the multiviewer's viewer stays off.
+    void liveHdrInTheFocusedTile() {
+        namespace st = st2110;
+        state()->newProject();
+        int ports[3];
+        {
+            st::Receiver probe[3];
+            for (int i = 0; i < 3; ++i) {
+                QVERIFY(probe[i].open({"127.0.0.1", 0}));
+                ports[i] = probe[i].port();
+            }
+        }
+        st::SenderOptions o;
+        o.video = {"127.0.0.1", ports[0]}, o.audio = {"127.0.0.1", ports[1]}, o.anc = {"127.0.0.1", ports[2]};
+        o.ttl = 1;
+        const int W = 1280, H = 720;
+        st::VideoFormat v;
+        v.width = W, v.height = H, v.fps = {25, 1};
+        v.colorimetry = "BT2100", v.tcs = "PQ";
+        st::Sender tx;
+        std::string err;
+        QVERIFY2(tx.open(o, v, st::AudioFormat{}, &err), err.c_str());
+        const int codes[2] = {int(std::lround(64 + 876 * fromLinear(Transfer::Pq, 1.0))), int(std::lround(64 + 876 * fromLinear(Transfer::Pq, 1000.0 / 203)))};
+        const double light[2] = {toLinear(Transfer::Pq, double(codes[0] - 64) / 876), toLinear(Transfer::Pq, double(codes[1] - 64) / 876)};
+        st::Raster raster(W, H, st::Sampling::Ycc422, 10);
+        for (int y = 0; y < H; ++y) {
+            uint16_t* d = raster.row(y);
+            for (int x = 0; x < W; ++x) d[2 * x] = 512, d[2 * x + 1] = uint16_t(codes[x < W / 2 ? 0 : 1]);
+        }
+        std::atomic<bool> stop{false};
+        std::thread sending([&] {
+            const std::vector<float> sound(1920 * 2, 0.0f);
+            for (int t = 0; !stop && t < 25 * 300; ++t) {
+                const output::Timecode tc = output::timecodeOf(FrameTime(36000 * 25 + t), {25, 1});
+                if (!tx.send(raster, sound.data(), 1920, &tc, {}, &stop)) break;
+            }
+        });
+        Multiviewer* mv = win_->multiviewer();
+        const bool viewerWas = mv->hdrViewer();
+        auto finish = qScopeGuard([&] {
+            stop = true;
+            sending.join();
+            tx.close();
+#ifdef MONTAGE_HDR_VIEWER
+            HdrSurface::setTestDisplay(0);
+#endif
+            mv->setFocused(-1);
+            mv->setHdrViewer(viewerWas);
+            mv->clear();
+            mv->hide();
+        });
+        QJsonObject structured;
+        bool isError = false;
+        const QString said = mv->runTool({{"inputs", QJsonArray{QJsonObject{{"label", "HDR cam"}, {"kind", "st2110"},
+                                                                             {"url", QString::fromStdString(tx.sdpVideo() + tx.sdpAudio() + tx.sdpAnc())}}}}},
+                                         structured, isError);
+        QVERIFY2(!isError, qPrintable(said));
+        mv->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mv));
+        QTRY_VERIFY_WITH_TIMEOUT(mv->tile(0).pictures > 5, 60000);
+        QCOMPARE(mv->feed(0)->look().hdr, std::string("pq"));
+        MultiviewTile* tile = mv->tileWidget(0);
+        QVERIFY(tile);
+        // Focused by a click: its edge drawn white.
+        QCOMPARE(mv->focused(), -1);
+        QVERIFY(!mv->tile(0).focused);
+        QTest::mouseClick(tile, Qt::LeftButton, {}, tile->rect().center());
+        QCOMPARE(mv->focused(), 0);
+        QVERIFY(mv->tile(0).focused && tile->state().focused);
+        {
+            QImage drawn(tile->size(), QImage::Format_ARGB32_Premultiplied);
+            tile->render(&drawn);
+            QCOMPARE(QColor(drawn.pixel(tile->width() / 2, 0)), QColor(235, 235, 235));
+        }
+        mv->setHdrViewer(true);
+        QCOMPARE(mv->hdrViewer(), hdrViewerBuilt());
+#ifdef MONTAGE_HDR_VIEWER
+        HdrSurface::setTestDisplay(4);
+        // Its HDR picture: each grey's light, the PQ feed's peak.
+        QTRY_VERIFY_WITH_TIMEOUT(tile->hdrPicture() != nullptr, 30000);
+        const HdrPicturePtr pic = tile->hdrPicture();
+        QVERIFY(pic->transfer == Transfer::Pq && std::fabs(pic->contentPeak - 1000.0 / 203) < 1e-6);
+        QVERIFY(pic->width > 0 && pic->width <= W && pic->height > 0 && pic->rgba.size() == size_t(pic->width) * size_t(pic->height) * 4);
+        for (int side = 0; side < 2; ++side) {
+            float px[4];
+            const size_t at = size_t(pic->height / 2) * size_t(pic->width) + size_t(pic->width / 4 + side * pic->width / 2);
+            qFloatFromFloat16(px, reinterpret_cast<const qfloat16*>(&pic->rgba[at * 4]), 4);
+            for (int k = 0; k < 3; ++k)
+                QVERIFY2(std::fabs(px[k] / light[side] - 1) < 0.04, qPrintable(QStringLiteral("%1, not %2").arg(px[k]).arg(light[side])));
+        }
+        // Shown on the tile's own surface, the tile's drawing over it: clear where the picture is, opaque on the label's bar.
+        QTRY_VERIFY2_WITH_TIMEOUT(tile->hdrShowing(), qPrintable(tile->hdrStatus()), 30000);
+        QVERIFY(tile->hdrSurface() && tile->hdrSurface()->hdrActive());
+        {
+            const QImage over = tile->overlayImage();
+            const qreal dpr = over.devicePixelRatio();
+            const QRectF r = tile->pictureRect();
+            QVERIFY(!r.isEmpty());
+            QCOMPARE(qAlpha(over.pixel(int(r.center().x() * dpr), int(r.center().y() * dpr))), 0);
+            QCOMPARE(qAlpha(over.pixel(int(tile->width() / 2 * dpr), int((tile->height() - 8) * dpr))), 255);
+            QCOMPARE(QColor(over.pixel(int(tile->width() / 2 * dpr), 0)).rgb(), QColor(235, 235, 235).rgb());
+        }
+        // The Rec box under the surface: a click there chooses the input, and another lets it go.
+        const QPoint rec = tile->chooser()->geometry().center();
+        QTest::mouseClick(tile, Qt::LeftButton, {}, rec);
+        QVERIFY(mv->tile(0).input.record);
+        QTest::mouseClick(tile, Qt::LeftButton, {}, rec);
+        QVERIFY(!mv->tile(0).input.record);
+        QCOMPARE(mv->focused(), 0);
+        // Focused nowhere: no HDR picture; focused again, it comes back; the viewer off, it goes.
+        mv->setFocused(-1);
+        QVERIFY(!tile->hdrPicture() && !tile->hdrShowing());
+        QTest::qWait(300);  // (a picture that was being made ready is not given)
+        QVERIFY(!tile->hdrPicture());
+        mv->setFocused(0);
+        QTRY_VERIFY_WITH_TIMEOUT(tile->hdrShowing(), 30000);
+        mv->setHdrViewer(false);
+        QVERIFY(!tile->hdrPicture() && !tile->hdrShowing());
+        QTest::qWait(300);
+        QVERIFY(!tile->hdrPicture());
+#else
+        QTest::qWait(500);
+        QVERIFY(!tile->hdrPicture() && !tile->hdrShowing());
+#endif
+    }
+
     // The same HDR feed live on the Source monitor under Weston with a BT.2100 PQ output (scripts/wayland-hdr-check.sh's
     // "on" run, in CI): the window shown by the kiosk shell, the multiviewer that took the feed hidden, the monitor's
     // HDR viewer on. Weston's screenshot of the monitor's picture is each grey's PQ code: the 203-nit grey within 2, the
-    // 1000-nit one within 4 (at the output's peak), as the HDR picture the monitor was given says.
+    // 1000-nit one within 4 (at the output's peak), as the HDR picture the monitor was given says. Then the same in the
+    // multiviewer's focused tile, on the tile's own HDR surface.
     void liveHdrOnWayland() {
         const QString log = qEnvironmentVariable("MONTAGE_TEST_WESTON_LOG");
         if (log.isEmpty() || qEnvironmentVariable("MONTAGE_TEST_WESTON_CM") != QLatin1String("true") ||
@@ -4584,12 +4715,14 @@ private slots:
         QVERIFY(source && playback);
         ViewerWidget* viewer = source->viewer();
         Multiviewer* mv = win_->multiviewer();
-        const bool hdrWas = playback->hdrOutput(), viewerWas = viewer->hdrViewer();
+        const bool hdrWas = playback->hdrOutput(), viewerWas = viewer->hdrViewer(), mvViewerWas = mv->hdrViewer();
         auto finish = qScopeGuard([&] {
             stop = true;
             sending.join();
             tx.close();
             call({{"action", "live"}, {"watch", false}});
+            mv->setFocused(-1);
+            mv->setHdrViewer(mvViewerWas);
             mv->clear();
             mv->hide();
             viewer->setHdrViewer(false);
@@ -4618,53 +4751,91 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(viewer->hdrShowing(), qPrintable(viewer->hdrStatus()), 30000);
         QTRY_VERIFY_WITH_TIMEOUT(viewer->hdrPicture() && viewer->hdrPicture()->transfer == Transfer::Pq, 30000);
         QTRY_VERIFY2_WITH_TIMEOUT(viewer->hdrSurface() && viewer->hdrSurface()->framesDrawn() > 0, qPrintable(viewer->hdrStatus()), 10000);
-        // What each grey is to be on the output: the monitor's HDR picture there, as the surface's signal.
-        const HdrPicturePtr pic = viewer->hdrPicture();
-        int expect[2];
-        for (int side = 0; side < 2; ++side) {
-            float px[4];
-            const size_t at = size_t(pic->height / 2) * size_t(pic->width) + size_t(pic->width / 4 + side * pic->width / 2);
-            qFloatFromFloat16(px, reinterpret_cast<const qfloat16*>(&pic->rgba[at * 4]), 4);
-            QVERIFY2(std::fabs(px[1] / (nits[side] / 203) - 1) < 0.04, qPrintable(QString::number(px[1])));
-            hdrSurfaceSignal(px, Transfer::Pq);
-            expect[side] = int(std::lround(px[1] * 255));
-        }
+        // What each grey is to be on the output: the HDR picture shown there, as the surface's signal; then whether
+        // Weston's screenshot has it where `rect` (the window's coordinates) shows the picture, saying what it found.
         const QString shooter = qEnvironmentVariable("MONTAGE_TEST_WESTON_SCREENSHOOTER");
         const QDir shots(qEnvironmentVariable("XDG_PICTURES_DIR"));
         QVERIFY2(!shooter.isEmpty() && shots.exists(), "MONTAGE_TEST_WESTON_SCREENSHOOTER or XDG_PICTURES_DIR is not set");
-        QString said;
-        bool right = false;
-        for (int attempt = 0; attempt < 6 && !right; ++attempt) {  // (until the monitor has painted and Weston repainted)
-            QTest::qWait(500);
-            QVERIFY2(QProcess::execute(shooter, {}) == 0, "Weston's screenshooter failed");
-            const QStringList pngs = shots.entryList({QStringLiteral("wayland-screenshot-*.png")}, QDir::Files, QDir::Time);
-            QVERIFY2(!pngs.isEmpty(), "Weston's screenshooter wrote no picture");
-            const QImage shot = QImage(shots.filePath(pngs.first())).convertToFormat(QImage::Format_RGB32);
-            QVERIFY2(!shot.isNull(), "Weston's screenshot cannot be read");
-            QFile::remove(shots.filePath(QStringLiteral("live.png")));
-            QFile::rename(shots.filePath(pngs.first()), shots.filePath(QStringLiteral("live.png")));
-            const QRectF rect = viewer->imageRect().translated(QPointF(viewer->mapTo(viewer->window(), QPoint(0, 0))));
-            right = true;
-            QStringList got;
+        auto onTheScreen = [&](const HdrPicturePtr& pic, const std::function<QRectF()>& rectNow, const QString& name, QString& said) {
+            int expect[2];
             for (int side = 0; side < 2; ++side) {
-                const QPoint at(int(rect.left() + (side ? 0.75 : 0.25) * rect.width()), int(rect.center().y()));
-                if (!shot.rect().contains(at)) {
-                    right = false;
-                    got << QStringLiteral("%1,%2 is off the screenshot").arg(at.x()).arg(at.y());
-                    continue;
+                float px[4];
+                const size_t at = size_t(pic->height / 2) * size_t(pic->width) + size_t(pic->width / 4 + side * pic->width / 2);
+                qFloatFromFloat16(px, reinterpret_cast<const qfloat16*>(&pic->rgba[at * 4]), 4);
+                if (!(std::fabs(px[1] / (nits[side] / 203) - 1) < 0.04)) {
+                    said = QStringLiteral("the HDR picture's %1 nits are %2").arg(nits[side]).arg(px[1] * 203);
+                    return false;
                 }
-                const QRgb px = shot.pixel(at);
-                const int within = side ? 4 : 2;
-                if (std::abs(qRed(px) - expect[side]) > within || std::abs(qGreen(px) - expect[side]) > within ||
-                    std::abs(qBlue(px) - expect[side]) > within)
-                    right = false;
-                got << QStringLiteral("%1 nits at %2,%3: %4 %5 %6, expected %7").arg(nits[side]).arg(at.x()).arg(at.y())
-                           .arg(qRed(px)).arg(qGreen(px)).arg(qBlue(px)).arg(expect[side]);
+                hdrSurfaceSignal(px, Transfer::Pq);
+                expect[side] = int(std::lround(px[1] * 255));
             }
-            said = got.join(QStringLiteral("; "));
-        }
+            bool right = false;
+            for (int attempt = 0; attempt < 6 && !right; ++attempt) {  // (until it has painted and Weston repainted)
+                QTest::qWait(500);
+                if (QProcess::execute(shooter, {}) != 0) {
+                    said = QStringLiteral("Weston's screenshooter failed");
+                    return false;
+                }
+                const QStringList pngs = shots.entryList({QStringLiteral("wayland-screenshot-*.png")}, QDir::Files, QDir::Time);
+                if (pngs.isEmpty()) {
+                    said = QStringLiteral("Weston's screenshooter wrote no picture");
+                    return false;
+                }
+                const QImage shot = QImage(shots.filePath(pngs.first())).convertToFormat(QImage::Format_RGB32);
+                if (shot.isNull()) {
+                    said = QStringLiteral("Weston's screenshot cannot be read");
+                    return false;
+                }
+                QFile::remove(shots.filePath(name + QStringLiteral(".png")));
+                QFile::rename(shots.filePath(pngs.first()), shots.filePath(name + QStringLiteral(".png")));
+                const QRectF rect = rectNow();
+                right = true;
+                QStringList got;
+                for (int side = 0; side < 2; ++side) {
+                    const QPoint at(int(rect.left() + (side ? 0.75 : 0.25) * rect.width()), int(rect.center().y()));
+                    if (!shot.rect().contains(at)) {
+                        right = false;
+                        got << QStringLiteral("%1,%2 is off the screenshot").arg(at.x()).arg(at.y());
+                        continue;
+                    }
+                    const QRgb px = shot.pixel(at);
+                    const int within = side ? 4 : 2;
+                    if (std::abs(qRed(px) - expect[side]) > within || std::abs(qGreen(px) - expect[side]) > within ||
+                        std::abs(qBlue(px) - expect[side]) > within)
+                        right = false;
+                    got << QStringLiteral("%1 nits at %2,%3: %4 %5 %6, expected %7").arg(nits[side]).arg(at.x()).arg(at.y())
+                               .arg(qRed(px)).arg(qGreen(px)).arg(qBlue(px)).arg(expect[side]);
+                }
+                said = got.join(QStringLiteral("; "));
+            }
+            return right;
+        };
+        QString said;
+        const bool right = onTheScreen(viewer->hdrPicture(), [&] {
+            return viewer->imageRect().translated(QPointF(viewer->mapTo(viewer->window(), QPoint(0, 0))));
+        }, QStringLiteral("live"), said);
         qInfo().noquote() << "Weston's screenshot of the live feed:" << said;
         QVERIFY2(right, qPrintable(said));
+        // The same feed in the multiviewer's focused tile, on the tile's own HDR surface: off the Source monitor, the
+        // multiviewer shown (the kiosk shell shows it), its tile focused and the HDR viewer on there.
+        r = call({{"action", "live"}, {"watch", false}});
+        viewer->setHdrViewer(false);
+        mv->show();
+        mv->raise();
+        mv->activateWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(mv));
+        mv->setFocused(0);
+        mv->setHdrViewer(true);
+        MultiviewTile* tile = mv->tileWidget(0);
+        QVERIFY(tile);
+        QTRY_VERIFY2_WITH_TIMEOUT(tile->hdrShowing(), qPrintable(tile->hdrStatus()), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(tile->hdrPicture() && tile->hdrPicture()->transfer == Transfer::Pq, 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(tile->hdrSurface() && tile->hdrSurface()->framesDrawn() > 0, qPrintable(tile->hdrStatus()), 10000);
+        const bool tileRight = onTheScreen(tile->hdrPicture(), [&] {
+            return tile->pictureRect().translated(QPointF(tile->mapTo(tile->window(), QPoint(0, 0))));
+        }, QStringLiteral("tile"), said);
+        qInfo().noquote() << "Weston's screenshot of the focused tile:" << said;
+        QVERIFY2(tileRight, qPrintable(said));
 #endif
     }
 
