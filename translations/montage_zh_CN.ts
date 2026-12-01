@@ -7616,41 +7616,6 @@ Download it now?</source>
     </message>
 </context>
 <context>
-    <name>montage</name>
-    <message>
-        <source>The shot %1 could not be made: %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 could not be written</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 could not be made</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The shot %1 could not be read back</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stopped</source>
-        <translation type="unfinished">已停止</translation>
-    </message>
-    <message>
-        <source>Music bed</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Sample cut</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A day in colour</source>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
     <name>montage::AdrPanel</name>
     <message>
         <source>Add Cue</source>
@@ -24133,6 +24098,74 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Hardware &amp;Self-Test…</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>New Project from &amp;Template…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save Project as Template…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open the Sample Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Sequence from Template…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save Sequence as Template…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start &amp;Window…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A new project from the template “%1”</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Sequence from Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The template has no sequence</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No sequence is open</source>
+        <translation type="unfinished">没有设定序列</translation>
+    </message>
+    <message>
+        <source>Save Sequence as Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save Project as Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name (media is left out; settings, tracks, bins and titles are kept):</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A template called “%1” exists. Replace it?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saved the template “%1”</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Making the sample project from Montage&apos;s own generators and music…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sample Project</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -28715,6 +28748,34 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Default: off</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Dismissed proposed edits</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forget All</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A proposed edit dismissed with Not this is never offered again; forget it to have it offered again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A proposed edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation type="unfinished">无</translation>
+    </message>
 </context>
 <context>
     <name>montage::ProductionPanel</name>
@@ -29051,6 +29112,81 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>nothing</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::ProposalBar</name>
+    <message>
+        <source>Preview</source>
+        <translation type="unfinished">预览</translation>
+    </message>
+    <message>
+        <source>Play the proposed cut in the Program monitor; the project stays as it is</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make the proposed cut, in one step you can undo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dismiss it for good: it will not be offered again (Edit › Preferences lists what you dismissed)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Put it aside without using or dismissing it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This plan was dismissed for good (Edit › Preferences can clear what was dismissed)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>an agent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A proposed edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%1, offered by %2: %n shot(s), %3 s</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>(replaces the cut of %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(a new version of %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n more waiting.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Use Proposed Edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The proposed edit could not be made</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -31078,6 +31214,38 @@ background calls MCP runs at once</source>
         <source>Sparks</source>
         <translation type="unfinished">火花点</translation>
     </message>
+    <message>
+        <source>The shot %1 could not be made: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be written</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be made</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The shot %1 could not be read back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation type="unfinished">已停止</translation>
+    </message>
+    <message>
+        <source>Music bed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sample cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A day in colour</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::SamplerPanel</name>
@@ -33021,6 +33189,45 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
 </context>
 <context>
+    <name>montage::StartWindow</name>
+    <message>
+        <source>Welcome to Montage</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open a recent project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start a new project from a template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open the Sample Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A short project Montage makes on this computer from its own generators, titles and music, free to use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Another Project…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Empty Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show this window when Montage starts</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::StemsDialog</name>
     <message>
         <source>Separate Stems</source>
@@ -33253,6 +33460,85 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>3840 × 2160 at 25 frames a second in Rec. 2100 PQ, mastered at 1000 nits.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be read</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 is not a Montage template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be read: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A template needs a name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be made</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be written</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Montage&apos;s own templates cannot be deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::TemplatesDialog</name>
+    <message>
+        <source>New Sequence from Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Project from Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The template&apos;s sequence is added to this project, with its settings, tracks and titles.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A new project starts with the template&apos;s sequences, tracks, bins, titles and settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your templates are kept in %1 (Edit › Preferences › Libraries).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation type="unfinished">创建</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation type="unfinished">删除</translation>
+    </message>
+    <message>
+        <source>%1 (yours)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 × %2 at %3 fps, %4 video and %5 audio tracks</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete Template</source>
+        <translation type="unfinished">删除模板</translation>
+    </message>
+    <message>
+        <source>Delete the template “%1”?</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -35184,41 +35470,6 @@ so the jump in the picture morphs across instead of cutting</source>
     <message>
         <source>Test Language (Finds Untranslated Text)</source>
         <translation type="unfinished">测试语言( 查找未翻译文本)</translation>
-    </message>
-</context>
-<context>
-    <name>montage::templates</name>
-    <message>
-        <source>%1 could not be read</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 is not a Montage template</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 could not be read: %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A template needs a name</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 could not be made</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 could not be written</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Montage&apos;s own templates cannot be deleted</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 could not be deleted</source>
-        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>
