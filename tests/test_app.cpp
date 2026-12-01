@@ -17944,9 +17944,10 @@ const auto seq = [this] { return state()->sequence(); };
                                                "--click", "--tangent-port", "0", "-o", path});
         QVERIFY(cli.waitForStarted(30000));
         QVERIFY(cli.waitForFinished(300000));
-        const QByteArray said = cli.readAllStandardOutput();
+        // (Windows' console writes each line ending as \r\n)
+        const QByteArray said = cli.readAllStandardOutput().replace("\r\n", "\n");
         QVERIFY2(cli.exitStatus() == QProcess::NormalExit && cli.exitCode() == 0, (said + cli.readAllStandardError()).constData());
-        QVERIFY(said.startsWith("Montage hardware self-test\n"));
+        QVERIFY2(said.startsWith("Montage hardware self-test\n"), said.left(200).constData());
         QVERIFY(said.contains("Report written to"));
         QFile f(path);
         QVERIFY(f.open(QIODevice::ReadOnly));
