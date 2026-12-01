@@ -219,6 +219,7 @@ extern "C" {
 #include "LensCalibrationDialog.h"
 #include "LensCorrectionDialog.h"
 #include "LicencesDialog.h"
+#include "SelfTestDialog.h"
 #include "ReferenceOutputPanel.h"
 #include "RemoteGradePanel.h"
 #include "RemoteReviewPanel.h"
@@ -3435,6 +3436,14 @@ void MainWindow::buildMenus() {
         connect(finder, &CommandFinder::applyRequested, this, &MainWindow::applyFromBrowser);
         finder->open();
     })->setObjectName(QStringLiteral("findCommand"));
+    add(help, QT_TR_NOOP("Hardware &Self-Test…"), QKeySequence(), [this] {
+        // (one at a time: shown again, with its last report, when asked again)
+        SelfTestDialog* d = findChild<SelfTestDialog*>();
+        if (!d) d = new SelfTestDialog(this);
+        d->show();
+        d->raise();
+        d->activateWindow();
+    })->setObjectName("hardwareSelfTest");
     add(help, QT_TR_NOOP("&Licences…"), QKeySequence(), [this] { LicencesDialog(this).exec(); })->setObjectName("showLicences");
     add(help, QT_TR_NOOP("About &Qt"), QKeySequence(), [] { QApplication::aboutQt(); });
     add(help, QT_TR_NOOP("&About Montage"), QKeySequence(), [this] { about(); });

@@ -98,6 +98,8 @@
 #include "media/Sofa.h"
 #include "AutoMixDialog.h"
 #include "LicencesDialog.h"
+#include "SelfTestDialog.h"
+#include "render/SelfTest.h"
 #include "CaptionsPanel.h"
 #include "CleanFeed.h"
 #include "DisplayCalibration.h"
@@ -17817,6 +17819,192 @@ const auto seq = [this] { return state()->sequence(); };
         audiodev::setLoopbackOptions({});
         if (adrDock && !adrShown) adrDock->hide();
         state()->newProject();
+    }
+
+    void hardwareSelfTestFromTheHelpMenu() {
+        // Help › Hardware Self-Test…: each clip made, decoded and drawn, then played at normal speed through a Program
+        // monitor's own player (the frames shown counted, at the Program monitor's preview scale); the HDR viewer asked
+        // what it shows; the device chosen in Monitoring (the loopback, 300 frames of its round trip unreported)
+        // measured without its settings changed; the report shown and saved. The Program monitor is as it was.
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        QVERIFY(program);
+        const double scaleWas = program->previewScale();
+        const bool gpuWas = program->gpuRendering();
+        const FrameTime positionWas = program->position();
+        auto call = [&](const QJsonObject& args) {
+            QJsonObject answer;
+            const QJsonObject m{{"jsonrpc", "2.0"}, {"id", 7}, {"method", "tools/call"},
+                                {"params", QJsonObject{{"name", "montage_audio_device"}, {"arguments", args}}}};
+            win_->liveLink()->handle(QJsonDocument(m).toJson(QJsonDocument::Compact),
+                                     [&](QByteArray a) { answer = QJsonDocument::fromJson(a).object().value("result").toObject(); });
+            return answer;
+        };
+        audiodev::setLoopbackOptions({256, 512, 300});
+        QJsonObject r = call({{"action", "set"}, {"settings", QJsonObject{{"host", "loopback"}, {"buffer", 256}, {"sample_rate", 0}, {"inputs", 2}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        auto deviceBack = qScopeGuard([&] {
+            call({{"action", "set"}, {"settings", QJsonObject{{"host", "qt"}}}});
+            audiodev::setLoopbackOptions({});
+        });
+        QVERIFY(audiodev::Engine::shared().isOpen());
+        const int loopbackWas = audiodev::Engine::shared().settings().loopbackFrames;
+
+        QAction* menu = win_->findChild<QAction*>("hardwareSelfTest");
+        QVERIFY(menu);
+        menu->trigger();
+        auto* d = win_->findChild<SelfTestDialog*>();
+        QVERIFY(d && d->isVisible());
+        auto closeIt = qScopeGuard([&] {
+            d->close();
+            delete d;
+        });
+        d->setPictureSize(320, 180);
+        d->setSeconds(1);
+        d->setClick(true);
+        d->findChild<QPushButton*>("selfTestRun")->click();
+        QVERIFY(d->running());
+        QElapsedTimer t;
+        t.start();
+        while (d->running() && t.elapsed() < 300000) QTest::qWait(50);
+        QVERIFY(!d->running());
+        const selftest::Report& rep = d->report();
+        QVERIFY(!rep.cancelled);
+
+        // Playback: every clip made also played through a Program monitor's player, the frames shown counted.
+        int played = 0;
+        for (const selftest::CodecRun& c : rep.codecs) {
+            if (!c.made) continue;
+            QVERIFY2(c.renderFps > 0 && c.decodeFps > 0, c.id.c_str());
+            QVERIFY2(c.playedSeconds > 0, c.id.c_str());
+            QVERIFY2(c.playedDue > 0 && c.playedShown > 0, qPrintable(QStringLiteral("%1: %2 of %3").arg(c.id.c_str()).arg(c.playedShown).arg(c.playedDue)));
+            QCOMPARE(c.playedScale, scaleWas);
+            qInfo("%s played: %d of %d frames shown in %.2f s", c.label.c_str(), c.playedShown, c.playedDue, c.playedSeconds);
+            ++played;
+        }
+        QVERIFY(played >= 2);
+        // HDR: the viewer asked, its answer reported.
+        QVERIFY(rep.hdr.tried);
+        QCOMPARE(rep.hdr.viewerBuilt, hdrViewerBuilt());
+        QVERIFY(!rep.hdr.shownAs.empty());
+        if (!hdrViewerBuilt()) QVERIFY(!rep.hdr.showing);
+        qInfo("HDR viewer: %s (%s)", rep.hdr.shownAs.c_str(), rep.hdr.why.c_str());
+        // Audio: the device as chosen, measured, its settings unchanged.
+        QCOMPARE(rep.audio.host, std::string("loopback"));
+        QCOMPARE(rep.audio.reported(), 768);
+        QVERIFY2(std::abs(rep.audio.measured - 1068) <= 1, qPrintable(QString::number(rep.audio.measured)));
+        QCOMPARE(audiodev::Engine::shared().settings().loopbackFrames, loopbackWas);
+        QVERIFY(!audiodev::Engine::shared().status().measured);
+        // The report shown, and saved as text and JSON.
+        QCOMPARE(d->findChild<QPlainTextEdit*>("selfTestReport")->toPlainText(), QString::fromStdString(rep.text()));
+        QVERIFY(d->findChild<QPushButton*>("selfTestSave")->isEnabled());
+        const QString path = dir_.filePath("selftest-app.txt");
+        QString why;
+        QVERIFY2(d->saveTo(path, &why), qPrintable(why));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject j = selftest::readReportJson(f.readAll().toStdString());
+        f.close();
+        QCOMPARE(j["hdr"]["tried"].toBool(), true);
+        QCOMPARE(j["audio"]["measured_round_trip"].toInt(), rep.audio.measured);
+        QVERIFY(j["playback"]["codecs"][0].toObject().contains("played"));
+        QFile::remove(path);
+        // Asked for again: the same window, its report kept.
+        menu->trigger();
+        QCOMPARE(win_->findChildren<SelfTestDialog*>().size(), qsizetype(1));
+        // The Program monitor as it was.
+        QCOMPARE(program->previewScale(), scaleWas);
+        QCOMPARE(program->gpuRendering(), gpuWas);
+        QCOMPARE(program->position(), positionWas);
+        QVERIFY(!program->isPlaying());
+    }
+
+    void selftestFromTheCommandLine() {
+        // montage-cli selftest: the report printed and written to the file named, its text then the same as JSON.
+        const QString path = dir_.filePath("selftest-cli.txt");
+        QProcess cli;
+        cli.setProcessChannelMode(QProcess::SeparateChannels);
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("QT_QPA_PLATFORM", "offscreen");
+        cli.setProcessEnvironment(env);
+        cli.start(QStringLiteral(MONTAGE_CLI), {"selftest", "--size", "320x180", "--seconds", "1", "--codecs", "h264,prores", "--audio-host", "loopback",
+                                               "--click", "--tangent-port", "0", "-o", path});
+        QVERIFY(cli.waitForStarted(30000));
+        QVERIFY(cli.waitForFinished(300000));
+        const QByteArray said = cli.readAllStandardOutput();
+        QVERIFY2(cli.exitStatus() == QProcess::NormalExit && cli.exitCode() == 0, (said + cli.readAllStandardError()).constData());
+        QVERIFY(said.startsWith("Montage hardware self-test\n"));
+        QVERIFY(said.contains("Report written to"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray file = f.readAll();
+        f.close();
+        QVERIFY(file.startsWith("Montage hardware self-test\n"));
+        QCOMPARE(file.count("--- JSON ---\n"), qsizetype(2));
+        const QJsonObject j = selftest::readReportJson(file.toStdString());
+        QCOMPARE(j["playback"]["width"].toInt(), 320);
+        const QJsonArray codecs = j["playback"]["codecs"].toArray();
+        QCOMPARE(codecs.size(), qsizetype(2));
+        QCOMPARE(codecs[0]["id"].toString(), QString("h264"));
+        QCOMPARE(codecs[1]["id"].toString(), QString("prores"));
+        QVERIFY(codecs[1]["made"].toBool());
+        QVERIFY(codecs[1]["render_fps"].toDouble() > 0);
+        QCOMPARE(j["audio"]["host"].toString(), QString("loopback"));
+        QVERIFY(j["audio"]["clicked"].toBool());
+        QVERIFY2(j["audio"]["measured_round_trip"].toInt() >= 0, qPrintable(j["audio"]["why"].toString()));
+        QCOMPARE(j["hdr"]["tried"].toBool(), false);
+        QVERIFY(j.contains("controls"));
+        QFile::remove(path);
+    }
+
+    void monitoringAsksForTheDeviceAgain() {
+        // The device chosen in Monitoring goes away while the Program plays through it: the system's own device stands
+        // in. Back, and chosen again in the panel, it is taken up at once (nightly 27 Nov: choosing it again did nothing
+        // until the retry, which waits while anything plays through the stand-in).
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        auto* monitoring = win_->findChild<MonitoringPanel*>();
+        QVERIFY(program && monitoring);
+        auto call = [&](const QJsonObject& args) {
+            QJsonObject answer;
+            const QJsonObject m{{"jsonrpc", "2.0"}, {"id", 7}, {"method", "tools/call"},
+                                {"params", QJsonObject{{"name", "montage_audio_device"}, {"arguments", args}}}};
+            win_->liveLink()->handle(QJsonDocument(m).toJson(QJsonDocument::Compact),
+                                     [&](QByteArray a) { answer = QJsonDocument::fromJson(a).object().value("result").toObject(); });
+            return answer;
+        };
+        state()->newProject();
+        QVERIFY(state()->apply("Bars", [](Project& p, Sequence& s) {
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "bars", 25 * 60));
+        }));
+        audiodev::setLoopbackOptions({256, 256, 0});
+        QJsonObject r = call({{"action", "set"},
+                              {"settings", QJsonObject{{"host", "loopback"}, {"output", "loopback"}, {"input", "loopback"}, {"buffer", 256}, {"sample_rate", 0}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        auto back = qScopeGuard([&] {
+            program->pause();
+            call({{"action", "set"}, {"settings", QJsonObject{{"host", "qt"}}}});
+            audiodev::setLoopbackOptions({});
+            state()->newProject();
+        });
+        audiodev::Engine& engine = audiodev::Engine::shared();
+        QVERIFY(engine.isOpen() && !engine.status().standIn);
+        program->seek(0);
+        program->play();
+        QTRY_VERIFY(program->onDevice());
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        QTRY_VERIFY_WITH_TIMEOUT(engine.status().standIn && program->onDevice(), 10000);
+        QVERIFY(program->isPlaying());
+        // Back: chosen again in the panel (the same entry), it is used from then on, the Program still playing.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        auto* out = monitoring->findChild<QComboBox*>("monitorDeviceOutput");
+        QVERIFY(out);
+        QCOMPARE(out->currentData().toString(), QString("loopback"));
+        emit out->activated(out->currentIndex());
+        QVERIFY(!engine.status().standIn);
+        QCOMPARE(engine.settings().output, std::string("loopback"));
+        QTRY_VERIFY(program->onDevice());
+        QVERIFY(program->isPlaying());
     }
 
     void adrPanelRecordsTakes() {
