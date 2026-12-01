@@ -2703,3 +2703,23 @@ Nightly 2026-11-27 (beside Phase 18's items):
 CI fixes after 227ed6f (not nightly findings): `openFxHandlesForEveryKindAndAfterAHostEnds` waits until every one of a stopped host's threads is stopped before giving the frame, as in a slow guest the host took its answer while it spun and rendered before the stop landed (507cabf, in the test only). `titles3DInASolvedScenesUsd` on macOS ("m.indices[i] 221, expected 220") and its tinyusdz read-back (3adec24, 71e85d7: see #7). On 3c7eb7a the wayland-hdr-qt job's `hdrViewerOnWayland` found the screen black at the first look, with no "shader config failure" in Weston's log: Qt committed an ARGB8888 buffer it had not drawn into after the pointer entered, and the viewer drew no later frame, so the test now asks for a frame before each look (6d1b1f7). effd5e4 and fe8bd71 had committed test_render.cpp lines in the wrong places, so the file did not build at either; 44fec5b put them in place, and in doing so took out b06328a's grain comment, which 95049da puts back. `liveOriginKeeps512` on macOS and Windows: see #10.
 
 Full runs at 94ad7d5, with other items' uncommitted work in the tree: core 171 passed; app 328 passed, 28 skipped; media 311 passed, 56 skipped; none failed. #1's, #4's and #6's new tests are clean under valgrind (only unnamed '???' frames).
+
+# Phase 19
+
+The first of the seven phases in `docs/research/phase19-25-roadmap.md` (approved by the owner on 27 November 2026, with the README's summary) finishes the threads Phase 18 left open and gets Montage onto more machines. Three items (7, 8 and 9) lay the ground for the optional simple view of Phase 20, which sits on top of the full application and takes nothing away from it. Items 2 and 10 need new CI builds, each approved by the owner before it is added.
+
+- [ ] 1. The last effects on the GPU, closing pass: Patch Fill and Paint strokes as passes, the composite graph's nodes as passes, tiles for frames over the budget, read-backs asked ahead and an adjustment layer's moving transform, so no effect falls back to the CPU in the viewer
+- [ ] 2. Linux packages built in CI: a self-contained bundle and a sandboxed one, each started and checked in CI
+- [ ] 3. 3D titles, fourth part: a transform whose mirroring changes during the clip, and letters whose shapes change from frame to frame
+- [ ] 4. Every analysis in the job store, resumable: each long analysis queued, shown with its progress, stopped and picked up again after a restart
+- [ ] 5. Embedded Python with an environment for each script, its packages kept apart from the system's and from other scripts'
+- [ ] 6. A script editor with highlighting and completion, Lua that takes non-ASCII paths on Windows, and shell calls from scripts that do not stop the application
+- [ ] 7. Project and sequence templates: new projects and sequences from a saved template, the user's own and a few shipped ones
+- [ ] 8. A first-run window with a sample project whose media is free to use, and the choice of how to start
+- [ ] 9. Proposed edits: an edit offered by a script, a tool or a later suggestion is previewed, applied as one undo step through the existing command and MCP layer, or dismissed for good, with the dismissed ones kept in Preferences
+- [ ] 10. Arm builds for Windows and Linux in CI
+- [ ] 11. A hardware self-test users can run and send in: playback speed at 4K, HDR output, an audio round trip and control surfaces, written to one report
+- [ ] 12. Montage's own leftovers: the nightlies' minor points and the small Not done notes of Phase 18
+- [ ] 13. HDR on Linux, fifth part: other desktop compositors, the multiviewer's focused tile on the HDR surface, and what a real HDR display shows
+- [ ] 14. GPU handles, third part: IOSurface on macOS, shared DXGI handles and D3D12VA frames on Windows, and decoders' frames kept on the GPU
+- [ ] 15. Sound timing on real machines, second part: what Phase 18 #13 could not show here, seen on the CI runners
