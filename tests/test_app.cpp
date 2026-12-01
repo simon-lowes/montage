@@ -18082,8 +18082,13 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(monitor);
         ViewerWidget* viewer = monitor->viewer();
         QTRY_VERIFY(!viewer->image().isNull());
-        QTRY_VERIFY2(qGray(viewer->grab().toImage().pixel(viewer->width() / 2 - 1, viewer->height() / 2)) > 200, "no streamer");
-        QVERIFY(qGray(viewer->grab().toImage().pixel(viewer->width() / 4, viewer->height() / 2)) < 60);
+        // (read once this project's frame is shown: the viewer keeps the last picture until it comes, which after
+        // another test can be a bright one, colour bars, with the streamer already drawn over it)
+        const auto streamerOverTheLine = [viewer] {
+            const QImage g = viewer->grab().toImage();
+            return qGray(g.pixel(viewer->width() / 2 - 1, viewer->height() / 2)) > 200 && qGray(g.pixel(viewer->width() / 4, viewer->height() / 2)) < 60;
+        };
+        QTRY_VERIFY2(streamerOverTheLine(), "no streamer over the line's dark picture");
         program->setAdrCycle(std::nullopt);
 
         // Record: the guide (A1) is muted, and the take (fed as the input would feed it) lands over the line on a new
