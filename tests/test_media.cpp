@@ -24433,7 +24433,8 @@ if __name__ == '__main__':
         o.stopped = [&] { return stop; };
         o.noStdin = true;  // (as the app runs scripts)
 #ifdef Q_OS_WIN
-        const QString lines = "(echo a& echo b& echo 3 4)", slow = "ping -n 3 127.0.0.1 > nul", err = "echo err 1>&2& echo out";
+        // (cmd's echo keeps the space before a redirection after it: the redirection goes first)
+        const QString lines = "(echo a& echo b& echo 3 4)", slow = "ping -n 3 127.0.0.1 > nul", err = ">&2 echo err& echo out";
         const QString writeTo = "findstr \"^\" > ", slowThen = "ping -n 4 127.0.0.1 > nul & echo late > ";
 #else
         const QString lines = "printf 'a\\nb\\n3 4\\n'", slow = "sleep 2", err = "echo err 1>&2; echo out";

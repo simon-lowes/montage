@@ -555,19 +555,28 @@ QString scriptEnvironmentFolder(const QString& name, const QString& file) {
 
 namespace {
 
-// An environment's own Python.
+// An environment's own Python, where its venv put it ("" when there is none): Scripts\python.exe for the Windows
+// Python, bin/python.exe for MSYS2's, bin/python elsewhere.
 QString environmentPython(const QString& folder) {
 #ifdef Q_OS_WIN
-    return folder + QStringLiteral("/Scripts/python.exe");
+    const QStringList places{QStringLiteral("/Scripts/python.exe"), QStringLiteral("/bin/python.exe"), QStringLiteral("/bin/python3.exe")};
 #else
-    return folder + QStringLiteral("/bin/python");
+    const QStringList places{QStringLiteral("/bin/python"), QStringLiteral("/bin/python3")};
 #endif
+    for (const QString& p : places)
+        if (QFileInfo(folder + p).isFile()) return folder + p;
+    return {};
 }
 
 // Runs `exe args` to its end, what it writes going to the script's output, with the host kept alive and Stop heard.
 bool runStep(const QString& exe, const QStringList& args, const ScriptOptions& o, QString* why) {
     QProcess p;
     p.setProcessChannelMode(QProcess::MergedChannels);
+    // (What venv and pip write as UTF-8, as it is read, not in the console's code page on Windows.)
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("PYTHONUTF8"), QStringLiteral("1"));
+    env.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+    p.setProcessEnvironment(env);
     p.start(exe, args);
     if (!p.waitForStarted(10000)) return *why = QStringLiteral("%1 could not start: %2").arg(QFileInfo(exe).fileName(), p.errorString()), false;
     p.closeWriteChannel();
@@ -604,9 +613,9 @@ QString environmentFor(const QString& python, const QStringList& needs, const QS
     const QString record = folder + QStringLiteral("/montage-environment.json");
     QJsonObject kept;
     if (QFile f(record); f.open(QIODevice::ReadOnly)) kept = QJsonDocument::fromJson(f.readAll()).object();
-    const QString exe = environmentPython(folder);
+    QString exe = environmentPython(folder);
     // (Made by another Python than the one used now, or no longer there: made again.)
-    const bool usable = QFileInfo(exe).isExecutable() && kept.value("python").toString() == python;
+    const bool usable = !exe.isEmpty() && QFileInfo(exe).isExecutable() && kept.value("python").toString() == python;
     QStringList installed;
     if (usable)
         for (const QJsonValue& v : kept.value("installed").toArray()) installed << v.toString();
@@ -623,6 +632,12 @@ QString environmentFor(const QString& python, const QStringList& needs, const QS
         QDir(folder).removeRecursively();
         if (o.print) o.print(QStringLiteral("Making %1's own Python environment in %2…").arg(name, QDir::toNativeSeparators(folder)));
         if (!QDir().mkpath(QFileInfo(folder).path()) || !runStep(python, {QStringLiteral("-m"), QStringLiteral("venv"), folder}, o, why)) {
+            QDir(folder).removeRecursively();
+            return {};
+        }
+        exe = environmentPython(folder);
+        if (exe.isEmpty()) {
+            *why = QStringLiteral("python -m venv made %1 with no Python in it").arg(QDir::toNativeSeparators(folder));
             QDir(folder).removeRecursively();
             return {};
         }
