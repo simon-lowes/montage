@@ -53218,6 +53218,41 @@ private slots:
         }
     }
 
+    void tapeRepairProgressInTheBackground() {
+        // Wow and flutter taken out in the background (as playback asks for a clip's cleaned sound) says how far it has
+        // come, rising while it runs, for the app's status bar; nothing is said once it is done.
+        constexpr int sr = 48000;
+        auto tauAt = [](double t) { return t + 0.003 / (2 * M_PI * 0.8) * (1 - std::cos(2 * M_PI * 0.8 * t)); };
+        const size_t n = size_t(20 * sr);
+        auto tape = std::make_shared<AudioBuffer>();
+        tape->sampleRate = sr, tape->channels = 2;
+        tape->samples.resize(n * 2);
+        for (size_t i = 0; i < n; ++i)
+            tape->samples[i * 2] = tape->samples[i * 2 + 1] = float(0.3 * std::sin(2 * M_PI * 1000 * tauAt(double(i) / sr)));
+        Effect wf = makeEffect("wow_flutter", 1);
+        Effect gain = makeEffect("declip", 2);  // (a chain of the other cleanups before it: two stages)
+        QCOMPARE(cleanupProgress().running, 0);
+        QCOMPARE(cleanupProgress().fraction, -1.0);
+        QVERIFY(!cleanedAudio("progress-tape", tape, {&gain, &wf}, false));
+        std::vector<double> seen;
+        QElapsedTimer t;
+        t.start();
+        AudioBufferPtr done;
+        while (!(done = cleanedAudio("progress-tape", tape, {&gain, &wf}, false)) && t.elapsed() < 60000) {
+            const CleanupProgress p = cleanupProgress();
+            if (p.running > 0) seen.push_back(p.fraction);
+            QThread::msleep(5);
+        }
+        QVERIFY(done);
+        QVERIFY2(seen.size() >= 5, qPrintable(QString::number(seen.size())));
+        for (size_t i = 1; i < seen.size(); ++i) QVERIFY2(seen[i] >= seen[i - 1], qPrintable(QString::number(seen[i])));
+        QVERIFY(seen.front() >= 0 && seen.back() <= 1);
+        QVERIFY2(seen.back() > seen.front() + 0.25, qPrintable(QStringLiteral("%1 to %2").arg(seen.front()).arg(seen.back())));
+        QVERIFY2(std::count_if(seen.begin(), seen.end(), [](double f) { return f > 0.5 && f < 1; }) > 0, "no progress within wow and flutter");
+        QTRY_COMPARE(cleanupProgress().running, 0);
+        QCOMPARE(cleanupProgress().fraction, -1.0);
+    }
+
     // Phase 18 #12. The whole tape repair of the test tape (wow and flutter taken out, then the azimuth followed over
     // time and put right, the right channel 0.37 samples late) takes at most half the time it took at the end of
     // Phase 17, and gives the same sound to within 1e-6 and the same delay to within 1e-9.
