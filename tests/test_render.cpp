@@ -28931,10 +28931,12 @@ colorspaces:
                     if (r.ntp - double(r.rtp) / clock < best.ntp - double(best.rtp) / clock) best = r;
                 return best;
             };
+            // (the beep's own sample, not its first loud packet's start: the beep begins up to a packet, 20 ms, into
+            // that packet, and the decoder's own delay is on top, which put the reports' figure that much early)
             const double pictureAt = onSenderClock(earliest('V', 90000), picture.first, 90000);
-            const double made = onSenderClock(earliest('A', 48000), packet, 48000);
-            const double latest = onSenderClock(reported['A'].back(), packet, 48000) - onSenderClock(reported['V'].back(), picture.first, 90000);
-            const double kept = anchored.count('A') ? onSenderClock(anchored['A'], packet, 48000) - pictureAt : made - pictureAt;
+            const double made = onSenderClock(earliest('A', 48000), sound, 48000);
+            const double latest = onSenderClock(reported['A'].back(), sound, 48000) - onSenderClock(reported['V'].back(), picture.first, 90000);
+            const double kept = anchored.count('A') ? onSenderClock(anchored['A'], sound, 48000) - pictureAt : made - pictureAt;
             senderSum += made - pictureAt;
             ++senderPaired;
             senderLast = made - pictureAt;
@@ -28949,12 +28951,15 @@ colorspaces:
         };
         qInfo("WHIP: begun by %s; %zu reports of pictures, %zu of sound", byReports < 0 ? "nothing" : byReports ? "reports" : "arrival", reported['V'].size(), reported['A'].size());
 
-        // Each flash and its beep land within 40 ms of each other on average, and each within 40 ms and a picture's
-        // time (a flash is seen only from the picture it falls in).
-        // Where the sender's own reports (each stream's least delayed) say a beep was made more than 40 ms from its
-        // flash, those reports are what a receiver keeps the two together by, and Montage is held to them instead:
-        // Chrome on the macOS runner stamps its pictures 90 to 150 ms before the page draws them while its sound is
-        // stamped within 15 ms, and Montage cannot see that from the wire.
+        // Each flash and its beep land within 40 ms of where the sender's own reports (each stream's least delayed)
+        // put them, on average, and each within 40 ms and a picture's time (a flash is seen only from the picture it
+        // falls in): those reports are what a receiver keeps the two together by, and the page's own picture and
+        // sound are not stamped together. Chrome on the macOS runner stamps its pictures 90 to 150 ms before the page
+        // draws them while its sound is stamped within 15 ms; on a busy Linux runner, its pictures some 30 ms before.
+        // Montage cannot see that from the wire, and held to the recording alone while the reports said under 40 ms,
+        // it was left only what the sender's own skew left of the 40 ms (Linux CI, 1 Dec: 40.2 ms recorded, where the
+        // reports, read at each beep's own sample, put the beeps 36 and 42 ms after their flashes). With no reports
+        // for every flash, the recording is judged as it is.
         std::vector<std::pair<double, double>> pairs;  // (the beep after its flash in the recording, by the sender's reports or NaN)
         // (each flash's line again in a failure's message: a run that has printed too much shows no more of its qInfo)
         std::string flashesSaid;
@@ -28970,7 +28975,7 @@ colorspaces:
         }
         const int paired = int(pairs.size());
         QVERIFY2(paired >= 4, std::to_string(paired).c_str());
-        const bool bySender = senderPaired == paired && std::fabs(senderSum / senderPaired) > 0.040;
+        const bool bySender = senderPaired == paired;
         double worst = 0, sum = 0;
         for (const auto& [recorded, reported] : pairs) {
             const double off = bySender ? recorded - reported : recorded;
