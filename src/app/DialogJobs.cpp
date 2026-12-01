@@ -771,7 +771,11 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
         QTimer::singleShot(400, &dlg, [&dlg] { dlg.show(); });  // (a short job shows nothing)
         loop.exec();
         disconnect(ended);
+        const bool shown = dlg.isVisible();
         dlg.hide();
+        // (Its window given the focus back, as the progress dialogs these jobs replaced gave it: a hidden modal dialog
+        // leaves no window active on some platforms.)
+        if (shown && parent) parent->window()->activateWindow();
         if (left) {
             out.how = TaskOutcome::Background;
             return out;

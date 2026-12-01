@@ -15947,8 +15947,17 @@ private slots:
         };
         const QString a = QString::number(ids[0]), b = QString::number(ids[1]);
 
-        // Watched: Add Bar Markers is a task in the store; its grid is its result, its markers one undo step.
+        // Watched: Add Bar Markers is a task in the store; its grid is its result, its markers one undo step. (Held at
+        // its start for a second, so that its progress dialog is shown: closed, it gives the window the focus back.)
+        win_->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
+        qputenv("MONTAGE_JOBS_PAUSE_AT", "0");
+        QTimer::singleShot(1000, this, [dialogs] {
+            for (const DialogJobs::TaskInfo& t : dialogs->tasks()) dialogs->setPaused(t.id, false);
+        });
         QVERIFY(win_->addBeatMarkers(false) >= 12);
+        qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
         const jobs::Record watched = latest();
         QCOMPARE(watched.status, QStringLiteral("done"));
         const QJsonObject watchedResult = taskResult(watched.id);
