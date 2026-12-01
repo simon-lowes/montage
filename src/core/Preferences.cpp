@@ -307,6 +307,12 @@ std::vector<Setting> build() {
                      QT_TRANSLATE_NOOP("montage::Preferences", "Graphics templates"),
                      QT_TRANSLATE_NOOP("montage::Preferences", "The folder graphics templates are kept in."),
                      "MONTAGE_TEMPLATES_DIR"));
+    v.push_back(path(Kind::Folder, "libraries/projectTemplates", libraries,
+                     QT_TRANSLATE_NOOP("montage::Preferences", "Project templates"),
+                     QT_TRANSLATE_NOOP("montage::Preferences",
+                                       "The folder your project and sequence templates are kept in; Montage's data folder "
+                                       "unless one is chosen."),
+                     "MONTAGE_PROJECT_TEMPLATES"));
     v.push_back(path(Kind::Folder, "libraries/scripts", libraries, QT_TRANSLATE_NOOP("montage::Preferences", "Scripts"),
                      QT_TRANSLATE_NOOP("montage::Preferences", "The folder scripts are kept in."),
                      "MONTAGE_SCRIPTS_DIR"));
@@ -695,6 +701,7 @@ const QStringList& remembered() {
         QStringLiteral("plugins/extraFolders"),
         QStringLiteral("plugins/extraFolders/*"),
         QStringLiteral("program/*"),
+        QStringLiteral("proposals/*"),
         QStringLiteral("proxy/*"),
         QStringLiteral("recentProjects"),
         QStringLiteral("render/*"),
@@ -712,6 +719,7 @@ const QStringList& remembered() {
         QStringLiteral("transcript/*"),
         QStringLiteral("vfx/*"),
         QStringLiteral("view/*"),
+        QStringLiteral("welcome/*"),
         QStringLiteral("window/*"),
         QStringLiteral("workspaceDirections/*"),
         QStringLiteral("workspaces/*"),

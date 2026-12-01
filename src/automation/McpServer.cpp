@@ -83,6 +83,7 @@
 #include "core/AafImport.h"
 #include "core/AvidBinImport.h"
 #include "core/Provenance.h"
+#include "core/ProposedEdit.h"
 #include "media/ContentCredentials.h"
 #include "media/Jxl.h"
 #include "media/Av2.h"
@@ -16478,6 +16479,85 @@ void McpServer::Impl::addTools() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
             return jobReport(*job);
+        });
+
+    add("montage_propose_edit", "Propose an edit",
+        "An edit plan (which source moments go where, in order, with an optional opening title and music under it) "
+        "looked at, used or dismissed. \"preview\": the cut it makes (each shot's place and length) and its fingerprint, "
+        "with a frame of it when frame_at is given; the project is not changed. \"apply\": the cut made, by default as a "
+        "new version of the sequence beside it (made active; apply_as \"current\" replaces that sequence's own clips), in "
+        "one step montage_undo takes back. \"dismiss\": the plan's fingerprint kept in the user's own store, so it is "
+        "refused from then on (the user clears the store in Montage's Preferences). The fingerprint is which source "
+        "moments are in the plan, in what order. Each moment keeps its picture and its own sound together. Plans come "
+        "from the project's own media; nothing is generated.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},
+            "action":{"type":"string","enum":["preview","apply","dismiss"],"default":"preview"},
+            "plan":{"type":"object","properties":{
+                "title":{"type":"string","description":"What the plan is called"},
+                "proposer":{"type":"string","description":"Who offers it"},
+                "sequence":{"type":["string","number"],"description":"The sequence it is for (a name or id; the active one if left out)"},
+                "apply_as":{"type":"string","enum":["new_version","current"],"default":"new_version"},
+                "moments":{"type":"array","minItems":1,"maxItems":10000,"items":{"type":"object","properties":{
+                    "media":{"type":["number","string"],"description":"A media item's id, file path or name"},
+                    "in":{"type":["number","string"],"description":"Seconds into the media, or timecode"},
+                    "out":{"type":["number","string"]}},"required":["media","in","out"]}},
+                "title_text":{"type":"string","description":"An opening title over the start of the cut"},
+                "title_seconds":{"type":"number","exclusiveMinimum":0,"default":3},
+                "music":{"type":["number","string"],"description":"A sound in the project played under the whole cut"}},
+                "required":["moments"]},
+            "frame_at":{"type":["number","string"],"description":"preview: a frame of the cut at this time, as an image"}},
+            "required":["project","plan"]})json", false,
+        [](const QJsonObject& a) {
+            Loaded l = open(a);
+            const QString action = str(a, "action", QStringLiteral("preview"));
+            if (action != QLatin1String("preview") && action != QLatin1String("apply") && action != QLatin1String("dismiss"))
+                throw ArgError{"action is \"preview\", \"apply\" or \"dismiss\""};
+            proposal::EditPlan plan;
+            QString why;
+            if (!proposal::planFromJson(a.value("plan").toObject(), l.project, plan, &why)) throw ArgError{why};
+            const std::string fp = proposal::fingerprint(l.project, plan);
+            QJsonObject out = proposal::cutSummary(l.project, plan);
+            out["fingerprint"] = QString::fromStdString(fp);
+            if (action == QLatin1String("dismiss")) {
+                proposal::dismiss(fp, plan.title);
+                out["dismissed"] = true;
+                return ok(QStringLiteral("Dismissed for good (%1): it will not be offered again").arg(QString::fromStdString(fp)), out);
+            }
+            if (proposal::isDismissed(fp))
+                return fail(QStringLiteral("This plan (%1) was dismissed for good; the user can clear dismissed plans in Montage's Preferences")
+                                .arg(QString::fromStdString(fp)));
+            if (action == QLatin1String("preview")) {
+                ToolResult r = ok(QStringLiteral("The plan makes a cut of %1 shot(s), %2 s long; nothing was changed")
+                                      .arg(plan.moments.size())
+                                      .arg(out.value("duration_seconds").toDouble(), 0, 'f', 2),
+                                  out);
+                if (a.contains("frame_at")) {
+                    Project shown;
+                    Id seq = 0;
+                    std::string err;
+                    if (!proposal::preview(l.project, plan, shown, &seq, &err)) throw ArgError{QString::fromStdString(err)};
+                    const Sequence& s = *shown.findSequence(seq);
+                    const FrameTime at = std::clamp<FrameTime>(timeArg(a.value("frame_at"), s, "frame_at"), 0, std::max<FrameTime>(0, s.duration() - 1));
+                    RenderOptions ro;
+                    ro.scale = std::min(1.0, 640.0 / std::max(1, s.width));
+                    ro.displaySpace = "rec709";
+                    Image img = renderProgramFrame(shown, s, at, ro);
+                    flattenOver(img, 0, 0, 0);
+                    QImage q(img.width, img.height, QImage::Format_RGBA8888);
+                    toRgba8(img, q.bits(), size_t(q.bytesPerLine()));
+                    QBuffer buf(&r.png);
+                    buf.open(QIODevice::WriteOnly);
+                    q.save(&buf, "PNG");
+                }
+                return r;
+            }
+            std::string err;
+            const Id made = proposal::apply(l.project, plan, &err);
+            if (!made) throw ArgError{QString::fromStdString(err)};
+            save(l);
+            out["sequence"] = QString::fromStdString(l.project.findSequence(made)->name);
+            out["sequence_id"] = double(made);
+            return ok(QStringLiteral("Made the cut in %1 (montage_undo takes it back)").arg(out.value("sequence").toString()), out);
         });
 
     add("montage_undo", "Undo the last edit",

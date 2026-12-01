@@ -85,6 +85,11 @@
 #include "core/ProjectIO.h"
 #include "core/ProjectLock.h"
 #include "core/Production.h"
+#include "core/ProjectTemplates.h"
+#include "core/ProposedEdit.h"
+#include "media/Decoder.h"
+#include "render/Compositor.h"
+#include "render/SampleProject.h"
 #include "core/FaceIndex.h"
 #include "core/ScriptCut.h"
 #include "core/Surround.h"
@@ -7380,6 +7385,343 @@ private slots:
         QVERIFY(takeMedia->faces && takeMedia->faces->faces[0].person == 0);
         // A sequence it does not have: nothing.
         QVERIFY(importFromProject(b, a, {987654}).empty());
+    }
+
+    void proposedEditsPreviewApplyAndUndo() {
+        // A plan's fingerprint is which source moments it holds, in order; previewing it changes nothing; using it as a
+        // new version or onto the current cut is one step that undo takes back to the same bytes.
+        QTemporaryDir dir;
+        Fixture fx;
+        Project& p = fx.p;
+        MediaItem b = *p.findMedia(fx.media);
+        b.id = p.newId();
+        b.name = "b.mov";
+        b.path = "/nonexistent/b.mov";
+        p.media.push_back(b);
+        MediaItem music;
+        music.id = p.newId();
+        music.kind = MediaKind::Audio;
+        music.name = "music.wav";
+        music.path = "/nonexistent/music.wav";
+        music.duration = 20;
+        music.hasAudio = true;
+        p.media.push_back(music);
+        fx.put(V1, 0, 60);  // the cut there now
+        p.sequences.front().markers.push_back(Marker{});
+
+        proposal::EditPlan plan;
+        plan.title = "Three shots";
+        plan.proposer = "test";
+        plan.moments = {{fx.media, 1, 3}, {b.id, 2, 4.5}, {fx.media, 5, 6}};
+        plan.polish.title = "Hello";
+        plan.polish.music = music.id;
+        QCOMPARE(proposal::check(p, plan), std::string());
+        const std::string fp = proposal::fingerprint(p, plan);
+        QVERIFY(fp.rfind("sha256:", 0) == 0 && fp.size() == 7 + 64);
+        QCOMPARE(proposal::fingerprint(p, plan), fp);
+        // The title, the proposer, the target, how it is used and the finishing touches leave it as it is.
+        proposal::EditPlan same = plan;
+        same.title = "Another name";
+        same.proposer = "someone else";
+        same.applyAs = proposal::ApplyAs::Current;
+        same.polish = {};
+        QCOMPARE(proposal::fingerprint(p, same), fp);
+        // Another order, or another moment, is another plan.
+        proposal::EditPlan other = plan;
+        std::swap(other.moments[0], other.moments[1]);
+        QVERIFY(proposal::fingerprint(p, other) != fp);
+        other = plan;
+        other.moments[2].out = 6.5;
+        QVERIFY(proposal::fingerprint(p, other) != fp);
+        // Plans that cannot be made are refused with why.
+        other = plan;
+        other.moments[0].out = other.moments[0].in;
+        QVERIFY(!proposal::check(p, other).empty());
+        other = plan;
+        other.moments[1].media = 9999;
+        QVERIFY(!proposal::check(p, other).empty());
+        other = plan;
+        other.moments[1].out = 11;
+        QVERIFY(!proposal::check(p, other).empty());
+
+        // The plan as tools and scripts give it: media by name or path, times in seconds or timecode.
+        const QJsonObject json{{"title", "Three shots"},
+                               {"moments", QJsonArray{QJsonObject{{"media", "clip.mov"}, {"in", 1}, {"out", "00:00:03:00"}},
+                                                      QJsonObject{{"media", "/nonexistent/b.mov"}, {"in", 2}, {"out", 4.5}},
+                                                      QJsonObject{{"media", double(fx.media)}, {"in", 5}, {"out", 6}}}},
+                               {"title_text", "Hello"},
+                               {"music", "music.wav"}};
+        proposal::EditPlan read;
+        QString why;
+        QVERIFY2(proposal::planFromJson(json, p, read, &why), qPrintable(why));
+        QCOMPARE(read.moments, plan.moments);
+        QCOMPARE(read.polish.music, music.id);
+        QCOMPARE(proposal::fingerprint(p, read), fp);
+        proposal::EditPlan again;
+        QVERIFY(proposal::planFromJson(proposal::planToJson(p, plan), p, again, &why));
+        QCOMPARE(proposal::fingerprint(p, again), fp);
+        QVERIFY(!proposal::planFromJson(QJsonObject{{"moments", QJsonArray{QJsonObject{{"media", "none.mov"}, {"in", 0}, {"out", 1}}}}}, p, read, &why));
+        QVERIFY(why.contains("no such media"));
+
+        // Preview: the cut made in a copy; the project's own bytes are as they were.
+        const std::string before = projectToJson(p);
+        Project shown;
+        Id cutId = 0;
+        std::string err;
+        QVERIFY2(proposal::preview(p, plan, shown, &cutId, &err), err.c_str());
+        QCOMPARE(projectToJson(p), before);
+        const Sequence* cut = shown.findSequence(cutId);
+        QVERIFY(cut && !p.findSequence(cutId));
+        QCOMPARE(cut->duration(), FrameTime(165));  // 2 + 2.5 + 1 seconds at 30 fps
+        auto checkCut = [&](const Project& q, const Sequence& s) {
+            const Track& v = s.videoTracks[0];
+            const Track& a = s.audioTracks[0];
+            QCOMPARE(v.clips.size(), size_t(3));
+            QCOMPARE(a.clips.size(), size_t(3));
+            const FrameTime starts[] = {0, 60, 135};
+            const double ins[] = {30, 60, 150};
+            for (size_t i = 0; i < 3; ++i) {
+                // Each moment's picture and its own sound, together and linked.
+                QCOMPARE(v.clips[i].start, starts[i]);
+                QCOMPARE(a.clips[i].start, starts[i]);
+                QCOMPARE(v.clips[i].sourceIn, ins[i]);
+                QCOMPARE(v.clips[i].mediaId, a.clips[i].mediaId);
+                QVERIFY(v.clips[i].linkGroup && v.clips[i].linkGroup == a.clips[i].linkGroup);
+            }
+            QCOMPARE(s.videoTracks[1].clips.size(), size_t(1));
+            QCOMPARE(s.videoTracks[1].clips[0].generator.s("text"), std::string("Hello"));
+            QCOMPARE(s.audioTracks[1].clips.size(), size_t(1));
+            QCOMPARE(s.audioTracks[1].clips[0].mediaId, music.id);
+            QCOMPARE(s.audioTracks[1].clips[0].duration, FrameTime(165));
+            QVERIFY(s.markers.empty());
+            Q_UNUSED(q);
+        };
+        checkCut(shown, *cut);
+
+        // Used as a new version: beside the cut it was made for, made active, in one undo step.
+        const QString file = dir.filePath("proposal-before.montage"), after = dir.filePath("proposal-undone.montage");
+        QVERIFY(saveProject(p, file.toStdString()));
+        const Sequence original = p.sequences.front();
+        History h;
+        h.push("Use proposed edit", p);
+        const Id made = proposal::apply(p, plan, &err);
+        QVERIFY2(made, err.c_str());
+        QCOMPARE(p.sequences.size(), size_t(2));
+        QCOMPARE(p.activeSequence, made);
+        QCOMPARE(p.findSequence(made)->name, std::string("Sequence 1 v2"));
+        QVERIFY(p.sequences.front() == original);
+        checkCut(p, *p.findSequence(made));
+        QVERIFY(std::any_of(p.media.begin(), p.media.end(), [&](const MediaItem& m) { return m.kind == MediaKind::Sequence && m.sequenceId == made; }));
+        // A second version is v3.
+        Project twice = p;
+        const Id third = proposal::apply(twice, plan, &err);
+        QCOMPARE(twice.findSequence(third)->name, std::string("Sequence 1 v3"));
+        QVERIFY(h.undo(p));
+        QVERIFY(saveProject(p, after.toStdString()));
+        auto bytes = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        QCOMPARE(bytes(after), bytes(file));
+        QCOMPARE(projectToJson(p), before);
+
+        // Onto the current cut: its clips replaced, the same step undone to the same bytes.
+        proposal::EditPlan onto = plan;
+        onto.applyAs = proposal::ApplyAs::Current;
+        h.push("Use proposed edit", p);
+        const Id current = p.sequences.front().id;
+        QCOMPARE(proposal::apply(p, onto, &err), current);
+        QCOMPARE(p.sequences.size(), size_t(1));
+        QCOMPARE(p.sequences.front().videoTracks[0].clips.size(), size_t(3));
+        QVERIFY(h.undo(p));
+        QVERIFY(saveProject(p, after.toStdString()));
+        QCOMPARE(bytes(after), bytes(file));
+
+        // A plan that cannot be placed (the first video track locked) leaves the project as it was.
+        p.sequences.front().videoTracks[0].locked = true;
+        const std::string locked = projectToJson(p);
+        QCOMPARE(proposal::apply(p, onto, &err), Id(0));
+        QVERIFY(!err.empty());
+        QCOMPARE(projectToJson(p), locked);
+    }
+
+    void projectAndSequenceTemplates() {
+        // A template keeps a project's settings, tracks, titles, bins and presets and none of its media; it is saved,
+        // listed and read back, and starts a new project or adds a sequence to another one. Montage ships a few.
+        QTemporaryDir dir;
+        Fixture fx;
+        Project& p = fx.p;
+        Sequence& s = fx.s();
+        s.name = "Main";
+        s.width = 3840;
+        s.height = 2160;
+        s.fps = {25, 1};
+        s.videoTracks[1].name = "Titles";
+        s.audioTracks[0].name = "Dialogue";
+        s.audioTracks[0].effects.push_back(makeEffect(p, "compressor"));
+        const Id shot = fx.put(V1, 0, 50);
+        Clip title = makeGeneratorClip(p, "title", 75);
+        title.generator.strings["text"] = "Opening";
+        QVERIFY(overwrite(p, s, V2, title).ok);
+        p.bins = {"Interviews", "Music"};
+        p.media[0].bin = "Interviews";
+        p.consolidatePresets["Online"] = "{\"handles\":12}";
+        p.vocabulary = {"Montage"};
+        p.watchFolders = {"/somewhere"};
+
+        const templates::Template t = templates::fromProject(p, "My show", "Every episode");
+        const Project& kept = t.project;
+        QVERIFY(std::none_of(kept.media.begin(), kept.media.end(), [](const MediaItem& m) { return m.kind != MediaKind::Sequence; }));
+        const Sequence& ks = *kept.findSequence(s.id);
+        QCOMPARE(ks.width, 3840);
+        QCOMPARE(ks.fps, (Rational{25, 1}));
+        QVERIFY(ks.videoTracks[0].clips.empty());  // the shot is gone, leaving no slot
+        QVERIFY(!edit::clipById(ks, shot));
+        QCOMPARE(ks.videoTracks[1].clips.size(), size_t(1));
+        QCOMPARE(ks.videoTracks[1].clips[0].generator.s("text"), std::string("Opening"));
+        QCOMPARE(ks.audioTracks[0].name, std::string("Dialogue"));
+        QCOMPARE(ks.audioTracks[0].effects.size(), size_t(1));
+        QCOMPARE(kept.bins, p.bins);
+        QCOMPARE(kept.consolidatePresets, p.consolidatePresets);
+        QCOMPARE(kept.vocabulary, p.vocabulary);
+        QVERIFY(kept.watchFolders.empty());
+
+        // Saved and read back the same; listed after Montage's own; a file that is not one is passed over.
+        const QString folder = dir.filePath("templates");
+        templates::Template withPreset = t;
+        withPreset.exportPreset = "ProRes 422 HQ";
+        QString path, why;
+        QVERIFY2(templates::save(withPreset, folder, &path, &why), qPrintable(why));
+        QVERIFY(path.endsWith("My show.montage-template"));
+        {
+            QFile junk(folder + "/junk.montage-template");
+            QVERIFY(junk.open(QIODevice::WriteOnly));
+            junk.write("{\"not\": 1}");
+        }
+        templates::Template back;
+        QVERIFY2(templates::read(path, back, &why), qPrintable(why));
+        QCOMPARE(back.name, QString("My show"));
+        QCOMPARE(back.description, QString("Every episode"));
+        QCOMPARE(back.exportPreset, QString("ProRes 422 HQ"));
+        QCOMPARE(projectToJson(back.project), projectToJson(t.project));
+        QVERIFY(!templates::read(folder + "/junk.montage-template", back, &why));
+        const std::vector<templates::Template> mine = templates::userTemplates(folder);
+        QCOMPARE(mine.size(), size_t(1));
+        const std::vector<templates::Template> every = templates::all(folder);
+        QCOMPARE(every.size(), templates::shipped().size() + 1);
+        QVERIFY(every.front().shipped && !every.back().shipped);
+
+        // A new project from it: its sequences, bins and titles, no media.
+        const Project fresh = templates::newProject(mine.front());
+        QCOMPARE(fresh.name, std::string("Untitled"));
+        QVERIFY(fresh.active() && fresh.active()->videoTracks[1].clips.size() == 1);
+        QCOMPARE(fresh.bins, p.bins);
+
+        // A sequence template, added to another project: new ids, its title in, the project's own sequence untouched.
+        const templates::Template seqT = templates::fromSequence(p, s.id, "Main shape");
+        QCOMPARE(seqT.kind, templates::Kind::Sequence);
+        QCOMPARE(seqT.project.sequences.size(), size_t(1));
+        Fixture other;
+        const Sequence untouched = other.s();
+        const size_t mediaBefore = other.p.media.size();
+        const Id added = templates::addSequence(other.p, seqT);
+        QVERIFY(added && added != other.s().id);
+        QVERIFY(*other.p.findSequence(untouched.id) == untouched);
+        const Sequence& got = *other.p.findSequence(added);
+        QCOMPARE(got.name, std::string("Main"));
+        QCOMPARE(got.width, 3840);
+        QCOMPARE(got.videoTracks[1].clips.size(), size_t(1));
+        QCOMPARE(other.p.media.size(), mediaBefore + 1);  // its own item in the bin, no media
+        std::set<Id> ids;
+        for (const Sequence& q : other.p.sequences)
+            for (const Track& tr : q.videoTracks)
+                for (const Clip& c : tr.clips) QVERIFY2(ids.insert(c.id).second, "a clip id is used twice");
+
+        // Montage's own: each makes a project that saves and reads back; they cannot be deleted, the user's can.
+        QVERIFY(templates::shipped().size() >= 3);
+        for (const templates::Template& sh : templates::shipped()) {
+            const Project made = templates::newProject(sh);
+            QVERIFY(made.active() && made.active()->width > 0);
+            QVERIFY(std::none_of(made.media.begin(), made.media.end(), [](const MediaItem& m) { return m.kind != MediaKind::Sequence; }));
+            const QString f = dir.filePath("shipped.montage");
+            QVERIFY(saveProject(made, f.toStdString()));
+            Project read;
+            QVERIFY(loadProject(f.toStdString(), read));
+            QCOMPARE(read.sequences.size(), made.sequences.size());
+            QVERIFY(!templates::remove(sh));
+        }
+        QVERIFY(templates::remove(mine.front(), &why));
+        QVERIFY(templates::userTemplates(folder).empty());
+    }
+
+    void sampleProjectIsMadeHere() {
+        // The sample project is made on this computer from Montage's own generators, titles and music: three shots, a
+        // music bed and a cut, none of it downloaded; made again, what is there is kept and the music is the same.
+        QTemporaryDir dir;
+        const QString folder = dir.filePath("sample");
+        QString project, why;
+        QVERIFY(existingSampleProject(folder).isEmpty());
+        double last = -1;
+        QVERIFY2(makeSampleProject(folder, &project, [&](double f) { QVERIFY(f >= last - 1e-9 && f <= 1); last = f; }, nullptr, &why), qPrintable(why));
+        QCOMPARE(last, 1.0);
+        QCOMPARE(existingSampleProject(folder), project);
+        Project p;
+        std::string err;
+        QVERIFY2(loadProject(project.toStdString(), p, &err), err.c_str());
+        QCOMPARE(p.bins, (std::vector<std::string>{"Footage", "Music"}));
+        qint64 bytes = 0;
+        int shots = 0;
+        for (const MediaItem& m : p.media) {
+            if (m.kind == MediaKind::Sequence) continue;
+            QVERIFY2(QFileInfo(QString::fromStdString(m.path)).absoluteFilePath().startsWith(QFileInfo(folder).absoluteFilePath()), m.path.c_str());
+            bytes += QFileInfo(QString::fromStdString(m.path)).size();
+            MediaItem probed;
+            QVERIFY(probeMedia(m.path, probed));
+            if (m.bin == "Footage") {
+                ++shots;
+                QCOMPARE(probed.width, 1280);
+                QCOMPARE(probed.height, 720);
+                QVERIFY(std::abs(probed.duration - 4) < 0.1);
+            } else {
+                QCOMPARE(m.bin, std::string("Music"));
+                QVERIFY(probed.hasAudio && !probed.hasVideo);
+                QVERIFY(std::abs(probed.duration - 20) < 0.05);
+            }
+        }
+        QCOMPARE(shots, 3);
+        QVERIFY2(bytes < 12 * 1024 * 1024, qPrintable(QString::number(bytes)));
+        const Sequence& cut = *p.active();
+        QCOMPARE(cut.videoTracks[0].clips.size(), size_t(3));
+        QCOMPARE(cut.videoTracks[1].clips.size(), size_t(1));
+        QVERIFY(!cut.videoTracks[1].clips[0].generator.s("text").empty());
+        QCOMPARE(cut.audioTracks[0].clips.size(), size_t(1));
+        QCOMPARE(cut.duration(), FrameTime(300));
+        // The shots hold pictures (not black): the cut's middle frames have colour in them (the shots alone: a title needs
+        // a font, which this test has none of).
+        Sequence shotsOnly = cut;
+        shotsOnly.videoTracks[1].clips.clear();
+        RenderOptions ro;
+        ro.scale = 0.25;
+        for (FrameTime t : {FrameTime(50), FrameTime(150), FrameTime(250)}) {
+            const Image img = renderProgramFrame(p, shotsOnly, t, ro);
+            double sum = 0;
+            for (int y = 0; y < img.height; y += 4)
+                for (int x = 0; x < img.width; x += 4) sum += img.at(x, y)[0] + img.at(x, y)[1] + img.at(x, y)[2];
+            QVERIFY2(sum / ((img.width / 4) * (img.height / 4)) > 0.05, qPrintable(QString::number(t)));
+        }
+        // Made again: the files there are kept, and the music is the same bytes as made now.
+        const QString music = folder + "/Music/Music bed.wav";
+        const QDateTime musicTime = QFileInfo(music).lastModified(), shotTime = QFileInfo(folder + "/Footage/Morning.mp4").lastModified();
+        QVERIFY(makeSampleProject(folder, &project, {}, nullptr, &why));
+        QCOMPARE(QFileInfo(music).lastModified(), musicTime);
+        QCOMPARE(QFileInfo(folder + "/Footage/Morning.mp4").lastModified(), shotTime);
+        const QString again = dir.filePath("music-again.wav");
+        QVERIFY(writeWav16(again, sampleMusicBed(20, 48000), 48000));
+        QFile a(music), b(again);
+        QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
+        QCOMPARE(a.readAll(), b.readAll());
+        QDir(folder).removeRecursively();
+        QFile::remove(again);
     }
 
     void surroundPositionLanes() {

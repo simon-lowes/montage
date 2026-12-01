@@ -80,6 +80,8 @@ add_library(montage_engine STATIC
   core/GraphicsTemplate.h core/GraphicsTemplate.cpp
   core/MidiMaps.h core/MidiMaps.cpp
   core/Preferences.h core/Preferences.cpp
+  core/ProposedEdit.h core/ProposedEdit.cpp
+  core/ProjectTemplates.h core/ProjectTemplates.cpp
   core/Storyboard.h core/Storyboard.cpp
   automation/ScriptHost.h automation/ScriptHost.cpp
   automation/PythonHost.h automation/PythonHost.cpp
@@ -208,6 +210,7 @@ add_library(montage_engine STATIC
   render/AafExport.h render/AafExport.cpp
   render/AvidMedia.h render/AvidMedia.cpp
   render/ClipAnalysis.h render/ClipAnalysis.cpp
+  render/SampleProject.h render/SampleProject.cpp
   render/FootageWords.h render/FootageWords.cpp
   render/MusicEdit.h render/MusicEdit.cpp
   render/Highlights.h render/Highlights.cpp

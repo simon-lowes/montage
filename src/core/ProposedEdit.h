@@ -1,0 +1,101 @@
+// Montage — proposed edits: an edit plan offered by a script, an agent's tool or (later) a suggestion, which the editor
+// can look at as a temporary cut without the project changing, use in one undo step, or dismiss for good.
+//
+// A plan is which source moments go where, in order, and a few finishing touches (an opening title, music under the
+// cut). It is built from the project's own data: media items and their in and out points, never from looking at a
+// rendered video. Each moment is placed with its picture and its own sound together, linked, one after another on the
+// first video and audio tracks; nothing is laid over a shot's own sound. A plan is a whole edit, never a template with
+// slots to fill.
+//
+// Used, a plan becomes a new version of the cut beside the one it was made for (a copy of that sequence's settings and
+// tracks holding the plan's cut, made the active sequence), or, when the proposer asks, the cut of that sequence
+// itself, its clips replaced. Either way the caller makes it one undo step (app/EditorState's edit, or a tool's save).
+//
+// Every plan has a fingerprint: which source moments, in what order. A dismissed fingerprint is kept in the user's
+// own store (Montage's settings, beside the Preferences) and is refused from then on, until the user clears the store
+// in Edit › Preferences.
+#pragma once
+
+#include <QDateTime>
+#include <QJsonObject>
+#include <QString>
+#include <string>
+#include <vector>
+
+#include "Model.h"
+
+namespace montage::proposal {
+
+// One source moment: a stretch of a media item, in seconds of the media.
+struct Moment {
+    Id media = 0;
+    double in = 0, out = 0;
+    bool operator==(const Moment&) const = default;
+};
+
+// Finishing touches, none of which change the fingerprint.
+struct Polish {
+    std::string title;        // an opening title over the start of the cut ("" for none)
+    double titleSeconds = 3;  // its length
+    Id music = 0;             // a sound item played under the whole cut from its start, on an audio track of its own
+    bool operator==(const Polish&) const = default;
+};
+
+enum class ApplyAs { NewVersion, Current };
+
+struct EditPlan {
+    std::string title;     // what the proposer calls it
+    std::string proposer;  // who offers it (a tool, a script)
+    Id sequence = 0;       // the cut it is for (0: the active sequence)
+    ApplyAs applyAs = ApplyAs::NewVersion;
+    std::vector<Moment> moments;
+    Polish polish;
+    bool operator==(const EditPlan&) const = default;
+};
+
+// The plan's fingerprint ("sha256:" and 64 hexadecimal digits): which source moments, in order, each its media's file
+// (its path, or its name when it has none) and its in and out to the millisecond. The title, the proposer, the target
+// and the finishing touches are left out, so one cut offered twice is known as the same.
+std::string fingerprint(const Project& p, const EditPlan& plan);
+
+// What is wrong with the plan in this project ("" when nothing is): no moments, a media item it does not have, one
+// with neither picture nor sound, a nested sequence, an out not after its in or past the media's end, no such sequence.
+std::string check(const Project& p, const EditPlan& plan);
+
+// The sequence the plan is for (its own, or the active one), or 0.
+Id targetOf(const Project& p, const EditPlan& plan);
+
+// The cut alone, for a player to show: a copy of the project with the plan's cut as a sequence of its own (out of the
+// bin), its id in `sequence`. The project itself is not touched. False, with why, when the plan does not check.
+bool preview(const Project& p, const EditPlan& plan, Project& out, Id* sequence, std::string* error = nullptr);
+
+// Uses the plan: as a new version beside its sequence (named after it, "v2", "v3"..., made active) or, for
+// ApplyAs::Current, as that sequence's cut, its clips replaced. Returns the sequence holding the cut (0, with why, when
+// the plan does not check; the project is then unchanged).
+Id apply(Project& p, const EditPlan& plan, std::string* error = nullptr);
+
+// A plan as JSON, the form tools and scripts give it in:
+// {"title", "proposer", "sequence" (a name or an id), "apply_as": "new_version" | "current",
+//  "moments": [{"media": an id, a file's path or an item's name, "in", "out": seconds or timecode}],
+//  "title_text", "title_seconds", "music": a media item as for a moment}.
+bool planFromJson(const QJsonObject& o, const Project& p, EditPlan& out, QString* error = nullptr);
+QJsonObject planToJson(const Project& p, const EditPlan& plan);
+// The cut the plan makes, for showing or a tool's answer: each moment's place in it (seconds), and its length.
+QJsonObject cutSummary(const Project& p, const EditPlan& plan);
+
+// ---- The dismissed store: the user's own, in Montage's settings ----------------------------------------------------
+
+struct Dismissed {
+    std::string fingerprint;
+    std::string title;  // what the plan was called when it was dismissed
+    QDateTime when;     // (UTC)
+};
+bool isDismissed(const std::string& fingerprint);
+// Kept from now on (dismissing it again only updates its title and time).
+void dismiss(const std::string& fingerprint, const std::string& title);
+// Newest first.
+std::vector<Dismissed> dismissed();
+void forget(const std::string& fingerprint);
+void clearDismissed();
+
+}  // namespace montage::proposal
