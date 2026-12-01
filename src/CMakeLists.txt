@@ -919,3 +919,28 @@ if(MONTAGE_WITH_EMBEDDED_PYTHON)
   set_target_properties(montage-python PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/app)
 endif()
+
+# Linux: the desktop entry, AppStream description, icons and project file type that menus and software centres read,
+# and Montage's own licences, all under share; the programs find libraries a package puts in lib beside bin, and those
+# they were linked with elsewhere (as ONNX Runtime in /opt). scripts/package-linux.sh starts its bundle from this.
+if(UNIX AND NOT APPLE)
+  set(MONTAGE_PROGRAMS montage-cli montage-plugin-probe montage-pluginhost)
+  if(TARGET montage)
+    list(APPEND MONTAGE_PROGRAMS montage)
+  endif()
+  set_target_properties(${MONTAGE_PROGRAMS} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib" INSTALL_RPATH_USE_LINK_PATH ON)
+  if(TARGET montage)
+    set(MONTAGE_LINUX_DIR ${PROJECT_SOURCE_DIR}/packaging/linux)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.desktop DESTINATION share/applications)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.metainfo.xml DESTINATION share/metainfo)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.mime.xml DESTINATION share/mime/packages
+      RENAME com.simonlowes.montage.xml)
+    foreach(size 16 24 32 48 64 128 256 512)
+      install(FILES ${MONTAGE_LINUX_DIR}/icons/montage-${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps
+        RENAME com.simonlowes.montage.png)
+    endforeach()
+  endif()
+  install(FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/LICENSE-EXCEPTION ${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
+    DESTINATION share/montage/licenses/montage)
+  install(DIRECTORY ${PROJECT_SOURCE_DIR}/LICENSES DESTINATION share/montage/licenses/montage)
+endif()

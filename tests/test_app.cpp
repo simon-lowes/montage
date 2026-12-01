@@ -28221,6 +28221,24 @@ print("added " + ui["name"])
         // A build run from its build folder has no packaged licences folder to open.
         QVERIFY(packagedLicencesFolder().isEmpty());
         QVERIFY(!dlg.findChild<QPushButton*>("openLicencesFolder")->isEnabled());
+        // A package's folder is found beside the program on Windows, in the bundle's Resources on macOS and in
+        // share/montage beside bin on Linux, once it has its index, BUNDLED.txt.
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir r(root.path());
+        for (const QString& sub : {QStringLiteral("win"), QStringLiteral("mac/Contents/MacOS"), QStringLiteral("linux/usr/bin")})
+            QVERIFY(r.mkpath(sub));
+        const QStringList folders{r.filePath("win/licenses"), r.filePath("mac/Contents/Resources/licenses"),
+                                  r.filePath("linux/usr/share/montage/licenses")};
+        const QStringList programs{r.filePath("win"), r.filePath("mac/Contents/MacOS"), r.filePath("linux/usr/bin")};
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(r.mkpath(folders[i]));
+            QVERIFY(packagedLicencesFolder(programs[i]).isEmpty());
+            QFile index(folders[i] + "/BUNDLED.txt");
+            QVERIFY(index.open(QIODevice::WriteOnly));
+            index.close();
+            QCOMPARE(packagedLicencesFolder(programs[i]), QDir::cleanPath(folders[i]));
+        }
     }
 
     void recoveryHelper() {

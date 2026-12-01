@@ -19,6 +19,8 @@ int main(int argc, char** argv) {
     QApplication::setApplicationName("Montage");
     QApplication::setOrganizationName("Montage");
     QApplication::setApplicationVersion(MONTAGE_VERSION);
+    // (on Linux, the desktop entry a Wayland compositor matches the window with, for its icon and name)
+    QApplication::setDesktopFileName(QStringLiteral("com.simonlowes.montage"));
     QApplication::setWindowIcon(QIcon(":/montage.png"));
     montage::theme::loadSettings();  // (high contrast, text size)
     montage::theme::apply(app);

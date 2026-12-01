@@ -7,9 +7,11 @@
 
 namespace montage {
 
-// The packaged licenses folder: beside the program on Windows, in the bundle's Resources on macOS; "" when there is
-// none (a build run from its build folder uses the libraries installed on the system).
+// The packaged licenses folder: beside the program on Windows, in the bundle's Resources on macOS, in share/montage
+// beside bin on Linux (the AppImage-style bundle and the Flatpak); "" when there is none (a build run from its build
+// folder uses the libraries installed on the system). The second form looks beside the program in programDir.
 QString packagedLicencesFolder();
+QString packagedLicencesFolder(const QString& programDir);
 
 // The licence of the FFmpeg Montage runs with, as FFmpeg reports it ("GPL version 3 or later"...), and its version.
 QString ffmpegLicence();

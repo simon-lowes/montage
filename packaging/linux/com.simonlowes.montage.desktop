@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Montage
+GenericName=Video Editor
+Comment=Edit, grade, mix and deliver video
+Exec=montage %F
+TryExec=montage
+Icon=com.simonlowes.montage
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=application/x-montage-project;video/mp4;video/quicktime;video/x-matroska;video/webm;video/mpeg;video/x-msvideo;application/mxf;audio/x-wav;audio/flac;audio/mpeg;image/png;image/jpeg;
+Keywords=video;editor;editing;timeline;colour;color;grading;audio;mixing;captions;effects;
+StartupNotify=true
+StartupWMClass=Montage
