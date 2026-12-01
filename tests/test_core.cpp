@@ -1903,7 +1903,38 @@ private slots:
         streamed.longerThan = 10;  // (the stretch from 12.5 s is streamed too in the thirty-second run)
         streamed.cacheDir = cache.path().toStdString();
         KitPtr memory = loadKit(st, rate, nullptr, load, never);
+#ifdef Q_OS_LINUX
+        // While the cache file is written, every handle on a file in the cache is closed in any program Montage starts
+        // (nightly 27 Nov: the one written to was opened without that); looked at every millisecond or so.
+        std::atomic<bool> writing{true};
+        std::atomic<int> looks{0};
+        std::mutex inheritedM;
+        QStringList inherited;
+        std::thread watch([&] {
+            const QString in = QDir(cache.path()).canonicalPath() + QLatin1Char('/');
+            while (writing.load()) {
+                const QDir fds(QStringLiteral("/proc/self/fd"));
+                for (const QString& name : fds.entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot)) {
+                    const QString target = QFile::symLinkTarget(fds.filePath(name));
+                    if (!target.startsWith(in)) continue;
+                    const int flags = ::fcntl(name.toInt(), F_GETFD);
+                    if (flags >= 0 && !(flags & FD_CLOEXEC)) {
+                        std::lock_guard l(inheritedM);
+                        inherited << target;
+                    }
+                }
+                ++looks;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+#endif
         KitPtr disk = loadKit(st, rate, nullptr, load, streamed);
+#ifdef Q_OS_LINUX
+        writing = false;
+        watch.join();
+        QVERIFY(looks.load() > 0);
+        QVERIFY2(inherited.isEmpty(), qPrintable(inherited.join(", ")));
+#endif
         QVERIFY(!memory->pads[0].sounds[0].disk);
         const Kit::Sound& sd = disk->pads[0].sounds[0];
         QVERIFY(sd.disk && sd.head == rate && sd.buffer->frames() == rate && sd.end == frames);
