@@ -115,6 +115,7 @@ struct StreamingShot {
     int trials = 0;
     int64_t grainBits = 0;  // of `bits`, what grain parameters added to its frame headers
     int capEncodes = 0;     // encodes of it made again, coarser, because one came out past its cap
+    int64_t trialBits = 0;  // the bits of the trial encode it was chosen by (to a budget, encoded again at its CRF: the same)
 };
 struct StreamingRungShots {
     std::string rendition;

@@ -34640,6 +34640,11 @@ colorspaces:
                     qInfo("budget %s frames %lld-%lld: CRF %.2f, %.0f kb/s, VMAF %.2f (trial %.2f), %d settings", res.perShot[r].rendition.c_str(),
                           (long long)sh.first, (long long)sh.end, sh.crf, double(sh.bitrate) / 1000, sh.vmaf, sh.trialVmaf, sh.trials);
                     QVERIFY2(std::fabs(sh.vmaf - sh.trialVmaf) < 3, qPrintable(QString("%1 %2").arg(sh.vmaf).arg(sh.trialVmaf)));
+                    // Encoded again at its trial's setting, it is the encode the trial measured: the same bits, unless it
+                    // came out past its cap and was made coarser. (On a processor with AVX-512, x264's code there made
+                    // each encode a little different: Linux CI, 1 Dec, a flat card delivered at VMAF 92.4 of its
+                    // trial's 96.3.)
+                    if (sh.capEncodes == 0) QCOMPARE(sh.bits, sh.trialBits);
                     encodes += sh.trials;
                 }
                 // The noise is given what the card leaves: more of the rung's rate than the card.
