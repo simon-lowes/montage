@@ -20,10 +20,7 @@ namespace montage::templates {
 
 namespace {
 
-const char* const kContext = "montage::Templates";
 const char* const kExtension = ".montage-template";
-
-QString tr(const char* text) { return QCoreApplication::translate(kContext, text); }
 
 // A sequence's own item in the bin, as a new sequence gets one.
 void addBinItem(Project& p, const Sequence& s, const std::string& bin = {}) {
@@ -191,13 +188,13 @@ QString userFolder() {
 bool read(const QString& path, Template& out, QString* error) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
-        if (error) *error = tr("%1 could not be read").arg(QDir::toNativeSeparators(path));
+        if (error) *error = QCoreApplication::translate("montage::Templates", "%1 could not be read").arg(QDir::toNativeSeparators(path));
         return false;
     }
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
     const QJsonObject o = doc.object();
     if (!doc.isObject() || o.value(QStringLiteral("montage-template")).toInt() != 1 || !o.value(QStringLiteral("project")).isObject()) {
-        if (error) *error = tr("%1 is not a Montage template").arg(QDir::toNativeSeparators(path));
+        if (error) *error = QCoreApplication::translate("montage::Templates", "%1 is not a Montage template").arg(QDir::toNativeSeparators(path));
         return false;
     }
     Template t;
@@ -208,7 +205,7 @@ bool read(const QString& path, Template& out, QString* error) {
     t.file = path;
     std::string err;
     if (!projectFromJson(QJsonDocument(o.value(QStringLiteral("project")).toObject()).toJson(QJsonDocument::Compact).toStdString(), t.project, &err)) {
-        if (error) *error = tr("%1 could not be read: %2").arg(QDir::toNativeSeparators(path), QString::fromStdString(err));
+        if (error) *error = QCoreApplication::translate("montage::Templates", "%1 could not be read: %2").arg(QDir::toNativeSeparators(path), QString::fromStdString(err));
         return false;
     }
     out = std::move(t);
@@ -234,11 +231,11 @@ std::vector<Template> all(const QString& folder) {
 
 bool save(const Template& t, const QString& folder, QString* path, QString* error) {
     if (t.name.trimmed().isEmpty()) {
-        if (error) *error = tr("A template needs a name");
+        if (error) *error = QCoreApplication::translate("montage::Templates", "A template needs a name");
         return false;
     }
     if (!QDir().mkpath(folder)) {
-        if (error) *error = tr("%1 could not be made").arg(QDir::toNativeSeparators(folder));
+        if (error) *error = QCoreApplication::translate("montage::Templates", "%1 could not be made").arg(QDir::toNativeSeparators(folder));
         return false;
     }
     const QString file = fileFor(folder, t.name.trimmed());
@@ -251,7 +248,7 @@ bool save(const Template& t, const QString& folder, QString* path, QString* erro
     if (!t.exportPreset.isEmpty()) o.insert(QStringLiteral("exportPreset"), t.exportPreset);
     QSaveFile f(file);
     if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 || !f.commit()) {
-        if (error) *error = tr("%1 could not be written").arg(QDir::toNativeSeparators(file));
+        if (error) *error = QCoreApplication::translate("montage::Templates", "%1 could not be written").arg(QDir::toNativeSeparators(file));
         return false;
     }
     if (path) *path = file;
@@ -260,11 +257,11 @@ bool save(const Template& t, const QString& folder, QString* path, QString* erro
 
 bool remove(const Template& t, QString* error) {
     if (t.shipped || t.file.isEmpty()) {
-        if (error) *error = tr("Montage's own templates cannot be deleted");
+        if (error) *error = QCoreApplication::translate("montage::Templates", "Montage's own templates cannot be deleted");
         return false;
     }
     if (!QFile::remove(t.file)) {
-        if (error) *error = tr("%1 could not be deleted").arg(QDir::toNativeSeparators(t.file));
+        if (error) *error = QCoreApplication::translate("montage::Templates", "%1 could not be deleted").arg(QDir::toNativeSeparators(t.file));
         return false;
     }
     return true;

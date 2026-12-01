@@ -27,7 +27,8 @@ const double kShotSeconds = 4;
 const double kMusicSeconds = 20;
 const int kRate = 48000;
 
-QString tr(const char* text) { return QCoreApplication::translate(kContext, text); }
+// For texts held elsewhere (marked there with QT_TRANSLATE_NOOP); literals call QCoreApplication::translate.
+QString translated(const char* text) { return QCoreApplication::translate(kContext, text); }
 
 void setColor(Effect& e, const std::string& name, double r, double g, double b) {
     e.params[name + ".r"] = Param(r);
@@ -129,13 +130,13 @@ bool renderShot(const Shot& shot, const QString& path, const std::function<void(
     QFile::remove(part);
     if (!exportSequence(p, seq, es, [&](double f, FrameTime) { if (progress) progress(f); }, cancel, &err)) {
         QFile::remove(part);
-        if (error) *error = tr("The shot %1 could not be made: %2").arg(tr(shot.name), QString::fromStdString(err));
+        if (error) *error = QCoreApplication::translate("montage::SampleProject", "The shot %1 could not be made: %2").arg(translated(shot.name), QString::fromStdString(err));
         return false;
     }
     QFile::remove(path);
     if (!QFile::rename(part, path)) {
         QFile::remove(part);
-        if (error) *error = tr("%1 could not be written").arg(QDir::toNativeSeparators(path));
+        if (error) *error = QCoreApplication::translate("montage::SampleProject", "%1 could not be written").arg(QDir::toNativeSeparators(path));
         return false;
     }
     return true;
@@ -206,7 +207,7 @@ bool writeWav16(const QString& path, const std::vector<float>& stereo, int rate,
     for (float s : stereo) u16(uint16_t(int16_t(std::lround(std::clamp(double(s), -1.0, 1.0) * 32767.0))));
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) {
-        if (error) *error = tr("%1 could not be written").arg(QDir::toNativeSeparators(path));
+        if (error) *error = QCoreApplication::translate("montage::SampleProject", "%1 could not be written").arg(QDir::toNativeSeparators(path));
         return false;
     }
     return true;
@@ -225,7 +226,7 @@ bool makeSampleProject(const QString& folder, QString* project, const std::funct
                        QString* error) {
     const QDir dir(folder);
     if (!QDir().mkpath(dir.filePath(QStringLiteral("Footage"))) || !QDir().mkpath(dir.filePath(QStringLiteral("Music")))) {
-        if (error) *error = tr("%1 could not be made").arg(QDir::toNativeSeparators(folder));
+        if (error) *error = QCoreApplication::translate("montage::SampleProject", "%1 could not be made").arg(QDir::toNativeSeparators(folder));
         return false;
     }
     const int parts = int(std::size(kShots)) + 1;
@@ -238,15 +239,15 @@ bool makeSampleProject(const QString& folder, QString* project, const std::funct
             auto step = [&](double f) { if (progress) progress((i + f) / parts); };
             if (!renderShot(s, path, step, cancel, error)) return false;
             if (!whole(path, kShotSeconds, &m)) {
-                if (error) *error = tr("The shot %1 could not be read back").arg(tr(s.name));
+                if (error) *error = QCoreApplication::translate("montage::SampleProject", "The shot %1 could not be read back").arg(translated(s.name));
                 return false;
             }
         }
-        m.name = tr(s.name).toStdString();
+        m.name = translated(s.name).toStdString();
         m.bin = "Footage";
         shots.push_back(m);
         if (cancel && *cancel) {
-            if (error) *error = tr("Stopped");
+            if (error) *error = QCoreApplication::translate("montage::SampleProject", "Stopped");
             return false;
         }
     }
@@ -260,7 +261,7 @@ bool makeSampleProject(const QString& folder, QString* project, const std::funct
             return false;
         }
     }
-    music.name = tr("Music bed").toStdString();
+    music.name = QCoreApplication::translate("montage::SampleProject", "Music bed").toStdString();
     music.bin = "Music";
     if (progress) progress(double(parts - 1) / parts + 0.5 / parts);
 
@@ -268,7 +269,7 @@ bool makeSampleProject(const QString& folder, QString* project, const std::funct
     Project p;
     p.name = "Sample Project";
     p.bins = {"Footage", "Music"};
-    Sequence s = makeSequence(p, tr("Sample cut").toStdString(), kWidth, kHeight, kFps, 2, 2);
+    Sequence s = makeSequence(p, QCoreApplication::translate("montage::SampleProject", "Sample cut").toStdString(), kWidth, kHeight, kFps, 2, 2);
     p.activeSequence = s.id;
     p.sequences.push_back(s);
     {
@@ -301,7 +302,7 @@ bool makeSampleProject(const QString& folder, QString* project, const std::funct
         at += FrameTime(std::llround(kShotSeconds * fps));
     }
     Clip title = makeGeneratorClip(p, "title", FrameTime(std::llround(3 * fps)));
-    title.generator.strings["text"] = tr("A day in colour").toStdString();
+    title.generator.strings["text"] = QCoreApplication::translate("montage::SampleProject", "A day in colour").toStdString();
     title.start = FrameTime(std::llround(0.5 * fps));
     edit::overwrite(p, cut, {TrackKind::Video, 1}, title);
     edit::placeMedia(p, cut, music.id, 0, 0, double(at), {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false, false, true);
