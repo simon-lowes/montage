@@ -17809,6 +17809,14 @@ const auto seq = [this] { return state()->sequence(); };
         const std::vector<float> take = readTake(QString::fromStdString(state()->project().findMedia(c->mediaId)->path));
         const int64_t want = 6 * rate - int64_t(std::llround(double(cyc.playFrom) / fps * rate));
         const int64_t at = audiodev::findClick(take.data(), int64_t(take.size()));
+        // (for the logs of the macOS and Windows jobs: where the take landed, and how the engine placed its blocks)
+        const audiodev::Engine::Placement placed = audiodev::Engine::shared().placement();
+        qInfo("ADR timing: the take's click at %lld, where played %lld (%lld samples off, buffer %d); input blocks placed at the device's "
+              "count %lld, before the stream %lld, not known %lld; the way before 27 Nov off by more than a sample in %lld of %lld "
+              "stretches, by up to %lld samples",
+              (long long)at, (long long)want, (long long)(at - want), audiodev::Engine::shared().status().buffer, (long long)placed.at,
+              (long long)placed.before, (long long)placed.unknown, (long long)placed.oldWayOff, (long long)placed.compared,
+              (long long)placed.oldWayWorst);
         QVERIFY2(std::llabs(at - want) <= 1, qPrintable(QString("%1, not %2").arg(at).arg(want)));
 
         // Back to the system's devices.
