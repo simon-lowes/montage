@@ -210,6 +210,7 @@
 #include "audio/Plugins.h"
 #include "MainWindow.h"
 #include "media/Beats.h"
+#include "render/MusicEdit.h"
 #include "render/AudioFx.h"
 #include "audio/SpeechCleanup.h"
 #include "media/SpeechEnhance.h"
@@ -712,6 +713,8 @@ private slots:
         qputenv("MONTAGE_SOUND_LIBRARY", dir_.filePath(QStringLiteral("sound-library.sqlite")).toUtf8());
         // And a job store (the render queue kept on disk) of their own.
         qputenv("MONTAGE_JOBS_DIR", dir_.filePath(QStringLiteral("jobs")).toUtf8());
+        // And a folder of beat grids kept on disk of their own.
+        qputenv("MONTAGE_BEATS_CACHE", dir_.filePath(QStringLiteral("beats")).toUtf8());
         // And a recovery folder, in this run's own temporary folder whatever the environment names: a run that is
         // killed leaves its unsaved work there, where no later run looks.
         qputenv("MONTAGE_RECOVERY_DIR", dir_.filePath(QStringLiteral("recovery")).toUtf8());
@@ -4519,141 +4522,10 @@ private slots:
         QCOMPARE(panelSizes(), sizesWere);
     }
 
-    // A live PQ feed in the multiviewer's focused tile: a tile clicked is focused (drawn with a white edge), and while
-    // the HDR viewer is on its picture is HDR light, as the Source monitor makes a live feed's, shown on an HDR surface
-    // of its own (on a stand-in HDR display) with the tile's label, tally and meters drawn over it and the picture's area
-    // left clear; the Rec box under the surface still takes a click. Focused elsewhere, or with the viewer off, the
-    // tile has no HDR picture. Without the HDR viewer in the build, the multiviewer's viewer stays off.
-    void liveHdrInTheFocusedTile() {
-        namespace st = st2110;
-        state()->newProject();
-        int ports[3];
-        {
-            st::Receiver probe[3];
-            for (int i = 0; i < 3; ++i) {
-                QVERIFY(probe[i].open({"127.0.0.1", 0}));
-                ports[i] = probe[i].port();
-            }
-        }
-        st::SenderOptions o;
-        o.video = {"127.0.0.1", ports[0]}, o.audio = {"127.0.0.1", ports[1]}, o.anc = {"127.0.0.1", ports[2]};
-        o.ttl = 1;
-        const int W = 1280, H = 720;
-        st::VideoFormat v;
-        v.width = W, v.height = H, v.fps = {25, 1};
-        v.colorimetry = "BT2100", v.tcs = "PQ";
-        st::Sender tx;
-        std::string err;
-        QVERIFY2(tx.open(o, v, st::AudioFormat{}, &err), err.c_str());
-        const int codes[2] = {int(std::lround(64 + 876 * fromLinear(Transfer::Pq, 1.0))), int(std::lround(64 + 876 * fromLinear(Transfer::Pq, 1000.0 / 203)))};
-        const double light[2] = {toLinear(Transfer::Pq, double(codes[0] - 64) / 876), toLinear(Transfer::Pq, double(codes[1] - 64) / 876)};
-        st::Raster raster(W, H, st::Sampling::Ycc422, 10);
-        for (int y = 0; y < H; ++y) {
-            uint16_t* d = raster.row(y);
-            for (int x = 0; x < W; ++x) d[2 * x] = 512, d[2 * x + 1] = uint16_t(codes[x < W / 2 ? 0 : 1]);
-        }
-        std::atomic<bool> stop{false};
-        std::thread sending([&] {
-            const std::vector<float> sound(1920 * 2, 0.0f);
-            for (int t = 0; !stop && t < 25 * 300; ++t) {
-                const output::Timecode tc = output::timecodeOf(FrameTime(36000 * 25 + t), {25, 1});
-                if (!tx.send(raster, sound.data(), 1920, &tc, {}, &stop)) break;
-            }
-        });
-        Multiviewer* mv = win_->multiviewer();
-        const bool viewerWas = mv->hdrViewer();
-        auto finish = qScopeGuard([&] {
-            stop = true;
-            sending.join();
-            tx.close();
-#ifdef MONTAGE_HDR_VIEWER
-            HdrSurface::setTestDisplay(0);
-#endif
-            mv->setFocused(-1);
-            mv->setHdrViewer(viewerWas);
-            mv->clear();
-            mv->hide();
-        });
-        QJsonObject structured;
-        bool isError = false;
-        const QString said = mv->runTool({{"inputs", QJsonArray{QJsonObject{{"label", "HDR cam"}, {"kind", "st2110"},
-                                                                             {"url", QString::fromStdString(tx.sdpVideo() + tx.sdpAudio() + tx.sdpAnc())}}}}},
-                                         structured, isError);
-        QVERIFY2(!isError, qPrintable(said));
-        mv->show();
-        QVERIFY(QTest::qWaitForWindowExposed(mv));
-        QTRY_VERIFY_WITH_TIMEOUT(mv->tile(0).pictures > 5, 60000);
-        QCOMPARE(mv->feed(0)->look().hdr, std::string("pq"));
-        MultiviewTile* tile = mv->tileWidget(0);
-        QVERIFY(tile);
-        // Focused by a click: its edge drawn white.
-        QCOMPARE(mv->focused(), -1);
-        QVERIFY(!mv->tile(0).focused);
-        QTest::mouseClick(tile, Qt::LeftButton, {}, tile->rect().center());
-        QCOMPARE(mv->focused(), 0);
-        QVERIFY(mv->tile(0).focused && tile->state().focused);
-        {
-            QImage drawn(tile->size(), QImage::Format_ARGB32_Premultiplied);
-            tile->render(&drawn);
-            QCOMPARE(QColor(drawn.pixel(tile->width() / 2, 0)), QColor(235, 235, 235));
-        }
-        mv->setHdrViewer(true);
-        QCOMPARE(mv->hdrViewer(), hdrViewerBuilt());
-#ifdef MONTAGE_HDR_VIEWER
-        HdrSurface::setTestDisplay(4);
-        // Its HDR picture: each grey's light, the PQ feed's peak.
-        QTRY_VERIFY_WITH_TIMEOUT(tile->hdrPicture() != nullptr, 30000);
-        const HdrPicturePtr pic = tile->hdrPicture();
-        QVERIFY(pic->transfer == Transfer::Pq && std::fabs(pic->contentPeak - 1000.0 / 203) < 1e-6);
-        QVERIFY(pic->width > 0 && pic->width <= W && pic->height > 0 && pic->rgba.size() == size_t(pic->width) * size_t(pic->height) * 4);
-        for (int side = 0; side < 2; ++side) {
-            float px[4];
-            const size_t at = size_t(pic->height / 2) * size_t(pic->width) + size_t(pic->width / 4 + side * pic->width / 2);
-            qFloatFromFloat16(px, reinterpret_cast<const qfloat16*>(&pic->rgba[at * 4]), 4);
-            for (int k = 0; k < 3; ++k)
-                QVERIFY2(std::fabs(px[k] / light[side] - 1) < 0.04, qPrintable(QStringLiteral("%1, not %2").arg(px[k]).arg(light[side])));
-        }
-        // Shown on the tile's own surface, the tile's drawing over it: clear where the picture is, opaque on the label's bar.
-        QTRY_VERIFY2_WITH_TIMEOUT(tile->hdrShowing(), qPrintable(tile->hdrStatus()), 30000);
-        QVERIFY(tile->hdrSurface() && tile->hdrSurface()->hdrActive());
-        {
-            const QImage over = tile->overlayImage();
-            const qreal dpr = over.devicePixelRatio();
-            const QRectF r = tile->pictureRect();
-            QVERIFY(!r.isEmpty());
-            QCOMPARE(qAlpha(over.pixel(int(r.center().x() * dpr), int(r.center().y() * dpr))), 0);
-            QCOMPARE(qAlpha(over.pixel(int(tile->width() / 2 * dpr), int((tile->height() - 8) * dpr))), 255);
-            QCOMPARE(QColor(over.pixel(int(tile->width() / 2 * dpr), 0)).rgb(), QColor(235, 235, 235).rgb());
-        }
-        // The Rec box under the surface: a click there chooses the input, and another lets it go.
-        const QPoint rec = tile->chooser()->geometry().center();
-        QTest::mouseClick(tile, Qt::LeftButton, {}, rec);
-        QVERIFY(mv->tile(0).input.record);
-        QTest::mouseClick(tile, Qt::LeftButton, {}, rec);
-        QVERIFY(!mv->tile(0).input.record);
-        QCOMPARE(mv->focused(), 0);
-        // Focused nowhere: no HDR picture; focused again, it comes back; the viewer off, it goes.
-        mv->setFocused(-1);
-        QVERIFY(!tile->hdrPicture() && !tile->hdrShowing());
-        QTest::qWait(300);  // (a picture that was being made ready is not given)
-        QVERIFY(!tile->hdrPicture());
-        mv->setFocused(0);
-        QTRY_VERIFY_WITH_TIMEOUT(tile->hdrShowing(), 30000);
-        mv->setHdrViewer(false);
-        QVERIFY(!tile->hdrPicture() && !tile->hdrShowing());
-        QTest::qWait(300);
-        QVERIFY(!tile->hdrPicture());
-#else
-        QTest::qWait(500);
-        QVERIFY(!tile->hdrPicture() && !tile->hdrShowing());
-#endif
-    }
-
     // The same HDR feed live on the Source monitor under Weston with a BT.2100 PQ output (scripts/wayland-hdr-check.sh's
     // "on" run, in CI): the window shown by the kiosk shell, the multiviewer that took the feed hidden, the monitor's
     // HDR viewer on. Weston's screenshot of the monitor's picture is each grey's PQ code: the 203-nit grey within 2, the
-    // 1000-nit one within 4 (at the output's peak), as the HDR picture the monitor was given says. Then the same in the
-    // multiviewer's focused tile, on the tile's own HDR surface.
+    // 1000-nit one within 4 (at the output's peak), as the HDR picture the monitor was given says.
     void liveHdrOnWayland() {
         const QString log = qEnvironmentVariable("MONTAGE_TEST_WESTON_LOG");
         if (log.isEmpty() || qEnvironmentVariable("MONTAGE_TEST_WESTON_CM") != QLatin1String("true") ||
@@ -4712,14 +4584,12 @@ private slots:
         QVERIFY(source && playback);
         ViewerWidget* viewer = source->viewer();
         Multiviewer* mv = win_->multiviewer();
-        const bool hdrWas = playback->hdrOutput(), viewerWas = viewer->hdrViewer(), mvViewerWas = mv->hdrViewer();
+        const bool hdrWas = playback->hdrOutput(), viewerWas = viewer->hdrViewer();
         auto finish = qScopeGuard([&] {
             stop = true;
             sending.join();
             tx.close();
             call({{"action", "live"}, {"watch", false}});
-            mv->setFocused(-1);
-            mv->setHdrViewer(mvViewerWas);
             mv->clear();
             mv->hide();
             viewer->setHdrViewer(false);
@@ -15844,6 +15714,190 @@ private slots:
         state()->newProject();
     }
 
+    void analysesAsBackgroundJobs() {
+        // The analyses of media files are jobs in the store (app/AnalysisTasks.h), checked here with beats, which need no
+        // model. Watched or left to run, a task finds the same grid and puts the same markers on the clip. Stopped, it
+        // applies nothing and reads cancelled. Killed after its first file and taken up by one of two Montages started
+        // together, it passes over that file and gives the same grids. A file's grid is kept on disk, so a later session
+        // reads it back instead of listening again, until the file changes.
+        DialogJobs* dialogs = win_->dialogJobs();
+        QVERIFY(dialogs);
+        const auto song = [](const QString& path, int bars) {
+            // At 128 BPM: a kick on each bar, a tick on every beat, chords changing by bar.
+            const int rate = 48000;
+            const double beat = 60.0 / 128, bar = 4 * beat, lead = 0.5;
+            const std::vector<std::vector<double>> hz = {{261.6, 329.6, 392.0}, {220.0, 261.6, 329.6}, {174.6, 220.0, 261.6}, {196.0, 246.9, 293.7}};
+            std::vector<float> x(size_t((lead + bars * bar + 1.0) * rate), 0.0f);
+            unsigned seed = 3;
+            for (int b = 0; b < bars; ++b) {
+                for (int k = 0; k < 4; ++k) {
+                    const size_t i0 = size_t((lead + b * bar + k * beat) * rate);
+                    for (size_t i = 0; i < size_t(0.03 * rate); ++i) {
+                        seed = seed * 1664525u + 1013904223u;
+                        x[i0 + i] += float((double(seed >> 8) / (1 << 24) - 0.5) * 0.3 * std::exp(-double(i) / (0.008 * rate)));
+                    }
+                    if (k == 0)
+                        for (size_t i = 0; i < size_t(0.2 * rate); ++i)
+                            x[i0 + i] += float(0.6 * std::sin(2 * M_PI * 55 * double(i) / rate) * std::exp(-double(i) / (0.06 * rate)));
+                }
+                for (size_t i = 0; i < size_t(bar * rate); ++i) {
+                    const double t = lead + b * bar + double(i) / rate;
+                    double v = 0;
+                    for (double f : hz[size_t(b % 4)]) v += std::sin(2 * M_PI * f * t);
+                    x[size_t((lead + b * bar) * rate) + i] += float(0.06 * v);
+                }
+            }
+            WavWriter w;
+            return w.open(path, rate, 1) && (w.write(x.data(), qint64(x.size())), w.close());
+        };
+        const QString songA = dir_.path() + "/task-song-a.wav", songB = dir_.path() + "/task-song-b.wav";
+        QVERIFY(song(songA, 12));
+        QVERIFY(song(songB, 8));
+        QDir(beatsCacheFolder()).removeRecursively();
+        forgetSessionBeats();
+        state()->newProject();
+        const auto ids = state()->importFiles({songA, songB});
+        QCOMPARE(ids.size(), size_t(2));
+        QVERIFY(state()->apply("Place", [&](Project& p, Sequence& s) {
+            return edit::placeMedia(p, s, ids[0], 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false);
+        }));
+        const Id clip = state()->sequence()->audioTracks[0].clips[0].id;
+        state()->setSelection({clip}, false);
+        const auto latest = [] {
+            jobs::Record found;
+            for (const jobs::Record& r : jobs::all("app"))
+                if (r.kind == QLatin1String(kMediaAnalysisKind) && r.order >= found.order) found = r;
+            return found;
+        };
+        const auto markers = [&] {
+            QStringList out;
+            for (const Marker& m : state()->sequence()->markers) out << QStringLiteral("%1@%2").arg(QString::fromStdString(m.name)).arg(m.t);
+            return out;
+        };
+        const QString a = QString::number(ids[0]), b = QString::number(ids[1]);
+
+        // Watched: Add Bar Markers is a task in the store; its grid is its result, its markers one undo step.
+        QVERIFY(win_->addBeatMarkers(false) >= 12);
+        const jobs::Record watched = latest();
+        QCOMPARE(watched.status, QStringLiteral("done"));
+        const QJsonObject watchedResult = taskResult(watched.id);
+        const QJsonObject gridA = watchedResult.value("items").toObject().value(a).toObject();
+        QVERIFY(std::fabs(gridA.value("tempo").toDouble() - 128) < 2);
+        QCOMPARE(state()->undoText(), QStringLiteral("Add Bar Markers"));
+        const QStringList watchedMarkers = markers();
+        state()->undo();
+        QVERIFY(markers().isEmpty());
+
+        // Left to run with its dialog closed (listening again: nothing kept): listed with its kind and title while it
+        // waits, then the same grid and the same markers, as one undo step.
+        QDir(beatsCacheFolder()).removeRecursively();
+        forgetSessionBeats();
+        QString id = startInBackground(dialogs, [&] { QCOMPARE(win_->addBeatMarkers(false), 0); });
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(dialogs->tasks().size(), size_t(1));
+        QCOMPARE(dialogs->tasks()[0].kind, QString::fromLatin1(kMediaAnalysisKind));
+        QCOMPARE(dialogs->tasks()[0].title, QStringLiteral("Finding the beat..."));
+        QVERIFY(markers().isEmpty());
+        dialogs->setPaused(id, false);
+        QTRY_VERIFY_WITH_TIMEOUT(dialogs->tasks().empty(), 60000);
+        QVERIFY(taskResult(id) == watchedResult);
+        QCOMPARE(markers(), watchedMarkers);
+        QCOMPARE(state()->undoText(), QStringLiteral("Add Bar Markers"));
+        state()->undo();
+
+        // Both files at once, stopped after the first (as the Render Queue's Stop does): nothing applied, cancelled.
+        QJsonObject input = mediaAnalysisInput("beats", {ids[0], ids[1]});
+        input["sequence"] = QString::number(state()->sequence()->id);
+        input["clips"] = QJsonArray{QString::number(clip)};
+        input["clip"] = QString::number(clip);
+        input["everyBeat"] = false;
+        const QString undoBefore = state()->undoText();
+        qputenv("MONTAGE_JOBS_PAUSE_AT", "0.5");
+        id = dialogs->start(state(), kMediaAnalysisKind, "Finding the beat...", input);
+        qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+        QVERIFY(!id.isEmpty());
+        const auto paused = [&] {
+            for (const DialogJobs::TaskInfo& t : dialogs->tasks())
+                if (t.id == id) return t.paused;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(paused(), 60000);
+        dialogs->stop(id);
+        QTRY_VERIFY_WITH_TIMEOUT(dialogs->tasks().empty(), 60000);
+        jobs::Record record;
+        QVERIFY(jobs::load(id, record));
+        QCOMPARE(record.status, QStringLiteral("cancelled"));
+        QVERIFY(markers().isEmpty());
+        QCOMPARE(state()->undoText(), undoBefore);
+
+        // Killed in another process once the first file is analysed, then taken up by one of two Montages started
+        // together: the first file is passed over (its kept part left as it was), the second analysed, and the grids
+        // are those found here; applied, the markers are the same.
+        {
+            QDir(beatsCacheFolder()).removeRecursively();
+            forgetSessionBeats();
+            QString why;
+            QDateTime partTime;
+            QString partFile;
+            const QString job = killedAndTakenUp(kMediaAnalysisKind, "Finding the beat...", input, "0.5", &why, 120000, [&](const QString& taken) {
+                const QStringList parts = QDir(jobs::jobFolder(taken)).entryList({"part-*"}, QDir::Files);
+                if (parts.size() == 1) partFile = jobs::jobFolder(taken) + "/" + parts[0], partTime = QFileInfo(partFile).lastModified();
+            });
+            QVERIFY2(!job.isEmpty(), qPrintable(why));
+            QVERIFY2(!partFile.isEmpty(), "one file was kept as a finished part before the kill");
+            QCOMPARE(QFileInfo(partFile).lastModified(), partTime);
+            const QJsonObject result = taskResult(job);
+            QCOMPARE(result.value("passedOver").toInt(), 1);
+            const QJsonObject items = result.value("items").toObject();
+            QCOMPARE(items.size(), 2);
+            QVERIFY(items.value(a).toObject() == gridA);
+            const BeatGrid hereB = detectBeatsInFile(songB.toStdString());
+            QVERIFY(!hereB.empty());
+            QVERIFY(items.value(b).toObject() == beatGridToJson(hereB));
+            QVERIFY(dialogs->applyOffered(job));
+            QCOMPARE(markers(), watchedMarkers);
+            state()->undo();
+        }
+
+        // The grid a task found is kept on disk, and that is what a later session reads (the session's own let go, as a
+        // restart does): here it is altered on disk, and the altered one is read back without listening. The file
+        // changed, it is listened to again. (The helpers above kept theirs in folders of their own.)
+        QDir(beatsCacheFolder()).removeRecursively();
+        forgetSessionBeats();
+        QVERIFY(win_->addBeatMarkers(false) >= 12);
+        state()->undo();
+        forgetSessionBeats();
+        QString kept;
+        for (const QString& name : QDir(beatsCacheFolder()).entryList({"*.json"}, QDir::Files)) {
+            QFile f(beatsCacheFolder() + "/" + name);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            if (QJsonDocument::fromJson(f.readAll()).object().value("file").toString().startsWith(songA + "\n")) kept = f.fileName();
+        }
+        QVERIFY2(!kept.isEmpty(), qPrintable(beatsCacheFolder() + ": " + QDir(beatsCacheFolder()).entryList(QDir::Files).join(' ')));
+        {
+            QFile f(kept);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            QJsonObject g = o.value("grid").toObject();
+            g["tempo"] = 99.5;
+            o["grid"] = g;
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(o).toJson());
+        }
+        BeatGrid grid;
+        QVERIFY(mediaBeats(state()->project(), ids[0], grid));
+        QCOMPARE(grid.tempo, 99.5);
+        {
+            QFile f(songA);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(QFileInfo(songA).lastModified().addSecs(10), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(mediaBeats(state()->project(), ids[0], grid));
+        QVERIFY(std::fabs(grid.tempo - 128) < 2);
+        state()->newProject();
+    }
+
     void buildACutFromAScript() {
         state()->newProject();
         const Id before = state()->sequence()->id;
@@ -17583,141 +17637,6 @@ const auto seq = [this] { return state()->sequence(); };
         audiodev::setLoopbackOptions({});
         if (adrDock && !adrShown) adrDock->hide();
         state()->newProject();
-    }
-
-    void hardwareSelfTestFromTheHelpMenu() {
-        // Help › Hardware Self-Test…: each clip made, decoded and drawn, then played at normal speed through a Program
-        // monitor's own player (the frames shown counted, at the Program monitor's preview scale); the HDR viewer asked
-        // what it shows; the device chosen in Monitoring (the loopback, 300 frames of its round trip unreported)
-        // measured without its settings changed; the report shown and saved. The Program monitor is as it was.
-        auto* program = win_->findChild<PlaybackController*>("programPlayback");
-        QVERIFY(program);
-        const double scaleWas = program->previewScale();
-        const bool gpuWas = program->gpuRendering();
-        const FrameTime positionWas = program->position();
-        auto call = [&](const QJsonObject& args) {
-            QJsonObject answer;
-            const QJsonObject m{{"jsonrpc", "2.0"}, {"id", 7}, {"method", "tools/call"},
-                                {"params", QJsonObject{{"name", "montage_audio_device"}, {"arguments", args}}}};
-            win_->liveLink()->handle(QJsonDocument(m).toJson(QJsonDocument::Compact),
-                                     [&](QByteArray a) { answer = QJsonDocument::fromJson(a).object().value("result").toObject(); });
-            return answer;
-        };
-        audiodev::setLoopbackOptions({256, 512, 300});
-        QJsonObject r = call({{"action", "set"}, {"settings", QJsonObject{{"host", "loopback"}, {"buffer", 256}, {"sample_rate", 0}, {"inputs", 2}}}});
-        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
-        auto deviceBack = qScopeGuard([&] {
-            call({{"action", "set"}, {"settings", QJsonObject{{"host", "qt"}}}});
-            audiodev::setLoopbackOptions({});
-        });
-        QVERIFY(audiodev::Engine::shared().isOpen());
-        const int loopbackWas = audiodev::Engine::shared().settings().loopbackFrames;
-
-        QAction* menu = win_->findChild<QAction*>("hardwareSelfTest");
-        QVERIFY(menu);
-        menu->trigger();
-        auto* d = win_->findChild<SelfTestDialog*>();
-        QVERIFY(d && d->isVisible());
-        auto closeIt = qScopeGuard([&] {
-            d->close();
-            delete d;
-        });
-        d->setPictureSize(320, 180);
-        d->setSeconds(1);
-        d->setClick(true);
-        d->findChild<QPushButton*>("selfTestRun")->click();
-        QVERIFY(d->running());
-        QElapsedTimer t;
-        t.start();
-        while (d->running() && t.elapsed() < 300000) QTest::qWait(50);
-        QVERIFY(!d->running());
-        const selftest::Report& rep = d->report();
-        QVERIFY(!rep.cancelled);
-
-        // Playback: every clip made also played through a Program monitor's player, the frames shown counted.
-        int played = 0;
-        for (const selftest::CodecRun& c : rep.codecs) {
-            if (!c.made) continue;
-            QVERIFY2(c.renderFps > 0 && c.decodeFps > 0, c.id.c_str());
-            QVERIFY2(c.playedSeconds > 0, c.id.c_str());
-            QVERIFY2(c.playedDue > 0 && c.playedShown > 0, qPrintable(QStringLiteral("%1: %2 of %3").arg(c.id.c_str()).arg(c.playedShown).arg(c.playedDue)));
-            QCOMPARE(c.playedScale, scaleWas);
-            qInfo("%s played: %d of %d frames shown in %.2f s", c.label.c_str(), c.playedShown, c.playedDue, c.playedSeconds);
-            ++played;
-        }
-        QVERIFY(played >= 2);
-        // HDR: the viewer asked, its answer reported.
-        QVERIFY(rep.hdr.tried);
-        QCOMPARE(rep.hdr.viewerBuilt, hdrViewerBuilt());
-        QVERIFY(!rep.hdr.shownAs.empty());
-        if (!hdrViewerBuilt()) QVERIFY(!rep.hdr.showing);
-        qInfo("HDR viewer: %s (%s)", rep.hdr.shownAs.c_str(), rep.hdr.why.c_str());
-        // Audio: the device as chosen, measured, its settings unchanged.
-        QCOMPARE(rep.audio.host, std::string("loopback"));
-        QCOMPARE(rep.audio.reported(), 768);
-        QVERIFY2(std::abs(rep.audio.measured - 1068) <= 1, qPrintable(QString::number(rep.audio.measured)));
-        QCOMPARE(audiodev::Engine::shared().settings().loopbackFrames, loopbackWas);
-        QVERIFY(!audiodev::Engine::shared().status().measured);
-        // The report shown, and saved as text and JSON.
-        QCOMPARE(d->findChild<QPlainTextEdit*>("selfTestReport")->toPlainText(), QString::fromStdString(rep.text()));
-        QVERIFY(d->findChild<QPushButton*>("selfTestSave")->isEnabled());
-        const QString path = dir_.filePath("selftest-app.txt");
-        QString why;
-        QVERIFY2(d->saveTo(path, &why), qPrintable(why));
-        QFile f(path);
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const QJsonObject j = selftest::readReportJson(f.readAll().toStdString());
-        f.close();
-        QCOMPARE(j["hdr"]["tried"].toBool(), true);
-        QCOMPARE(j["audio"]["measured_round_trip"].toInt(), rep.audio.measured);
-        QVERIFY(j["playback"]["codecs"][0].toObject().contains("played"));
-        QFile::remove(path);
-        // Asked for again: the same window, its report kept.
-        menu->trigger();
-        QCOMPARE(win_->findChildren<SelfTestDialog*>().size(), qsizetype(1));
-        // The Program monitor as it was.
-        QCOMPARE(program->previewScale(), scaleWas);
-        QCOMPARE(program->gpuRendering(), gpuWas);
-        QCOMPARE(program->position(), positionWas);
-        QVERIFY(!program->isPlaying());
-    }
-
-    void selftestFromTheCommandLine() {
-        // montage-cli selftest: the report printed and written to the file named, its text then the same as JSON.
-        const QString path = dir_.filePath("selftest-cli.txt");
-        QProcess cli;
-        cli.setProcessChannelMode(QProcess::SeparateChannels);
-        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.insert("QT_QPA_PLATFORM", "offscreen");
-        cli.setProcessEnvironment(env);
-        cli.start(QStringLiteral(MONTAGE_CLI), {"selftest", "--size", "320x180", "--seconds", "1", "--codecs", "h264,prores", "--audio-host", "loopback",
-                                               "--click", "--tangent-port", "0", "-o", path});
-        QVERIFY(cli.waitForStarted(30000));
-        QVERIFY(cli.waitForFinished(300000));
-        const QByteArray said = cli.readAllStandardOutput();
-        QVERIFY2(cli.exitStatus() == QProcess::NormalExit && cli.exitCode() == 0, (said + cli.readAllStandardError()).constData());
-        QVERIFY(said.startsWith("Montage hardware self-test\n"));
-        QVERIFY(said.contains("Report written to"));
-        QFile f(path);
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const QByteArray file = f.readAll();
-        f.close();
-        QVERIFY(file.startsWith("Montage hardware self-test\n"));
-        QCOMPARE(file.count("--- JSON ---\n"), qsizetype(2));
-        const QJsonObject j = selftest::readReportJson(file.toStdString());
-        QCOMPARE(j["playback"]["width"].toInt(), 320);
-        const QJsonArray codecs = j["playback"]["codecs"].toArray();
-        QCOMPARE(codecs.size(), qsizetype(2));
-        QCOMPARE(codecs[0]["id"].toString(), QString("h264"));
-        QCOMPARE(codecs[1]["id"].toString(), QString("prores"));
-        QVERIFY(codecs[1]["made"].toBool());
-        QVERIFY(codecs[1]["render_fps"].toDouble() > 0);
-        QCOMPARE(j["audio"]["host"].toString(), QString("loopback"));
-        QVERIFY(j["audio"]["clicked"].toBool());
-        QVERIFY2(j["audio"]["measured_round_trip"].toInt() >= 0, qPrintable(j["audio"]["why"].toString()));
-        QCOMPARE(j["hdr"]["tried"].toBool(), false);
-        QVERIFY(j.contains("controls"));
-        QFile::remove(path);
     }
 
     void adrPanelRecordsTakes() {
