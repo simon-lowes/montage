@@ -25044,6 +25044,7 @@ colorspaces:
         }
         ReviewRig rig;
         rig.picture = grey;
+        rig.anotherPortWhenTaken = false;
         QUdpSocket holder;
         QVERIFY(holder.bind(QHostAddress::LocalHost, quint16(rig.port()), QAbstractSocket::DontShareAddress));
         QVERIFY(!rig.start(320, 180, "rec709", &why));
@@ -28875,29 +28876,40 @@ colorspaces:
                 std::snprintf(text + at, sizeof text - size_t(at), "; no reports from the sender");
                 return std::string(text);
             }
-            const double pictureAt = onSenderClock(reported['V'].back(), picture.first, 90000);
-            const double latest = onSenderClock(reported['A'].back(), packet, 48000), first = onSenderClock(reported['A'].front(), packet, 48000);
-            const double kept = anchored.count('A') ? onSenderClock(anchored['A'], packet, 48000) : latest;
-            senderSum += latest - pictureAt;
+            // (by the report of each stream that puts it earliest: a sender reports the time it sent its media at, not
+            // the time it was made at, so its later reports carry whatever its encoder held the media up by, as the
+            // endpoint's own timing allows for. Chrome on the macOS runner holds its sound up more and more as it
+            // runs: its last report of sound puts each beep some 70 ms later than its first does.)
+            auto earliest = [&](char k, double clock) {
+                Report best = reported[k].front();
+                for (const Report& r : reported[k])
+                    if (r.ntp - double(r.rtp) / clock < best.ntp - double(best.rtp) / clock) best = r;
+                return best;
+            };
+            const double pictureAt = onSenderClock(earliest('V', 90000), picture.first, 90000);
+            const double made = onSenderClock(earliest('A', 48000), packet, 48000);
+            const double latest = onSenderClock(reported['A'].back(), packet, 48000) - onSenderClock(reported['V'].back(), picture.first, 90000);
+            const double kept = anchored.count('A') ? onSenderClock(anchored['A'], packet, 48000) - pictureAt : made - pictureAt;
+            senderSum += made - pictureAt;
             ++senderPaired;
-            senderLast = latest - pictureAt;
+            senderLast = made - pictureAt;
             senderHad = true;
-            at += std::snprintf(text + at, sizeof text - size_t(at), "; by the sender's reports the beep was made %+.0f ms after the flash (%+.0f by the first, %+.0f by the timing kept)",
-                                (latest - pictureAt) * 1000, (first - pictureAt) * 1000, (kept - pictureAt) * 1000);
+            at += std::snprintf(text + at, sizeof text - size_t(at), "; by the sender's reports the beep was made %+.0f ms after the flash (%+.0f by the last, %+.0f by the timing kept)",
+                                (made - pictureAt) * 1000, latest * 1000, kept * 1000);
             double draw = 0;
             for (const double d : drawn)
                 if (!draw || std::fabs(d / 1000 - pictureAt) < std::fabs(draw / 1000 - pictureAt)) draw = d;
-            if (draw) std::snprintf(text + at, sizeof text - size_t(at), "; after the page drew them, the picture by %+.0f ms and the sound by %+.0f ms", (pictureAt - draw / 1000) * 1000, (latest - draw / 1000) * 1000);
+            if (draw) std::snprintf(text + at, sizeof text - size_t(at), "; after the page drew them, the picture by %+.0f ms and the sound by %+.0f ms", (pictureAt - draw / 1000) * 1000, (made - draw / 1000) * 1000);
             return std::string(text);
         };
         qInfo("WHIP: begun by %s; %zu reports of pictures, %zu of sound", byReports < 0 ? "nothing" : byReports ? "reports" : "arrival", reported['V'].size(), reported['A'].size());
 
         // Each flash and its beep land within 40 ms of each other on average, and each within 40 ms and a picture's
         // time (a flash is seen only from the picture it falls in).
-        // Where the sender's own reports say a beep was made more than 40 ms from its flash, those reports are what a
-        // receiver keeps the two together by, and Montage is held to them instead: Chrome on the macOS runner stamps
-        // its pictures 90 to 150 ms before the page draws them while its sound is stamped within 15 ms, and Montage
-        // cannot see that from the wire.
+        // Where the sender's own reports (each stream's least delayed) say a beep was made more than 40 ms from its
+        // flash, those reports are what a receiver keeps the two together by, and Montage is held to them instead:
+        // Chrome on the macOS runner stamps its pictures 90 to 150 ms before the page draws them while its sound is
+        // stamped within 15 ms, and Montage cannot see that from the wire.
         std::vector<std::pair<double, double>> pairs;  // (the beep after its flash in the recording, by the sender's reports or NaN)
         // (each flash's line again in a failure's message: a run that has printed too much shows no more of its qInfo)
         std::string flashesSaid;
@@ -28922,8 +28934,9 @@ colorspaces:
         }
         if (bySender) qInfo("WHIP: judged by the sender's own reports, which put each beep %+.0f ms after its flash on average", senderSum / senderPaired * 1000);
         const std::string judged = bySender ? " (judged by the sender's own reports)" : "";
-        QVERIFY2(std::fabs(sum / paired) <= 0.040, (std::to_string(sum / paired) + (senderPaired ? "; by the sender's own reports " + std::to_string(senderSum / senderPaired) : std::string()) + judged + flashesSaid).c_str());
-        QVERIFY2(worst <= 0.040 + 1 / fps, (std::to_string(worst) + judged + flashesSaid).c_str());
+        const std::string said = judged + "; " + sender.toStdString() + flashesSaid;
+        QVERIFY2(std::fabs(sum / paired) <= 0.040, (std::to_string(sum / paired) + (senderPaired ? "; by the sender's own reports " + std::to_string(senderSum / senderPaired) : std::string()) + said).c_str());
+        QVERIFY2(worst <= 0.040 + 1 / fps, (std::to_string(worst) + said).c_str());
     }
 
     // Phase 18: RTP and RTCP written by hand into the WHIP endpoint, over HTTP and over HTTPS with the test's own
