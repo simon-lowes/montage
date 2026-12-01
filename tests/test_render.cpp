@@ -24833,7 +24833,7 @@ colorspaces:
 
         // The right one plays: every picture's burnt-in frame number, read from a canvas, is the frame its tag says.
         QVERIFY(js("(() => { const s = window.__montage; s.checks = []; const c = document.createElement('canvas'); let g = null;"
-                   "s.onFrame.push((now, meta, v, t) => { const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return;"
+                   "s.onFrame.push((now, meta, v, t, later) => { const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return;"
                    "if (c.width !== w || c.height !== h || !g) { c.width = w; c.height = h; g = c.getContext('2d', { willReadFrequently: true }); }"
                    "g.drawImage(v, 0, 0); const b = Math.max(4, Math.floor(h / 30) & ~1), rw = Math.min(w, 26 * b);"
                    "const px = g.getImageData(0, 0, rw, 2 * b).data; let code = 0;"
@@ -24841,7 +24841,8 @@ colorspaces:
                    "for (let dy = -1; dy <= 1; ++dy) for (let dx = -1; dx <= 1; ++dx) { const i = ((cy + dy) * rw + cx + dx) * 4;"
                    "sum += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; }"
                    "sum /= 9; if (sum > 0.3 && sum < 0.7) { code = -1; break; } if (sum >= 0.7) code += 2 ** bit; }"
-                   "s.checks.push({ code, tag: t ? t.f : -1 }); if (s.checks.length > 400) s.checks.shift(); }); return true; })()")
+                   "const e = { code, tag: t ? t.f : -1, at: performance.now() }; s.checks.push(e); if (s.checks.length > 400) s.checks.shift();"
+                   "if (!t && later) later((tag) => { e.tag = tag.f; }); }); return true; })()")
                     .toBool());
         const QString joined = js("__montage.join('Ana', '" + QString::fromStdString(web.passphrase) + "').then(() => 'joined', e => e.message)").toString();
         QCOMPARE(joined, QStringLiteral("joined"));
@@ -24857,6 +24858,9 @@ colorspaces:
         QVERIFY2(until("__montage.checks.length > 0 && __montage.checks[__montage.checks.length - 1].tag === 500", 10),
                  QJsonDocument(js("__montage.checks.slice(-5)").toArray()).toJson().constData());
         QThread::msleep(500);
+        // (a picture shown before its tag came, as on Windows' first runs, waits up to a second for it: the last five
+        // checked are read once each has its tag or has waited that long)
+        QVERIFY(until("(() => { const n = performance.now(); return __montage.checks.slice(-5).every((e) => e.tag >= 0 || n - e.at > 1000); })()", 5));
         const QJsonArray parked = js("__montage.checks.slice(-5)").toArray();
         for (const QJsonValue& c : parked) {
             QVERIFY2(std::abs(c.toObject().value("code").toInt() - 500) <= 1, QJsonDocument(parked).toJson().constData());
