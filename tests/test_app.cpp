@@ -18,6 +18,7 @@
 #include <QCheckBox>
 #include <QFormLayout>
 #include <QClipboard>
+#include <QCompleter>
 #include <QStatusBar>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
@@ -162,6 +163,7 @@
 #include "automation/PythonHost.h"
 #include "automation/ScriptHost.h"
 #include "ScriptConsole.h"
+#include "ScriptEditor.h"
 #include "ScriptPanelWidget.h"
 #include "media/SpeechSearch.h"
 #include "media/TextReader.h"
@@ -24788,6 +24790,91 @@ print("added " .. ui.name)
         QVERIFY(console->open(listScripts()[0]) && console->editor()->toPlainText().contains("add_marker"));
         qunsetenv("MONTAGE_SCRIPTS_DIR");
         state()->newProject();
+    }
+
+    void scriptEditorHighlightsAndCompletes() {
+        // The console's editor marks Lua's and Python's keywords, strings, comments, numbers and the names after
+        // "montage." in formats of their own, and marks them again when the language changes. Completion offers the
+        // tools' short names after "montage.", the language's keywords and functions for a word begun, nothing inside a
+        // string, and puts in the rest of the word chosen; typing "montage." opens the list by itself.
+        auto* console = win_->scriptConsole();
+        QVERIFY(console);
+        ScriptEditor* ed = console->scriptEditor();
+        QVERIFY(ed && ed->highlighter() && ed->completer());
+        const bool wasPython = console->python();
+        const QString wasText = ed->toPlainText();
+        auto putBack = qScopeGuard([&] {
+            ed->completer()->popup()->hide();
+            console->setPython(wasPython);
+            ed->setPlainText(wasText);
+        });
+        const auto kind = [&](int line, int column) { return ScriptHighlighter::kindAt(ed->document()->findBlockByNumber(line), column); };
+        console->setPython(false);
+        QVERIFY(!ed->python());
+        ed->setPlainText("local n = 42 -- the count\nmontage.add_title{text = \"Hi\"}\n--[[ long\ncomment ]] return n");
+        QCOMPARE(kind(0, 0), ScriptHighlighter::Keyword);  // local
+        QCOMPARE(kind(0, 6), ScriptHighlighter::Plain);    // n
+        QCOMPARE(kind(0, 10), ScriptHighlighter::Number);  // 42
+        QCOMPARE(kind(0, 16), ScriptHighlighter::Comment);
+        QCOMPARE(kind(1, 0), ScriptHighlighter::Builtin);  // montage
+        QCOMPARE(kind(1, 8), ScriptHighlighter::Tool);     // add_title
+        QCOMPARE(kind(1, 26), ScriptHighlighter::String);  // "Hi"
+        QCOMPARE(kind(2, 5), ScriptHighlighter::Comment);  // a long comment, over two lines
+        QCOMPARE(kind(3, 2), ScriptHighlighter::Comment);
+        QCOMPARE(kind(3, 11), ScriptHighlighter::Keyword);  // return, after it
+        // Python marks it again by its own words: "local" is a plain name there, and "--" no comment.
+        console->setPython(true);
+        QVERIFY(ed->python());
+        QCOMPARE(kind(0, 0), ScriptHighlighter::Plain);
+        QCOMPARE(kind(0, 16), ScriptHighlighter::Plain);
+        ed->setPlainText("def f(x):\n    return montage.add_title(text='Hi')  # one\ns = '''two\nlines''' + str(3)");
+        QCOMPARE(kind(0, 0), ScriptHighlighter::Keyword);   // def
+        QCOMPARE(kind(1, 4), ScriptHighlighter::Keyword);   // return
+        QCOMPARE(kind(1, 19), ScriptHighlighter::Tool);     // add_title
+        QCOMPARE(kind(1, 35), ScriptHighlighter::String);   // 'Hi'
+        QCOMPARE(kind(1, 43), ScriptHighlighter::Comment);  // # one
+        QCOMPARE(kind(2, 8), ScriptHighlighter::String);    // a string over two lines
+        QCOMPARE(kind(3, 1), ScriptHighlighter::String);
+        QCOMPARE(kind(3, 11), ScriptHighlighter::Builtin);  // str
+        QCOMPARE(kind(3, 15), ScriptHighlighter::Number);   // 3
+
+        // Completion, in Lua: the tools after "montage.", the words begun otherwise, nothing in a string.
+        console->setPython(false);
+        ed->setPlainText("montage.");
+        QStringList found = ed->completionsAt(8);
+        QVERIFY2(found.contains("add_title") && found.contains("call"), qPrintable(found.join(' ')));
+        QVERIFY(!found.contains("local"));
+        QString prefix;
+        ed->setPlainText("montage.add_ti");
+        found = ed->completionsAt(14, &prefix);
+        QCOMPARE(prefix, QStringLiteral("add_ti"));
+        QVERIFY(found.contains("add_title"));
+        for (const QString& w : found) QVERIFY2(w.startsWith(prefix), qPrintable(w));
+        QTextCursor c = ed->textCursor();
+        c.movePosition(QTextCursor::End);
+        ed->setTextCursor(c);
+        ed->insertCompletion("add_title");
+        QCOMPARE(ed->toPlainText(), QStringLiteral("montage.add_title"));
+        ed->setPlainText("loc");
+        QVERIFY(ed->completionsAt(3).contains("local"));
+        ed->setPlainText("print('montage.')");
+        QVERIFY(ed->completionsAt(15).isEmpty());
+        // In Python its own words.
+        console->setPython(true);
+        ed->setPlainText("Tr");
+        QVERIFY(ed->completionsAt(2).contains("True"));
+        QVERIFY(!ed->completionsAt(2).contains("true"));
+        // Typed: the list opens after "montage." with the tools, and Return puts the first in.
+        ed->setPlainText(QString());
+        win_->activateWindow();
+        ed->setFocus();
+        QTest::keyClicks(ed, "montage.");
+        QTRY_VERIFY(ed->completer()->popup()->isVisible());
+        const QString first = ed->completer()->popup()->currentIndex().data().toString();
+        QVERIFY(!first.isEmpty());
+        QTest::keyClick(ed->completer()->popup(), Qt::Key_Return);
+        QTRY_VERIFY(!ed->completer()->popup()->isVisible());
+        QCOMPARE(ed->toPlainText(), "montage." + first);
     }
 
     void pythonScriptsInTheApp() {

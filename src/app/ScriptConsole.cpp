@@ -14,6 +14,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QShortcut>
@@ -24,6 +25,7 @@
 
 #include "EditorState.h"
 #include "LiveLink.h"
+#include "ScriptEditor.h"
 #include "Theme.h"
 #include "automation/PythonHost.h"
 #include "automation/ScriptHost.h"
@@ -97,8 +99,17 @@ ScriptConsole::ScriptConsole(EditorState* state, LiveLink* link, QWidget* parent
     v->addLayout(bar);
     auto* split = new QSplitter(Qt::Vertical, this);
     const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    editor_ = new QPlainTextEdit(split);
+    editor_ = new ScriptEditor(split);
     editor_->setObjectName(QStringLiteral("scriptEditor"));
+    // Completion offers the tools the agent link offers.
+    editor_->setToolSource([this] {
+        QByteArray list;
+        link_->handle(compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", ++calls_}, {"method", "tools/list"}}), [&list](QByteArray a) { list = std::move(a); });
+        QStringList names;
+        for (const QJsonValue& t : QJsonDocument::fromJson(list).object().value("result").toObject().value("tools").toArray())
+            names << t.toObject().value("name").toString();
+        return names;
+    });
     editor_->setFont(mono);
     editor_->setTabStopDistance(QFontMetricsF(mono).horizontalAdvance(QLatin1Char(' ')) * 4);
     editor_->setPlainText(QString::fromLatin1(kExample));
@@ -115,6 +126,7 @@ ScriptConsole::ScriptConsole(EditorState* state, LiveLink* link, QWidget* parent
     if (!scriptingAvailable()) print(noRunner(false), true);
 
     connect(language_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        editor_->setPython(i == 1);
         const QString was = QString::fromLatin1(i == 1 ? kExample : kPythonExample);
         if (editor_->toPlainText() == was) editor_->setPlainText(QString::fromLatin1(i == 1 ? kPythonExample : kExample));
         if (i == 1 && !pythonAvailable()) print(noRunner(true), true);
@@ -164,6 +176,7 @@ void ScriptConsole::print(const QString& text, bool error) {
 }
 
 QString ScriptConsole::output() const { return output_->toPlainText(); }
+QPlainTextEdit* ScriptConsole::editor() const { return editor_; }
 void ScriptConsole::clearOutput() { output_->clear(); }
 
 bool ScriptConsole::python() const { return language_->currentIndex() == 1; }
@@ -173,6 +186,7 @@ void ScriptConsole::followFile() {
     // (What is in the editor stays: no example swapped in.)
     const QSignalBlocker block(language_);
     language_->setCurrentIndex(isPythonScript(path_) ? 1 : 0);
+    editor_->setPython(python());
 }
 
 bool ScriptConsole::open(const QString& path) {
@@ -307,6 +321,15 @@ bool ScriptConsole::runScriptAs(const QString& code, const QString& name, const 
     // A panel opening by itself is given five seconds (a script that runs on without describing it is ended).
     o.stopped = [this, setUp, &started] { return stopping_ || (setUp && started.elapsed() > 5000); };
     o.quiet = setUp;
+    // A Python script's packages go into its own environment only when the user says so (never while a panel opens by
+    // itself).
+    o.allowInstall = [this, setUp](const QString& script, const QStringList& packages) {
+        if (setUp) return false;
+        return QMessageBox::question(this, tr("Install Packages"),
+                                     tr("%1 needs these Python packages, installed into an environment of its own (the "
+                                        "computer's Python and other scripts are left as they are):\n\n%2\n\nInstall them now?")
+                                         .arg(script, packages.join(QLatin1Char('\n')))) == QMessageBox::Yes;
+    };
     QElapsedTimer sinceEvents;
     sinceEvents.start();
     o.tick = [&sinceEvents] {
