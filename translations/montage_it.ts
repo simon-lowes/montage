@@ -7631,6 +7631,41 @@ Download it now?</source>
     </message>
 </context>
 <context>
+    <name>montage</name>
+    <message>
+        <source>The shot %1 could not be made: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be written</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be made</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The shot %1 could not be read back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation type="unfinished">Fermato</translation>
+    </message>
+    <message>
+        <source>Music bed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sample cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A day in colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::AdrPanel</name>
     <message>
         <source>Add Cue</source>
@@ -24273,6 +24308,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>a media item is gone</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source> · cleaning up sound %1 %</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hardware &amp;Self-Test…</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -28774,6 +28817,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>The server network video sources are found through; found on the local network unless one is named.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Project templates</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The folder your project and sequence templates are kept in; Montage&apos;s data folder unless one is chosen.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::PreferencesDialog</name>
@@ -31256,6 +31307,21 @@ background calls MCP runs at once</source>
     </message>
 </context>
 <context>
+    <name>montage::SampleProject</name>
+    <message>
+        <source>Morning</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Snowfall</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sparks</source>
+        <translation type="unfinished">Scintille</translation>
+    </message>
+</context>
+<context>
     <name>montage::SamplerPanel</name>
     <message>
         <source>Track:</source>
@@ -31861,6 +31927,117 @@ Neither did I.</source>
             <numerusform></numerusform>
             <numerusform></numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>montage::SelfTestDialog</name>
+    <message>
+        <source>Hardware Self-Test</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measures what this computer does with Montage: how fast each codec plays at the size chosen, what the HDR viewer shows on this display, the audio device&apos;s round trip and the control surfaces found. The report can be saved and attached to an issue.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>UHD (3840 x 2160)</source>
+        <translation type="unfinished">UHD (3840 x 2160)</translation>
+    </message>
+    <message>
+        <source>HD (1920 x 1080)</source>
+        <translation type="unfinished">HD (1920 x 1080)</translation>
+    </message>
+    <message>
+        <source>Playback of each codec</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Audio round trip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Send a click to measure it (connect output 1 to input 1 with a cable first)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Control surfaces</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picture size:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measure:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Run</source>
+        <translation type="unfinished">Esegui</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">Ferma</translation>
+    </message>
+    <message>
+        <source>Save Report…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation type="unfinished">Copia</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">Chiudi</translation>
+    </message>
+    <message>
+        <source>Save Self-Test Report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Text files (*.txt)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Report saved to %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopping</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Playing the %1 clip in a Program monitor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measuring the audio round trip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Looking for control surfaces</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Asking the HDR viewer what it shows</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Montage HDR check</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation type="unfinished">Fermato</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation type="unfinished">Fatto</translation>
     </message>
 </context>
 <context>
@@ -33297,6 +33474,41 @@ Right-click: width, LFE, height and audio object.</source>
     <message>
         <source>%1 (Tangent)</source>
         <translation type="unfinished">%1 (Tangent)</translation>
+    </message>
+</context>
+<context>
+    <name>montage::Templates</name>
+    <message>
+        <source>HD film, 24 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1920 × 1080 at 24 frames a second: tracks for picture and titles, dialogue, effects and music, an opening title and an end title.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interview, 25 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1920 × 1080 at 25 frames a second: tracks for the interview and cutaways, a sound track for each voice and the music, a name title to fill in.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical video, 30 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1080 × 1920 upright at 30 frames a second for phones, with a title at the start.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>UHD HDR, 25 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3840 × 2160 at 25 frames a second in Rec. 2100 PQ, mastered at 1000 nits.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -35245,6 +35457,41 @@ so the jump in the picture morphs across instead of cutting</source>
     <message>
         <source>%1 (%2 % checked, %3 % machine drafts)</source>
         <translation type="unfinished">%1 (%2 % spuntato, %3 % bozze di macchina)</translation>
+    </message>
+</context>
+<context>
+    <name>montage::templates</name>
+    <message>
+        <source>%1 could not be read</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 is not a Montage template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be read: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A template needs a name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be made</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be written</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Montage&apos;s own templates cannot be deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be deleted</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>
