@@ -14,6 +14,9 @@
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +25,7 @@
 #include <cstring>
 #include <cstdio>
 #include <functional>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -53,6 +57,18 @@
 #include "render/Exporter.h"
 #include "media/ImageSequence.h"
 #include "automation/McpServer.h"
+#include "control/NinePin.h"
+#include "control/SerialPort.h"
+#include "control/Tangent.h"
+#include "render/SelfTest.h"
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
+
+// (tests/Priority.cpp) The calling thread's scheduling priority, and a running process's priority class (Windows).
+std::string threadPriorityNow();
+std::string processPriority(int64_t pid);
 
 using namespace montage;
 using namespace montage::plugins;
@@ -4005,6 +4021,7 @@ private slots:
         };
         uint32_t dice = 2611;
         QStringList off;
+        int64_t worst = 0;
         for (int n = 0; n < 100; ++n) {
             dice = dice * 1664525u + 1013904223u;
             Playback play;
@@ -4032,7 +4049,18 @@ private slots:
             e.removeOutput(out);
             const int64_t at = take.click(), want = play.clickAt - play.start;
             if (std::llabs(at - want) > 1) off << QStringLiteral("%1 %2: %3, not %4").arg(adr ? "ADR" : "voiceover").arg(n).arg(at).arg(want);
+            if (at >= 0) worst = std::max<int64_t>(worst, std::llabs(at - want));
         }
+        // (for the logs of the macOS and Windows jobs: how the takes' blocks were placed, and how far the way before
+        // 27 Nov would have put them)
+        const audiodev::Engine::Placement p = e.placement();
+        qInfo("Sound timing: 100 takes, worst %lld samples from where played; input blocks placed at the device's count %lld, before "
+              "the stream %lld, not known %lld; the way before 27 Nov off by more than a sample in %lld of %lld stretches, by up to "
+              "%lld samples",
+              (long long)worst, (long long)p.at, (long long)p.before, (long long)p.unknown, (long long)p.oldWayOff, (long long)p.compared,
+              (long long)p.oldWayWorst);
+        QVERIFY(p.at > 0);
+        QVERIFY(p.compared > 0);
         QVERIFY2(off.isEmpty(), qPrintable(off.join("; ")));
     }
 
@@ -4078,11 +4106,10 @@ private slots:
     }
 
     void childStartedFromTheFeedThreadAtNormalPriority() {
-        // A program started from the engine's feed thread (which is put ahead of other programs) runs at the program's
-        // normal priority, not the thread's (nightly 25 Nov: inherited by children).
-#ifndef Q_OS_LINUX
-        QSKIP("A child's nice value is read with nice(1): on Linux only");
-#else
+        // A program started from the engine's feed thread (which is put ahead of other programs) runs at the priority
+        // of one started from the program's main thread, not the feed thread's (nightly 25 Nov: inherited by
+        // children). Read the system's own way: on Linux the child's nice value, on macOS its scheduling priority and
+        // nice value from ps, on Windows its priority class. The feed thread's own priority is logged with them.
         audiodev::setLoopbackOptions({256, 256, 0});
         auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
         audiodev::Engine e;
@@ -4093,35 +4120,65 @@ private slots:
         e.setSettings(s);
         QVERIFY(e.isOpen());
         QTemporaryDir dir;
-        const std::string file = (dir.path() + "/nice.txt").toStdString();
-        std::atomic<int> feedNice{100}, started{0};
-        std::unique_ptr<ipc::Process> child;
-        const int out = e.addOutput(&file, 48000, 2, [&](float* o, int ch, int n) {
+        QVERIFY(dir.isValid());
+        // A child that says what it was given (written to `file`; on Windows read from it while it runs, as `value`).
+        struct Probe {
+            std::string file;
+            std::unique_ptr<ipc::Process> child;
+            std::string err, value;
+            void start() {
+#ifdef _WIN32
+                const std::string exe = qEnvironmentVariable("SystemRoot", "C:\\Windows").toStdString() + "\\System32\\PING.EXE";
+                child = ipc::Process::spawn(exe, {"-n", "3", "127.0.0.1"}, &err);  // (runs for two seconds)
+                if (child) value = processPriority(child->pid());
+#elif defined(__APPLE__)
+                child = ipc::Process::spawn("/bin/sh", {"-c", "ps -o pri= -o nice= -p $$ > \"$0\"", file}, &err);
+#else
+                child = ipc::Process::spawn("/bin/sh", {"-c", "nice > \"$0\"", file}, &err);
+#endif
+            }
+            std::string read() {
+#ifndef _WIN32
+                QFile f(QString::fromStdString(file));
+                if (f.open(QIODevice::ReadOnly)) value = QString::fromLatin1(f.readAll()).simplified().toStdString();
+#endif
+                return value;
+            }
+        };
+        Probe fromFeed, fromMain;
+        fromFeed.file = (dir.path() + "/feed.txt").toStdString();
+        fromMain.file = (dir.path() + "/main.txt").toStdString();
+        std::atomic<int> started{0};
+        std::string feedPriority;
+        const int out = e.addOutput(&fromFeed, 48000, 2, [&](float* o, int ch, int n) {
             std::fill(o, o + size_t(n) * size_t(ch), 0.0f);
             if (int was = 0; started.compare_exchange_strong(was, 1)) {
-                errno = 0;
-                feedNice = getpriority(PRIO_PROCESS, id_t(syscall(SYS_gettid)));
-                std::string err;
-                child = ipc::Process::spawn("/bin/sh", {"-c", "nice > \"$0\"", file}, &err);
-                started = child ? 2 : 3;
+                feedPriority = threadPriorityNow();
+                fromFeed.start();
+                started = fromFeed.child ? 2 : 3;
             }
             return int64_t(-1);
         });
         auto unhook = qScopeGuard([&] { e.removeOutput(out); });
         QVERIFY(out >= 0);
         QTRY_VERIFY2(started.load() >= 2, qPrintable(QString::number(started.load())));
-        QCOMPARE(started.load(), 2);
-        QTRY_VERIFY(child && !child->alive());
+        QVERIFY2(started.load() == 2, fromFeed.err.c_str());
+        fromMain.start();
+        QVERIFY2(fromMain.child, fromMain.err.c_str());
+        QElapsedTimer t;
+        t.start();
+        while ((fromFeed.child->alive() || fromMain.child->alive()) && t.elapsed() < 10000) QThread::msleep(20);
+        QVERIFY(!fromFeed.child->alive() && !fromMain.child->alive());
         e.removeOutput(out);
-        QFile f(QString::fromStdString(file));
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const int childNice = QString::fromLatin1(f.readAll()).trimmed().toInt();
+        const std::string feedChild = fromFeed.read(), mainChild = fromMain.read();
+        qInfo("Child priority: started from the feed thread (%s) \"%s\", from the main thread \"%s\"", feedPriority.c_str(), feedChild.c_str(),
+              mainChild.c_str());
+        QVERIFY(!mainChild.empty());
+        QCOMPARE(feedChild, mainChild);
+#ifdef __linux__
         errno = 0;
         const int normal = getpriority(PRIO_PROCESS, id_t(getpid()));
-        QCOMPARE(childNice, normal);
-        // (where the system lets the feed thread go ahead of others, it did, and its priority is back after)
-        if (feedNice.load() < normal) qInfo("The feed thread ran at nice %d, its child at %d", feedNice.load(), childNice);
-        else qInfo("The feed thread could not be put ahead here (nice %d): its child's priority is the program's either way", feedNice.load());
+        QCOMPARE(QString::fromStdString(feedChild).toInt(), normal);
 #endif
     }
 
@@ -4174,6 +4231,24 @@ private slots:
         QCOMPARE(e.settings().output, std::string("loopback"));  // (still the device chosen)
         QTRY_VERIFY(afterTold.load() > 0);  // (the stand-in's inputs come in, and are not counted as the device's)
         QCOMPARE(frames.load(), framesWhenTold.load());
+        // Nightly 27 Nov: a round trip measured on the stand-in is not kept as the device's; and the measured loopback
+        // changed (as Monitoring keeps a measurement) does not open the device again. Back now, the stand-in plays on
+        // until the device is asked for.
+        {
+            std::string why;
+            QCOMPARE(e.measureLoopback(0, 0, 0.2, &why), -1);
+            QVERIFY2(why.find("stands in") != std::string::npos, why.c_str());
+            QCOMPARE(e.settings().loopbackFrames, 0);
+            audiodev::setLoopbackOptions({256, 256, 0});
+            audiodev::DeviceSettings kept = e.settings();
+            kept.loopbackFrames = 600;
+            e.setSettings(kept);
+            QVERIFY(e.status().standIn);
+            kept.loopbackFrames = 0;
+            e.setSettings(kept);
+            QVERIFY(e.status().standIn);
+            audiodev::setLoopbackOptions(away);
+        }
         // Back, with nothing playing or recording through the stand-in: the next client takes the device up again
         // within the retry's interval.
         e.removeInput(in);
@@ -4193,6 +4268,241 @@ private slots:
         qInfo("the device was taken up again %lld ms after it came back", (long long)back.elapsed());
         QVERIFY2(back.elapsed() <= 3000 + 500, qPrintable(QString::number(back.elapsed())));
         QVERIFY(e.isOpen());
+    }
+
+    void hardwareSelfTest() {
+        // The hardware self-test on stand-ins: each codec this build writes is made, decoded and drawn as the Program
+        // monitor draws it (frames a second for both); one it cannot write is listed, not dropped. The round trip
+        // through a loopback with 300 frames it does not report is measured as such, without changing the device's
+        // settings; MIDI surfaces that answer Mackie Control or HUI are told from those that do not; a deck on a
+        // pseudo-terminal and a Tangent hub on a local port answer. The report file holds the text and the same as JSON.
+        using namespace montage::selftest;
+        audiodev::setLoopbackOptions({256, 512, 300});
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Options o;
+        o.width = 320;
+        o.height = 180;
+        o.seconds = 1;
+        o.folder = dir.path().toStdString();
+        o.device.host = audiodev::Host::Loopback;
+        o.device.bufferFrames = 256;
+        o.device.sampleRate = 48000;
+        o.clickSeconds = 0.5;
+
+        // MIDI: four devices, each an input and an output. One answers Mackie Control's device query (as a surface
+        // does, with its serial number and a challenge), one HUI's ping, one sends only its clock, one nothing.
+        struct FakeMidi : MidiConnection {
+            std::string name;
+            std::function<void(const MidiMessage&)> onMessage;
+            std::vector<std::thread> replies;
+            ~FakeMidi() override {
+                for (auto& t : replies) t.join();
+            }
+            bool send(const MidiMessage& m) override {
+                MidiMessage reply;
+                if (name == "X-Touch" && m.size() == 7 && m[0] == 0xF0 && m[5] == 0x00)
+                    reply = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x01, '1', '2', '3', '4', '5', '6', '7', 1, 2, 3, 4, 0xF7};
+                else if (name == "FaderPort" && m == MidiMessage{0x90, 0x00, 0x00}) reply = {0x90, 0x00, 0x7F};
+                else if (name == "Keys") reply = {0xF8};
+                if (!reply.empty())
+                    replies.emplace_back([cb = onMessage, reply] {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                        cb(reply);
+                    });
+                return true;
+            }
+            std::string inputName() const override { return name + " In"; }
+            std::string outputName() const override { return name + " Out"; }
+        };
+        const std::vector<std::string> names{"X-Touch", "FaderPort", "Keys", "Silent"};
+        o.midiInputs = [&] {
+            std::vector<MidiPortInfo> v;
+            for (const auto& n : names) v.push_back({"in:" + n, n + " In"});
+            v.push_back({"in:Busy", "Busy"});
+            return v;
+        };
+        o.midiOutputs = [&] {
+            std::vector<MidiPortInfo> v;
+            for (const auto& n : names) v.push_back({"out:" + n, n + " Out"});
+            v.push_back({"out:Busy", "Busy"});
+            v.push_back({"out:Synth", "Synth"});
+            return v;
+        };
+        o.midiInUse = {"Busy"};  // (a port Montage has open: its user reports it, the self-test leaves it alone)
+        std::vector<std::string> opened;
+        o.openMidi = [&](const std::string& in, const std::string& out, std::function<void(const MidiMessage&)> onMessage,
+                         std::string*) -> std::unique_ptr<MidiConnection> {
+            opened.push_back(in + "/" + out);
+            auto f = std::make_unique<FakeMidi>();
+            f->name = in.substr(3);
+            f->onMessage = std::move(onMessage);
+            return f;
+        };
+        o.answerMs = 300;
+        o.hid = false;
+
+#ifndef _WIN32
+        // A deck on the other end of a pseudo-terminal (Montage's own deck emulator).
+        PseudoCable cable;
+        QVERIFY(cable.ok());
+        ninepin::DeckEmulator deck;
+        std::string deckErr;
+        QVERIFY2(deck.start(cable.endB(), &deckErr), deckErr.c_str());
+        o.decks = {cable.endA()};
+#endif
+        // A Tangent hub on a port of its own, greeting whoever connects with its panels.
+        std::promise<int> hubPort;
+        std::thread hub([&hubPort] {
+            QTcpServer server;
+            if (!server.listen(QHostAddress::LocalHost)) {
+                hubPort.set_value(0);
+                return;
+            }
+            hubPort.set_value(server.serverPort());
+            if (!server.waitForNewConnection(10000)) return;
+            QTcpSocket* peer = server.nextPendingConnection();
+            const std::string hello = tangent::initiateComms(5, {{0x0C, 1}, {0x0D, 2}});
+            peer->write(hello.data(), qint64(hello.size()));
+            peer->waitForBytesWritten(2000);
+            peer->waitForDisconnected(3000);
+        });
+        auto joinHub = qScopeGuard([&] { hub.join(); });
+        o.tangentPort = hubPort.get_future().get();
+        QVERIFY(o.tangentPort > 0);
+
+        std::vector<double> fractions;
+        const Report r = run(o, [&](const std::string&, double f) { fractions.push_back(f); });
+        QVERIFY(!fractions.empty());
+        QVERIFY(std::is_sorted(fractions.begin(), fractions.end()));
+        QCOMPARE(fractions.back(), 1.0);
+        QVERIFY(!r.cancelled);
+
+        // Playback: every codec listed, in order; those this build writes made and timed.
+        const std::vector<std::pair<std::string, std::string>> codecs{
+            {"h264", "libx264"}, {"hevc10", "libx265"}, {"prores", "prores_ks"}, {"dnxhr", "dnxhd"}, {"av1", "libsvtav1"}};
+        QCOMPARE(r.codecs.size(), codecs.size());
+        int made = 0;
+        for (size_t i = 0; i < codecs.size(); ++i) {
+            const CodecRun& c = r.codecs[i];
+            QCOMPARE(c.id, codecs[i].first);
+            QCOMPARE(c.encoder, codecs[i].second);
+            if (!avcodec_find_encoder_by_name(codecs[i].second.c_str())) {
+                QVERIFY(!c.made);
+                QVERIFY2(c.why.find("not in this build") != std::string::npos, c.why.c_str());
+                continue;
+            }
+            QVERIFY2(c.made, (c.id + ": " + c.why).c_str());
+            ++made;
+            QVERIFY2(c.frames > 0, (c.id + ": " + c.why).c_str());
+            QVERIFY(c.decodeFps > 0);
+            QVERIFY(c.renderFps > 0);
+            QVERIFY(c.decoder == "software" || !c.decoder.empty());
+            QCOMPARE(c.playedSeconds, -1.0);  // (played through a monitor only in the app)
+            qInfo("%s: decoded %.1f fps (%s), drawn %.1f fps over %d frames", c.label.c_str(), c.decodeFps, c.decoder.c_str(), c.renderFps,
+                  c.frames);
+        }
+        QVERIFY(made >= 2);  // (the ProRes and DNxHR encoders are FFmpeg's own)
+
+        // Audio: the loopback's round trip, measured as the reported 768 frames and the 300 it does not report.
+        QVERIFY(r.audio.tried);
+        QCOMPARE(r.audio.host, std::string("loopback"));
+        QCOMPARE(r.audio.rate, 48000);
+        QCOMPARE(r.audio.buffer, 256);
+        QCOMPARE(r.audio.inputLatency, 256);
+        QCOMPARE(r.audio.outputLatency, 512);
+        QCOMPARE(r.audio.reported(), 768);
+        QVERIFY(r.audio.clicked);
+        QVERIFY2(std::abs(r.audio.measured - 1068) <= 1, qPrintable(QString::number(r.audio.measured) + " " + QString::fromStdString(r.audio.why)));
+
+        // Control surfaces: as each stand-in answered.
+        auto control = [&](const std::string& kind, const std::string& name) -> const ControlRun* {
+            for (const ControlRun& c : r.controls)
+                if (c.kind == kind && c.name == name) return &c;
+            return nullptr;
+        };
+        const ControlRun* x = control("MIDI", "X-Touch In");
+        QVERIFY(x && x->answering);
+        QCOMPARE(x->detail, std::string("Mackie Control"));
+        const ControlRun* fp = control("MIDI", "FaderPort In");
+        QVERIFY(fp && fp->answering);
+        QCOMPARE(fp->detail, std::string("HUI"));
+        const ControlRun* keys = control("MIDI", "Keys In");
+        QVERIFY(keys && !keys->answering);
+        QVERIFY2(keys->detail.find("answered neither") != std::string::npos, keys->detail.c_str());
+        const ControlRun* silent = control("MIDI", "Silent In");
+        QVERIFY(silent && !silent->answering);
+        QVERIFY2(silent->detail.find("silent") != std::string::npos, silent->detail.c_str());
+        QVERIFY(!control("MIDI", "Busy"));
+        const ControlRun* synth = control("MIDI", "Synth");
+        QVERIFY(synth && !synth->answering);
+        QCOMPARE(int(opened.size()), 4);
+        QCOMPARE(opened[0], std::string("in:X-Touch/out:X-Touch"));
+        const ControlRun* t = control("Tangent", "Tangent Hub");
+        QVERIFY(t && t->answering);
+        QCOMPARE(t->detail, std::string("protocol revision 5, 2 panels"));
+#ifndef _WIN32
+        const ControlRun* d = control("9-pin", cable.endA());
+        QVERIFY(d);
+        QVERIFY2(d->answering, d->detail.c_str());
+        QVERIFY2(d->detail.rfind("device type ", 0) == 0, d->detail.c_str());
+#endif
+
+        // The report: the text, then the same as JSON, read back.
+        const QString path = dir.filePath("report.txt");
+        std::string err;
+        QVERIFY2(r.write(path.toStdString(), &err), err.c_str());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const std::string text = f.readAll().toStdString();
+        f.close();
+        QVERIFY(text.rfind("Montage hardware self-test\n", 0) == 0);
+        QVERIFY(text.find("Measured through the loopback: ") != std::string::npos);
+        QVERIFY(text.find("MIDI X-Touch In: answering (Mackie Control)") != std::string::npos);
+        const QJsonObject j = readReportJson(text);
+        QVERIFY(!j.isEmpty());
+        for (const char* key : {"version", "os", "playback", "hdr", "audio", "controls"}) QVERIFY2(j.contains(key), key);
+        QCOMPARE(j["playback"]["width"].toInt(), 320);
+        QCOMPARE(j["playback"]["codecs"].toArray().size(), int(codecs.size()));
+        QCOMPARE(j["playback"]["codecs"][0]["id"].toString(), QString("h264"));
+        QCOMPARE(j["audio"]["measured_round_trip"].toInt(), r.audio.measured);
+        QCOMPARE(j["audio"]["reported_round_trip"].toInt(), 768);
+        QCOMPARE(j["controls"].toArray().size(), int(r.controls.size()));
+        QCOMPARE(j["hdr"]["tried"].toBool(), false);
+
+        // The device as the user has it: measured without the measurement kept, and only what it reports when no
+        // click is to be sent.
+        audiodev::Engine e;
+        audiodev::DeviceSettings s = o.device;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        Options mine;
+        mine.engine = &e;
+        mine.clickSeconds = 0.5;
+        AudioRun a = measureAudio(mine);
+        QVERIFY2(std::abs(a.measured - 1068) <= 1, a.why.c_str());
+        QCOMPARE(e.settings().loopbackFrames, 0);
+        QVERIFY(!e.status().measured);
+        mine.click = false;
+        a = measureAudio(mine);
+        QCOMPARE(a.measured, -1);
+        QVERIFY(!a.clicked);
+        QCOMPARE(a.reported(), 768);
+        // No path from the output asked back to the input asked (the second output is not cabled to the first input):
+        // the reported round trip, and why nothing was measured.
+        mine.click = true;
+        mine.loopOutput = 1;
+        mine.clickSeconds = 0.2;
+        a = measureAudio(mine);
+        QVERIFY(a.clicked);
+        QCOMPARE(a.measured, -1);
+        QVERIFY(!a.why.empty());
+        QCOMPARE(a.reported(), 768);
+        QVERIFY(Report{}.text().find("Audio round trip\n  Not run.") != std::string::npos);
+        Report withAudio;
+        withAudio.audio = a;
+        QVERIFY(withAudio.text().find("Not measured: " + a.why) != std::string::npos);
     }
 
     void standInAskedForAgainOnItsOwnThread() {

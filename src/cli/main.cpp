@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QGuiApplication>
 #include <QImage>
+#include <QSettings>
 #include <QTimer>
 #include <algorithm>
 #include <atomic>
@@ -24,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -90,6 +92,7 @@
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
 #include "render/SegmentedExport.h"
+#include "render/SelfTest.h"
 
 using namespace montage;
 
@@ -165,6 +168,12 @@ int usage() {
                  "  montage-cli fcpxml <project.montage> [-o out.fcpxml] [--version 1.15|1.10]\n"
                  "  montage-cli import <timeline.xml|.fcpxml|.otio|.edl> -o <project.montage> [--fps N]\n"
                  "  montage-cli bench <project.montage> [--scale 0.5] [--frames 120] [--gpu]\n"
+                 "  montage-cli selftest [-o report.txt] [--size 3840x2160] [--fps 25] [--seconds 3] [--codecs h264,hevc10,prores,dnxhr,av1]\n"
+                 "                     [--gpu] [--no-playback] [--no-audio] [--audio-host ID] [--audio-device ID] [--buffer N]\n"
+                 "                     [--click [--loop OUT:IN]] [--no-controls] [--deck PORT]... [--tangent-port N]   (the hardware\n"
+                 "                     self-test: 4K playback for each codec, the audio round trip and control surfaces, written to one\n"
+                 "                     report to attach to an issue; --click sends a click out of output OUT (1) to measure the round\n"
+                 "                     trip where a cable brings it back on input IN (1))\n"
                  "  montage-cli transcribe <media> [--model base.en|PATH] [--language auto|en|...] [--translate] [--speakers [N]]\n"
                  "                     [--srt out.srt] [--vtt out.vtt] [--json out.json] [--txt out.txt]\n"
                  "  montage-cli models\n"
@@ -1367,6 +1376,75 @@ int cmdBench(const std::vector<std::string>& args) {
     return 0;
 }
 
+// The hardware self-test (render/SelfTest.h): the report printed and written to a file.
+int cmdSelftest(const std::vector<std::string>& args) {
+    selftest::Options o;
+    o.click = false;  // (a click is heard on whatever the output is: sent only when asked)
+    std::string out = "montage-selftest.txt";
+    // The audio device chosen in the app's Monitoring panel, unless one is named here.
+    {
+        const QSettings st(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Montage"), QStringLiteral("Montage"));
+        const QJsonObject saved = QJsonDocument::fromJson(st.value("monitoring/device").toString().toUtf8()).object();
+        if (!saved.isEmpty()) o.device = audiodev::DeviceSettings::fromJson(saved);
+    }
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        auto next = [&]() -> std::string { return i + 1 < args.size() ? args[++i] : std::string(); };
+        if (a == "-o") out = next();
+        else if (a == "--size") {
+            if (std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height) != 2 || o.width < 16 || o.height < 16) return usage();
+            o.width &= ~1, o.height &= ~1;
+        } else if (a == "--fps") {
+            if (!parseFps(next(), o.fps)) return usage();
+        } else if (a == "--seconds") o.seconds = std::clamp(std::atof(next().c_str()), 0.2, 60.0);
+        else if (a == "--codecs") {
+            o.codecs.clear();
+            std::stringstream list(next());
+            for (std::string c; std::getline(list, c, ',');)
+                if (!c.empty()) o.codecs.push_back(c);
+        } else if (a == "--gpu") o.gpu = true;
+        else if (a == "--no-playback") o.playback = false;
+        else if (a == "--no-audio") o.audio = false;
+        else if (a == "--click") o.click = true;
+        else if (a == "--loop") {
+            if (std::sscanf(next().c_str(), "%d:%d", &o.loopOutput, &o.loopInput) != 2 || o.loopOutput < 1 || o.loopInput < 1) return usage();
+            --o.loopOutput, --o.loopInput;
+        }
+        else if (a == "--no-controls") o.controls = false;
+        else if (a == "--audio-host") {
+            const auto h = audiodev::hostFromId(next());
+            if (!h) return usage();
+            o.device = audiodev::DeviceSettings{};
+            o.device.host = *h;
+        } else if (a == "--audio-device") o.device.output = o.device.input = next();
+        else if (a == "--buffer") o.device.bufferFrames = audiodev::clampBuffer(std::atoi(next().c_str()));
+        else if (a == "--deck") o.decks.push_back(next());
+        else if (a == "--tangent-port") o.tangentPort = std::atoi(next().c_str());
+        else return usage();
+    }
+    std::string why;
+    if (o.gpu && !gpu::initialize(&why)) {
+        std::fprintf(stderr, "No GPU rendering: %s\n", why.c_str());
+        return 1;
+    }
+    std::signal(SIGINT, [](int) { gCancel = true; });
+    const selftest::Report r = selftest::run(
+        o,
+        [](const std::string& step, double f) {
+            std::fprintf(stderr, "\r%-60.60s %3.0f%%", step.c_str(), f * 100);
+            std::fflush(stderr);
+        },
+        &gCancel);
+    std::fprintf(stderr, "\n");
+    std::printf("%s", r.text().c_str());
+    if (!r.write(out, &why)) {
+        std::fprintf(stderr, "error: %s\n", why.c_str());
+        return 1;
+    }
+    std::printf("\nReport written to %s\n", out.c_str());
+    return r.cancelled ? 130 : 0;
+}
+
 #ifdef MONTAGE_WITH_WHISPER
 int cmdModels() {
     std::printf("Speech models (folder: %s)\n", whisperModelsDirectory().c_str());
@@ -2365,6 +2443,7 @@ int main(int argc, char** argv) {
     if (cmd == "loudness") return cmdLoudness(args);
     if (cmd == "upscale") return cmdUpscale(args);
     if (cmd == "bench") return cmdBench(args);
+    if (cmd == "selftest") return cmdSelftest(args);
     if (cmd == "captions") return cmdCaptions(args);
     if (cmd == "translate") return cmdTranslate(args);
     if (cmd == "draft-interface") return cmdDraftInterface(args);

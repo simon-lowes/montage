@@ -201,6 +201,8 @@ target_compile_definitions(test_render PRIVATE MONTAGE_TEST_OFX_DIR="${CMAKE_CUR
   MONTAGE_PLUGIN_HOST="$<TARGET_FILE:montage-pluginhost>")
 
 montage_test(test_plugins)
+target_link_libraries(test_plugins PRIVATE Qt6::Network)  # (the hardware self-test's stand-in Tangent hub)
+target_sources(test_plugins PRIVATE Priority.cpp)  # (threads' and children's priorities, said the system's way)
 add_dependencies(test_plugins montage_test_plugins montage_test_hang montage_test_crash montage_test_latency montage_test_sidechain
   montage_test_convolver montage-plugin-probe montage-pluginhost montage_test_ofx montage_test_ofx_crash)
 target_compile_definitions(test_plugins PRIVATE

@@ -788,6 +788,17 @@ struct Engine::Impl {
     std::atomic<int> outLatency{0};
     std::atomic<int> rateEvents{0};
     std::atomic<int64_t> resamplers{0};  // resamplers built (by the feed thread) since the engine began
+    // (Engine::placement: written by the feed thread only)
+    std::atomic<int64_t> placedAt{0}, placedBefore{0}, placedUnknown{0}, placedCompared{0}, oldWayOff{0}, oldWayWorst{0};
+    void compareOldWay(const OutputClient& clock, const InputClient& t, int64_t outPos, int rt, int off, int64_t sample) {
+        double at = -1, step = 1;
+        if (sample < 0 || !clock.at(outPos, at, step)) return;
+        const int64_t old = int64_t(std::llround((at - double(rt - off) * step) * t.rate / clock.rate));
+        const int64_t d = std::llabs(old - sample);
+        placedCompared.fetch_add(1, std::memory_order_relaxed);
+        if (d > 1) oldWayOff.fetch_add(1, std::memory_order_relaxed);
+        if (d > oldWayWorst.load(std::memory_order_relaxed)) oldWayWorst.store(d, std::memory_order_relaxed);
+    }
     std::atomic<int64_t> dropouts{-1};
     // The rate changed since the latencies were last asked for (they are asked again by the next call that can hold
     // openM: the device's callback that says so cannot).
@@ -1066,6 +1077,8 @@ void Engine::Impl::feedInputs(Io& io, const Clients& c, int rate) {
         const int64_t from = b.device - rt;
         int64_t heardPos = 0, heardBack = 0;
         const Io::Heard placed = io.placeAt(from, heardPos, heardBack);
+        if (!c.inputs.empty())
+            (placed == Io::Heard::At ? placedAt : placed == Io::Heard::Before ? placedBefore : placedUnknown).fetch_add(1, std::memory_order_relaxed);
         // Where the ring ran dry (the feed thread fell behind) the timeline stood still while the device went on: a
         // clocked input takes only the stretches that heard it move, each at its own place, so a take lands where it
         // was played. (One stretch, the whole block, where nothing ran dry or what was sent is not known.)
@@ -1092,6 +1105,7 @@ void Engine::Impl::feedInputs(Io& io, const Clients& c, int rate) {
                     sample = int64_t(std::llround((at - double(heardBack) * step) * t->rate / clock->rate));
                 else if (clock && placed == Io::Heard::Unknown && clock->at(b.outPos, at, step))
                     sample = int64_t(std::llround((at - double(rt) * step) * t->rate / clock->rate));
+                if (clock) compareOldWay(*clock, *t, b.outPos, rt, 0, sample);
                 deliver(*t, heard.data(), ch, b.frames, sample, rate);
                 continue;
             }
@@ -1100,6 +1114,7 @@ void Engine::Impl::feedInputs(Io& io, const Clients& c, int rate) {
                 double at = -1, step = 1;
                 if (io.placeAt(from + off, pos, back) == Io::Heard::At && clock->at(pos, at, step))
                     sample = int64_t(std::llround((at - double(back) * step) * t->rate / clock->rate));
+                compareOldWay(*clock, *t, b.outPos, rt, off, sample);
                 deliver(*t, heard.data() + size_t(off) * size_t(std::max(1, ch)), ch, len, sample, rate);
             }
         }
@@ -1317,8 +1332,10 @@ void Engine::setSettings(const DeviceSettings& s) {
     // Only the measured loopback changed: nothing to open again.
     DeviceSettings a = old, b = d_->settings;
     a.loopbackFrames = b.loopbackFrames, a.loopbackRate = b.loopbackRate, a.loopbackBuffer = b.loopbackBuffer;
-    // (the same device chosen again while a stand-in plays for it: asked for again, below)
-    if (a == b && ((d_->stream && !d_->standIn) || s.host == Host::Qt)) {
+    // (the same device chosen again while a stand-in plays for it: asked for again, below; not when only the measured
+    // loopback changed, which says nothing of whether the device is back)
+    const bool onlyLoopback = a == b && !(old == d_->settings);
+    if (a == b && ((d_->stream && (!d_->standIn || onlyLoopback)) || s.host == Host::Qt)) {
         if (d_->stream) d_->opened = d_->settings;
         d_->refreshRoundTrip();
         return;
@@ -1576,6 +1593,17 @@ EngineStatus Engine::status() const {
     return s;
 }
 
+Engine::Placement Engine::placement() const {
+    Placement p;
+    p.at = d_->placedAt.load();
+    p.before = d_->placedBefore.load();
+    p.unknown = d_->placedUnknown.load();
+    p.compared = d_->placedCompared.load();
+    p.oldWayOff = d_->oldWayOff.load();
+    p.oldWayWorst = d_->oldWayWorst.load();
+    return p;
+}
+
 int64_t Engine::dropouts() const {
     // (read beside the meters many times a second: never waited for behind a device being opened)
     if (d_->openM.try_lock()) {
@@ -1611,7 +1639,7 @@ void Engine::holdStateForTest(int ms) {
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 }
 
-int Engine::measureLoopback(int output, int input, double seconds, std::string* error) {
+int Engine::measureLoopback(int output, int input, double seconds, std::string* error, bool keep) {
     int rate = 0, buffer = 0;
     std::shared_ptr<Io> io;
     {
@@ -1622,6 +1650,11 @@ int Engine::measureLoopback(int output, int input, double seconds, std::string* 
             return -1;
         }
         if (!d_->stream && !d_->openLocked(error)) return -1;
+        // (nightly 27 Nov: measured on the stand-in, the round trip was kept as the device chosen's)
+        if (d_->standIn) {
+            if (error) *error = "The device chosen is not there (the system's own device stands in for it)";
+            return -1;
+        }
         if (output < 0 || output >= d_->stream->outputs() || input < 0 || input >= d_->stream->inputs()) {
             if (error) *error = "No such output or input";
             return -1;
@@ -1662,6 +1695,7 @@ int Engine::measureLoopback(int output, int input, double seconds, std::string* 
         if (error) *error = "The click did not come back: join the output to the input and try again";
         return -1;
     }
+    if (!keep) return int(at);
     std::lock_guard<std::recursive_mutex> lock(d_->openM);
     d_->reapLocked();
     d_->settings.loopbackFrames = int(at);

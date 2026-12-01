@@ -253,6 +253,17 @@ public:
     // Xruns, underruns and input blocks lost since they were last reset (-1 with no device open), without waiting for
     // a device being opened.
     int64_t dropouts() const;
+    // How the input blocks delivered to inputs since the engine began were placed on the timeline: at the device's own
+    // count of what went out (at), before the stream began (before: nothing of the timeline), or further back than that
+    // count is kept (unknown: the output sent beside the block less the round trip). For takes (inputs with a timeline
+    // of their own), against the way before 27 Nov (always the output sent beside the block less the round trip): the
+    // stretches where the two differ by more than a sample, and the most they differ by (input samples). For the logs
+    // of tests run on real machines.
+    struct Placement {
+        int64_t at = 0, before = 0, unknown = 0;
+        int64_t compared = 0, oldWayOff = 0, oldWayWorst = 0;
+    };
+    Placement placement() const;
     // Holds everything a caller's thread can hold here for `ms` (tests: the device goes on without it).
     void holdStateForTest(int ms);
 
@@ -264,8 +275,9 @@ public:
     // JACK: joins two ports by their full names (the device's own and others').
     bool connect(const std::string& from, const std::string& to);
     // A click out of `output` and listened for on `input` (channels from 0), for up to `seconds`: the round trip in
-    // device frames, kept in the settings for this rate and buffer. -1 with the reason when nothing came back.
-    int measureLoopback(int output, int input, double seconds, std::string* error);
+    // device frames, kept in the settings for this rate and buffer (`keep` false: only measured, as the hardware
+    // self-test measures it). -1 with the reason when nothing came back.
+    int measureLoopback(int output, int input, double seconds, std::string* error, bool keep = true);
 
     struct Impl;
 
