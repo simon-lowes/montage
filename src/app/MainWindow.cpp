@@ -15,6 +15,7 @@
 #include "render/DcpFacilities.h"
 #include "render/OGraf.h"
 #include "render/Ofx.h"
+#include "AnalysisTasks.h"
 #include "AssistantPanel.h"
 #include "ScriptConsole.h"
 #include "ScriptPanelWidget.h"
@@ -7064,22 +7065,18 @@ int MainWindow::addBeatMarkers(bool everyBeat) {
         state_->message(tr("Select a music clip"));
         return 0;
     }
-    const Id clip = c->id, media = c->mediaId;
-    auto project = std::make_shared<const Project>(state_->project());
-    BeatGrid grid;
-    if (!runWithProgress(this, state_, tr("Finding the beat..."), [&, project](const auto&, const auto* cancel, std::string* err) {
-            return mediaBeats(*project, media, grid, cancel, err);
-        }))
-        return 0;
-    int n = 0;
-    state_->edit(everyBeat ? tr("Add Beat Markers") : tr("Add Bar Markers"), [&](Project&, Sequence& s) {
-        const Clip* k = edit::clipById(s, clip);
-        if (!k) return false;
-        n = montage::addBeatMarkers(s, *k, grid, everyBeat);
-        return n > 0;
-    });
-    state_->message(tr("%n marker(s) at %1 BPM", "", n).arg(grid.tempo, 0, 'f', 1), 5000);
-    return n;
+    // A background job (app/AnalysisTasks.h): the file's beat grid, kept on disk once found (render/MusicEdit.h); the
+    // markers go on the clip as one undo step when it ends, unless the clip has moved meanwhile.
+    QJsonObject input = mediaAnalysisInput(QStringLiteral("beats"), {c->mediaId});
+    input["sequence"] = QString::number(state_->sequence()->id);
+    input["clips"] = QJsonArray{QString::number(c->id)};
+    input["clip"] = QString::number(c->id);
+    input["everyBeat"] = everyBeat;
+    const TaskOutcome r = runMediaAnalysis(state_, input, tr("Finding the beat..."), this);
+    if (r.how == TaskOutcome::Failed && !r.error.isEmpty()) state_->message(r.error, 6000);
+    if (!r.done()) return 0;
+    if (r.applied.contains("message")) state_->message(r.applied.value("message").toString(), 5000);
+    return r.applied.value("markers").toInt();
 }
 
 Id MainWindow::makeHighlights(double seconds, const QString& lookFor) {

@@ -1957,6 +1957,8 @@ private slots:
     void initTestCase() {
         // MCP's background calls kept in a job store of the tests' own.
         qputenv("MONTAGE_JOBS_DIR", QByteArray::fromStdString(path("jobs")));
+        // And beat grids kept on disk in a folder of their own.
+        qputenv("MONTAGE_BEATS_CACHE", QByteArray::fromStdString(path("beats")));
     }
 
     void captureFromFeeds() {

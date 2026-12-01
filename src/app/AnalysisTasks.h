@@ -1,0 +1,39 @@
+// Montage — the analyses of media files as background tasks in the job store (DialogJobs.h): transcription, the
+// visual and sound indexes, faces, shot descriptions and beats. Each runs file by file, and each file's result is kept
+// as a finished part of the job, so a task cut short (Montage stopped, a crash, a kill) is taken up by the next
+// Montage to start and passes over the files already analysed. Watched behind a progress dialog or left to run (Run
+// in Background), it is listed in the Render Queue with its progress, can be paused and stopped there, and its results
+// go into the project when it ends (transcripts, shot descriptions and beat markers as one undo step; indexes as
+// project data, as before). What lives in the project is saved with it, so a file is analysed once and stays analysed
+// when the project is opened again; beat grids are kept on disk by file (render/MusicEdit.h).
+#pragma once
+
+#include <QJsonObject>
+#include <QString>
+#include <vector>
+
+#include "DialogJobs.h"
+#include "core/Model.h"
+
+class QWidget;
+
+namespace montage {
+
+class EditorState;
+
+// The kind's name in the store.
+inline constexpr const char* kMediaAnalysisKind = "media-analysis";
+
+// The input of a task analysing `media` (ids) with `analysis` ("transcript", "visual", "sounds", "faces", "shots",
+// "beats"); `options` are the analysis's own (a transcript's model, language, translate, speakers, speakerCount and
+// vocabulary). A beats task given `clip` (and `everyBeat`) puts bar or beat markers on that clip of the sequence.
+QJsonObject mediaAnalysisInput(const QString& analysis, const std::vector<Id>& media, const QJsonObject& options = {});
+
+// Starts such a task and watches it behind a progress dialog titled `title` (Run in Background leaves it to run).
+// Failed: the error is in the outcome; Done: its results were applied (`applied`'s "message" says what was done, and
+// "errors" lists files that could not be analysed).
+TaskOutcome runMediaAnalysis(EditorState* state, const QJsonObject& input, const QString& title, QWidget* parent);
+
+void registerMediaAnalysisTaskKind();
+
+}  // namespace montage

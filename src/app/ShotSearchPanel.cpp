@@ -19,6 +19,7 @@
 #include <atomic>
 #include <memory>
 
+#include "AnalysisTasks.h"
 #include "EditorState.h"
 #include "ModelPacks.h"
 #include "ThumbnailCache.h"
@@ -239,48 +240,14 @@ bool indexVideos(EditorState* state, const std::vector<Id>& media, QWidget* pare
     if (!ensureModelPack(parent, visualModel(), QObject::tr("Find Shots"),
                          QObject::tr("Searching and tagging footage by what it shows uses CLIP (OpenAI, MIT licence), which runs on this computer.")))
         return false;
-    QProgressDialog progress(QObject::tr("Indexing videos…"), QObject::tr("Cancel"), 0, 1000, parent);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(300);
-    auto done = std::make_shared<std::atomic<double>>(0.0);
-    auto cancel = std::make_shared<std::atomic<bool>>(false);
-    QObject::connect(&progress, &QProgressDialog::canceled, &progress, [cancel] { *cancel = true; });
-    QTimer tick;
-    QObject::connect(&tick, &QTimer::timeout, &progress, [&progress, done] { progress.setValue(int(*done * 1000)); });
-    tick.start(100);
-    using Out = std::pair<std::vector<std::pair<Id, std::shared_ptr<const VisualIndex>>>, std::string>;
-    QFutureWatcher<Out> watcher;
-    QEventLoop wait;
-    QObject::connect(&watcher, &QFutureWatcher<Out>::finished, &wait, &QEventLoop::quit);
-    watcher.setFuture(QtConcurrent::run([jobs, done, cancel] {
-        Out out;
-        for (size_t i = 0; i < jobs.size() && !*cancel; ++i) {
-            VisualIndex v;
-            std::string err;
-            const double n = double(jobs.size());
-            if (indexVideo(jobs[i].path, jobs[i].duration, v, 0, [&](double f) { *done = (double(i) + f) / n; }, cancel.get(), &err))
-                out.first.emplace_back(jobs[i].id, std::make_shared<const VisualIndex>(std::move(v)));
-            else if (!*cancel && out.second.empty())
-                out.second = err;
-        }
-        return out;
-    }));
-    if (!watcher.isFinished()) wait.exec();
-    tick.stop();
-    QObject::disconnect(&progress, &QProgressDialog::canceled, nullptr, nullptr);  // closing a progress dialog emits canceled()
-    progress.close();
-    const Out r = watcher.result();
-    if (!r.first.empty()) {
-        // Saved with the project, but not an edit to undo.
-        const auto indexes = r.first;
-        state->amend([indexes](Project& p, Sequence&) {
-            for (const auto& [id, v] : indexes)
-                if (MediaItem* m = p.findMedia(id)) m->visual = v;
-            return true;
-        });
-    }
-    if (!r.second.empty()) state->message(QString::fromStdString(r.second), 6000);
-    return !*cancel && r.second.empty();
+    // A background job (app/AnalysisTasks.h): each video's index kept as it is made, so one cut short is taken up
+    // where it stopped; left to run, the indexes go into the project when it ends.
+    std::vector<Id> ids;
+    for (const Job& j : jobs) ids.push_back(j.id);
+    const TaskOutcome r = runMediaAnalysis(state, mediaAnalysisInput(QStringLiteral("visual"), ids), QObject::tr("Indexing videos…"), parent);
+    if (r.how == TaskOutcome::Failed && !r.error.isEmpty()) state->message(r.error, 6000);
+    if (r.done() && r.applied.contains("errors")) state->message(r.applied.value("errors").toArray().first().toString(), 6000);
+    return r.done() && !r.applied.contains("errors");
 }
 
 bool indexSounds(EditorState* state, const std::vector<Id>& media, QWidget* parent) {
@@ -301,47 +268,12 @@ bool indexSounds(EditorState* state, const std::vector<Id>& media, QWidget* pare
     if (!ensureModelPack(parent, soundModel(), QObject::tr("Find Sounds"),
                          QObject::tr("Searching sound by what it is uses CLAP (LAION, Apache-2.0), which runs on this computer.")))
         return false;
-    QProgressDialog progress(QObject::tr("Listening to the recordings…"), QObject::tr("Cancel"), 0, 1000, parent);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(300);
-    auto done = std::make_shared<std::atomic<double>>(0.0);
-    auto cancel = std::make_shared<std::atomic<bool>>(false);
-    QObject::connect(&progress, &QProgressDialog::canceled, &progress, [cancel] { *cancel = true; });
-    QTimer tick;
-    QObject::connect(&tick, &QTimer::timeout, &progress, [&progress, done] { progress.setValue(int(*done * 1000)); });
-    tick.start(100);
-    using Out = std::pair<std::vector<std::pair<Id, std::shared_ptr<const VisualIndex>>>, std::string>;
-    QFutureWatcher<Out> watcher;
-    QEventLoop wait;
-    QObject::connect(&watcher, &QFutureWatcher<Out>::finished, &wait, &QEventLoop::quit);
-    watcher.setFuture(QtConcurrent::run([jobs, done, cancel] {
-        Out out;
-        for (size_t i = 0; i < jobs.size() && !*cancel; ++i) {
-            VisualIndex v;
-            std::string err;
-            const double n = double(jobs.size());
-            if (indexSound(jobs[i].path, jobs[i].duration, v, 0, [&](double f) { *done = (double(i) + f) / n; }, cancel.get(), &err))
-                out.first.emplace_back(jobs[i].id, std::make_shared<const VisualIndex>(std::move(v)));
-            else if (!*cancel && out.second.empty())
-                out.second = err;
-        }
-        return out;
-    }));
-    if (!watcher.isFinished()) wait.exec();
-    tick.stop();
-    QObject::disconnect(&progress, &QProgressDialog::canceled, nullptr, nullptr);
-    progress.close();
-    const Out r = watcher.result();
-    if (!r.first.empty()) {
-        const auto indexes = r.first;
-        state->amend([indexes](Project& p, Sequence&) {
-            for (const auto& [id, v] : indexes)
-                if (MediaItem* m = p.findMedia(id)) m->sounds = v;
-            return true;
-        });
-    }
-    if (!r.second.empty()) state->message(QString::fromStdString(r.second), 6000);
-    return !*cancel && r.second.empty();
+    std::vector<Id> ids;
+    for (const Job& j : jobs) ids.push_back(j.id);
+    const TaskOutcome r = runMediaAnalysis(state, mediaAnalysisInput(QStringLiteral("sounds"), ids), QObject::tr("Listening to the recordings…"), parent);
+    if (r.how == TaskOutcome::Failed && !r.error.isEmpty()) state->message(r.error, 6000);
+    if (r.done() && r.applied.contains("errors")) state->message(r.applied.value("errors").toArray().first().toString(), 6000);
+    return r.done() && !r.applied.contains("errors");
 }
 
 int ShotSearchPanel::searchHeard(const QString& queryText) {
