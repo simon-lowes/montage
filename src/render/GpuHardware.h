@@ -11,7 +11,11 @@
 // - OpenGL through EGL (Linux): VA-API's and Vulkan's frames as DMA-BUF planes, each an EGL image bound to a texture.
 // - Metal (macOS): VideoToolbox's pixel buffers' IOSurfaces, a Metal texture a plane.
 // - Direct3D 11 (Windows): the compositor runs on FFmpeg's D3D11VA device (sharedD3D11Device); each frame's slice of
-//   the decoder's texture array is copied on the GPU into a texture the shaders can read, a view a plane.
+//   the decoder's texture array is copied on the GPU into a texture the shaders can read, a view a plane. D3D12VA's
+//   frames (FFmpeg's decoder on a Direct3D 12 device of its own, whose frames' heaps media/HwAccel makes shareable
+//   where FFmpeg can: libavutil 60.13 and later) are waited for on the host until the decoder's fence passes them,
+//   opened on the compositor's device through a shared handle and copied the same way, the copy finished before the
+//   frame can go back to the decoder.
 // A frame that cannot be mapped is copied back by the caller (YcbcrPlanes' planesInMemory), as before.
 //
 // What takes work to make of a frame is made once and kept with the frame while the frame cache holds it
@@ -20,8 +24,8 @@
 // one-image Vulkan frame copied on the GPU, a D3D11VA frame's slice copied on the GPU. Not done, as Qt's RHI gives no
 // way to: a view of one plane of a multiplane image or of one slice of the decoder's texture array (those are still
 // copied on the GPU, once a cached frame), and the decoder's semaphore waited for in the compositor's own submission
-// (it is waited for before the frame is drawn, or in the copy's submission). D3D12VA's frames are not taken: FFmpeg
-// does not make them shareable with another device.
+// (it is waited for before the frame is drawn, or in the copy's submission). D3D12VA's frames on the compositor's own
+// Direct3D 12 backend are not taken (it does not run on FFmpeg's device), nor where FFmpeg is older than 8.1.
 
 #include <memory>
 #include <string>

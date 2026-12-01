@@ -16,6 +16,18 @@ extern "C" {
 #include <libavutil/hwcontext_d3d11va.h>
 }
 #endif
+// (D3D12VA's frames made shareable, for the GPU compositor's Direct3D 11 device: libavutil 60.13 and later)
+#if defined(_WIN32) && __has_include(<libavutil/hwcontext_d3d12va.h>)
+extern "C" {
+#include <libavutil/version.h>
+}
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(60, 13, 100)
+#define MONTAGE_HW_D3D12_SHARED 1
+extern "C" {
+#include <libavutil/hwcontext_d3d12va.h>
+}
+#endif
+#endif
 
 namespace montage {
 
@@ -127,6 +139,14 @@ AVBufferRef* hwDevice(AVHWDeviceType type) {
         auto* d3d = static_cast<AVD3D11VADeviceContext*>(reinterpret_cast<AVHWDeviceContext*>(dev->data)->hwctx);
         d3d->lock = lockD3D11;
         d3d->unlock = unlockD3D11;
+    }
+#endif
+#ifdef MONTAGE_HW_D3D12_SHARED
+    // (Its frames' heaps shareable where the GPU compositor takes D3D12VA frames, so it can open them on its own Direct3D
+    // 11 device: render/GpuHardware. Read when each frames context is made, so set before any decoder has the device.)
+    if (dev && type == AV_HWDEVICE_TYPE_D3D12VA && hwFramesMapped(AV_HWDEVICE_TYPE_D3D12VA)) {
+        auto* d3d = static_cast<AVD3D12VADeviceContext*>(reinterpret_cast<AVHWDeviceContext*>(dev->data)->hwctx);
+        d3d->heap_flags = D3D12_HEAP_FLAGS(d3d->heap_flags | D3D12_HEAP_FLAG_SHARED);
     }
 #endif
     devices[int(type)] = dev;  // kept for the process lifetime
