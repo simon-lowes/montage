@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts a release's sources in one archive beside its packages: Montage's own source at this commit, and what
-# scripts/package-macos.sh or package-windows.sh collected in MONTAGE_SOURCES_DIR (the FFmpeg tarball and the source
+# scripts/package-macos.sh, package-windows.sh or package-linux.sh collected in MONTAGE_SOURCES_DIR (the FFmpeg tarball and the source
 # of every library the package bundles), so the release carries the Corresponding Source its GPL and LGPL parts ask for.
 #
 #   MONTAGE_SOURCES_DIR=release-sources scripts/package-sources.sh <platform>   -> dist/Montage-<version>-<platform>-sources.tar
@@ -28,6 +28,17 @@ everything else           each bundled library's source as its package manager b
 
 The package's licenses/BUNDLED.txt lists which library each file comes from.
 EOF
+case "$PLATFORM" in
+  linux-*)
+    cat >> "$SOURCES/README.txt" << EOF
+
+For Linux (the folder, AppImage and Flatpak), "everything else" is: each Debian source package of the libraries
+taken from Ubuntu (its .dsc, original tarball and Debian changes, as apt-get source fetches them), Qt's source
+archive for each Qt module bundled (*-everywhere-src-*.tar.xz), the ICU that Qt's release is built with
+(icu4c-*-src.tgz) and ONNX Runtime's (onnxruntime-*.tar.gz).
+EOF
+    ;;
+esac
 mkdir -p dist
 out="dist/Montage-$VERSION-$PLATFORM-sources.tar"
 tar -cf "$out" -C "$SOURCES" .
