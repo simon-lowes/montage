@@ -4,13 +4,23 @@
 #include <QJsonDocument>
 #include <QElapsedTimer>
 #include <QJsonValue>
+#include <QProcess>
 #include <QThread>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <memory>
 
 #include "automation/McpServer.h"
 #include "automation/PythonHost.h"
+
+#ifndef Q_OS_WIN
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #ifdef MONTAGE_WITH_LUA
 // (Lua is compiled as C++ here: its headers without lua.hpp's extern "C", and its errors are C++ exceptions.)
@@ -345,6 +355,398 @@ int montageNow(lua_State* L) {
     return 1;
 }
 
+// --- os.execute and io.popen, run without holding up the host ---
+//
+// Lua's own wait in system() and pclose() for the program, so the app's window froze while one ran, and Stop could not
+// end it. Here a program runs through the system's shell as a QProcess while the host is kept alive (its window
+// answering) and Stop heard (the program is ended with the script). In the app (no standard input) what the program
+// writes that the script does not read goes to the script's output; elsewhere (montage-cli) the program shares the
+// terminal, as Lua's own would.
+
+// The command `cmd` run as the system's shell runs it (sh -c, or cmd /c on Windows: text beyond ASCII kept). In the app
+// (`ownGroup`) it leads a process group of its own on Unix, so that ending it ends what it started too (montage-cli
+// leaves it in the terminal's, where Ctrl+C reaches it and it may read the terminal).
+void shellCommand(QProcess& p, const QString& cmd, bool ownGroup) {
+#ifdef Q_OS_WIN
+    Q_UNUSED(ownGroup);
+    p.setProgram(qEnvironmentVariable("COMSPEC", QStringLiteral("cmd.exe")));
+    p.setNativeArguments(QStringLiteral("/d /s /c \"%1\"").arg(cmd));
+#else
+    p.setProgram(QStringLiteral("/bin/sh"));
+    p.setArguments({QStringLiteral("-c"), cmd});
+    if (ownGroup) p.setChildProcessModifier([] { ::setpgid(0, 0); });
+#endif
+}
+
+// How a program's pipes are opened: in text mode on Windows, as the C library's popen and system do there ("\r\n"
+// read as "\n", and "\n" written as "\r\n").
+QIODevice::OpenMode pipeMode() {
+#ifdef Q_OS_WIN
+    return QIODevice::ReadWrite | QIODevice::Text;
+#else
+    return QIODevice::ReadWrite;
+#endif
+}
+
+// Ends the program and what it started (on Unix its process group, when it leads one; on Windows the program itself).
+void endProgram(QProcess& p) {
+#ifndef Q_OS_WIN
+    if (const qint64 pid = p.processId(); pid > 0 && ::getpgid(pid_t(pid)) == pid_t(pid)) ::kill(-pid_t(pid), SIGKILL);
+#endif
+    p.kill();
+    p.waitForFinished(5000);
+}
+
+// Whole lines of `more` (added to what `held` kept) to the script's output; what follows the last line end is held,
+// or written too when `flush`.
+void printLines(const ScriptOptions& o, QByteArray& held, const QByteArray& more, bool flush) {
+    held += more;
+    for (qsizetype nl; (nl = held.indexOf('\n')) >= 0;) {
+        QByteArray line = held.left(nl);
+        held.remove(0, nl + 1);
+        if (line.endsWith('\r')) line.chop(1);
+        if (o.print) o.print(QString::fromUtf8(line));
+    }
+    if (flush && !held.isEmpty()) {
+        if (o.print) o.print(QString::fromUtf8(held));
+        held.clear();
+    }
+}
+
+// One wait of 20 ms at most for `p`, with the host kept alive; a stopped script ends its program and stops.
+void pump(lua_State* L, QProcess& p) {
+    const ScriptOptions& o = host(L);
+    if (o.tick) o.tick();
+    if (o.stopped && o.stopped()) {
+        endProgram(p);
+        stopScript(L);
+    }
+    if (p.state() != QProcess::NotRunning) p.waitForReadyRead(20);
+}
+
+// What os.execute and a pipe's close return, as Lua's: true or fail, "exit" and the exit code ("signal" for a program
+// that crashed or was ended).
+int processResult(lua_State* L, const QProcess& p) {
+    if (p.error() == QProcess::FailedToStart) {
+        luaL_pushfail(L);
+        lua_pushstring(L, p.errorString().toUtf8().constData());
+        lua_pushinteger(L, 0);
+        return 3;
+    }
+    const bool crashed = p.exitStatus() == QProcess::CrashExit;
+    const int code = p.exitCode();
+    if (!crashed && code == 0) lua_pushboolean(L, 1);
+    else luaL_pushfail(L);
+    lua_pushstring(L, crashed ? "signal" : "exit");
+    lua_pushinteger(L, code);
+    return 3;
+}
+
+int osExecute(lua_State* L) {
+    const char* cmd = luaL_optstring(L, 1, nullptr);
+    if (!cmd) {
+        lua_pushboolean(L, 1);  // (a shell is there)
+        return 1;
+    }
+    const ScriptOptions& o = host(L);
+    QProcess p;
+    shellCommand(p, QString::fromUtf8(cmd), o.noStdin);
+    if (o.noStdin) {
+        p.setProcessChannelMode(QProcess::MergedChannels);
+    } else {
+        p.setProcessChannelMode(QProcess::ForwardedChannels);
+        p.setInputChannelMode(QProcess::ForwardedInputChannel);
+    }
+    p.start(pipeMode());
+    if (!p.waitForStarted(10000)) return processResult(L, p);
+    if (o.noStdin) p.closeWriteChannel();
+    QByteArray held;
+    while (p.state() != QProcess::NotRunning) {
+        pump(L, p);
+        if (o.noStdin) printLines(o, held, p.readAll(), false);
+    }
+    if (o.noStdin) printLines(o, held, p.readAll(), true);
+    return processResult(L, p);
+}
+
+const char* kPipeMeta = "montage.pipe";
+
+// io.popen's file: the program's output read as it comes (mode "r"), or its input written ("w").
+struct Pipe {
+    QProcess* proc = nullptr;
+    QByteArray in;    // read and not yet taken by the script
+    QByteArray held;  // the part of a line of its other output not yet shown
+    bool writing = false;
+};
+
+Pipe* pipeOf(lua_State* L, int index = 1) {
+    auto* p = static_cast<Pipe*>(luaL_checkudata(L, index, kPipeMeta));
+    if (!p->proc) luaL_error(L, "attempt to use a closed file");
+    return p;
+}
+
+// Its other output (standard error when read, its output when written to) shown, in the app.
+void showOther(lua_State* L, Pipe& p, bool flush) {
+    const ScriptOptions& o = host(L);
+    if (!o.noStdin) return;
+    printLines(o, p.held, p.writing ? p.proc->readAllStandardOutput() : p.proc->readAllStandardError(), flush);
+}
+
+// Reads into the pipe's buffer until `enough` or the program has ended.
+void fill(lua_State* L, Pipe& p, const std::function<bool(const QByteArray&)>& enough) {
+    for (;;) {
+        p.in += p.proc->readAllStandardOutput();
+        showOther(L, p, false);
+        if (enough(p.in)) return;
+        if (p.proc->state() == QProcess::NotRunning) {
+            p.in += p.proc->readAllStandardOutput();
+            showOther(L, p, true);
+            return;
+        }
+        pump(L, *p.proc);
+    }
+}
+
+// One of read's formats: pushes what it read and returns true, or pushes fail (nothing left) and returns false.
+bool readOne(lua_State* L, Pipe& p, int arg) {
+    if (lua_type(L, arg) == LUA_TNUMBER) {
+        const lua_Integer n = luaL_checkinteger(L, arg);
+        fill(L, p, [n](const QByteArray& b) { return b.size() >= std::max<lua_Integer>(n, 1); });
+        if (p.in.isEmpty()) {  // (at its end; 0 asks only whether there is more)
+            luaL_pushfail(L);
+            return false;
+        }
+        const qsizetype take = qsizetype(std::min<lua_Integer>(n, p.in.size()));
+        lua_pushlstring(L, p.in.constData(), size_t(take));
+        p.in.remove(0, take);
+        return true;
+    }
+    const char* f = luaL_checkstring(L, arg);
+    if (*f == '*') ++f;  // (Lua 5.3's "*l")
+    switch (*f) {
+        case 'l':
+        case 'L': {
+            fill(L, p, [](const QByteArray& b) { return b.contains('\n'); });
+            const qsizetype nl = p.in.indexOf('\n');
+            if (nl < 0 && p.in.isEmpty()) {
+                luaL_pushfail(L);
+                return false;
+            }
+            const qsizetype take = nl < 0 ? p.in.size() : nl + 1;
+            lua_pushlstring(L, p.in.constData(), size_t(nl >= 0 && *f == 'l' ? nl : take));
+            p.in.remove(0, take);
+            return true;
+        }
+        case 'a':
+            fill(L, p, [](const QByteArray&) { return false; });
+            lua_pushlstring(L, p.in.constData(), size_t(p.in.size()));
+            p.in.clear();
+            return true;
+        case 'n': {
+            // A number, its whitespace before it skipped (read until something follows it).
+            fill(L, p, [](const QByteArray& b) {
+                const QByteArray t = b.trimmed();
+                return !t.isEmpty() && (b.size() > 200 || std::any_of(b.begin() + b.indexOf(t.at(0)), b.end(), [](char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r'; }));
+            });
+            qsizetype i = 0;
+            while (i < p.in.size() && std::isspace(static_cast<unsigned char>(p.in[i]))) ++i;
+            qsizetype j = i;
+            while (j < p.in.size() && j - i < 200 && (std::isxdigit(static_cast<unsigned char>(p.in[j])) || std::strchr("xX.+-pP", p.in[j]))) ++j;
+            const QByteArray text = p.in.mid(i, j - i);
+            p.in.remove(0, j);
+            if (text.isEmpty() || lua_stringtonumber(L, text.constData()) == 0) {
+                luaL_pushfail(L);
+                return false;
+            }
+            return true;
+        }
+        default: return luaL_argerror(L, arg, "invalid format"), false;
+    }
+}
+
+// read(...) from position `first` of the stack (a file's method, or lines' iterator with its formats).
+int readFormats(lua_State* L, Pipe& p, int first, int last) {
+    if (p.writing) {
+        luaL_pushfail(L);
+        lua_pushstring(L, "the file was opened to write");
+        return 2;
+    }
+    if (first > last) return readOne(L, p, (lua_pushstring(L, "l"), lua_gettop(L))), 1;
+    int n = 0;
+    luaL_checkstack(L, last - first + 1, "too many arguments");
+    for (int i = first; i <= last; ++i) {
+        ++n;
+        if (!readOne(L, p, i)) break;
+    }
+    return n;
+}
+
+int pipeRead(lua_State* L) { return readFormats(L, *pipeOf(L), 2, lua_gettop(L)); }
+
+int pipeLinesNext(lua_State* L) {
+    auto* p = static_cast<Pipe*>(lua_touserdata(L, lua_upvalueindex(1)));
+    if (!p->proc) return luaL_error(L, "file is already closed");
+    const int formats = int(lua_tointeger(L, lua_upvalueindex(2)));
+    const int base = lua_gettop(L);
+    for (int i = 0; i < formats; ++i) lua_pushvalue(L, lua_upvalueindex(3 + i));
+    return readFormats(L, *p, base + 1, base + formats);
+}
+
+int pipeLines(lua_State* L) {
+    pipeOf(L);
+    const int formats = lua_gettop(L) - 1;
+    luaL_argcheck(L, formats <= 250, 252, "too many arguments");
+    lua_pushvalue(L, 1);
+    lua_pushinteger(L, formats);
+    for (int i = 2; i <= formats + 1; ++i) lua_pushvalue(L, i);
+    lua_pushcclosure(L, pipeLinesNext, 2 + formats);
+    return 1;
+}
+
+int pipeWrite(lua_State* L) {
+    Pipe* p = pipeOf(L);
+    if (!p->writing) {
+        luaL_pushfail(L);
+        lua_pushstring(L, "the file was opened to read");
+        return 2;
+    }
+    for (int i = 2; i <= lua_gettop(L); ++i) {
+        size_t n = 0;
+        const char* s = luaL_checklstring(L, i, &n);
+        p->proc->write(s, qint64(n));
+    }
+    // (what it has taken so far, so that a program reading as it goes is not kept waiting)
+    while (p->proc->bytesToWrite() > 0 && p->proc->state() != QProcess::NotRunning) {
+        pump(L, *p->proc);
+        p->proc->waitForBytesWritten(1);
+        showOther(L, *p, false);
+    }
+    lua_settop(L, 1);
+    return 1;
+}
+
+int pipeClose(lua_State* L) {
+    Pipe* p = pipeOf(L);
+    if (p->writing) p->proc->closeWriteChannel();
+    while (p->proc->state() != QProcess::NotRunning) {
+        pump(L, *p->proc);
+        if (p->writing) showOther(L, *p, false);
+        else p->proc->readAllStandardOutput(), showOther(L, *p, false);  // (what the script did not read is let go)
+    }
+    showOther(L, *p, true);
+    const int n = processResult(L, *p->proc);
+    delete p->proc;
+    p->proc = nullptr;
+    return n;
+}
+
+int pipeGc(lua_State* L) {
+    auto* p = static_cast<Pipe*>(luaL_checkudata(L, 1, kPipeMeta));
+    if (p->proc) {
+        if (p->proc->state() != QProcess::NotRunning) endProgram(*p->proc);
+        delete p->proc;
+        p->proc = nullptr;
+    }
+    p->~Pipe();
+    return 0;
+}
+
+int pipeToString(lua_State* L) {
+    auto* p = static_cast<Pipe*>(luaL_checkudata(L, 1, kPipeMeta));
+    if (p->proc) lua_pushfstring(L, "file (%p)", static_cast<void*>(p));
+    else lua_pushliteral(L, "file (closed)");
+    return 1;
+}
+
+int pipeSelf(lua_State* L) {
+    pipeOf(L);
+    lua_settop(L, 1);
+    return 1;
+}
+
+int pipeSetvbuf(lua_State* L) {
+    pipeOf(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int pipeSeek(lua_State* L) {
+    pipeOf(L);
+    luaL_pushfail(L);
+    lua_pushstring(L, "a program's pipe cannot seek");
+    lua_pushinteger(L, 29);  // (ESPIPE)
+    return 3;
+}
+
+int ioPopen(lua_State* L) {
+    const char* cmd = luaL_checkstring(L, 1);
+    const char* mode = luaL_optstring(L, 2, "r");
+    luaL_argcheck(L, (mode[0] == 'r' || mode[0] == 'w') && mode[1] == '\0', 2, "invalid mode");
+    const ScriptOptions& o = host(L);
+    auto* p = new (lua_newuserdatauv(L, sizeof(Pipe), 0)) Pipe;
+    luaL_setmetatable(L, kPipeMeta);
+    p->writing = mode[0] == 'w';
+    p->proc = new QProcess;
+    shellCommand(*p->proc, QString::fromUtf8(cmd), o.noStdin);
+    if (!o.noStdin) {
+        // (montage-cli: what the script does not take goes to the terminal, as Lua's own popen leaves it)
+        p->proc->setProcessChannelMode(p->writing ? QProcess::ForwardedOutputChannel : QProcess::ForwardedErrorChannel);
+        if (!p->writing) p->proc->setInputChannelMode(QProcess::ForwardedInputChannel);
+    }
+    p->proc->start(pipeMode());
+    if (!p->proc->waitForStarted(10000)) {
+        const QString why = p->proc->errorString();
+        delete p->proc;
+        p->proc = nullptr;
+        luaL_pushfail(L);
+        lua_pushfstring(L, "%s: %s", cmd, why.toUtf8().constData());
+        lua_pushinteger(L, 0);
+        return 3;
+    }
+    if (!p->writing && o.noStdin) p->proc->closeWriteChannel();
+    return 1;
+}
+
+// io.type, knowing the pipes too.
+int ioType(lua_State* L) {
+    luaL_checkany(L, 1);
+    if (auto* p = static_cast<Pipe*>(luaL_testudata(L, 1, kPipeMeta))) {
+        lua_pushstring(L, p->proc ? "file" : "closed file");
+        return 1;
+    }
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_pushvalue(L, 1);
+    lua_call(L, 1, 1);
+    return 1;
+}
+
+void installShellCalls(lua_State* L) {
+    if (luaL_newmetatable(L, kPipeMeta)) {
+        static const luaL_Reg methods[] = {{"read", pipeRead},     {"lines", pipeLines}, {"write", pipeWrite},     {"close", pipeClose},
+                                           {"flush", pipeSelf},    {"seek", pipeSeek},   {"setvbuf", pipeSetvbuf}, {nullptr, nullptr}};
+        luaL_newlib(L, methods);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, pipeGc);
+        lua_setfield(L, -2, "__gc");
+        lua_pushcfunction(L, pipeGc);
+        lua_setfield(L, -2, "__close");
+        lua_pushcfunction(L, pipeToString);
+        lua_setfield(L, -2, "__tostring");
+    }
+    lua_pop(L, 1);
+    lua_getglobal(L, "os");
+    lua_pushcfunction(L, osExecute);
+    lua_setfield(L, -2, "execute");
+    lua_pop(L, 1);
+    lua_getglobal(L, "io");
+    lua_pushcfunction(L, ioPopen);
+    lua_setfield(L, -2, "popen");
+    lua_getfield(L, -1, "type");
+    lua_pushcclosure(L, ioType, 1);
+    lua_setfield(L, -2, "type");
+    lua_pop(L, 1);
+}
+
 void hook(lua_State* L, lua_Debug*) {
     lua_getfield(L, LUA_REGISTRYINDEX, kEndingKey);
     if (!lua_isnil(L, -1)) lua_error(L);  // (ending: caught somewhere, raised again)
@@ -483,6 +885,8 @@ static bool runLuaScript(const QString& code, const QString& name, const ScriptO
     lua_getfield(L, -1, "searchers");
     for (int i = 4; i >= 3; --i) lua_pushnil(L), lua_rawseti(L, -2, i);  // (the C and all-in-one searchers)
     lua_pop(L, 2);
+    // Programs run without holding up the host, and ended by Stop.
+    installShellCalls(L);
     // A panel opening again at start-up runs with nothing that changes files or runs programs (the user did not ask).
     if (options.quiet) {
         luaL_dostring(L, "local function no(name) return function() error(name .. ' is not available while a panel opens', 2) end end\n"

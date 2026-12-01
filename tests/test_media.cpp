@@ -24415,6 +24415,156 @@ if __name__ == '__main__':
         QVERIFY2(err.contains("too large"), qPrintable(err));
     }
 
+    void luaShellCalls() {
+        // os.execute and io.popen in a script run the program without holding up the host: the host is kept alive
+        // (ticked) while it runs, Stop ends it and what it started, its output reaches the script's output, and the
+        // results are Lua's own (true or nil, "exit" and the code); a pipe reads lines, numbers and all of it as it
+        // comes, or writes to the program. A panel opening by itself still runs no program.
+        if (!scriptingAvailable()) QSKIP("built without Lua");
+        QTemporaryDir dir;
+        ScriptOptions o;
+        QStringList printed;
+        int ticks = 0;
+        bool stop = false;
+        o.print = [&](const QString& line) { printed << line; };
+        o.tick = [&] { ++ticks; };
+        o.stopped = [&] { return stop; };
+        o.noStdin = true;  // (as the app runs scripts)
+#ifdef Q_OS_WIN
+        const QString lines = "(echo a& echo b& echo 3 4)", slow = "ping -n 3 127.0.0.1 > nul", err = "echo err 1>&2& echo out";
+        const QString writeTo = "findstr \"^\" > ", slowThen = "ping -n 4 127.0.0.1 > nul & echo late > ";
+#else
+        const QString lines = "printf 'a\\nb\\n3 4\\n'", slow = "sleep 2", err = "echo err 1>&2; echo out";
+        const QString writeTo = "cat > ", slowThen = "sleep 3; echo late > ";
+#endif
+        o.args = {lines, slow, err, writeTo + QDir::toNativeSeparators(dir.filePath("written.txt")),
+                  slowThen + QDir::toNativeSeparators(dir.filePath("late.txt"))};
+        QString e;
+        // os.execute: a shell there, a command's output shown, exit codes.
+        QVERIFY2(runScript("print(os.execute())\n"
+                           "print(os.execute('echo hello'))\n"
+                           "print(os.execute('exit 3'))", "x.lua", o, &e), qPrintable(e));
+        QCOMPARE(printed, (QStringList{"true", "hello", "true\texit\t0", "nil\texit\t3"}));
+        // A command that takes a while: the host ticked all along (a blocked host is ticked by nothing while it runs).
+        printed.clear();
+        ticks = 0;
+        QVERIFY2(runScript("local t = montage.now(); assert(os.execute(montage.args[2])); print(montage.now() - t)", "slow.lua", o, &e), qPrintable(e));
+        QVERIFY2(printed.value(0).toDouble() >= 1.5, qPrintable(printed.join('|')));
+        QVERIFY2(ticks >= 30, qPrintable(QString::number(ticks)));
+        // Stopped while a command runs: the script ends at once and the command with it (what it would have written
+        // later is never written).
+        QElapsedTimer t;
+        t.start();
+        o.stopped = [&] { return t.elapsed() > 300; };
+        QVERIFY(!runScript("os.execute(montage.args[5]); print('after')", "stop.lua", o, &e));
+        QCOMPARE(e, QStringLiteral("Stopped"));
+        QVERIFY2(t.elapsed() < 2500, qPrintable(QString::number(t.elapsed())));
+        o.stopped = [&] { return stop; };
+        while (t.elapsed() < 5000) QTest::qWait(100);  // (well past when the command would have written)
+        QVERIFY(!QFileInfo::exists(dir.filePath("late.txt")));
+        QVERIFY(!printed.contains("after"));
+        // io.popen: lines, a line with its end, numbers, the rest, the end; io.type; the exit status from close.
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[1])\n"
+                           "print(io.type(f), f:read('l'), (f:read('L'):gsub('\\n', '|')), f:read('n', 'n'))\n"
+                           "print(f:read('l') == '', f:read('l'), f:read('a') == '')\n"
+                           "print(f:close())\n"
+                           "print(io.type(f), io.type(io.stdout), io.type(42))\n"
+                           "local all = {}\n"
+                           "for l in io.popen(montage.args[1]):lines() do all[#all + 1] = l end\n"
+                           "print(table.concat(all, ','))\n"
+                           "print(io.popen('exit 5'):close())\n"
+                           "print(io.popen(montage.args[1]):read('a'):gsub('\\n', '|'))",
+                           "pipe.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0), QStringLiteral("file\ta\tb|\t3\t4"));
+        QCOMPARE(printed.value(1), QStringLiteral("true\tnil\ttrue"));
+        QCOMPARE(printed.value(2), QStringLiteral("true\texit\t0"));
+        QCOMPARE(printed.value(3), QStringLiteral("closed file\tfile\tnil"));
+        QCOMPARE(printed.value(4), QStringLiteral("a,b,3 4"));
+        QCOMPARE(printed.value(5), QStringLiteral("nil\texit\t5"));
+        QCOMPARE(printed.value(6), QStringLiteral("a|b|3 4|\t3"));
+        // A program's errors shown in the output while the script reads what it writes; a slow program read with the
+        // host ticked meanwhile.
+        printed.clear();
+        ticks = 0;
+        QVERIFY2(runScript("print(io.popen(montage.args[3]):read('l'))\n"
+                           "local f = io.popen(montage.args[2] .. ' && echo done')\n"
+                           "print(f:read('l')); f:close()", "err.lua", o, &e),
+                 qPrintable(e));
+        QVERIFY2(printed.contains("err") && printed.contains("out") && printed.contains("done"), qPrintable(printed.join('|')));
+        QVERIFY2(ticks >= 30, qPrintable(QString::number(ticks)));
+        // Written to: the program reads what the script writes.
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[4], 'w')\n"
+                           "print(f:write('x\\n', 42, '\\n') == f, f:read('l'))\n"
+                           "print(f:close())", "write.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0).section('\t', 0, 0), QStringLiteral("true"));
+        QCOMPARE(printed.value(1), QStringLiteral("true\texit\t0"));
+        QFile written(dir.filePath("written.txt"));
+        QVERIFY(written.open(QIODevice::ReadOnly));
+        QCOMPARE(written.readAll().replace("\r", ""), QByteArray("x\n42\n"));
+        written.close();
+        // A closed pipe refuses more; a bad mode is an error.
+        QVERIFY(!runScript("local f = io.popen('echo x'); f:close(); f:read('l')", "closed.lua", o, &e) && e.contains("closed file"));
+        QVERIFY(!runScript("io.popen('echo x', 'rw')", "mode.lua", o, &e) && e.contains("invalid mode"));
+        // Quiet (a panel opening again at start-up): no program runs.
+        o.quiet = true;
+        QVERIFY(!runScript("os.execute('echo x')", "q.lua", o, &e) && e.contains("os.execute is not available"));
+        QVERIFY(!runScript("io.popen('echo x')", "q.lua", o, &e) && e.contains("io.popen is not available"));
+    }
+
+    void luaPathsBeyondAscii() {
+        // File names beyond ASCII reach Lua's file functions whole (on Windows through wide-character calls, which the
+        // C library's own would not do): io.open, io.lines, os.rename, os.remove, dofile, loadfile and require, with a
+        // folder named in an argument given to the script, which arrives unchanged.
+        if (!scriptingAvailable()) QSKIP("built without Lua");
+        QTemporaryDir base;
+        const QString dir = base.path() + QString::fromUtf8("/Scripts – Grüße 日本");
+        QVERIFY(QDir().mkpath(dir));
+        ScriptOptions o;
+        QStringList printed;
+        o.print = [&](const QString& line) { printed << line; };
+        o.args = {dir};
+        const QString code = QString::fromUtf8(R"lua(
+            local dir = montage.args[1]
+            local f = assert(io.open(dir .. "/données.txt", "w"))
+            f:write("ligne 1\nligne 2\n")
+            f:close()
+            local n = 0
+            for _ in io.lines(dir .. "/données.txt") do n = n + 1 end
+            assert(n == 2, "lines")
+            assert(os.rename(dir .. "/données.txt", dir .. "/renommé.txt"))
+            local g = assert(io.open(dir .. "/renommé.txt"))
+            assert(g:read("l") == "ligne 1")
+            g:close()
+            assert(os.remove(dir .. "/renommé.txt"))
+            assert(io.open(dir .. "/renommé.txt") == nil)
+            local m = assert(io.open(dir .. "/módulo.lua", "w"))
+            m:write("return {value = 42}")
+            m:close()
+            assert(dofile(dir .. "/módulo.lua").value == 42)
+            assert(loadfile(dir .. "/módulo.lua")().value == 42)
+            package.path = dir .. "/?.lua"
+            assert(require("módulo").value == 42)
+            local kept = assert(io.open(dir .. "/gardé ü.txt", "w"))
+            kept:write("ok")
+            kept:close()
+            print(dir)
+        )lua");
+        QString err;
+        QVERIFY2(runScript(code, "paths.lua", o, &err), qPrintable(err));
+        QCOMPARE(printed.value(0), dir);
+        // The names Lua wrote are the names the rest of Montage sees.
+        QStringList names = QDir(dir).entryList(QDir::Files);
+        names.sort();
+        QCOMPARE(names, (QStringList{QString::fromUtf8("gardé ü.txt"), QString::fromUtf8("módulo.lua")}));
+        QFile kept(dir + QString::fromUtf8("/gardé ü.txt"));
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), QByteArray("ok"));
+    }
+
     void pythonScripts() {
         if (!pythonAvailable()) QSKIP("no Python 3.8 or later here");
         QVERIFY(isPythonScript("a.py") && isPythonScript("A.PY") && !isPythonScript("a.lua") && !isPythonScript("py"));

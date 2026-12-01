@@ -295,6 +295,18 @@ if(MONTAGE_WITH_LUA)
     target_compile_definitions(montage_lua PRIVATE LUA_USE_LINUX)
     target_link_libraries(montage_lua PRIVATE m ${CMAKE_DL_LIBS})
   endif()
+  if(WIN32)
+    # File names given to Lua are UTF-8 on Windows too: its fopen, remove, rename and getenv go through wide-character
+    # calls (src/automation/LuaUtf8.h, included first in each of its files).
+    set(MONTAGE_LUA_UTF8 ${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.h)
+    target_sources(montage_lua PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.cpp)
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.cpp PROPERTIES COMPILE_DEFINITIONS MONTAGE_LUA_UTF8_IMPL)
+    if(MSVC)
+      target_compile_options(montage_lua PRIVATE /FI${MONTAGE_LUA_UTF8})
+    else()
+      target_compile_options(montage_lua PRIVATE "SHELL:-include ${MONTAGE_LUA_UTF8}")
+    endif()
+  endif()
 endif()
 
 if(MONTAGE_WITH_PORTAUDIO)
