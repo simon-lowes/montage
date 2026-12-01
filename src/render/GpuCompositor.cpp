@@ -190,9 +190,12 @@ size_t frameShape(const Frame& frame, bool eightBit) {
             }
         }
     };
+    std::function<void(const std::vector<Item>&)> items;
     auto layer = [&](const Layer* l) {
         mix(l != nullptr);
         if (!l) return;
+        mix(l->items != nullptr);
+        if (l->items) items(*l->items);
         mix(l->canvas), mix(l->frame ? l->frame->width : 0), mix(l->frame ? l->frame->height : 0);
         if (const YcbcrPlanes* yc = l->frame ? l->frame->planes.get() : nullptr) mix(yc->width), mix(yc->height), mix(yc->wide), mix(yc->hw != nullptr);
         mix(l->image.width), mix(l->image.height), mix(l->shapes ? l->shapes->width : 0), mix(l->shapes ? l->shapes->height : 0);
@@ -202,13 +205,17 @@ size_t frameShape(const Frame& frame, bool eightBit) {
         mix(!l->through.empty());
         ops(l->ops);
     };
-    mix(frame.width), mix(frame.height), mix(eightBit), mix(static_cast<long long>(frame.items.size()));
-    for (const Item& it : frame.items) {
-        layer(&it.a), layer(it.b ? &*it.b : nullptr), layer(it.matte ? &*it.matte : nullptr), layer(it.displaceMap ? &*it.displaceMap : nullptr);
-        mix(it.transition), mix(it.transitionStep != nullptr), mix(static_cast<long long>(it.transitionTable.size())), mix(it.displace), mix(it.displaceSelf);
-        mix(static_cast<long long>(it.displaceMask.size()));
-        ops(it.displaceBlur);
-    }
+    items = [&](const std::vector<Item>& list) {
+        mix(static_cast<long long>(list.size()));
+        for (const Item& it : list) {
+            layer(&it.a), layer(it.b ? &*it.b : nullptr), layer(it.matte ? &*it.matte : nullptr), layer(it.displaceMap ? &*it.displaceMap : nullptr);
+            mix(it.transition), mix(it.transitionStep != nullptr), mix(static_cast<long long>(it.transitionTable.size())), mix(it.displace), mix(it.displaceSelf);
+            mix(static_cast<long long>(it.displaceMask.size()));
+            ops(it.displaceBlur);
+        }
+    };
+    mix(frame.width), mix(frame.height), mix(eightBit);
+    items(frame.items);
     return h ? h : 1;
 }
 
@@ -421,6 +428,8 @@ private:
     QRhiGraphicsPipeline *colorPs_ = nullptr, *compositePs_ = nullptr, *outputPs_ = nullptr, *output8Ps_ = nullptr;
     QRhiGraphicsPipeline *filterPs_ = nullptr, *mixPs_ = nullptr;
     QRhiGraphicsPipeline* effectsPs_ = nullptr;  // (gpueffects.frag: the filter modes from 73)
+    // (while a frame is drawn: a layer's own items drawn into a picture of their own, Layer::items)
+    std::function<QRhiTexture*(const std::vector<Item>&)> nested_;
     bool splats_ = false;  // (brokenMutex_)
     std::string noSplats_;  // (why not; brokenMutex_)
     QRhiBuffer* splatDummy_ = nullptr;
@@ -1351,6 +1360,10 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
     if (l.canvas) {
         if (!canvas) return nullptr;
         cur = canvas;
+    } else if (l.items) {
+        // (its items drawn onto a picture of their own first: a compositing graph's node)
+        cur = nested_ ? nested_(*l.items) : nullptr;
+        if (!cur) return nullptr;
     } else if (l.frame && l.frame->planes) {
         // Y′CbCr as decoded: each plane uploaded as it is (or, a hardware frame's, mapped from the decoding device's
         // memory: render/GpuHardware), converted (24), resampled to the frame's size where that differs (25 along
@@ -1743,8 +1756,10 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
             textures.push_back({3, lut});
             textures.push_back({4, table});
         } else if (op.kind != ColorOp::Mix) {
-            // (gpucolor.frag's modes: Color Correct 2 ... Levels 9; the keyers 18 to 20)
-            p[0] = op.kind >= ColorOp::ChromaKey ? float(18 + int(op.kind) - int(ColorOp::ChromaKey)) : float(int(op.kind) + 1);
+            // (gpucolor.frag's modes: Color Correct 2 ... Levels 9; the keyers 18 to 20; a cut by the mask 28)
+            p[0] = op.kind == ColorOp::Cut         ? 28.0f
+                   : op.kind >= ColorOp::ChromaKey ? float(18 + int(op.kind) - int(ColorOp::ChromaKey))
+                                                   : float(int(op.kind) + 1);
             std::copy(op.params, op.params + 32, p + 4);  // from p[1]
             const int rows = op.tableWidth > 0 ? int(op.table.size() / (size_t(op.tableWidth) * 4)) : 0;
             if (rows > 0) {
@@ -2380,7 +2395,7 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
     QRhiTexture* canvas = nullptr;
     float p[64] = {};
     auto placeAt = [&](float* q, const Placement& g) {
-        q[0] = g.full ? 1 : 2, q[1] = g.scale, q[2] = g.opacity, q[3] = g.axis ? 1 : 0;
+        q[0] = g.full ? (g.opacity < 1 ? 3 : 1) : 2, q[1] = g.scale, q[2] = g.opacity, q[3] = g.axis ? 1 : 0;
         q[4] = g.cx, q[5] = g.cy, q[6] = g.cosr, q[7] = g.sinr;
         q[8] = g.sx, q[9] = g.sy, q[10] = g.au, q[11] = g.av;
         q[12] = g.u0, q[13] = g.u1, q[14] = g.v0, q[15] = g.v1;
@@ -2467,102 +2482,130 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
         return to;
     };
     // (Nothing to draw, transparent: no picture, or an adjustment layer over nothing.)
-    auto absent = [&](const Layer& l) { return l.canvas ? !canvas : !l.frame && l.image.empty() && !l.shapes && !l.splats; };
+    auto absent = [&](const Layer& l, QRhiTexture* canvas) {
+        return l.canvas ? !canvas : !l.frame && l.image.empty() && !l.shapes && !l.splats && !l.items;
+    };
     Layer full;  // (a picture the canvas's size already)
     full.place.full = true;
-    for (const Item& it : frame.items) {
-        if (!it.b && it.a.canvas && !canvas) continue;  // (an adjustment layer over nothing shows nothing)
-        QRhiTexture* a = layerOf(it.a, canvas);
-        QRhiTexture* b = it.b ? layerOf(*it.b, canvas) : nullptr;
-        if ((!a && !absent(it.a)) || (it.b && !b && !absent(*it.b))) {
-            ok = false;
-            break;
-        }
-        const Layer* la = &it.a;
-        const bool stepped = it.b && it.transitionStep && (a || b);  // (a transition drawn by a texture step, of something)
-        if ((it.b && it.transition >= 0) || stepped || it.matte || it.displace) {
-            // Placed on the canvas, then mixed: a transition, then a displacement, then a track matte.
-            QRhiTexture* m = placed(&it.a, a);
-            QRhiTexture* self = it.displace && it.displaceSelf ? placed(&it.a, a) : nullptr;  // (its own map, as it was)
-            if (a && a != canvas) release(a);
-            if (m && stepped) {
-                QRhiTexture* mb = placed(&*it.b, b);
-                if (b && b != canvas) release(b);
-                b = nullptr;
-                QRhiTexture* to = mb ? texture(T::RGBA32F, W, H, true) : nullptr;
-                const bool run = to && external(it.transitionStep.get(), {m, mb}, to, u);
-                release(m);
-                if (mb) release(mb);
-                if (to && !run) release(to);
-                m = run ? to : nullptr;
-            } else if (m && it.b && it.transition >= 0) {
-                QRhiTexture* mb = placed(&*it.b, b);
-                if (b && b != canvas) release(b);
-                b = nullptr;
-                m = mixed(m, mb, it.transitionParams, 44, &it.transitionTable, it.transitionTableWidth);
-            }
-            if (m && it.displace) {
-                QRhiTexture* map = self;
-                if (!it.displaceSelf) {
-                    QRhiTexture* mt = it.displaceMap ? layerOf(*it.displaceMap) : nullptr;
-                    if (!mt && it.displaceMap && !absent(*it.displaceMap)) {
-                        release(m);
-                        ok = false;
-                        break;
-                    }
-                    map = placed(it.displaceMap ? &*it.displaceMap : nullptr, mt);
-                    if (mt) release(mt);
-                }
-                if (map && !it.displaceBlur.empty()) {
-                    // (its blur run over it at the canvas's size, as an adjustment layer's filters are)
-                    Layer blur;
-                    blur.canvas = true;
-                    blur.ops = it.displaceBlur;
-                    QRhiTexture* blurred = layer(blur, u, map);
-                    if (blurred != map) release(map);
-                    map = blurred;
-                }
-                m = mixed(m, map, it.displaceParams, 25, &it.displaceMask, it.displaceMaskWidth);  // (both let go, whatever comes of it)
-            } else if (self) {
-                release(self);
-            }
-            if (m && it.matte) {
-                QRhiTexture* matte = layerOf(*it.matte);
-                if (!matte && !absent(*it.matte)) {
-                    ok = false;
-                    break;
-                }
-                QRhiTexture* mm = placed(&*it.matte, matte);
-                if (matte) release(matte);
-                const float q[3] = {30, it.matteLuma ? 1.0f : 0.0f, it.matteReverse ? 1.0f : 0.0f};
-                m = mixed(m, mm, q, 3);
-            }
-            if (!m) {
-                ok = false;
+    // Items blended in turn onto a canvas (the frame's, or a picture's of its own drawn first, Layer::items): the canvas
+    // that comes of them (null when nothing was drawn), or `fine` false when one could not be drawn.
+    std::function<QRhiTexture*(const std::vector<Item>&, bool&)> drawItems = [&](const std::vector<Item>& list, bool& fine) -> QRhiTexture* {
+        QRhiTexture* canvas = nullptr;
+        for (const Item& it : list) {
+            if (!it.b && it.a.canvas && !canvas) continue;  // (an adjustment layer over nothing shows nothing)
+            QRhiTexture* a = layerOf(it.a, canvas);
+            QRhiTexture* b = it.b ? layerOf(*it.b, canvas) : nullptr;
+            if ((!a && !absent(it.a, canvas)) || (it.b && !b && !absent(*it.b, canvas))) {
+                fine = false;
                 break;
             }
-            a = m;
-            la = &full;
+            const Layer* la = &it.a;
+            const bool stepped = it.b && it.transitionStep && (a || b);  // (a transition drawn by a texture step, of something)
+            if ((it.b && it.transition >= 0) || stepped || it.matte || it.displace) {
+                // Placed on the canvas, then mixed: a transition, then a displacement, then a track matte.
+                QRhiTexture* m = placed(&it.a, a);
+                QRhiTexture* self = it.displace && it.displaceSelf ? placed(&it.a, a) : nullptr;  // (its own map, as it was)
+                if (a && a != canvas) release(a);
+                if (m && stepped) {
+                    QRhiTexture* mb = placed(&*it.b, b);
+                    if (b && b != canvas) release(b);
+                    b = nullptr;
+                    QRhiTexture* to = mb ? texture(T::RGBA32F, W, H, true) : nullptr;
+                    const bool run = to && external(it.transitionStep.get(), {m, mb}, to, u);
+                    release(m);
+                    if (mb) release(mb);
+                    if (to && !run) release(to);
+                    m = run ? to : nullptr;
+                } else if (m && it.b && it.transition >= 0) {
+                    QRhiTexture* mb = placed(&*it.b, b);
+                    if (b && b != canvas) release(b);
+                    b = nullptr;
+                    m = mixed(m, mb, it.transitionParams, 44, &it.transitionTable, it.transitionTableWidth);
+                }
+                if (m && it.displace) {
+                    QRhiTexture* map = self;
+                    if (!it.displaceSelf) {
+                        QRhiTexture* mt = it.displaceMap ? layerOf(*it.displaceMap) : nullptr;
+                        if (!mt && it.displaceMap && !absent(*it.displaceMap, canvas)) {
+                            release(m);
+                            fine = false;
+                            break;
+                        }
+                        map = placed(it.displaceMap ? &*it.displaceMap : nullptr, mt);
+                        if (mt) release(mt);
+                    }
+                    if (map && !it.displaceBlur.empty()) {
+                        // (its blur run over it at the canvas's size, as an adjustment layer's filters are)
+                        Layer blur;
+                        blur.canvas = true;
+                        blur.ops = it.displaceBlur;
+                        QRhiTexture* blurred = layer(blur, u, map);
+                        if (blurred != map) release(map);
+                        map = blurred;
+                    }
+                    m = mixed(m, map, it.displaceParams, 25, &it.displaceMask, it.displaceMaskWidth);  // (both let go, whatever comes of it)
+                } else if (self) {
+                    release(self);
+                }
+                if (m && it.matte) {
+                    QRhiTexture* matte = layerOf(*it.matte);
+                    if (!matte && !absent(*it.matte, canvas)) {
+                        fine = false;
+                        break;
+                    }
+                    QRhiTexture* mm = placed(&*it.matte, matte);
+                    if (matte) release(matte);
+                    const float q[4] = {30, it.matteLuma ? 1.0f : 0.0f, it.matteReverse ? 1.0f : 0.0f, it.matteClamped ? 1.0f : 0.0f};
+                    m = mixed(m, mm, q, 4);
+                }
+                if (!m) {
+                    fine = false;
+                    break;
+                }
+                a = m;
+                la = &full;
+            }
+            QRhiTexture* next = texture(T::RGBA32F, W, H, true);
+            if (!next) {
+                fine = false;
+                break;
+            }
+            std::fill(p, p + 64, 0.0f);
+            p[0] = canvas ? 1 : 0;
+            p[1] = !canvas && it.blendMode == 0 ? 1 : 0;  // the first normal layer is the canvas (as the CPU moves it in)
+            p[2] = float(it.blendMode);
+            p[3] = it.b && la == &it.a ? it.dissolve : -1;  // (a cross dissolve, mixed as the two are placed)
+            place(p + 4, la, a);
+            if (la == &it.a && it.b) place(p + 24, &*it.b, b);
+            QRhiBuffer* ub = uniforms(u, p);
+            pass(compositePs_, next, u, {{1, canvas ? canvas : dummy2d_}, {2, a ? a : dummy2d_}, {3, b ? b : dummy2d_}}, ub);
+            u = rhi_->nextResourceUpdateBatch();
+            for (QRhiTexture* t : {canvas, a, b})
+                if (t) release(t);
+            canvas = next;
         }
-        QRhiTexture* next = texture(T::RGBA32F, W, H, true);
-        if (!next) {
-            ok = false;
-            break;
+        return canvas;
+    };
+    // A layer's own items (render/Compositor's gpuGraphLayer), drawn when Device::layer comes to it: a transparent
+    // picture when they draw nothing.
+    nested_ = [&](const std::vector<Item>& list) -> QRhiTexture* {
+        bool fine = true;
+        QRhiTexture* made = drawItems(list, fine);
+        if (!fine) {
+            if (made) release(made);
+            return nullptr;
         }
-        std::fill(p, p + 64, 0.0f);
-        p[0] = canvas ? 1 : 0;
-        p[1] = !canvas && it.blendMode == 0 ? 1 : 0;  // the first normal layer is the canvas (as the CPU moves it in)
-        p[2] = float(it.blendMode);
-        p[3] = it.b && la == &it.a ? it.dissolve : -1;  // (a cross dissolve, mixed as the two are placed)
-        place(p + 4, la, a);
-        if (la == &it.a && it.b) place(p + 24, &*it.b, b);
-        QRhiBuffer* ub = uniforms(u, p);
-        pass(compositePs_, next, u, {{1, canvas ? canvas : dummy2d_}, {2, a ? a : dummy2d_}, {3, b ? b : dummy2d_}}, ub);
+        if (made) return made;
+        made = texture(T::RGBA32F, W, H, true);
+        if (!made) return nullptr;
+        float q[64] = {};
+        q[1] = 1;  // (nothing, replacing what is there)
+        pass(compositePs_, made, u, {{1, dummy2d_}, {2, dummy2d_}, {3, dummy2d_}}, uniforms(u, q));
         u = rhi_->nextResourceUpdateBatch();
-        for (QRhiTexture* t : {canvas, a, b})
-            if (t) release(t);
-        canvas = next;
-    }
+        return made;
+    };
+    canvas = drawItems(frame.items, ok);
+    nested_ = nullptr;
     QRhiReadbackResult result;
     if (ok) {
         QRhiTexture* final = texture(out8 ? T::RGBA8 : T::RGBA32F, W, H, true);

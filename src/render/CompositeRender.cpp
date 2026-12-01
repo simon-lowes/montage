@@ -482,6 +482,8 @@ struct Renderer {
 
 }  // namespace
 
+Clip compositeInputClip(const Clip& c, const CompositeNode& n) { return inputClip(c, n); }
+
 Image renderCompositeGraph(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o,
                            const CompositeHost& host, bool* displayReferred) {
     const CompositeLink* last = compositeLinkInto(c.composite, 0, 0);

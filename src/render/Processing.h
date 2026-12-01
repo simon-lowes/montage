@@ -236,6 +236,11 @@ void refineMatte(std::vector<float>& matte, int w, int h, double expand, double 
 // currentDepth() (selecting nothing without one), an object mask the frame
 // of the media at `sourceSeconds`. Empty when there is no mask.
 std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, double pixelScale, double sourceSeconds = -1);
+// effectMatte finished from its shape and its range of depths (empty without the depth qualifier) made already, as
+// they were made where the frame's depth, people and media were known: the edge refined on `img`, the qualifier on its
+// colours, the range, inverting and opacity (empty when the shape is not img's size).
+std::vector<float> matteFromShape(const Effect& e, FrameTime t, const Image& img, double pixelScale, std::vector<float> shape,
+                                  const std::vector<float>& range);
 
 // Mask edges. Holes and gaps narrower than twice `px` filled (a closing, beyond the frame counting as outside; what
 // it adds feathered by `feather` px, as the shape is, and the shape's own edge kept); and, within `radius` px of the

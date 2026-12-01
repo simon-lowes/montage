@@ -5,7 +5,8 @@
 layout(location = 0) out vec4 fragColor;
 // p[0]: x canvas has a picture, y the layer replaces it (the first normal layer), z blend mode, w the dissolve's
 // position (negative: one layer). Each layer's placement from p[1] (the first) and p[6] (the second):
-//   [0] kind (0 nothing, 1 already the canvas's size, 2 placed by its transform), scale, opacity, axis aligned
+//   [0] kind (0 nothing, 1 already the canvas's size, 2 placed by its transform, 3 the canvas's size at its opacity),
+//       scale, opacity, axis aligned
 //   [1] centre x, centre y (sequence pixels), cos, sin    [2] scale x, scale y, anchor u, anchor v (media pixels)
 //   [3] crop u0, u1, v0, v1    [4] image pixels per media pixel x, y; output pixels per media pixel x, y
 layout(std140, binding = 0) uniform Params { vec4 p[16]; };
@@ -17,7 +18,10 @@ vec4 layerAt(sampler2D t, int b, ivec2 xy) {
     const int kind = int(p[b].x);
     if (kind == 0) return vec4(0.0);
     const ivec2 size = textureSize(t, 0);
-    if (kind == 1) return xy.x < size.x && xy.y < size.y ? texelFetch(t, xy, 0) : vec4(0.0);
+    if (kind == 1 || kind == 3) {
+        const vec4 c = xy.x < size.x && xy.y < size.y ? texelFetch(t, xy, 0) : vec4(0.0);
+        return kind == 3 ? c * p[b].z : c;
+    }
     const float scale = p[b].y;
     const float pxs = (float(xy.x) + 0.5) / scale - p[b + 1].x, pys = (float(xy.y) + 0.5) / scale - p[b + 1].y;
     const bool axis = p[b].w > 0.5;

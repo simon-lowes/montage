@@ -115,4 +115,22 @@ std::vector<float> strokeMatte(const std::vector<std::array<double, 2>>& points,
 void paintStroke(Image& img, const std::vector<std::array<double, 2>>& points, double radius, double softness, double dx,
                  double dy, bool heal);
 
+// A paste worked out to be drawn elsewhere (the GPU compositor's Patch Fill and Paint, render/Processing): the area
+// (x0, y0) w x h, its matte there, the shift the picture is copied from, and for a seamless paste the offsets the copy
+// is levelled by (RGBA, a pixel each, w x h; empty for a plain copy). pasteShifted and paintStroke draw theirs so: each
+// pixel of the area moved towards the picture (dx, dy) away (bilinear, the edges held) plus its offset, by its matte
+// (at most 1).
+struct PastePlan {
+    int x0 = 0, y0 = 0, w = 0, h = 0;
+    double dx = 0, dy = 0;
+    std::vector<float> matte, offsets;
+};
+// pasteShifted's, on a picture W x H (false: the matte is empty); without the offsets, which pasteOffsets adds.
+bool patchPlan(const std::vector<float>& matte, int W, int H, double dx, double dy, PastePlan& out);
+// paintStroke's, on a picture W x H (false: the stroke reaches nothing); without the offsets.
+bool strokePlan(int W, int H, const std::vector<std::array<double, 2>>& points, double radius, double softness, double dx, double dy,
+                PastePlan& out);
+// A seamless paste's offsets, from the picture as it is before the paste.
+void pasteOffsets(const Image& img, PastePlan& plan);
+
 }  // namespace montage

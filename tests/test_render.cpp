@@ -32558,23 +32558,22 @@ colorspaces:
         gpu::setTextureBudgetForTesting(0);
         QCOMPARE(twice.gpuFrames, once.gpuFrames + 1);
         QCOMPARE(twice.texturesMade, once.texturesMade);
-        // An adjustment layer with an effect only the CPU draws (Paint, a clone stroke held on every frame) needs the
+        // An adjustment layer with an effect only the CPU draws (Scratch Removal, over a thin white line on V3) needs the
         // canvas beneath it there: the frame falls back.
+        Clip line = colorClip(p, 1, 1, 1, 0, 30);
+        line.motion.params["scale_x"] = 2.0, line.motion.params["pos_x"] = -36.0;
+        while (s.videoTracks.size() < 4) edit::addTrack(p, s, TrackKind::Video);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 2}, line).ok);
         Clip adj = makeGeneratorClip(p, "adjustment", 30);
-        Effect paint = makeEffect(p, "paint");
-        PaintStroke held;
-        held.hold = true, held.dx = 0.25, held.radius = 0.05;
-        held.points = {{0.3, 0.5}, {0.6, 0.5}};
-        paint.strings["strokes"] = paintStrokesToString({held});
-        adj.effects.push_back(paint);
+        adj.effects.push_back(makeEffect(p, "scratch_removal"));
         o.gpu = false;
         const Image unpainted = renderProgramFrame(p, s, 5, o);
-        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 2}, adj).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 3}, adj).ok);
         gpu::resetStats();
         QVERIFY(same(5) <= 1e-6);
         QCOMPARE(gpu::stats().cpuFrames, 1L);
-        QVERIFY2(gpu::stats().lastFallback.find("an adjustment layer with its effect Paint (Clone and Heal)") == 0, gpu::stats().lastFallback.c_str());
-        // (the stroke changes the frame)
+        QVERIFY2(gpu::stats().lastFallback.find("an adjustment layer with its effect Scratch Removal") == 0, gpu::stats().lastFallback.c_str());
+        // (the line taken out changes the frame)
         o.gpu = false;
         const Image painted = renderProgramFrame(p, s, 5, o);
         double moved = 0;
@@ -39348,9 +39347,7 @@ colorspaces:
             "object_removal", "learned_effect", "face_refine", "face_shape", "look_at_lens", "blemish_remover", "redact_faces",
             "remove_background", "focus_repair", "relight", "behind_people", "sky_replace",
             // (deep pictures and layers in 3D)
-            "make_deep", "deep_holdout", "deep_grade", "deep_slice", "flatten_deep", "layer_3d",
-            // (with no GPU form yet)
-            "patch_fill", "paint"};
+            "make_deep", "deep_holdout", "deep_grade", "deep_slice", "flatten_deep", "layer_3d"};
         // (through a mask: none now; ACES Gamut Compress and the OpenColorIO Transform are drawn through it)
         const std::set<std::string> cpuOnlyMasked = {};
         std::vector<std::string> fellBack, unlisted, nowGpu;
@@ -39533,6 +39530,381 @@ colorspaces:
                 c.effects = {m};
                 compare(QStringLiteral("%1 through a mask, setting %2").arg(what).arg(k + 1));
             }
+    }
+    void gpuPatchFillAndPaint() {
+        // Patch Fill and Paint drawn on the GPU (a pass a paste; a seamless one's membrane, and a matte shown, from the
+        // picture read back as the step runs): Patch Fill copied and seamless through an ellipse, a feathered and a
+        // qualified mask, moved both ways, and its mask shown; Paint's clone and heal strokes on their own frame and held,
+        // a heal over a clone before it, one past the frame's edge. Each on a full-frame picture and on a smaller one
+        // with transparency, turned: drawn on the GPU with nothing made on the CPU, within 1/1023 of the CPU, and the
+        // picture changed by it.
+        std::string why;
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 160, s.height = 90;
+        auto addPicture = [&](const char* name, int w, int h, bool alpha) {
+            QImage q(w, h, QImage::Format_RGBA64);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    q.setPixelColor(x, y, QColor::fromRgbF(0.5f + 0.45f * std::sin(x * 0.23f), float(y) / h, 0.5f + 0.4f * std::sin(x * 0.07f - y * 0.17f),
+                                                           alpha ? std::min(1.0f, 0.2f + 0.8f * float((x * 3 + y) % 53) / 52) : 1.0f));
+            const QString path = dir.filePath(name);
+            if (!q.save(path)) return Id{};
+            MediaItem m;
+            if (!probeMedia(path.toStdString(), m)) return Id{};
+            m.id = p.newId();
+            p.media.push_back(m);
+            return m.id;
+        };
+        const Id wide = addPicture("wide.png", 160, 90, false), small = addPicture("small.png", 101, 77, true);
+        QVERIFY(wide && small);
+        QVERIFY(edit::placeMedia(p, s, wide, 0, 0, 10, {TrackKind::Video, 0}, {}, false).ok);
+        auto compare = [&](const QString& what, const Image& plain) {
+            RenderOptions o;
+            const Image cpu = renderProgramFrame(p, s, 3, o);
+            const gpu::Stats before = gpu::stats();
+            o.gpu = true;
+            const Image onGpu = renderProgramFrame(p, s, 3, o);
+            const gpu::Stats after = gpu::stats();
+            QVERIFY2(after.gpuFrames == before.gpuFrames + 1, qPrintable(what + ": fell back: " + QString::fromStdString(after.lastFallback)));
+            QVERIFY2(after.cpuLayers == before.cpuLayers, qPrintable(what + ": made on the CPU: " + QString::fromStdString(after.lastCpuLayer)));
+            QCOMPARE(onGpu.width, cpu.width);
+            QCOMPARE(onGpu.height, cpu.height);
+            double worst = 0, changed = 0;
+            size_t at = 0;
+            for (size_t i = 0; i < cpu.px.size(); ++i) {
+                if (const double d = std::fabs(double(cpu.px[i]) - onGpu.px[i]); d > worst) worst = d, at = i;
+                changed += std::fabs(cpu.px[i] - plain.px[i]);
+            }
+            QVERIFY2(changed > 1, qPrintable(what + ": the effect did nothing"));
+            QVERIFY2(worst <= 1.0 / 1023, qPrintable(QStringLiteral("%1: off by %2 at pixel %3 channel %4 (cpu %5, gpu %6)")
+                                                         .arg(what).arg(worst).arg(at / 4).arg(at % 4).arg(cpu.px[at]).arg(onGpu.px[at])));
+            qInfo("%s: the GPU within %.2g of the CPU, %ld read back", qPrintable(what), worst, after.pictureReadBacks);
+        };
+        using Settings = std::vector<std::pair<const char*, double>>;
+        const std::vector<Settings> patches = {
+            {{"blend", 1}, {"mask.shape", 1}, {"mask.w", 0.3}, {"mask.h", 0.35}, {"mask.feather", 0}},
+            {{"blend", 1}, {"source_x", -0.2}, {"source_y", 0.15}, {"mask.shape", 2}, {"mask.w", 0.25}, {"mask.h", 0.3}, {"mask.feather", 6}},
+            {{"blend", 0}, {"mask.shape", 1}, {"mask.w", 0.3}, {"mask.h", 0.35}, {"mask.feather", 4}},
+            {{"blend", 0}, {"source_x", 0.3}, {"source_y", -0.25}, {"mask.shape", 2}, {"mask.x", 0.1}, {"mask.y", 0.85}, {"mask.w", 0.3}, {"mask.h", 0.3}},
+            {{"blend", 0}, {"mask.shape", 1}, {"mask.qualify", 1}, {"mask.hue", 40}, {"mask.hue_width", 120}, {"mask.opacity", 80}},
+            {{"blend", 1}, {"mask.shape", 1}, {"mask.qualify", 1}, {"mask.hue", 40}, {"mask.hue_width", 120}, {"mask.invert", 1}},
+            {{"mask.shape", 1}, {"mask.w", 0.3}, {"mask.h", 0.35}, {"mask.show", 1}}};
+        PaintStroke clone;
+        clone.frame = 3, clone.dx = 0.2, clone.dy = 0.1, clone.radius = 0.05, clone.softness = 0.5;
+        clone.points = {{0.3, 0.4}, {0.45, 0.5}, {0.5, 0.7}};
+        PaintStroke heal = clone;
+        heal.heal = true, heal.dx = -0.15, heal.dy = 0.05, heal.radius = 0.04;
+        heal.points = {{0.4, 0.45}, {0.6, 0.45}};
+        PaintStroke held = heal;
+        held.frame = 0, held.hold = true, held.radius = 0.03, held.softness = 0.2;
+        held.points = {{0.75, 0.3}};
+        PaintStroke edge = clone;
+        edge.points = {{0.98, 0.05}, {1.05, 0.2}};
+        PaintStroke elsewhere = clone;
+        elsewhere.frame = 7;  // (another frame's: not drawn)
+        const std::vector<std::pair<QString, std::vector<PaintStroke>>> paints = {
+            {"a clone stroke", {clone}}, {"a heal stroke", {heal}}, {"a clone, then a heal over it", {clone, heal}},
+            {"a held heal, another frame's clone and one past the edge", {held, elsewhere, edge}}};
+        for (int layer = 0; layer < 2; ++layer) {
+            Clip* c = nullptr;
+            if (layer == 0) {
+                c = &s.videoTracks[0].clips.at(0);
+            } else {
+                auto r = edit::placeMedia(p, s, small, 0, 0, 10, {TrackKind::Video, 1}, {}, false);
+                QVERIFY(r.ok);
+                c = edit::clipById(s, r.created[0]);
+                c->motion.params["scale"] = 120.0, c->motion.params["rotation"] = 8.0;
+            }
+            const QString on = layer ? "on the turned picture" : "on the full frame";
+            c->effects.clear();
+            const Image plain = renderProgramFrame(p, s, 3, RenderOptions{});
+            for (size_t k = 0; k < patches.size(); ++k) {
+                Effect e = makeEffect(p, "patch_fill");
+                for (const auto& [name, v] : patches[k]) e.params[name] = v;
+                c->effects = {e};
+                compare(QStringLiteral("Patch Fill %1, setting %2").arg(on).arg(k + 1), plain);
+            }
+            for (const auto& [what, strokes] : paints) {
+                Effect e = makeEffect(p, "paint");
+                e.strings["strokes"] = paintStrokesToString(strokes);
+                c->effects = {e};
+                compare(QStringLiteral("Paint %1: %2").arg(on, what), plain);
+            }
+        }
+    }
+    void gpuAdjustmentLayerMotionBlur() {
+        // An adjustment layer whose transform moves with its motion blur on (the canvas beneath it through its effects,
+        // placed at each time through the shutter and the mean kept, as finishClipLayer keeps it), over a picture moving
+        // with its own: drawn on the GPU with nothing made on the CPU, within 1/1023 of the CPU, both layers blurred
+        // there; with a blend mode and a 90 degree phase of eight samples too, and still, placed once.
+        std::string why;
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        QTemporaryDir dir;
+        QImage pic(200, 120, QImage::Format_RGBA64);
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 200; ++x)
+                pic.setPixelColor(x, y, QColor::fromRgbF(float(x) / 200, 0.5f + 0.4f * std::sin(x * 0.13f + y * 0.05f), float(y) / 120,
+                                                         std::min(1.0f, 0.3f + 0.7f * float((x + 3 * y) % 71) / 70)));
+        const QString png = dir.filePath("picture.png");
+        QVERIFY(pic.save(png));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 200, s.height = 120;
+        MediaItem m;
+        QVERIFY(probeMedia(png.toStdString(), m));
+        m.id = p.newId();
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, 20, {TrackKind::Video, 0}, {}, false).ok);
+        {
+            Clip& under = s.videoTracks[0].clips.at(0);
+            under.motion.params["scale"] = 90.0;
+            under.motion.params["pos_y"].keys = {{0, -20.0}, {10, 40.0}};
+            under.motion.params["motion_blur"] = 1.0;
+        }
+        while (s.videoTracks.size() < 2) edit::addTrack(p, s, TrackKind::Video);
+        Clip adj = makeGeneratorClip(p, "adjustment", 20);
+        Effect cc = makeEffect(p, "color_correct");
+        cc.params["saturation"] = 0.4, cc.params["exposure"] = 0.5;
+        Effect blur = makeEffect(p, "gaussian_blur");
+        blur.params["radius"] = 3.0;
+        adj.effects = {cc, blur};
+        adj.motion.params["scale"] = 70.0;
+        adj.motion.params["pos_x"].keys = {{0, -60.0}, {10, 140.0}};
+        adj.motion.params["rotation"].keys = {{0, 0.0}, {10, 120.0}};
+        adj.motion.params["opacity"] = 85.0;
+        adj.motion.params["motion_blur"] = 1.0;
+        const Id adjId = adj.id;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 1}, adj).ok);
+        auto compare = [&](FrameTime t, const QString& what, long blurred) {
+            RenderOptions o;
+            const Image cpu = renderProgramFrame(p, s, t, o);
+            const gpu::Stats before = gpu::stats();
+            o.gpu = true;
+            const Image onGpu = renderProgramFrame(p, s, t, o);
+            const gpu::Stats after = gpu::stats();
+            QVERIFY2(after.gpuFrames == before.gpuFrames + 1, qPrintable(what + ": fell back: " + QString::fromStdString(after.lastFallback)));
+            QVERIFY2(after.cpuLayers == before.cpuLayers, qPrintable(what + ": made on the CPU: " + QString::fromStdString(after.lastCpuLayer)));
+            QCOMPARE(after.blurredLayers - before.blurredLayers, blurred);
+            QCOMPARE(onGpu.width, cpu.width);
+            double worst = 0;
+            size_t at = 0;
+            for (size_t i = 0; i < cpu.px.size(); ++i)
+                if (const double d = std::fabs(double(cpu.px[i]) - onGpu.px[i]); d > worst) worst = d, at = i;
+            qInfo("%s: the GPU within %.2g of the CPU", qPrintable(what), worst);
+            QVERIFY2(worst <= 1.0 / 1023, qPrintable(QStringLiteral("%1: off by %2 at pixel %3 channel %4").arg(what).arg(worst).arg(at / 4).arg(at % 4)));
+        };
+        compare(4, "moving", 2);
+        Clip* a = edit::clipById(s, adjId);
+        QVERIFY(a);
+        a->blendMode = "screen";
+        a->motion.params["shutter_phase"] = 90.0;
+        a->motion.params["samples"] = 8.0;
+        compare(6, "screened, a 90 degree phase, eight samples", 2);
+        a->motion.params["pos_x"] = 10.0;
+        a->motion.params["rotation"] = 15.0;
+        compare(6, "still", 1);
+    }
+    void gpuCompositeGraphNodes() {
+        // A clip's compositing graph drawn on the GPU, each node a layer of the frame's size: inputs of the clip, a
+        // track, a bin picture and a colour; an effect node (and one switched off), merges by blend mode at part
+        // opacity, a transform, a mask by its own shape and by another input's alpha and luma (inverted), a track node
+        // following a moving clip, a key and grade nodes (with and without colour nodes): drawn on the GPU with nothing
+        // made on the CPU, within 1/1023 of the CPU, the picture changed by the graph; a merge by depth stays the CPU's,
+        // saying why.
+        std::string why;
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 160, s.height = 90;
+        auto addPicture = [&](const char* name, int w, int h, bool alpha) {
+            QImage q(w, h, QImage::Format_RGBA64);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    q.setPixelColor(x, y, QColor::fromRgbF(0.5f + 0.45f * std::sin(x * 0.23f), float(y) / h, 0.5f + 0.4f * std::sin(x * 0.07f - y * 0.17f),
+                                                           alpha ? std::min(1.0f, 0.2f + 0.8f * float((x * 3 + y) % 53) / 52) : 1.0f));
+            const QString path = dir.filePath(name);
+            if (!q.save(path)) return Id{};
+            MediaItem m;
+            if (!probeMedia(path.toStdString(), m)) return Id{};
+            m.id = p.newId();
+            p.media.push_back(m);
+            return m.id;
+        };
+        const Id wide = addPicture("wide.png", 160, 90, false), small = addPicture("small.png", 101, 77, true);
+        QVERIFY(wide && small);
+        QVERIFY(edit::placeMedia(p, s, wide, 0, 0, 20, {TrackKind::Video, 0}, {}, false).ok);
+        // (V2, hidden: a picture with transparency moving 30 px right, turning and growing over ten frames, to bring in and follow)
+        auto placed = edit::placeMedia(p, s, small, 0, 0, 20, {TrackKind::Video, 1}, {}, false);
+        QVERIFY(placed.ok);
+        s.videoTracks[1].muted = true;
+        const Id id = s.videoTracks[0].clips[0].id, moving = placed.created[0];
+        {
+            Clip& m = *edit::clipById(s, moving);
+            m.motion.params["pos_x"].keys = {{0, 0.0}, {10, 30.0}};
+            m.motion.params["rotation"].keys = {{0, 0.0}, {10, 20.0}};
+            m.motion.params["scale"].keys = {{0, 100.0}, {10, 125.0}};
+        }
+        auto node = [&](int k) -> CompositeNode& { return *findCompositeNode(edit::clipById(s, id)->composite, k); };
+        const Image plain = renderProgramFrame(p, s, 5, RenderOptions{});
+        auto compare = [&](const QString& what) {
+            RenderOptions o;
+            const Image cpu = renderProgramFrame(p, s, 5, o);
+            const gpu::Stats before = gpu::stats();
+            o.gpu = true;
+            const Image onGpu = renderProgramFrame(p, s, 5, o);
+            const gpu::Stats after = gpu::stats();
+            QVERIFY2(after.gpuFrames == before.gpuFrames + 1, qPrintable(what + ": fell back: " + QString::fromStdString(after.lastFallback)));
+            QVERIFY2(after.cpuLayers == before.cpuLayers, qPrintable(what + ": made on the CPU: " + QString::fromStdString(after.lastCpuLayer)));
+            QCOMPARE(onGpu.width, cpu.width);
+            QCOMPARE(onGpu.height, cpu.height);
+            double worst = 0, changed = 0;
+            size_t at = 0;
+            for (size_t i = 0; i < cpu.px.size(); ++i) {
+                if (const double d = std::fabs(double(cpu.px[i]) - onGpu.px[i]); d > worst) worst = d, at = i;
+                changed += std::fabs(cpu.px[i] - plain.px[i]);
+            }
+            QVERIFY2(changed > 1, qPrintable(what + ": the graph did nothing"));
+            QVERIFY2(worst <= 1.0 / 1023, qPrintable(QStringLiteral("%1: off by %2 at pixel %3 channel %4 (cpu %5, gpu %6)")
+                                                         .arg(what).arg(worst).arg(at / 4).arg(at % 4).arg(cpu.px[at]).arg(onGpu.px[at])));
+            qInfo("%s: the GPU within %.2g of the CPU", qPrintable(what), worst);
+        };
+        auto restart = [&](int* in) {
+            if (!edit::clipById(s, id)->composite.empty()) QVERIFY(edit::removeComposite(s, id).ok);
+            QVERIFY(edit::startComposite(p, s, id, in).ok);
+        };
+        int in = 0;
+        // Effect nodes: inverted, then blurred; the blur switched off passes the inverted picture on.
+        restart(&in);
+        int fx = 0, fx2 = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "effect", in, &fx).ok);
+        node(fx).effects.push_back(makeEffect(p, "invert"));
+        QVERIFY(edit::addCompositeNode(p, s, id, "effect", fx, &fx2).ok);
+        Effect blur = makeEffect(p, "gaussian_blur");
+        blur.params["radius"] = 4.0;
+        node(fx2).effects.push_back(blur);
+        compare("effect nodes");
+        CompositeNode off = node(fx2);
+        off.enabled = false;
+        QVERIFY(edit::setCompositeNode(p, s, id, off).ok);
+        compare("an effect node switched off");
+
+        // Merges: the moving track's picture screened over the clip at 60%, then a bin picture at its own size and a
+        // colour multiplied over that.
+        restart(&in);
+        int merge = 0, top = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "merge", in, &merge).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", merge, &top).ok);
+        CompositeNode t = node(top);
+        t.source = "track", t.track = 1;
+        QVERIFY(edit::setCompositeNode(p, s, id, t).ok);
+        CompositeNode m = node(merge);
+        m.blend = "screen";
+        QVERIFY(edit::setCompositeNode(p, s, id, m).ok);
+        QVERIFY(edit::setCompositeNodeParams(s, id, merge, {{"opacity", 60.0}}).ok);
+        compare("a track screened at 60%");
+        int merge2 = 0, bin = 0, colour = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "merge", merge, &merge2).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", merge2, &bin).ok);
+        CompositeNode b = node(bin);
+        b.source = "media", b.media = small;
+        QVERIFY(edit::setCompositeNode(p, s, id, b).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", merge2, &colour).ok);
+        CompositeNode cl = node(colour);
+        cl.source = "generator", cl.generator = colorClip(p, 0.9f, 0.6f, 0.3f, 0, 1).generator;
+        QVERIFY(edit::setCompositeNode(p, s, id, cl).ok);
+        CompositeNode m2 = node(merge2);
+        m2.blend = "multiply";
+        QVERIFY(edit::setCompositeNode(p, s, id, m2).ok);
+        compare("a bin picture and a colour multiplied over it");
+
+        // A transform (smaller, moved, turned), then a track node following the moving clip (scale and turn too).
+        restart(&in);
+        int tf = 0, trk = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "transform", in, &tf).ok);
+        QVERIFY(edit::setCompositeNodeParams(s, id, tf, {{"scale", 60.0}, {"pos_x", 12.0}, {"pos_y", -6.0}, {"rotation", 15.0}}).ok);
+        compare("a transform");
+        QVERIFY(edit::addCompositeNode(p, s, id, "track", tf, &trk).ok);
+        CompositeNode tn = node(trk);
+        tn.follow = moving;
+        QVERIFY(edit::setCompositeNode(p, s, id, tn).ok);
+        QVERIFY(edit::setCompositeNodeParams(s, id, trk, {{"follow", 2.0}, {"reference", 0.0}}).ok);
+        compare("a track node following a clip");
+
+        // Masks: a feathered ellipse of the node's own; a white square's alpha (a generator, made smaller), its luma
+        // inverted, its alpha inverted.
+        restart(&in);
+        int mk = 0, white = 0, shrunk = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "mask", in, &mk).ok);
+        QVERIFY(edit::setCompositeNodeParams(s, id, mk, {{"mask.shape", 1.0}, {"mask.w", 0.5}, {"mask.h", 0.6}, {"mask.feather", 8.0}}).ok);
+        compare("a mask node's own ellipse");
+        QVERIFY(edit::setCompositeNodeParams(s, id, mk, {{"mask.shape", 0.0}}).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", mk, &white).ok);
+        CompositeNode w = node(white);
+        w.source = "generator", w.generator = colorClip(p, 0.8f, 0.8f, 0.8f, 0, 1).generator;
+        QVERIFY(edit::setCompositeNode(p, s, id, w).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "transform", white, &shrunk).ok);
+        QVERIFY(edit::setCompositeNodeParams(s, id, shrunk, {{"scale", 50.0}, {"rotation", 30.0}}).ok);
+        QVERIFY(edit::connectCompositeNodes(s, id, {shrunk, mk, 1}).ok);
+        compare("a mask by another input's alpha");
+        QVERIFY(edit::setCompositeNodeParams(s, id, mk, {{"matte", 3.0}}).ok);
+        compare("a mask by another input's luma, inverted");
+        QVERIFY(edit::setCompositeNodeParams(s, id, mk, {{"matte", 2.0}, {"mask.shape", 2.0}, {"mask.w", 0.7}, {"mask.h", 0.5}}).ok);
+        compare("a mask by its rectangle and another input's alpha, inverted");
+
+        // A key on a green screen with a bin picture laid over it at 60%; a grade node by effects, and by a clip's
+        // colour nodes.
+        restart(&in);
+        int merge3 = 0, over = 0, key = 0;
+        CompositeNode sc = node(in);
+        sc.source = "generator", sc.generator = colorClip(p, 0.1f, 0.75f, 0.2f, 0, 1).generator;
+        QVERIFY(edit::setCompositeNode(p, s, id, sc).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "merge", in, &merge3).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", merge3, &over).ok);
+        CompositeNode ov = node(over);
+        ov.source = "media", ov.media = small;
+        QVERIFY(edit::setCompositeNode(p, s, id, ov).ok);
+        QVERIFY(edit::setCompositeNodeParams(s, id, merge3, {{"opacity", 60.0}}).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "key", merge3, &key).ok);
+        compare("a key node");
+        restart(&in);
+        int gr = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "grade", in, &gr).ok);
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 1.6, gain.params["saturation"] = 0.5;
+        node(gr).effects = {gain};
+        compare("a grade node");
+        Effect g2 = gain;
+        g2.id = p.newId();
+        g2.params["gain"] = 0.7;
+        edit::clipById(s, moving)->effects = {g2};
+        QVERIFY(edit::convertToNodes(s, moving).ok);
+        node(gr).effects.clear();
+        QVERIFY(edit::gradeNodeFromClip(p, s, id, gr, moving).ok);
+        QVERIFY(!node(gr).grade.empty());
+        compare("a grade node's colour nodes");
+        edit::clipById(s, moving)->effects.clear();
+        edit::clipById(s, moving)->grade = {};
+
+        // A merge by depth: the CPU's.
+        restart(&in);
+        int merge4 = 0, layer = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "merge", in, &merge4).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", merge4, &layer).ok);
+        CompositeNode d = node(merge4);
+        d.blend = "depth";
+        QVERIFY(edit::setCompositeNode(p, s, id, d).ok);
+        RenderOptions o;
+        o.gpu = true;
+        const gpu::Stats before = gpu::stats();
+        renderProgramFrame(p, s, 5, o);
+        const gpu::Stats after = gpu::stats();
+        QVERIFY(after.cpuLayers > before.cpuLayers || after.gpuFrames == before.gpuFrames);
+        const std::string said = after.cpuLayers > before.cpuLayers ? after.lastCpuLayer : after.lastFallback;
+        QVERIFY2(said.find("depth") != std::string::npos, said.c_str());
     }
     void gpuSplatsMatchCpu() {
         // Gaussian splats sorted (by compute passes) and blended on the GPU, against the CPU's renderer: the 10,000-splat

@@ -9,7 +9,7 @@
 //   p[5..7] and p[8..10] the 3D faces' inverse projections (nine each) and whether each faces the camera
 //   18: Smooth Cut, A's first frame morphed into B's last along their flow (render/Retime's interpolateFrames): p[0].y
 //   the position, p[1] the frames' pixels to the flow's, the flow's grid spacing and its size; `table` its moves
-//   30: a track matte, `aTex` through `bTex`'s alpha (or luma, p[0].y), or the reverse (p[0].z)
+//   30: a track matte, `aTex` through `bTex`'s alpha (or luma, p[0].y), or the reverse (p[0].z); the alpha within 0..1 with p[0].w
 //   31: Displace by Layer (render/PaintFx's displaceByMap), `aTex` moved by `bTex`'s channels: p[0].yzw the channels
 //   across and down and the edges, p[1] the amounts, bicubic and turned, p[2] the picture's own pixels (left, top,
 //   right, bottom); turned, p[3] its origin and across, p[4] down, the determinant's sign and size, p[5].xy how far
@@ -375,7 +375,7 @@ void main() {
     const int mode = int(p[0].x);
     if (mode == 30) {
         const vec4 q = texelFetch(bTex, xy, 0);
-        float m = p[0].y > 0.5 ? clamp(0.2126 * q.r + 0.7152 * q.g + 0.0722 * q.b, 0.0, 1.0) : q.a;
+        float m = p[0].y > 0.5 ? clamp(0.2126 * q.r + 0.7152 * q.g + 0.0722 * q.b, 0.0, 1.0) : p[0].w > 0.5 ? clamp(q.a, 0.0, 1.0) : q.a;
         if (p[0].z > 0.5) m = 1.0 - m;
         fragColor = texelFetch(aTex, xy, 0) * m;
         return;

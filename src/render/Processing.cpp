@@ -1691,10 +1691,16 @@ std::vector<float> maskDepthRange(const Effect& e, FrameTime t, int W, int H) {
 }  // namespace
 
 std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, double pixelScale, double sourceSeconds) {
-    std::vector<float> matte;
-    if (img.empty() || !hasMask(e, t)) return matte;
+    if (img.empty() || !hasMask(e, t)) return {};
+    std::vector<float> range;
+    if (e.p("mask.depth", t) > 0.5) range = maskDepthRange(e, t, img.width, img.height);
+    return matteFromShape(e, t, img, pixelScale, maskShape(e, t, img.width, img.height, pixelScale, sourceSeconds), range);
+}
+
+std::vector<float> matteFromShape(const Effect& e, FrameTime t, const Image& img, double pixelScale, std::vector<float> matte,
+                                  const std::vector<float>& range) {
     const int W = img.width, H = img.height;
-    matte = maskShape(e, t, W, H, pixelScale, sourceSeconds);
+    if (img.empty() || matte.size() != size_t(W) * size_t(H)) return {};
     // Its edge settled on the picture's own (Refine Edges). A gradient has no object's edge.
     double radius = 1;
     if (const double refine = maskRefine(e, t, pixelScale, radius); refine > 0) refineMatteEdges(matte, img, radius, refine);
@@ -1737,10 +1743,8 @@ std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, d
                 }
         });
     }
-    if (e.p("mask.depth", t) > 0.5) {
-        const std::vector<float> range = maskDepthRange(e, t, W, H);
+    if (e.p("mask.depth", t) > 0.5 && range.size() == matte.size())
         for (size_t i = 0; i < matte.size(); ++i) matte[i] *= range[i];
-    }
     const bool invert = e.p("mask.invert", t) > 0.5;
     const float opacity = float(std::clamp(e.p("mask.opacity", t, 100) / 100.0, 0.0, 1.0));
     for (float& m : matte) m = (invert ? 1 - m : m) * opacity;
@@ -3725,8 +3729,122 @@ bool gpuMask(const Effect& e, FrameTime t, gpu::ColorOp& op, int width, int heig
     return true;
 }
 
+namespace {
+// A paste (render/Restoration's PastePlan: Patch Fill's, a Paint stroke's) as gpueffects.frag's mode 86: p[1] its area,
+// p[2] the shift, whether it has offsets and whether its matte is shown, p[3].x set for the whole picture moved; its
+// table read as one run of texels, the area's offsets first (a texel a pixel, when it has them), then its matte, four
+// pixels a texel.
+gpu::ColorOp::FilterPass pastePass(const PastePlan& plan, bool show = false, bool whole = false) {
+    gpu::ColorOp::FilterPass fp;
+    fp.mode = 86;
+    const bool levelled = !plan.offsets.empty();
+    const float q[9] = {float(plan.x0), float(plan.y0), float(plan.w), float(plan.h), float(plan.dx), float(plan.dy),
+                        levelled ? 1.0f : 0.0f, show ? 1.0f : 0.0f, whole ? 1.0f : 0.0f};
+    std::copy(q, q + 9, fp.params);
+    const size_t n = plan.matte.size();
+    if (n == 0 || n != size_t(std::max(0, plan.w)) * size_t(std::max(0, plan.h)) || (levelled && plan.offsets.size() != n * 4)) {
+        fp.params[2] = fp.params[3] = 0;  // (an area of nothing)
+        return fp;
+    }
+    const size_t base = levelled ? n : 0, texels = base + (n + 3) / 4;
+    fp.tableWidth = int(std::min<size_t>(4096, texels));
+    fp.table.assign((texels + size_t(fp.tableWidth) - 1) / size_t(fp.tableWidth) * size_t(fp.tableWidth) * 4, 0.0f);
+    if (levelled) std::copy(plan.offsets.begin(), plan.offsets.end(), fp.table.begin());
+    for (size_t i = 0; i < n; ++i) fp.table[base * 4 + i] = plan.matte[i];
+    return fp;
+}
+
+// Patch Fill and Paint on the GPU, as applyVideoEffect draws them (each paste a pass of mode 86). Patch Fill copying
+// through a mask the GPU draws: the picture moved over itself, marked before and mixed after through the mask, as a
+// filter is; seamless, or with its matte shown: the matte (its shape and range of depths made here) and the membrane
+// from the picture read back as the step runs. Paint: its clone strokes as passes, each on what the one before made;
+// a heal stroke's membrane from the picture read back as it runs (what the strokes before it painted). The Paint
+// effect's mask is not a limit (its strokes follow it): it is left alone here, as applyVideoEffect does.
+bool gpuPasteOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, int width, int height, double pixelScale) {
+    const bool sized = width > 0 && height > 0;
+    if (e.type == "patch_fill") {
+        if (!hasMask(e, t)) return true;
+        const bool show = e.p("mask.show", t) > 0.5, seamless = std::lround(e.p("blend", t, 0)) == 0;
+        const double sx = e.p("source_x", t, 0.15) * width, sy = e.p("source_y", t, 0) * height;
+        gpu::ColorOp mix;
+        if (!seamless && !show && gpuMask(e, t, mix, 0, 0, pixelScale, false, true)) {
+            PastePlan moved;
+            moved.dx = sx, moved.dy = sy;
+            gpu::ColorOp mark, f;
+            mark.kind = gpu::ColorOp::Mark;
+            f.kind = gpu::ColorOp::Filter;
+            f.passes.push_back(pastePass(moved, false, true));
+            mix.kind = gpu::ColorOp::Mix;
+            gpuMask(e, t, mix, width, height, pixelScale, false, true);
+            out.push_back(std::move(mark));
+            out.push_back(std::move(f));
+            out.push_back(std::move(mix));
+            return true;
+        }
+        gpu::ColorOp f;
+        f.kind = gpu::ColorOp::Filter;
+        f.passes.push_back(pastePass(PastePlan{}, show));
+        if (sized) {
+            auto shape = std::make_shared<const std::vector<float>>(maskShape(e, t, width, height, pixelScale, tSourceSeconds));
+            auto range = std::make_shared<const std::vector<float>>(e.p("mask.depth", t) > 0.5 ? maskDepthRange(e, t, width, height) : std::vector<float>{});
+            const ExpressionContext where = currentExpressionContext();
+            f.prepare = [effect = e, t, pixelScale, where, shape, range, show, seamless, sx, sy](const Image& picture, gpu::ColorOp& step) {
+                ExpressionScope expressions(where.project, where.sequence, where.clip, where.cancel);
+                if (step.passes.size() != 1) return false;
+                std::vector<float> matte = matteFromShape(effect, t, picture, pixelScale, *shape, *range);
+                if (matte.empty()) return false;
+                PastePlan plan;
+                if (show) {
+                    plan.w = picture.width, plan.h = picture.height;
+                    plan.matte = std::move(matte);
+                } else if (patchPlan(matte, picture.width, picture.height, sx, sy, plan) && seamless) {
+                    pasteOffsets(picture, plan);
+                    if (plan.offsets.empty()) return false;
+                }
+                step.passes[0] = pastePass(plan, show);
+                return true;
+            };
+        }
+        out.push_back(std::move(f));
+        return true;
+    }
+    // Paint
+    gpu::ColorOp clones;
+    clones.kind = gpu::ColorOp::Filter;
+    auto flush = [&] {
+        if (!clones.passes.empty()) out.push_back(std::move(clones));
+        clones = {};
+        clones.kind = gpu::ColorOp::Filter;
+    };
+    for (const PaintStrokeAt& s : sized ? paintStrokesAt(e, t, width, height) : std::vector<PaintStrokeAt>{}) {
+        PastePlan plan;
+        if (!strokePlan(width, height, s.points, s.radius, s.softness, s.dx, s.dy, plan)) continue;
+        if (!s.heal) {
+            clones.passes.push_back(pastePass(plan));
+            continue;
+        }
+        flush();
+        gpu::ColorOp heal;
+        heal.kind = gpu::ColorOp::Filter;
+        heal.passes.push_back(pastePass(PastePlan{}));
+        heal.prepare = [made = std::make_shared<const PastePlan>(std::move(plan))](const Image& picture, gpu::ColorOp& step) {
+            if (step.passes.size() != 1) return false;
+            PastePlan levelled = *made;
+            pasteOffsets(picture, levelled);
+            if (levelled.offsets.empty()) return false;
+            step.passes[0] = pastePass(levelled);
+            return true;
+        };
+        out.push_back(std::move(heal));
+    }
+    flush();
+    return true;
+}
+}  // namespace
+
 bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, int width, int height, double pixelScale) {
     if (!e.enabled) return true;
+    if (e.type == "patch_fill" || e.type == "paint") return gpuPasteOps(e, t, out, width, height, pixelScale);
     gpu::ColorOp op;
     if (hasMask(e, t) && !gpuMask(e, t, op, 0, 0, pixelScale, false, true)) return false;
     if (e.type == "color_correct") {
