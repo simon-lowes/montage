@@ -13275,6 +13275,78 @@ private slots:
         QVERIFY2(why.isEmpty(), qPrintable(why));
     }
 
+    // Nightly 2 Dec: split edits between clips side by side in the storyline. An L cut's sound running on under the next
+    // clip's and a J cut's sound starting under the last clip's both play whole (FCPXML plays the two together), each
+    // on a track of its own where they meet, with no "overlapping clips" trim; and a split edit's volume and pan keys,
+    // in the clip's own time, land where its sound is at that time, not shifted by where its picture starts. Written
+    // out and read back, both stay.
+    void fcpxmlSplitEditsBesideEachOther() {
+        const std::string xml =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<fcpxml version=\"1.11\"><resources>"
+            "<format id=\"r1\" name=\"FFVideoFormat1080p25\" frameDuration=\"1/25s\" width=\"1920\" height=\"1080\"/>"
+            "<asset id=\"r2\" name=\"talk\" start=\"0s\" duration=\"120s\" hasVideo=\"1\" hasAudio=\"1\" format=\"r1\" audioSources=\"1\" "
+            "audioChannels=\"2\" audioRate=\"48000\"><media-rep kind=\"original-media\" src=\"file:///nonexistent/talk.mov\"/></asset>"
+            "</resources><library><event name=\"Tests\"><project name=\"Split\">"
+            "<sequence format=\"r1\" duration=\"30s\" tcStart=\"0s\" tcFormat=\"NDF\" audioLayout=\"stereo\" audioRate=\"48k\"><spine>"
+            "<asset-clip ref=\"r2\" offset=\"0s\" name=\"Leaves\" start=\"0s\" duration=\"10s\" audioDuration=\"12s\"/>"
+            "<asset-clip ref=\"r2\" offset=\"10s\" name=\"Stays\" start=\"20s\" duration=\"10s\"/>"
+            "<asset-clip ref=\"r2\" offset=\"20s\" name=\"Arrives\" start=\"40s\" duration=\"10s\" audioStart=\"38s\" audioDuration=\"12s\">"
+            "<adjust-volume><param name=\"amount\"><keyframeAnimation><keyframe time=\"38s\" value=\"-12dB\"/><keyframe time=\"40s\" value=\"0dB\"/>"
+            "</keyframeAnimation></param></adjust-volume>"
+            "<adjust-panner><param name=\"amount\"><keyframeAnimation><keyframe time=\"39s\" value=\"-50\"/><keyframe time=\"41s\" value=\"50\"/>"
+            "</keyframeAnimation></param></adjust-panner></asset-clip>"
+            "</spine></sequence></project></event></library></fcpxml>";
+        auto soundNamed = [](const Sequence& seq, const std::string& name) -> const Clip* {
+            for (const Track& track : seq.audioTracks)
+                for (const Clip& c : track.clips)
+                    if (c.name == name) return &c;
+            return nullptr;
+        };
+        auto check = [&](const Sequence& seq) {
+            const Clip* l = soundNamed(seq, "Leaves");
+            const Clip* s = soundNamed(seq, "Stays");
+            const Clip* a = soundNamed(seq, "Arrives");
+            if (!l || !s || !a) return QStringLiteral("a sound is missing");
+            // The L cut's sound for two seconds past its picture, under the start of the next clip's.
+            if (l->start != 0 || l->duration != 300 || std::fabs(l->sourceIn) > 1e-6) return QStringLiteral("the L cut's sound at %1 for %2").arg(l->start).arg(l->duration);
+            // The clip between, whole: neither cut into.
+            if (s->start != 250 || s->duration != 250 || std::fabs(s->sourceIn - 500) > 1e-6)
+                return QStringLiteral("the middle clip's sound at %1 for %2 from %3").arg(s->start).arg(s->duration).arg(s->sourceIn);
+            // The J cut's sound from two seconds before its picture, under the end of the clip before.
+            if (a->start != 450 || a->duration != 300 || std::fabs(a->sourceIn - 950) > 1e-6)
+                return QStringLiteral("the J cut's sound at %1 for %2 from %3").arg(a->start).arg(a->duration).arg(a->sourceIn);
+            // Its keys at 38 s and 40 s of its own time: frames 0 and 50 of its sound (not -50 and 0); the pan's at 25 and 75.
+            if (!a->audio.params.count("gain_db") || !a->audio.params.count("pan")) return QStringLiteral("the J cut's keys are missing");
+            const Param& g = a->audio.params.at("gain_db");
+            const Param& pn = a->audio.params.at("pan");
+            if (g.keys.size() != 2 || g.keys[0].time() != 0 || g.keys[1].time() != 50 || std::fabs(g.keys[0].v + 12) > 1e-6 || std::fabs(g.keys[1].v) > 1e-6)
+                return QStringLiteral("the J cut's volume keys at %1 and %2").arg(g.keys.empty() ? -1 : g.keys[0].time()).arg(g.keys.size() < 2 ? -1 : g.keys[1].time());
+            if (pn.keys.size() != 2 || pn.keys[0].time() != 25 || pn.keys[1].time() != 75 || std::fabs(pn.keys[0].v + 0.5) > 1e-6 || std::fabs(pn.keys[1].v - 0.5) > 1e-6)
+                return QStringLiteral("the J cut's pan keys at %1 and %2").arg(pn.keys.empty() ? -1 : pn.keys[0].time()).arg(pn.keys.size() < 2 ? -1 : pn.keys[1].time());
+            // Where two sounds meet they are on different tracks.
+            for (const Track& track : seq.audioTracks)
+                for (size_t i = 1; i < track.clips.size(); ++i)
+                    if (track.clips[i - 1].end() > track.clips[i].start) return QStringLiteral("sounds overlap on %1").arg(QString::fromStdString(track.name));
+            return QString();
+        };
+        Project p = makeDefaultProject();
+        ImportResult r = importXmlTimeline(p, xml);
+        QVERIFY2(r.ok, r.error.c_str());
+        for (const std::string& w : r.warnings) QVERIFY2(w.find("Overlapping") == std::string::npos, w.c_str());
+        Sequence* s = p.findSequence(r.sequence);
+        QVERIFY(s);
+        QString why = check(*s);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        // The pictures meet as cuts on the first track.
+        QCOMPARE(s->videoTracks.at(0).clips.size(), size_t(3));
+        const std::string out = exportFcpXml(p, *s);
+        Project back = makeDefaultProject();
+        ImportResult again = importXmlTimeline(back, out);
+        QVERIFY2(again.ok, again.error.c_str());
+        why = check(*back.findSequence(again.sequence));
+        QVERIFY2(why.isEmpty(), qPrintable(why + "\n" + QString::fromStdString(out)));
+    }
+
     void fcpxml115CarriedThrough() {
         // A 1.15 file with natural motion blur, a semantic mask and the flags attribute reads with motion blur on, and
         // writes back the mask and the flags equal in canonical XML; the report names the filter Montage did not use, by

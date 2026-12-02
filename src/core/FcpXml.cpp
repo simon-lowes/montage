@@ -10,6 +10,7 @@
 #include <cmath>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -1612,6 +1613,8 @@ struct FcpxReader {
     bool inAngle = false;
     int angleIndex = 0;
     std::vector<Deferred> deferred;
+    // The sound of split edits (a J or L cut: audioStart or audioDuration), which may overlap the sound beside it.
+    std::set<Id> splitSounds;
 
     FcpxReader(Project& pr, TimelineBuilder& bu, double rate, const MediaProber& pb) : p(pr), b(&bu), fps(rate), probe(pb) {}
     FrameTime frames(double seconds) const { return FrameTime(std::llround(seconds * fps)); }
@@ -1659,6 +1662,66 @@ struct FcpxReader {
         }
         for (CaptionTrack& t : b->sequence().captionTracks)
             if (untidyCaptions.erase(t.id)) normalizeCaptions(t.captions);
+        if (!inAngle) separateSplitSounds();
+    }
+
+    // A split edit's sound that overlaps the sound beside it on its track (an L cut's running on under the next clip's,
+    // a J cut's starting under the last clip's, as Final Cut Pro plays both) goes to the first track below where it
+    // fits, rather than one of the two being cut short. One in a transition stays (the transition joins the two).
+    void separateSplitSounds() {
+        if (splitSounds.empty()) return;
+        std::vector<Track>& tracks = b->sequence().audioTracks;
+        // Each track's clips as (start, end), in order, to find room in.
+        std::vector<std::vector<std::pair<FrameTime, FrameTime>>> spans(tracks.size());
+        for (size_t i = 0; i < tracks.size(); ++i) {
+            for (const Clip& c : tracks[i].clips) spans[i].emplace_back(c.start, c.end());
+            std::sort(spans[i].begin(), spans[i].end());
+        }
+        // (clips on a track do not overlap one another, so of those starting before `to`, the last ends last)
+        const auto fits = [&](size_t k, FrameTime from, FrameTime to) {
+            if (k >= spans.size()) return true;
+            const auto& v = spans[k];
+            const auto it = std::lower_bound(v.begin(), v.end(), std::make_pair(to, std::numeric_limits<FrameTime>::min()));
+            return it == v.begin() || std::prev(it)->second <= from;
+        };
+        for (size_t i = 0; i < tracks.size(); ++i) {
+            Track& t = tracks[i];
+            const auto movable = [&](const Clip& c) {
+                if (!splitSounds.count(c.id)) return false;
+                return std::none_of(t.transitions.begin(), t.transitions.end(), [&](const Transition& tr) { return tr.clipA == c.id || tr.clipB == c.id; });
+            };
+            std::vector<size_t> order(t.clips.size());
+            for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+            std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) { return t.clips[x].start < t.clips[y].start; });
+            std::vector<size_t> kept, moved;
+            for (size_t k : order) {
+                const Clip& c = t.clips[k];
+                bool goes = false;
+                while (!kept.empty() && t.clips[kept.back()].end() > c.start) {
+                    if (movable(c)) {
+                        goes = true;
+                        break;
+                    }
+                    if (!movable(t.clips[kept.back()])) break;  // (neither: trimmed to fit, as before)
+                    moved.push_back(kept.back());
+                    kept.pop_back();
+                }
+                (goes ? moved : kept).push_back(k);
+            }
+            if (moved.empty()) continue;
+            std::sort(moved.begin(), moved.end(), [&](size_t x, size_t y) { return t.clips[x].start < t.clips[y].start; });
+            std::vector<Clip> going;
+            for (size_t k : moved) going.push_back(t.clips[k]);
+            std::sort(moved.begin(), moved.end());
+            for (auto k = moved.rbegin(); k != moved.rend(); ++k) t.clips.erase(t.clips.begin() + std::ptrdiff_t(*k));
+            for (Clip& c : going) {
+                size_t k = i + 1;
+                while (!fits(k, c.start, c.end())) ++k;
+                if (k >= spans.size()) spans.resize(k + 1);
+                spans[k].insert(std::upper_bound(spans[k].begin(), spans[k].end(), std::make_pair(c.start, c.end())), {c.start, c.end()});
+                b->track(TrackKind::Audio, int(k)).clips.push_back(std::move(c));
+            }
+        }
     }
 
     // Builds the sequence of a compound clip (`<sequence>`) or multicam clip (`<multicam>`) once, and the media item
@@ -2302,7 +2365,9 @@ struct FcpxReader {
             const Id video = placed != placedAudio ? placed : 0;
             int blend = -1;
             if (video) readVideoAdjustments(tag == "mc-clip" ? seenSource : e, video, start, name, blend);
-            if (placedAudio) readAudioAdjustments(e, placedAudio, start, name);
+            // (the sound's keys are in the clip's own time from where its sound starts, audioStart in a split edit)
+            if (placedAudio) readAudioAdjustments(e, placedAudio, audioStart, name);
+            if (placedAudio && (e.hasAttribute("audioStart") || e.hasAttribute("audioDuration"))) splitSounds.insert(placedAudio);
             readTiming(e, video, placedAudio, name);
             const QString role = e.attribute(tag == "audio" ? "role" : "audioRole");
             if (Clip* a = placedAudio && !role.isEmpty() ? edit::clipById(b->sequence(), placedAudio) : nullptr) a->role = montageRole(role);
