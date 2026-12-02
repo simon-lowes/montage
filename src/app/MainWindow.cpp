@@ -9868,7 +9868,7 @@ QDialog* MainWindow::controlSurfaceDialog() {
     connect(atStart, &QCheckBox::toggled, this, [](bool on) { appSettings().setValue(QStringLiteral("controlSurface/connect"), on); });
     connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::close);
     // OSC: Stream Deck, Loupedeck and X-keys through Bitfocus Companion's generic OSC connection, TouchOSC, QLab...
-    auto* oscBox = new QGroupBox(tr("OSC (Stream Deck, Loupedeck, X-keys through Bitfocus Companion; TouchOSC; QLab)"), dlg);
+    auto* oscBox = new QGroupBox(tr("OSC (button panels, control-surface apps, show-control software and lighting desks)"), dlg);
     auto* oscForm = new QFormLayout(oscBox);
     auto* oscOn = new QCheckBox(tr("Listen for OSC messages"), oscBox);
     oscOn->setObjectName(QStringLiteral("oscEnabled"));
