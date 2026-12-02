@@ -2430,7 +2430,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     auto attachRegions = [&](FrameTime f, FrameTime rel, const Image* shown) {
         if (s.regions.empty()) return true;
         av_frame_remove_side_data(o.vframe, AV_FRAME_DATA_REGIONS_OF_INTEREST);
-        const std::vector<CodedRegion> given = codedRegionsAt(p, seq, s.regions, f, W, H, shown);
+        const std::vector<CodedRegion> given = codedRegionsAt(p, seq, s.regions, f, W, H, shown, stereoView);
         if (s.regionsGiven && s.pass != 1) s.regionsGiven(rel, given);
         if (given.empty()) return true;
         AVFrameSideData* sd = av_frame_new_side_data(o.vframe, AV_FRAME_DATA_REGIONS_OF_INTEREST, given.size() * sizeof(AVRegionOfInterest));
@@ -3382,6 +3382,10 @@ bool exportSequenceOnce(const Project& p, const Sequence& seq, const ExportSetti
         if (!checkCodingRegions(s.regions, &why)) {
         } else if (!encoderTakesRegions(s.videoCodec)) {
             why = "Regions coded finer go to H.264 (x264), HEVC (x265) or VP9 only";
+        } else if (const std::string skipped = presetSkipsRegions(s.videoCodec, s.preset); !skipped.empty()) {
+            why = skipped;
+        } else if (seq.stereo3d && s.stereo == "mv") {
+            why = "Regions coded finer cannot go in spatial video (MV-HEVC)";
         } else if (s.interlaced) {
             why = "Regions coded finer cannot be coded interlaced";
         } else if (!s.rateChange.empty()) {

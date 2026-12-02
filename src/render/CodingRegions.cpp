@@ -24,16 +24,26 @@ namespace montage {
 
 bool encoderTakesRegions(const std::string& c) { return c == "libx264" || c == "libx265" || c == "libvpx-vp9"; }
 
+std::string presetSkipsRegions(const std::string& c, const std::string& preset) {
+    const QString named = QString::fromStdString(preset).trimmed().toLower();
+    if (c == "libx264" && named == "ultrafast")
+        return "H.264 at the ultrafast preset codes no regions finer (it turns adaptive quantisation off): choose superfast or slower";
+    if (c == "libx265" && (named == "ultrafast" || named == "superfast"))
+        return "HEVC at the " + named.toStdString() + " preset codes no regions finer (it turns adaptive quantisation off): choose veryfast or slower";
+    return {};
+}
+
 double codingRegionOffset(double strength) { return -0.2 * std::clamp(strength, 0.0, 1.0); }
 
 bool checkCodingRegions(const std::vector<CodingRegion>& regions, std::string* error) {
     std::string why;
+    if (regions.size() > kMostCodingRegions) why = "At most " + std::to_string(kMostCodingRegions) + " regions are coded finer";
     for (const CodingRegion& r : regions) {
+        if (!why.empty()) break;
         if (r.kind != "box" && r.kind != "mask" && r.kind != "faces") why = "A region coded finer is a box, a clip's masks or faces, not \"" + r.kind + "\"";
         else if (!(r.strength > 0 && r.strength <= 1)) why = "A region's strength is over 0 and at most 1";
         else if (r.kind == "box" && !(r.x >= 0 && r.y >= 0 && r.w > 0 && r.h > 0 && r.x + r.w <= 1 + 1e-9 && r.y + r.h <= 1 + 1e-9))
             why = "A box coded finer lies within the frame and is not empty";
-        if (!why.empty()) break;
     }
     if (!why.empty() && error) *error = why;
     return why.empty();
@@ -41,10 +51,20 @@ bool checkCodingRegions(const std::vector<CodingRegion>& regions, std::string* e
 
 namespace {
 
-// A rectangle (sequence pixels, scaled by sx and sy to the coded picture) clipped to it; false when nothing is left.
-bool codedRect(double x0, double y0, double x1, double y1, double sx, double sy, int W, int H, double qoffset, CodedRegion& out) {
-    out.left = std::clamp(int(std::floor(x0 * sx)), 0, W), out.right = std::clamp(int(std::ceil(x1 * sx)), 0, W);
-    out.top = std::clamp(int(std::floor(y0 * sy)), 0, H), out.bottom = std::clamp(int(std::ceil(y1 * sy)), 0, H);
+// Where one eye shown lies in the coded picture (the whole of it without stereo), the sequence's pixels' scale to it,
+// and which eye it is (0 the left, 1 the right, -1 a sequence without stereo).
+struct EyeArea {
+    int left = 0, top = 0, right = 0, bottom = 0;
+    double sx = 1, sy = 1;
+    int eye = -1;
+};
+
+// A rectangle (sequence pixels) placed in an eye's area and clipped to it; false when nothing is left.
+bool codedRect(double x0, double y0, double x1, double y1, const EyeArea& a, double qoffset, CodedRegion& out) {
+    // (clamped as doubles first: a clip moved far off the frame gives coordinates no int holds)
+    auto at = [](double v, int from, int to) { return from + int(std::isnan(v) ? 0.0 : std::clamp(v, 0.0, double(to - from))); };
+    out.left = at(std::floor(x0 * a.sx), a.left, a.right), out.right = at(std::ceil(x1 * a.sx), a.left, a.right);
+    out.top = at(std::floor(y0 * a.sy), a.top, a.bottom), out.bottom = at(std::ceil(y1 * a.sy), a.top, a.bottom);
     out.qoffset = qoffset;
     return out.right > out.left && out.bottom > out.top;
 }
@@ -52,26 +72,42 @@ bool codedRect(double x0, double y0, double x1, double y1, double sx, double sy,
 }  // namespace
 
 std::vector<CodedRegion> codedRegionsAt(const Project& p, const Sequence& seq, const std::vector<CodingRegion>& regions, FrameTime f, int W, int H,
-                                        const Image* picture) {
+                                        const Image* picture, StereoView view) {
     std::vector<std::pair<double, CodedRegion>> found;  // (strength, region)
     if (W <= 0 || H <= 0 || seq.width <= 0 || seq.height <= 0) return {};
-    const double sx = double(W) / seq.width, sy = double(H) / seq.height;
+    // Each eye shown, as the packing puts it in the picture.
+    auto area = [&](int left, int top, int right, int bottom, int eye) {
+        return EyeArea{left, top, right, bottom, double(right - left) / seq.width, double(bottom - top) / seq.height, eye};
+    };
+    std::vector<EyeArea> eyes;
+    if (!seq.stereo3d) eyes = {area(0, 0, W, H, -1)};
+    else if (view == StereoView::SideBySide || view == StereoView::SideBySideHalf) eyes = {area(0, 0, W / 2, H, 0), area(W / 2, 0, W, H, 1)};
+    else if (view == StereoView::TopBottom || view == StereoView::TopBottomHalf) eyes = {area(0, 0, W, H / 2, 0), area(0, H / 2, W, H, 1)};
+    else if (view == StereoView::Right) eyes = {area(0, 0, W, H, 1)};
+    else if (view == StereoView::Anaglyph || view == StereoView::Difference) eyes = {area(0, 0, W, H, 0), area(0, 0, W, H, 1)};
+    else eyes = {area(0, 0, W, H, 0)};
+    const EyeArea whole = area(0, 0, W, H, -1);
     std::shared_ptr<const std::vector<FaceBox>> faces;
     bool facesLooked = false;
     for (const CodingRegion& r : regions) {
         const double q = codingRegionOffset(r.strength);
         CodedRegion c;
         if (r.kind == "box") {
-            if (codedRect(r.x * seq.width, r.y * seq.height, (r.x + r.w) * seq.width, (r.y + r.h) * seq.height, sx, sy, W, H, q, c))
-                found.push_back({r.strength, c});
+            for (size_t k = 0; k < eyes.size(); ++k) {
+                const EyeArea& a = eyes[k];
+                // (an anaglyph's two eyes are one area: the box once)
+                if (k > 0 && a.left == eyes[k - 1].left && a.top == eyes[k - 1].top) continue;
+                if (codedRect(r.x * seq.width, r.y * seq.height, (r.x + r.w) * seq.width, (r.y + r.h) * seq.height, a, q, c))
+                    found.push_back({r.strength, c});
+            }
         } else if (r.kind == "faces") {
             if (!picture || picture->width <= 0 || picture->height <= 0) continue;
             if (!facesLooked) faces = facesInPicture(*picture), facesLooked = true;
             if (!faces) continue;
             for (const FaceBox& b : *faces) {
-                // (a tenth larger each way: the hair line and the chin)
+                // (a tenth larger each way: the hair line and the chin; found in the picture as packed, eyes and all)
                 const double mx = 0.1 * b.w, my = 0.1 * b.h;
-                if (codedRect((b.x - mx) * W / sx, (b.y - my) * H / sy, (b.x + b.w + mx) * W / sx, (b.y + b.h + my) * H / sy, sx, sy, W, H, q, c))
+                if (codedRect((b.x - mx) * seq.width, (b.y - my) * seq.height, (b.x + b.w + mx) * seq.width, (b.y + b.h + my) * seq.height, whole, q, c))
                     found.push_back({r.strength, c});
             }
         } else if (r.kind == "mask") {
@@ -82,6 +118,15 @@ std::vector<CodedRegion> codedRegionsAt(const Project& p, const Sequence& seq, c
                     double cw = 0, ch = 0;
                     if (!clipFrameSize(p, seq, clip, cw, ch) || cw <= 0 || ch <= 0) continue;
                     const FrameTime lt = f - clip.start;
+                    // (in a stereoscopic sequence the clip's depth moves it half the eyes' separation each way, as the
+                    // compositor moves it: left in the left eye for a positive depth, right in the right)
+                    double half = 0;
+                    if (seq.stereo3d && !(clip.isGenerator() && clip.generator.type == "adjustment"))
+                        for (const Effect* e : liveEffects(seq, clip))
+                            if (e->type == "stereo_3d") {
+                                half = e->p("depth", lt, 0) / 100.0 * seq.width / 2;
+                                break;
+                            }
                     for (const Effect& e : clip.effects) {
                         if (!e.enabled || (r.effect && e.id != r.effect)) continue;
                         // (an inverted mask is everything but its shape: no region of its own)
@@ -99,9 +144,13 @@ std::vector<CodedRegion> codedRegionsAt(const Project& p, const Sequence& seq, c
                             x0 = std::min(x0, X), y0 = std::min(y0, Y), x1 = std::max(x1, X), y1 = std::max(y1, Y);
                         }
                         if (!placed) continue;
-                        // (grown by the mask's own expansion, in the clip's pixels taken as the sequence's)
-                        const double grow = std::max(0.0, e.p("mask.expansion", lt));
-                        if (codedRect(x0 - grow, y0 - grow, x1 + grow, y1 + grow, sx, sy, W, H, q, c)) found.push_back({r.strength, c});
+                        // (grown by the mask's own expansion and the outer half of its feather, which is centred on
+                        // the expanded edge: in the clip's pixels taken as the sequence's)
+                        const double grow = std::max(0.0, e.p("mask.expansion", lt) + std::max(0.0, e.p("mask.feather", lt, 20)) / 2);
+                        for (const EyeArea& a : eyes) {
+                            const double dx = a.eye < 0 ? 0 : a.eye ? half : -half;
+                            if (codedRect(x0 - grow + dx, y0 - grow, x1 + grow + dx, y1 + grow, a, q, c)) found.push_back({r.strength, c});
+                        }
                     }
                 }
             }
@@ -135,6 +184,17 @@ bool codingRegionsFromJson(const std::string& json, std::vector<CodingRegion>& o
         if (error) *error = "Regions coded finer are a list of boxes, masks and faces";
         return false;
     }
+    if (d.array().size() > qsizetype(kMostCodingRegions)) {
+        if (error) *error = "At most " + std::to_string(kMostCodingRegions) + " regions are coded finer";
+        return false;
+    }
+    // (a clip's or an effect's id: a whole number, not negative, that a double holds exactly)
+    auto idOf = [&](const QJsonObject& o, const char* key, Id& to) {
+        const double v = o.value(key).toDouble(0);
+        if (!(v >= 0 && v <= 9007199254740992.0 && v == std::floor(v))) return false;
+        to = Id(v);
+        return true;
+    };
     for (const QJsonValue& v : d.array()) {
         if (!v.isObject()) {
             if (error) *error = "Each region coded finer is an object";
@@ -145,7 +205,10 @@ bool codingRegionsFromJson(const std::string& json, std::vector<CodingRegion>& o
         r.kind = o.value("kind").toString("box").toStdString();
         r.strength = o.value("strength").toDouble(0.5);
         r.x = o.value("x").toDouble(0), r.y = o.value("y").toDouble(0), r.w = o.value("w").toDouble(1), r.h = o.value("h").toDouble(1);
-        r.clip = Id(o.value("clip").toDouble(0)), r.effect = Id(o.value("effect").toDouble(0));
+        if (!idOf(o, "clip", r.clip) || !idOf(o, "effect", r.effect)) {
+            if (error) *error = "A region's clip and effect are the ids of a clip and of one of its effects";
+            return false;
+        }
         out.push_back(r);
     }
     return checkCodingRegions(out, error);
@@ -238,22 +301,21 @@ bool regionCodingReport(const Project& p, const Sequence& seq, const ExportSetti
     plain.loudnessReport = false;
     std::string why;
     if (!exportSequence(p, seq, plain, {}, cancel, &why)) return fail(why.empty() ? "Cannot make the export without its regions" : why);
-    // (the picture both were coded from, losslessly: the same size, sampling, depth and colour)
-    int W = 0, H = 0;
-    codedPictureSize(seq, s, W, H);
+    // (the picture both were coded from, losslessly: the same size, eyes, sampling, depth and colour. A chosen size is
+    // each eye's, and the eyes packed as the export packs them.)
     ExportSettings ref;
     ref.path = reference;
     ref.videoCodec = "ffv1";
     ref.audioCodec = "none";
-    ref.width = W, ref.height = H;
+    ref.width = s.width, ref.height = s.height, ref.stereo = s.stereo;
     ref.in = s.in, ref.out = s.out;
     ref.colorSpace = s.colorSpace, ref.toneMapping = s.toneMapping;
     ref.useProxies = s.useProxies;
-    ref.pixFmt = s.pixFmt.empty() ? (s.videoCodec == "libx264" ? "yuv420p" : "") : s.pixFmt;
+    ref.pixFmt = s.pixFmt;
     ref.chapters = false, ref.embedCaptions = false;
     ref.burnIn = s.burnIn, ref.burnInCaptions = s.burnInCaptions;
     if (ref.pixFmt.empty()) {
-        // (the coded file's own sampling and depth)
+        // (the coded file's own sampling and depth: an HDR export is 10-bit when no format is asked)
         CompareOptions o;
         PictureSource src = openPictureFile(s.path, nullptr, o, &why);
         QualityPicture q;

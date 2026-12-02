@@ -35971,10 +35971,11 @@ colorspaces:
     }
     void regionsCodedFinerFollowMasks() {
         // A clip's ellipse mask keyed to move across the frame and grow, on a clip at half size moved off the centre:
-        // the rectangles given to the encoder are the mask's box, through the clip's transform, frame by frame (each
-        // corner where the clip's own frame puts it, rounded outwards to whole pixels of the coded picture, here half
-        // the sequence's size). An inverted mask and a box give their own; faces give none without the model. With
-        // regions that lie nowhere (a clip without masks) the x264 export is byte for byte the one without regions.
+        // the rectangles given to the encoder are the mask's box, through the clip's transform, grown by the outer half
+        // of its feather (20 pixels by default) and its expansion, frame by frame (each corner where the clip's own
+        // frame puts it, rounded outwards to whole pixels of the coded picture, here half the sequence's size). An
+        // inverted mask and a box give their own; faces give none without the model. With regions that lie nowhere
+        // (a clip without masks) the x264 export is byte for byte the one without regions.
         QTemporaryDir dir;
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
@@ -36008,8 +36009,9 @@ colorspaces:
             const double cx = me.p("mask.x", f) * 640, cy = me.p("mask.y", f) * 360, a = me.p("mask.w", f) * 640 / 2, b = me.p("mask.h", f) * 360 / 2;
             auto X = [&](double u) { return 420 + (u - 320) * 0.5; };
             auto Y = [&](double v) { return 140 + (v - 180) * 0.5; };
-            const CodedRegion want{int(std::floor(X(cx - a) / 2)), int(std::floor(Y(cy - b) / 2)), int(std::ceil(X(cx + a) / 2)), int(std::ceil(Y(cy + b) / 2)),
-                                   codingRegionOffset(0.8)};
+            const double grow = 10;  // (half the default feather)
+            const CodedRegion want{int(std::floor((X(cx - a) - grow) / 2)), int(std::floor((Y(cy - b) - grow) / 2)), int(std::ceil((X(cx + a) + grow) / 2)),
+                                   int(std::ceil((Y(cy + b) + grow) / 2)), codingRegionOffset(0.8)};
             const std::vector<CodedRegion> got = codedRegionsAt(p, s, {mask}, f, CW, CH);
             QVERIFY2(got.size() == 1, qPrintable(QString("frame %1: %2 regions").arg(f).arg(got.size())));
             // (the outline is a polygon of 72 points round the ellipse: its extremes within a pixel of the ellipse's)
@@ -36020,7 +36022,7 @@ colorspaces:
         }
         // The same frame by frame as the export gives them to x264, and none past the clip.
         ExportSettings es;
-        es.videoCodec = "libx264", es.audioCodec = "none", es.width = CW, es.height = CH, es.crf = 30, es.preset = "ultrafast";
+        es.videoCodec = "libx264", es.audioCodec = "none", es.width = CW, es.height = CH, es.crf = 30, es.preset = "superfast";
         es.path = dir.filePath("mask.mp4").toStdString();
         es.regions = {mask};
         std::vector<std::vector<CodedRegion>> given(40);
@@ -36041,6 +36043,19 @@ colorspaces:
         Sequence inverted = s;
         inverted.videoTracks[0].clips[0].effects.back().params["mask.invert"] = Param(1.0);
         QVERIFY(codedRegionsAt(p, inverted, {mask}, 5, CW, CH).empty());
+        // A wider feather and an expansion grow it further: 40 pixels of feather and 6 of expansion, 26 each way (13 in
+        // the coded picture), against the default's 10.
+        {
+            Sequence wider = s;
+            wider.videoTracks[0].clips[0].effects.back().params["mask.feather"] = Param(40.0);
+            wider.videoTracks[0].clips[0].effects.back().params["mask.expansion"] = Param(6.0);
+            const std::vector<CodedRegion> a = codedRegionsAt(p, s, {mask}, 5, CW, CH), b = codedRegionsAt(p, wider, {mask}, 5, CW, CH);
+            QVERIFY(a.size() == 1 && b.size() == 1);
+            QVERIFY2(std::abs((a[0].left - b[0].left) - 8) <= 1 && std::abs((b[0].right - a[0].right) - 8) <= 1 && std::abs((a[0].top - b[0].top) - 8) <= 1 &&
+                         std::abs((b[0].bottom - a[0].bottom) - 8) <= 1,
+                     qPrintable(QString("%1 %2 %3 %4 for %5 %6 %7 %8").arg(b[0].left).arg(b[0].top).arg(b[0].right).arg(b[0].bottom).arg(a[0].left).arg(a[0].top)
+                                    .arg(a[0].right).arg(a[0].bottom)));
+        }
         CodingRegion faces;
         faces.kind = "faces";
         QVERIFY(codedRegionsAt(p, s, {faces}, 5, CW, CH).empty());
@@ -36084,6 +36099,242 @@ colorspaces:
         QFile a(QString::fromStdString(none.path)), b(QString::fromStdString(nowhere.path));
         QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
         QVERIFY(a.readAll() == b.readAll());
+    }
+    void regionsCodedFinerRefusedWhereSkipped() {
+        // FFmpeg's x264 and x265 skip regions of interest, with only a line in the log, where the preset turns
+        // adaptive quantisation off. Checked against the encoders themselves (a few frames sent with a region, FFmpeg's
+        // warning listened for), the presets Montage refuses are exactly those: x264's ultrafast, x265's ultrafast and
+        // superfast. An export or a streaming package with regions at one of them is refused before anything is made,
+        // naming the preset; spatial video (MV-HEVC), whose encoder takes no regions, is refused too.
+        static std::atomic<bool> skipped{false};
+        av_log_set_callback([](void*, int, const char* fmt, va_list) {
+            if (fmt && std::strstr(fmt, "skipping ROI")) skipped = true;
+        });
+        auto putBack = qScopeGuard([] { av_log_set_callback(av_log_default_callback); });
+        auto encoderSkips = [&](const char* name, const char* preset) {
+            skipped = false;
+            const AVCodec* codec = avcodec_find_encoder_by_name(name);
+            AVCodecContext* c = avcodec_alloc_context3(codec);
+            AVFrame* f = av_frame_alloc();
+            AVPacket* pkt = av_packet_alloc();
+            c->width = 128, c->height = 64, c->pix_fmt = AV_PIX_FMT_YUV420P, c->time_base = {1, 25}, c->framerate = {25, 1};
+            av_opt_set(c->priv_data, "preset", preset, 0);
+            if (std::strcmp(name, "libx265") == 0) av_opt_set(c->priv_data, "x265-params", "log-level=error", 0);
+            bool ok = avcodec_open2(c, codec, nullptr) >= 0;
+            f->format = c->pix_fmt, f->width = c->width, f->height = c->height;
+            ok = ok && av_frame_get_buffer(f, 0) >= 0;
+            for (int k = 0; ok && k < 3; ++k) {
+                ok = av_frame_make_writable(f) >= 0;
+                for (int pl = 0; ok && pl < 3; ++pl) std::memset(f->data[pl], 60 + 40 * k + 20 * pl, size_t(f->linesize[pl]) * size_t(pl ? 32 : 64));
+                f->pts = k;
+                av_frame_remove_side_data(f, AV_FRAME_DATA_REGIONS_OF_INTEREST);
+                AVFrameSideData* sd = av_frame_new_side_data(f, AV_FRAME_DATA_REGIONS_OF_INTEREST, sizeof(AVRegionOfInterest));
+                ok = ok && sd;
+                if (ok) {
+                    auto* r = reinterpret_cast<AVRegionOfInterest*>(sd->data);
+                    r->self_size = sizeof(AVRegionOfInterest), r->top = 0, r->bottom = 64, r->left = 0, r->right = 64, r->qoffset = av_make_q(-1, 5);
+                    ok = avcodec_send_frame(c, f) >= 0;
+                }
+                while (ok && avcodec_receive_packet(c, pkt) >= 0) av_packet_unref(pkt);
+            }
+            if (ok) avcodec_send_frame(c, nullptr);
+            while (ok && avcodec_receive_packet(c, pkt) >= 0) av_packet_unref(pkt);
+            av_packet_free(&pkt);
+            av_frame_free(&f);
+            avcodec_free_context(&c);
+            return std::make_pair(ok, skipped.load());
+        };
+        for (const char* name : {"libx264", "libx265"}) {
+            if (!avcodec_find_encoder_by_name(name)) {
+                qInfo("%s: not in this FFmpeg", name);
+                continue;
+            }
+            for (const char* preset : {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"}) {
+                const auto [ok, skips] = encoderSkips(name, preset);
+                QVERIFY2(ok, qPrintable(QString("%1 at %2 did not encode").arg(name, preset)));
+                QVERIFY2(skips == !presetSkipsRegions(name, preset).empty(),
+                         qPrintable(QString("%1 at %2: the encoder %3 the regions").arg(name, preset, skips ? "skips" : "codes")));
+            }
+        }
+        putBack.dismiss();
+        av_log_set_callback(av_log_default_callback);
+        QVERIFY(presetSkipsRegions("libx264", "Ultrafast") != "" && presetSkipsRegions("libvpx-vp9", "ultrafast").empty());
+
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {25, 1};
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 10)).ok);
+        CodingRegion box;
+        box.kind = "box", box.x = 0, box.y = 0, box.w = 0.5, box.h = 1;
+        std::string err;
+        struct Case {
+            const char* codec;
+            const char* preset;
+        };
+        for (const Case& c : {Case{"libx264", "ultrafast"}, Case{"libx265", "ultrafast"}, Case{"libx265", "superfast"}}) {
+            ExportSettings es;
+            es.videoCodec = c.codec, es.audioCodec = "none", es.preset = c.preset, es.regions = {box};
+            es.path = dir.filePath(QString("%1-%2.mp4").arg(c.codec, c.preset)).toStdString();
+            QVERIFY2(!exportSequence(p, s, es, {}, nullptr, &err), qPrintable(QString("%1 at %2 was exported").arg(c.codec, c.preset)));
+            QVERIFY2(QString::fromStdString(err).contains(c.preset), err.c_str());
+            QVERIFY(!QFileInfo::exists(QString::fromStdString(es.path)));
+            StreamingSettings st;
+            st.folder = dir.filePath(QString("package-%1-%2").arg(c.codec, c.preset)).toStdString();
+            st.audioCodec = "none";
+            st.preset = c.preset;
+            st.rungs = {{320, 180, 400000, c.codec}};
+            st.regions = {box};
+            StreamingResult res;
+            QVERIFY2(!exportStreamingPackage(p, s, st, nullptr, nullptr, &err, &res), qPrintable(QString("%1 at %2 was packaged").arg(c.codec, c.preset)));
+            QVERIFY2(QString::fromStdString(err).contains(c.preset), err.c_str());
+        }
+        // Spatial video.
+        Sequence stereo = s;
+        stereo.stereo3d = true;
+        ExportSettings mv;
+        mv.videoCodec = "libx265", mv.audioCodec = "none", mv.stereo = "mv", mv.preset = "fast", mv.regions = {box};
+        mv.path = dir.filePath("spatial.mov").toStdString();
+        QVERIFY(!exportSequence(p, stereo, mv, {}, nullptr, &err));
+        QVERIFY2(QString::fromStdString(err).contains("spatial"), err.c_str());
+    }
+    void regionsCodedFinerInEachEye() {
+        // A stereoscopic sequence exported with its eyes packed: a box over the left half of the frame is the left half
+        // of each eye (side by side or top and bottom, full or squeezed), once for one eye or an anaglyph; a clip's mask
+        // is in each eye where the clip's depth moves it there (16 pixels each way at a depth of 10 on a 320-pixel
+        // frame). The x264 export side by side gives the encoder those rectangles frame by frame, and its report
+        // (measured against a lossless render packed the same way) is made.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {25, 1};
+        s.stereo3d = true;
+        Clip c = makeGeneratorClip(p, "color", 10);
+        c.motion = makeEffect(p, "transform");
+        c.motion.params["scale"] = 50.0;
+        Effect depth = makeEffect(p, "stereo_3d");
+        depth.params["depth"] = 10.0;
+        c.effects.push_back(depth);
+        Effect e = makeEffect(p, "invert");
+        e.params["mask.shape"] = Param(1.0);
+        e.params["mask.x"] = Param(0.5), e.params["mask.y"] = Param(0.5), e.params["mask.w"] = Param(0.4), e.params["mask.h"] = Param(0.4);
+        e.params["mask.feather"] = Param(0.0);
+        c.effects.push_back(e);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        CodingRegion box;
+        box.kind = "box", box.x = 0, box.y = 0, box.w = 0.5, box.h = 1;
+        CodingRegion mask;
+        mask.kind = "mask", mask.clip = s.videoTracks[0].clips[0].id;
+        const double q = codingRegionOffset(0.5);
+        auto boxes = [&](StereoView v, int W, int H) { return codedRegionsAt(p, s, {box}, 3, W, H, nullptr, v); };
+        QCOMPARE(boxes(StereoView::SideBySide, 640, 180), (std::vector<CodedRegion>{{0, 0, 160, 180, q}, {320, 0, 480, 180, q}}));
+        QCOMPARE(boxes(StereoView::SideBySideHalf, 320, 180), (std::vector<CodedRegion>{{0, 0, 80, 180, q}, {160, 0, 240, 180, q}}));
+        QCOMPARE(boxes(StereoView::TopBottom, 320, 360), (std::vector<CodedRegion>{{0, 0, 160, 180, q}, {0, 180, 160, 360, q}}));
+        QCOMPARE(boxes(StereoView::TopBottomHalf, 320, 180), (std::vector<CodedRegion>{{0, 0, 160, 90, q}, {0, 90, 160, 180, q}}));
+        QCOMPARE(boxes(StereoView::Left, 320, 180), (std::vector<CodedRegion>{{0, 0, 160, 180, q}}));
+        QCOMPARE(boxes(StereoView::Right, 320, 180), (std::vector<CodedRegion>{{0, 0, 160, 180, q}}));
+        QCOMPARE(boxes(StereoView::Anaglyph, 320, 180), (std::vector<CodedRegion>{{0, 0, 160, 180, q}}));
+        // The mask: each eye's the sequence's own moved by the depth, in its half.
+        Sequence mono = s;
+        mono.stereo3d = false;
+        const std::vector<CodedRegion> m = codedRegionsAt(p, mono, {mask}, 3, 320, 180);
+        QCOMPARE(m.size(), size_t(1));
+        auto moved = [](CodedRegion r, int dx, int dy) {
+            r.left += dx, r.right += dx, r.top += dy, r.bottom += dy;
+            return r;
+        };
+        const CodedRegion L = moved(m[0], -16, 0), R = moved(m[0], 16, 0);
+        auto masks = [&](StereoView v, int W, int H) { return codedRegionsAt(p, s, {mask}, 3, W, H, nullptr, v); };
+        QCOMPARE(masks(StereoView::Left, 320, 180), (std::vector<CodedRegion>{L}));
+        QCOMPARE(masks(StereoView::Right, 320, 180), (std::vector<CodedRegion>{R}));
+        QCOMPARE(masks(StereoView::SideBySide, 640, 180), (std::vector<CodedRegion>{L, moved(R, 320, 0)}));
+        QCOMPARE(masks(StereoView::TopBottom, 320, 360), (std::vector<CodedRegion>{L, moved(R, 0, 180)}));
+        QCOMPARE(masks(StereoView::Anaglyph, 320, 180), (std::vector<CodedRegion>{L, R}));
+        const std::vector<CodedRegion> half = masks(StereoView::SideBySideHalf, 320, 180);
+        QVERIFY(half.size() == 2 && half[0].right <= 160 && half[1].left >= 160 && half[1].left - half[0].left == 160 + 16 && half[0].top == m[0].top);
+        // The export side by side, and its report.
+        ExportSettings es;
+        es.videoCodec = "libx264", es.audioCodec = "none", es.crf = 30, es.preset = "superfast", es.stereo = "sbs";
+        es.path = dir.filePath("eyes.mp4").toStdString();
+        es.regions = {box, mask};
+        std::vector<std::vector<CodedRegion>> given(10);
+        es.regionsGiven = [&](FrameTime f, const std::vector<CodedRegion>& g) { given[size_t(f)] = g; };
+        std::string err;
+        QVERIFY2(exportSequence(p, s, es, {}, nullptr, &err), err.c_str());
+        for (FrameTime f = 0; f < 10; ++f)
+            QVERIFY2(given[size_t(f)] == codedRegionsAt(p, s, {box, mask}, f, 640, 180, nullptr, StereoView::SideBySide), qPrintable(QString("frame %1").arg(f)));
+        RegionReport rr;
+        es.regionsGiven = {};
+        QVERIFY2(regionCodingReport(p, s, es, given, rr, nullptr, &err), err.c_str());
+        QCOMPARE(rr.framesWithRegions, int64_t(10));
+        QVERIFY2(rr.psnrInside > 20 && rr.bytes > 0 && rr.bytesWithout > 0, rr.summary().c_str());
+        qInfo("%s", rr.summary().c_str());
+    }
+    void regionReportOfHdrH264() {
+        // An HDR (PQ) export to H.264 with a box coded finer is 10-bit, and its report is made, measured against a
+        // lossless render at the coded depth: exported at CRF 0, the export without regions measures over 60 dB inside
+        // and outside them, which a measurement at 8 bits cannot give (the rounding to 8 bits alone holds it under
+        // about 59 dB).
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {25, 1};
+        s.colorSpace = "rec2100pq";
+        Clip c = makeGeneratorClip(p, "color", 8);
+        c.effects.push_back(makeEffect(p, "film_grain"));
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        CodingRegion box;
+        box.kind = "box", box.x = 0, box.y = 0, box.w = 0.5, box.h = 1;
+        ExportSettings es;
+        es.videoCodec = "libx264", es.audioCodec = "none", es.crf = 30, es.preset = "superfast", es.regions = {box};
+        es.path = dir.filePath("hdr.mp4").toStdString();
+        std::vector<std::vector<CodedRegion>> given(8);
+        es.regionsGiven = [&](FrameTime f, const std::vector<CodedRegion>& g) { given[size_t(f)] = g; };
+        std::string err;
+        QVERIFY2(exportSequence(p, s, es, {}, nullptr, &err), err.c_str());
+        CompareOptions o;
+        PictureSource src = openPictureFile(es.path, nullptr, o, &err);
+        QualityPicture pic;
+        QVERIFY(src && src(pic));
+        QCOMPARE(pic.bits, 10);
+        RegionReport rr;
+        es.regionsGiven = {};
+        QVERIFY2(regionCodingReport(p, s, es, given, rr, nullptr, &err), err.c_str());
+        QCOMPARE(rr.framesWithRegions, int64_t(8));
+        QVERIFY2(rr.psnrInside > 20 && rr.psnrOutside > 20, rr.summary().c_str());
+        qInfo("%s", rr.summary().c_str());
+        es.crf = 0;
+        es.path = dir.filePath("hdr-lossless.mp4").toStdString();
+        es.regionsGiven = [&](FrameTime f, const std::vector<CodedRegion>& g) { given[size_t(f)] = g; };
+        QVERIFY2(exportSequence(p, s, es, {}, nullptr, &err), err.c_str());
+        es.regionsGiven = {};
+        QVERIFY2(regionCodingReport(p, s, es, given, rr, nullptr, &err), err.c_str());
+        QVERIFY2(rr.psnrInsideWithout > 60 && rr.psnrOutsideWithout > 60, rr.summary().c_str());
+        qInfo("At CRF 0: %s", rr.summary().c_str());
+    }
+    void codingRegionsReadWithBounds() {
+        // Regions as MCP and saved settings give them: a clip or effect id that is negative, fractional or past what a
+        // double holds exactly is refused, as are more than 64 regions; 64 are taken.
+        std::vector<CodingRegion> out;
+        std::string err;
+        for (const char* bad : {R"([{"kind":"mask","clip":-1}])", R"([{"kind":"mask","clip":1.5}])", R"([{"kind":"mask","clip":1e300}])",
+                                R"([{"kind":"mask","clip":3,"effect":-7}])"}) {
+            QVERIFY2(!codingRegionsFromJson(bad, out, &err), bad);
+            QVERIFY2(QString::fromStdString(err).contains("id"), err.c_str());
+        }
+        QVERIFY2(codingRegionsFromJson(R"([{"kind":"mask","clip":9007199254740992,"effect":12}])", out, &err), err.c_str());
+        QVERIFY(out.size() == 1 && out[0].clip == (Id(1) << 53) && out[0].effect == 12);
+        auto boxes = [](int n) {
+            QStringList list;
+            for (int i = 0; i < n; ++i) list << R"({"kind":"box","x":0,"y":0,"w":0.5,"h":0.5})";
+            return ("[" + list.join(',') + "]").toStdString();
+        };
+        QVERIFY(!codingRegionsFromJson(boxes(65), out, &err));
+        QVERIFY2(QString::fromStdString(err).contains("64"), err.c_str());
+        QVERIFY2(codingRegionsFromJson(boxes(64), out, &err), err.c_str());
+        QCOMPARE(out.size(), size_t(64));
+        out.push_back(out.back());
+        QVERIFY(!checkCodingRegions(out, &err));
     }
     void grainAsDecodedMatchesDav1d() {
         // Grain as Decoded (the Program monitor's) gives each frame the parameters an AV1 export of the sequence carries

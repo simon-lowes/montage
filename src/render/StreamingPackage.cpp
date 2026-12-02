@@ -934,6 +934,9 @@ bool exportStreamingPackage(const Project& p, const Sequence& seq, const Streami
     if (!s.regions.empty()) {
         std::string why;
         if (!checkCodingRegions(s.regions, &why)) return fail(why);
+        // (refused, not dropped without a word, where a rung's encoder would skip them at the package's preset)
+        for (const StreamingRung& r : rungs)
+            if (const std::string skipped = presetSkipsRegions(r.codec, s.preset.empty() ? "fast" : s.preset); !skipped.empty()) return fail(skipped);
         if (std::any_of(s.regions.begin(), s.regions.end(), [](const CodingRegion& r) { return r.kind == "faces"; }))
             res.warnings.push_back("Faces are coded finer in an export, not yet in a streaming package's rungs");
         if (std::none_of(rungs.begin(), rungs.end(), [](const StreamingRung& r) { return encoderTakesRegions(r.codec); }))
