@@ -36,6 +36,11 @@ QString EncodeFolderScan::ledgerPath() const { return QDir(folder_.output).fileP
 
 namespace {
 QString entryKey(const QString& input, const QString& preset) { return input + QLatin1Char('\n') + preset; }
+// The extension a preset's encodes have.
+QString presetExtension(const QString& preset) {
+    const ExportPreset* p = findExportPreset(preset.toStdString());
+    return p ? QString::fromStdString(p->extension) : QStringLiteral("mp4");
+}
 }  // namespace
 
 QString EncodeFolderScan::key(const QString& file) const {
@@ -65,6 +70,9 @@ const EncodeFolderScan::Done* EncodeFolderScan::entryFor(const QString& file) co
     if (const auto it = ledger_.find(key(file)); it != ledger_.end()) return &it->second;
     const auto old = ledger_.find(file);
     if (old == ledger_.end()) return nullptr;
+    // (an entry of before was one folder's with one preset, which it does not name: it is this one's only when its
+    // encode has this preset's extension, so a second preset on the input still encodes the file)
+    if (QFileInfo(old->second.output).suffix().compare(presetExtension(folder_.preset), Qt::CaseInsensitive) != 0) return nullptr;
     const QFileInfo fi(QDir(folder_.input).filePath(file));
     return fi.size() == old->second.size && fi.lastModified().toMSecsSinceEpoch() == old->second.modified ? &old->second : nullptr;
 }
@@ -80,7 +88,8 @@ int EncodeFolderScan::encodedCount() const {
     const QString input = QDir::cleanPath(QDir(folder_.input).absolutePath());
     int n = 0;
     for (const auto& [k, d] : ledger_)
-        n += d.input.isEmpty() || (d.preset == folder_.preset && QFileInfo(d.input).absolutePath() == input);
+        // (an entry of before, by bare name: when it is this folder's file's, as it is now and with this preset)
+        n += d.input.isEmpty() ? entryFor(k) == &d : d.preset == folder_.preset && QFileInfo(d.input).absolutePath() == input;
     return n;
 }
 
@@ -108,6 +117,8 @@ std::vector<QString> EncodeFolderScan::ready(qint64 now) {
         out.push_back(name);
     }
     seen_ = std::move(next);
+    // (a file taken that is gone from the folder is let go: its encode, if one still runs, ends as any other)
+    for (auto it = taken_.begin(); it != taken_.end();) it = seen_.count(it->first) ? std::next(it) : taken_.erase(it);
     return out;
 }
 
@@ -160,8 +171,7 @@ void EncodeFolderScan::letGo(const QString& file) {
 }
 
 QString EncodeFolderScan::outputFor(const QString& file, const std::vector<QString>& busy) const {
-    const ExportPreset* p = findExportPreset(folder_.preset.toStdString());
-    const QString ext = p ? QString::fromStdString(p->extension) : QStringLiteral("mp4");
+    const QString ext = presetExtension(folder_.preset);
     const QString base = QFileInfo(file).completeBaseName();
     const Done* mine = entryFor(file);
     std::set<QString> taken;

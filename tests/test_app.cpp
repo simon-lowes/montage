@@ -3780,6 +3780,18 @@ private slots:
         while (markedAt.elapsed() < 2500 && !(listed = readFile(folder + "/chapters.vtt")).contains("Moved on")) QTest::qWait(50);
         QVERIFY2(listed.contains("00:00:02.000 --> ") && listed.contains("Moved on") && !listed.contains("From the clip"), qPrintable(listed));
         QCOMPARE(liveNow().value("chapters").toInt(), 3);
+        // Nightly 2 Dec: the marker deleted while recording takes its chapter off the list.
+        QVERIFY(state()->apply("Delete marker", [growing](Project&, Sequence& s) {
+            for (auto* tracks : {&s.videoTracks, &s.audioTracks})
+                for (Track& t : *tracks)
+                    for (Clip& c : t.clips)
+                        if (c.mediaId == growing) std::erase_if(c.markers, [](const Marker& m) { return m.name == "Moved on"; });
+            return edit::Result{};
+        }));
+        markedAt.restart();
+        while (markedAt.elapsed() < 2500 && (listed = readFile(folder + "/chapters.vtt")).contains("Moved on")) QTest::qWait(50);
+        QVERIFY2(!listed.contains("Moved on") && listed.contains("Second half"), qPrintable(listed));
+        QTRY_COMPARE_WITH_TIMEOUT(liveNow().value("chapters").toInt(), 2, 2500);
         QTRY_VERIFY_WITH_TIMEOUT(!dlg->isRecording(), 30000);
         QTRY_VERIFY_WITH_TIMEOUT(dlg->statusText().contains("Live package ended"), 20000);
         QVERIFY2(dlg->statusText().contains("2 ad cue") && dlg->statusText().contains("2 sound stream"), qPrintable(dlg->statusText()));
@@ -3793,7 +3805,7 @@ private slots:
         const QString list = readFile(folder + "/" + video);
         QVERIFY2(list.contains("ID=\"cue-1\"") && list.contains("ID=\"cue-2\"") && list.contains("PLANNED-DURATION=1.500"), qPrintable(list));
         const QString chapters = readFile(folder + "/chapters.vtt");
-        QVERIFY2(chapters.contains("Second half") && chapters.contains("Chapter 2") && chapters.contains("Moved on") && !chapters.contains("From the clip"), qPrintable(chapters));
+        QVERIFY2(chapters.contains("Second half") && chapters.contains("Chapter 2") && !chapters.contains("Moved on") && !chapters.contains("From the clip"), qPrintable(chapters));
     }
 
     // ST 2110 streams recorded by an agent (montage_capture), their SDPs given as text: in the Captures bin with the
@@ -21133,7 +21145,25 @@ const auto seq = [this] { return state()->sequence(); };
             EncodeFolderScan again({in, "Audio - WAV 24-bit", oldOut}, 0);
             QVERIFY(again.encoded("take.wav") && again.encoded("next.wav"));
             QCOMPARE(again.encodedCount(), 2);
+            // Nightly 2 Dec: an entry of before does not name its preset; it is not taken as another preset's encode
+            // (one with another extension), nor counted for it.
+            EncodeFolderScan aacs({in, "Audio - AAC (M4A)", oldOut}, 0);
+            QVERIFY(!aacs.encoded("take.wav") && !aacs.encoded("next.wav"));
+            QCOMPARE(aacs.encodedCount(), 0);
             QFile::remove(in + "/next.wav");
+        }
+        // Nightly 2 Dec: a file taken and then deleted is let go, so the file copied in again is given again.
+        {
+            const QString goneIn = root + "/gone-in";
+            QVERIFY(QDir().mkpath(goneIn));
+            EncodeFolderScan s({goneIn, "Audio - WAV 24-bit", root + "/gone-out"}, 0);
+            QVERIFY(write(goneIn + "/gone.wav", wav.left(wav.size() / 4)));
+            QCOMPARE(s.ready(later), std::vector<QString>{"gone.wav"});
+            QVERIFY(QFile::remove(goneIn + "/gone.wav"));
+            QVERIFY(s.ready(later + 100).empty());
+            QVERIFY(write(goneIn + "/gone.wav", wav.left(wav.size() / 2)));
+            QCOMPARE(s.ready(later + 200), std::vector<QString>{"gone.wav"});
+            QDir(goneIn).removeRecursively();
         }
         // Through the app: both presets' encodes of one file run (the second is not taken for the first), each to its
         // own file.

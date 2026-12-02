@@ -532,6 +532,9 @@ void CaptureDialog::markersToChapters() {
         k->title = !k->name.empty() ? k->name : was && was->name.empty() ? was->title : tr("Chapter %1").arg(liveChapters_).toStdString();
         packager_->chapter(k->title, k->at, k->key);
     }
+    // (a marker that is gone with nothing new in its place was deleted: its chapter goes too)
+    for (; gone < before.size(); ++gone)
+        if (!kept[gone]) packager_->removeChapter(before[gone].key);
     liveMarks_ = std::move(now);
 }
 

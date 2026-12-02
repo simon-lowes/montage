@@ -540,6 +540,7 @@ struct LivePackager::State {
         double at = -1;
         int64_t picture = -1;
         std::string key;
+        bool remove = false;  // (the one with this key taken off)
     };
     std::vector<ChapterAsked> chaptersAsked;
     struct Chapter {
@@ -1538,6 +1539,11 @@ struct LivePackager::State {
         if (changed || placed.size() != before) publishCues();
         if (!chapters.empty()) {
             for (const ChapterAsked& c : chapters) {
+                if (c.remove) {
+                    chapterList.erase(std::remove_if(chapterList.begin(), chapterList.end(), [&](const Chapter& k) { return k.key == c.key; }),
+                                      chapterList.end());
+                    continue;
+                }
                 bool late = false;
                 // (one at a time already packaged, as a marker placed on the recording behind it, keeps its time:
                 // the list is written whole each time)
@@ -1996,6 +2002,12 @@ void LivePackager::chapter(const std::string& title, double at, const std::strin
     std::lock_guard lock(s_->m);
     if (!s_->st.running || s_->stopping || s_->chaptersAsked.size() >= 256) return;
     s_->chaptersAsked.push_back({title, at, -1, key});
+}
+
+void LivePackager::removeChapter(const std::string& key) {
+    std::lock_guard lock(s_->m);
+    if (key.empty() || !s_->st.running || s_->stopping || s_->chaptersAsked.size() >= 256) return;
+    s_->chaptersAsked.push_back({{}, -1, -1, key, true});
 }
 
 void LivePackager::finish() {

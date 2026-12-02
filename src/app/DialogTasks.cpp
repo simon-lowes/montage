@@ -272,9 +272,9 @@ QJsonObject applyMixPlan(EditorState* state, const QJsonObject&, const QJsonObje
     const QPointer<EditorState> alive(state);
     const QPointer<AutoMixDialog> dlg = new AutoMixDialog(state, std::move(plan), QApplication::activeWindow());
     const bool accepted = dlg->exec() == QDialog::Accepted;
-    if (!dlg || !alive) return {{"changed", -1}, {"failed", true}};
+    // (deleted here whether or not it has a window: with none, nothing else would; gone with its window, null)
     const std::unique_ptr<AutoMixDialog> done(dlg.data());
-    if (!accepted) return {{"changed", -1}, {"failed", true}};
+    if (!done || !alive || !accepted) return {{"changed", -1}, {"failed", true}};
     const int n = AutoMixDialog::apply(state, done->plan(), done->options());
     return {{"changed", n}, {"message", QCoreApplication::translate("montage::AutoMixDialog", "Mixed %n clip(s)", "", n)}};
 }

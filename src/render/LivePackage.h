@@ -162,6 +162,8 @@ public:
     // package's chapters.vtt (named in the multivariant playlist). With a key a chapter was given before: that
     // chapter moved here and titled so (the list is written whole again).
     void chapter(const std::string& title, double at = -1, const std::string& key = {});
+    // The chapter given before with that key taken off the list (its marker was deleted; the list is written again).
+    void removeChapter(const std::string& key);
     // The feed ended: what was queued is encoded, the last segment finished, the playlists ended (EXT-X-ENDLIST) and
     // the MPD given its duration. Waits for that.
     void finish();
