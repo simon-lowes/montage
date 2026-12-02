@@ -29920,7 +29920,7 @@ print("added " + ui["name"])
             prefs::reloadFacility();
             plugins::setHosting(hostingWas);
             setHwDecodeMode(HwDecodeMode::Auto);
-            for (const char* k : {"jobs/at_once", "osc/port", "media/growingRefreshMs", "plugins/hosting/isolation"}) prefs::restore(QString::fromLatin1(k));
+            for (const char* k : {"jobs/at_once", "osc/port", "media/growingRefreshMs", "plugins/hosting/isolation", "agentLink/enabled"}) prefs::restore(QString::fromLatin1(k));
         });
         // Locked with no value, or with one it cannot take: the setting's own default, said as a problem.
         QCOMPARE(jobs::atOnce(), 2);
@@ -29993,6 +29993,8 @@ print("added " + ui["name"])
                     R"("osc/tools": true, "agentLink/enabled": true, "models/speechDownloads": "http:\/\/mirror.invalid/models", "no/such": 1}})");  // (moc reads two slashes in a raw string as a comment)
         }
         const QStringList keys{"jobs/at_once", "import/psd", "programs/python", "osc/tools", "agentLink/enabled", "models/speechDownloads"};
+        // (from their defaults: turning the agent link off, as earlier tests do, sets it to false)
+        for (const QString& k : keys) prefs::restore(k);
         for (const QString& k : keys) QVERIFY2(!prefs::isSet(k), qPrintable(k));
         auto back = qScopeGuard([&keys] {
             for (const QString& k : keys) prefs::restore(k);
