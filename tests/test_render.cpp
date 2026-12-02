@@ -32248,6 +32248,17 @@ colorspaces:
         qunsetenv("MONTAGE_GPU_HANDLES");
         // Textures of two sizes are refused.
         QVERIFY(!ofx::applyEffectTexture(e, 0, in, ofx::GlPicture{out.texture, W, H - 2}, 1.0, {}, &err));
+        // (nightly 2 Dec) Within one frame's HostFailuresScope, a render that failed only because the compositor's
+        // picture could not be had from its texture (here a texture name that holds none) is not held against the CPU's
+        // render after it, which needs no texture: that one is asked of the host, and comes. (Where the picture goes to
+        // the host as a handle, the failure was kept, and the CPU's render failed at once with it.)
+        {
+            ofx::HostFailuresScope frame;
+            QVERIFY(!ofx::applyEffectTexture(e, 0, ofx::GlPicture{0x7ffffff0u, W, H}, plain, 1.0, {}, &err));
+            Image again = picture;
+            QVERIFY2(ofx::applyEffect(e, 0, again, 1.0, {}, &err), err.c_str());
+            QVERIFY(worst(again, cpu) <= 1.0f / 1023);
+        }
         f->glDeleteTextures(GLsizei(textures.size()), textures.data());
         other.doneCurrent();
         // A frame with the hosted effect, drawn by the GPU compositor where its OpenGL shares with the plug-ins': the

@@ -400,8 +400,10 @@ void releaseIdle() {
 }
 
 namespace {
+// (`fromTexture`: set when it failed only because the compositor's picture could not be had from its texture, which
+// the CPU's render after it does not need)
 bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
-                  const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working);
+                  const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working, bool& fromTexture);
 }
 
 bool render(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
@@ -418,12 +420,15 @@ bool render(Kind kind, const Effect& e, const PluginDesc& d, double t, double pr
         }
     }
     std::string why;
-    if (renderInHost(kind, e, d, t, progress, scale, w, h, a, b, out, fetch, &why, working)) return true;
-    if (tFailures) (*tFailures)[failedKey] = why;
+    bool fromTexture = false;
+    if (renderInHost(kind, e, d, t, progress, scale, w, h, a, b, out, fetch, &why, working, fromTexture)) return true;
+    // (a failure only the GPU's try can have, its picture in not had from the compositor's texture, is not one the
+    // CPU's render after it would meet: that one is asked, and an export goes on to it)
+    if (tFailures && !fromTexture) (*tFailures)[failedKey] = why;
     // An export's picture would go on without the effect, and the export would say it went well: the export is told
     // and stops, naming the plug-in. Whatever the reason: bypassed since it failed in playback, failed now, or its
     // host would not start. (One the user turned off after it failed is left out knowingly, as an audio plug-in is.)
-    if (renderingForExport() && !pluginHeldBypassed(d.id)) {
+    if (renderingForExport() && !pluginHeldBypassed(d.id) && !fromTexture) {
         const std::string named = d.label + " ";
         noteOfflineFailure(d.label, why.rfind(named, 0) == 0 ? why.substr(named.size()) : "could not render: " + why);
     }
@@ -433,7 +438,7 @@ bool render(Kind kind, const Effect& e, const PluginDesc& d, double t, double pr
 
 namespace {
 bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
-                  const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working) {
+                  const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working, bool& fromTexture) {
     if (bypassedNow(e, d)) {
         if (error) *error = d.label + " is bypassed after failing in its plug-in host (Restart brings it back)";
         return false;
@@ -458,6 +463,16 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
         return readIn.empty() ? nullptr : &readIn;
     };
     if (kind != Kind::Effect && !a && into.from) a = readBack();
+    // (rendered again through shared memory: its picture in read back from the texture where it was to go as a handle)
+    auto again = [&]() {
+        const Image* in = a ? a : readBack();
+        if (!in && into.from) {
+            if (error) *error = d.label + ": the compositor's picture could not be read back for it";
+            fromTexture = true;
+            return false;
+        }
+        return renderInHost(kind, e, d, t, progress, scale, w, h, in, b, out, fetch, error, working, fromTexture);
+    };
     const std::string key = keyFor(e, d);
     std::string err;
     std::unique_ptr<Link> link = takeLink(key, d.id, &err);
@@ -508,6 +523,7 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
     if (!a && into.from && !inputByHandle) {
         if (!(a = readBack())) {
             if (error) *error = d.label + ": the compositor's picture could not be read back for it";
+            fromTexture = true;
             giveBack(key, std::move(link));
             return false;
         }
@@ -515,6 +531,7 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
         gPictures.lastInput = "read back for its plug-in host: " + (asked ? "Montage shares no pictures from the GPU's memory: " + noInputHandle : viaMemory);
     }
     if (a) std::memcpy(link->at(0), a->px.data(), slot);
+    bool inputLost = false;  // (the host asked for the picture in, and it could not be had from the texture)
     if (sendPayload(c, *link->host, asked ? msg + std::string(1, '\0') + link->postName : msg, timeout, &r)) {
         const InputResolver& inputs = currentInputs();
         uint32_t flags = hd->flags & wire::kPayloadInBlob;
@@ -563,7 +580,7 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
                     return;
                 }
                 const Image* in = readBack();
-                if (!in) return;
+                if (!in) return void(inputLost = true);
                 std::memcpy(link->at(0), in->px.data(), slot);
                 ch.h->argI = 0, ch.h->argI2 = w, ch.h->argI3 = h;
                 ch.h->status = 1;
@@ -594,6 +611,7 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
         }
         if (!hd->status) {
             if (error) *error = std::string(wire::payload(c.base()), size_t(std::min<uint64_t>(hd->payloadBytes, wire::kPayload)));
+            fromTexture = inputLost;
             giveBack(key, std::move(link));
             return false;
         }
@@ -617,7 +635,7 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
                 gHandlesOff = why.empty() ? std::string("a handle could not be taken") : why;
             }
             // (by renderInHost, so a failure is told to the export once, by the render() that asked)
-            return renderInHost(kind, e, d, t, progress, scale, w, h, a ? a : readBack(), b, out, fetch, error, working);
+            return again();
         }
         if (asked) {
             viaMemory.assign(wire::payload(c.base()), size_t(std::min<uint64_t>(hd->payloadBytes, wire::kPayload)));
@@ -654,7 +672,7 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
         }
         if (logsPictures()) std::fprintf(stderr, "montage gpu: %s: pictures come through shared memory from now on\n", why.c_str());
         link.reset();
-        if (!hung) return renderInHost(kind, e, d, t, progress, scale, w, h, a ? a : readBack(), b, out, fetch, error, working);
+        if (!hung) return again();
     }
     if (error) *error = d.label + " " + how;
     return false;
