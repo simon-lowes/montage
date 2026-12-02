@@ -431,7 +431,8 @@ bool exportVfxPulls(const Project& p, const Sequence& seq, const std::vector<Id>
         if (st.colorSpace.empty() && o.format == "dpx") st.colorSpace = m.colorOverride.empty() ? m.colorSpace : m.colorOverride;  // log stays log
         st.startNumber = shot.firstFrame;
         const char* ext = o.format == "tiff" ? "tif" : o.format.c_str();
-        st.path = QDir(QString::fromStdString(shot.folder)).filePath(QString::fromStdString(name) + QStringLiteral(".%04d.") + ext).toStdString();
+        // (a pattern: the folder's and the name's own % written %%, so neither is taken for the number)
+        st.path = escapeFramePattern(shot.folder) + "/" + escapeFramePattern(name) + ".%04d." + ext;
         st.in = 0;
         st.out = frames;
         const size_t index = n;

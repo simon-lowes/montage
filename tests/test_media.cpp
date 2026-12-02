@@ -14059,6 +14059,53 @@ private slots:
         QCOMPARE(pulled.active()->vfxReturns, o.returns);
     }
 
+    // Nightly 2 Dec: VFX pulls into a folder with a % in its name get their frames (the folder was put in the frames'
+    // pattern as it is, and FFmpeg took its % for the number), and the files beside an export of numbered frames are
+    // named after the frames' name with its own % kept (it was cut at the first %, a doubled one or not).
+    void vfxPullsIntoAFolderWithAPercent() {
+        QCOMPARE(exportSidecarStem("/a/100%% Final/50%%_wipe.%04d.png"), std::string("/a/100% Final/50%_wipe"));
+        QCOMPARE(exportSidecarStem("/a/b/50%_wipe.mov"), std::string("/a/b/50%_wipe"));
+        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png"), std::string("/a/b.c/frames.loudness"));
+        const std::string footage = path("pct-plate.mov");
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = 64, gs.height = 36, gs.fps = Rational{25, 1};
+            edit::overwrite(gen, gs, {TrackKind::Video, 0}, makeGeneratorClip(gen, "color", 25));
+            ExportSettings st;
+            st.path = footage;
+            st.videoCodec = "prores_ks";
+            st.audioCodec = "none";
+            std::string err;
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+        }
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = Rational{25, 1};
+        MediaItem m = probeOrFail(p, footage);
+        p.media.push_back(m);
+        Clip a = makeClip(p, m, TrackKind::Video, s);
+        a.name = "Shot A";
+        a.sourceIn = 10;
+        a.duration = 5;
+        edit::overwrite(p, s, {TrackKind::Video, 0}, a);
+        VfxPullOptions o;
+        o.folder = path("pulls 100% final");
+        o.format = "tiff";
+        o.handles = 2;
+        std::vector<VfxShot> shots;
+        std::string err;
+        QVERIFY2(exportVfxPulls(p, s, {a.id}, o, &shots, nullptr, nullptr, &err), err.c_str());
+        QCOMPARE(shots.size(), size_t(1));
+        QCOMPARE(QString::fromStdString(shots[0].folder), QString::fromStdString(o.folder) + "/Shot_A");
+        for (int n = shots[0].firstFrame; n <= shots[0].lastFrame; ++n)
+            QVERIFY2(QFileInfo::exists(QString::fromStdString(shots[0].folder) + QStringLiteral("/Shot_A.%1.tif").arg(n, 4, 10, QChar('0'))),
+                     qPrintable(QString::number(n)));
+        QCOMPARE(QDir(QString::fromStdString(shots[0].folder)).entryList({"*.tif"}, QDir::Files).size(), shots[0].lastFrame - shots[0].firstFrame + 1);
+        QDir(QString::fromStdString(o.folder)).removeRecursively();
+        QFile::remove(QString::fromStdString(footage));
+    }
+
     void vfxPullsWithHandles() {
         // The footage: 2 s at 25 fps, red for the first second and blue for the second.
         const std::string footage = path("plate.mov");

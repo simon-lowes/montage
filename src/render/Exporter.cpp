@@ -11,6 +11,7 @@
 #include "render/Av1GrainExport.h"
 #include "media/JpegXs.h"
 #include "media/ProResEncoder.h"
+#include "media/ImageSequence.h"
 #include "render/ProRes.h"
 #include "render/SegmentedExport.h"
 #include "render/ExportScaler.h"
@@ -2949,12 +2950,14 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
 std::string exportSidecarStem(const std::string& path) {
     const size_t slash = path.find_last_of("/\\"), dot = path.find_last_of('.');
     std::string stem = path.substr(0, dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : path.size());
-    if (const size_t pct = stem.find('%'); pct != std::string::npos && (slash == std::string::npos || pct > slash)) {
-        size_t cut = pct;
-        if (cut > 0 && (stem[cut - 1] == '_' || stem[cut - 1] == '.' || stem[cut - 1] == '-')) --cut;
-        stem.erase(cut);
-    }
-    return stem;
+    // An image sequence's pattern (its name has the frame number, ImageSequence.h): cut at the number, and its folder's
+    // and name's own % (written %%) as they are on disk. Any other path is a file's name as it is.
+    const size_t name = slash == std::string::npos ? 0 : slash + 1;
+    size_t at = 0, length = 0;
+    if (!findFrameNumberSpec(stem.substr(name), at, length)) return stem;
+    size_t cut = name + at;
+    if (cut > name && (stem[cut - 1] == '_' || stem[cut - 1] == '.' || stem[cut - 1] == '-')) --cut;
+    return unescapeFramePattern(stem.substr(0, cut));
 }
 
 std::string loudnessReportBase(const std::string& path) { return exportSidecarStem(path) + ".loudness"; }
