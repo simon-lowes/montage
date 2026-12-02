@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -55,7 +56,10 @@ bool replaceSharing(const QString& path, const QByteArray& text, bool& wrote) {
     const QString temp = whole + QStringLiteral(".%1-%2.tmp").arg(QCoreApplication::applicationPid()).arg(qulonglong(GetCurrentThreadId()));
     const HANDLE h = CreateFileW(reinterpret_cast<const wchar_t*>(temp.utf16()), GENERIC_WRITE | DELETE, 0, nullptr,
                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
+    if (h == INVALID_HANDLE_VALUE) {
+        qWarning("Background jobs: %s could not be made (error %lu)", qPrintable(temp), static_cast<unsigned long>(GetLastError()));
+        return false;
+    }
     auto dropTemp = [&] {
         // (deleted on close: nothing is left beside the record)
         FILE_DISPOSITION_INFO gone{TRUE};
@@ -64,6 +68,7 @@ bool replaceSharing(const QString& path, const QByteArray& text, bool& wrote) {
     };
     DWORD put = 0;
     if (!WriteFile(h, text.constData(), DWORD(text.size()), &put, nullptr) || put != DWORD(text.size()) || !FlushFileBuffers(h)) {
+        qWarning("Background jobs: %s could not be written (error %lu)", qPrintable(temp), static_cast<unsigned long>(GetLastError()));
         wrote = false;
         dropTemp();
         return false;
@@ -89,9 +94,24 @@ bool replaceSharing(const QString& path, const QByteArray& text, bool& wrote) {
     info->root = nullptr;
     info->length = DWORD(bytes);
     std::memcpy(info->name, target.utf16(), bytes);
-    if (!SetFileInformationByHandle(h, kFileRenameInfoEx, info, DWORD(buffer.size()))) {
-        dropTemp();
-        return false;
+    // (Tried again for a moment while another handle on the record does not share its deletion: a virus scanner that
+    // opened it as the last save closed it, say. That fails with a sharing violation or access denied even with POSIX
+    // semantics, and the caller's plain replace would fail as well while a reader of Montage's has it open.)
+    QElapsedTimer waited;
+    waited.start();
+    int tries = 0;
+    for (;;) {
+        ++tries;
+        if (SetFileInformationByHandle(h, kFileRenameInfoEx, info, DWORD(buffer.size()))) break;
+        const DWORD error = GetLastError();
+        const bool held = error == ERROR_SHARING_VIOLATION || error == ERROR_ACCESS_DENIED || error == ERROR_LOCK_VIOLATION;
+        if (!held || waited.elapsed() >= 1000) {
+            qWarning("Background jobs: %s could not be renamed over with POSIX semantics (error %lu after %d tries in %lld ms)",
+                     qPrintable(whole), static_cast<unsigned long>(error), tries, static_cast<long long>(waited.elapsed()));
+            dropTemp();
+            return false;
+        }
+        Sleep(tries < 10 ? 1 : 5);
     }
     CloseHandle(h);
     return true;
@@ -210,11 +230,18 @@ bool save(Record r, const QString& folder) {
     // be done. A write that fails, a full disk say, is not tried again: the GUI saves its running jobs every second.)
     for (int attempt = 0; attempt < 400; ++attempt) {
         QSaveFile f(dir + QStringLiteral("/job.json"));
-        if (!f.open(QIODevice::WriteOnly)) return false;
-        if (f.write(text) != text.size()) return false;
+        if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size()) {
+#ifdef Q_OS_WIN
+            qWarning("Background jobs: %s could not be written: %s", qPrintable(f.fileName()), qPrintable(f.errorString()));
+#endif
+            return false;
+        }
         if (f.commit()) return true;
 #ifdef Q_OS_WIN
-        if (f.error() != QFileDevice::RenameError) return false;
+        if (f.error() != QFileDevice::RenameError || attempt == 399) {
+            qWarning("Background jobs: %s could not be saved: %s", qPrintable(f.fileName()), qPrintable(f.errorString()));
+            return false;
+        }
 #else
         return false;
 #endif
