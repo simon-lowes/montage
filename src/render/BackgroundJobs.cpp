@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 #include <QFileInfo>
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstring>
@@ -46,9 +47,9 @@ QString aliveFile(const QString& folder, const QString& token) { return folder +
 #ifdef Q_OS_WIN
 // Written whole beside `path`, flushed to disk, and renamed over it with POSIX semantics (Windows 10 1709 and later,
 // on NTFS): the old file goes out of the folder at once even while a reader that shares its deletion has it open (that
-// reader reads on from it), where a plain replace fails until the reader lets go. False when this cannot be done here
-// (an older Windows, a file system without it), the caller then trying the usual way; `wrote` false when the write
-// itself failed.
+// reader reads on from it), where a plain replace fails until the reader lets go. On a file system without POSIX
+// renames the old one is moved aside instead. False when neither can be done (an older Windows), the caller then trying
+// the usual way; `wrote` false when the write itself failed.
 bool replaceSharing(const QString& path, const QByteArray& text, bool& wrote) {
     wrote = true;
     const QString whole = QDir::toNativeSeparators(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
@@ -104,6 +105,58 @@ bool replaceSharing(const QString& path, const QByteArray& text, bool& wrote) {
         ++tries;
         if (SetFileInformationByHandle(h, kFileRenameInfoEx, info, DWORD(buffer.size()))) break;
         const DWORD error = GetLastError();
+        if (error == ERROR_NOT_SUPPORTED || error == ERROR_INVALID_PARAMETER) {
+            // A file system without POSIX renames (some volumes of Windows runners and servers): the old record is
+            // moved aside first, which a reader that shares its deletion allows, the new one put in its name, and the
+            // old one deleted as its last reader closes it. It reads on from it meanwhile.
+            info->flags = kReplaceIfExists;  // (FILE_RENAME_INFO's ReplaceIfExists, in the same place)
+            const HANDLE old = CreateFileW(reinterpret_cast<const wchar_t*>(target.utf16()), DELETE,
+                                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                           FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (old == INVALID_HANDLE_VALUE) {
+                const DWORD none = GetLastError();
+                if (none == ERROR_FILE_NOT_FOUND && SetFileInformationByHandle(h, FileRenameInfo, info, DWORD(buffer.size()))) {
+                    CloseHandle(h);
+                    return true;
+                }
+                qWarning("Background jobs: %s could not be moved aside (error %lu)", qPrintable(whole), static_cast<unsigned long>(none));
+                dropTemp();
+                return false;
+            }
+            // (a name of its own each time: an earlier one may still be held by a reader, waiting to go)
+            static std::atomic<unsigned> asides{0};
+            const QString aside = target + QStringLiteral(".%1-%2.old").arg(QCoreApplication::applicationPid()).arg(asides.fetch_add(1));
+            const size_t asideBytes = size_t(aside.size()) * sizeof(WCHAR);
+            std::vector<char> asideBuffer(offsetof(RenameEx, name) + asideBytes + sizeof(WCHAR), 0);
+            auto* asideInfo = reinterpret_cast<RenameEx*>(asideBuffer.data());
+            asideInfo->flags = kReplaceIfExists;
+            asideInfo->root = nullptr;
+            asideInfo->length = DWORD(asideBytes);
+            std::memcpy(asideInfo->name, aside.utf16(), asideBytes);
+            bool done = false;
+            DWORD failed = 0;
+            if (SetFileInformationByHandle(old, FileRenameInfo, asideInfo, DWORD(asideBuffer.size()))) {
+                done = SetFileInformationByHandle(h, FileRenameInfo, info, DWORD(buffer.size()));
+                if (!done) {
+                    failed = GetLastError();
+                    SetFileInformationByHandle(old, FileRenameInfo, info, DWORD(buffer.size()));  // (put back)
+                }
+            } else {
+                failed = GetLastError();
+            }
+            if (done) {
+                FILE_DISPOSITION_INFO gone{TRUE};
+                SetFileInformationByHandle(old, FileDispositionInfo, &gone, sizeof gone);
+            }
+            CloseHandle(old);
+            if (done) {
+                CloseHandle(h);
+                return true;
+            }
+            qWarning("Background jobs: %s could not be replaced by moving it aside (error %lu)", qPrintable(whole), static_cast<unsigned long>(failed));
+            dropTemp();
+            return false;
+        }
         const bool held = error == ERROR_SHARING_VIOLATION || error == ERROR_ACCESS_DENIED || error == ERROR_LOCK_VIOLATION;
         if (!held || waited.elapsed() >= 1000) {
             qWarning("Background jobs: %s could not be renamed over with POSIX semantics (error %lu after %d tries in %lld ms)",
