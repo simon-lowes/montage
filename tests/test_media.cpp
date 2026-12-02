@@ -49558,8 +49558,8 @@ private slots:
         QVERIFY(std::find(c.actions.begin(), c.actions.end(), "c2pa.opened") != c.actions.end());
         QVERIFY(c.json.find("parentOf") != std::string::npos && c.json.find("Camera original") != std::string::npos);
 
-        // A format that cannot hold them: signed beside it (cut.c2pa), the file untouched.
-        const std::string mkv = path("cut.mkv");
+        // A format that cannot hold them: signed beside it (signedBeside.c2pa, alone of its name here), the file untouched.
+        const std::string mkv = path("signedBeside.mkv");
         QVERIFY(QFile::copy(MONTAGE_TEST_DATA_DIR "/jfk.wav", QString::fromStdString(mkv)));
         QVERIFY2(signContentCredentials(mkv, {}, {certs, key, {}}, {}, &err), err.c_str());
         auto bytes = [](const std::string& f) {
@@ -49567,7 +49567,7 @@ private slots:
             return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
         };
         QCOMPARE(bytes(mkv), bytes(MONTAGE_TEST_DATA_DIR "/jfk.wav"));
-        QVERIFY(QFileInfo::exists(QString::fromStdString(path("cut.c2pa"))));
+        QVERIFY(QFileInfo::exists(QString::fromStdString(path("signedBeside.c2pa"))));
         QVERIFY2(readContentCredentials(mkv, c, &err) && c.present && c.beside && c.state == "Valid", c.state.c_str());
         // A refused signer: the file untouched, no copy left beside it.
         const QByteArray before = bytes(camera);
