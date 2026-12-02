@@ -15,6 +15,7 @@
 #include "core/History.h"
 #include "core/Surround.h"
 #include "media/SpatialAudio.h"
+#include "media/ImageSequence.h"
 #include "render/BroadcastMxf.h"
 
 extern "C" {
@@ -53,15 +54,7 @@ FrameTime rangeOut(const Sequence& seq, const ExportSettings& s) {
 
 // An image sequence's frames as FFmpeg's image writer names them (the export's: "_%06d" before the extension unless
 // the path has its own pattern).
-std::string framePattern(const std::string& path) {
-    std::string out = path;
-    if (out.find('%') == std::string::npos) {
-        const size_t slash = out.find_last_of("/\\"), dot = out.find_last_of('.');
-        const size_t at = dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : out.size();
-        out.insert(at, "_%06d");
-    }
-    return out;
-}
+std::string framePattern(const std::string& path) { return exportFramePattern(path); }
 
 // A file's bytes added to `hash`; `framed`, after its length (a frame of several in one hash: bytes moved from one
 // frame's file to the next change it).

@@ -29,6 +29,14 @@ std::string imageSequenceFrame(const ImageSequence& s, int n);
 std::string escapeFramePattern(const std::string& text);
 std::string unescapeFramePattern(const std::string& text);
 bool findFrameNumberSpec(const std::string& name, size_t& at, size_t& length);
+// A path someone gave for numbered frames, as a pattern: numbered where its file name has a %d or %0Nd of its own (not in
+// a written %%), the folder's and the name's other % then the names' own (a folder with only written %% is a pattern's
+// already); else the path itself, not numbered. Only a real frame number counts: "100% Final/shot_%04d.png" is
+// numbered, "100% Final/50%_wipe.png" is not.
+std::string numberedFramePattern(const std::string& path, bool& numbered);
+// The pattern an export of numbered frames writes: the path's own number, else "_%06d" before its extension, the rest
+// of the path as it is on disk.
+std::string exportFramePattern(const std::string& path);
 // "shot_[1001-1048].exr".
 std::string imageSequenceName(const ImageSequence& s);
 // The file a media path is on disk: itself, a sequence's first frame, or a Photoshop layer's file.

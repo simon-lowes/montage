@@ -92,6 +92,53 @@ std::string unescapeFramePattern(const std::string& text) {
     return out;
 }
 
+std::string numberedFramePattern(const std::string& path, bool& numbered) {
+    numbered = false;
+    const size_t slash = path.find_last_of("/\\");
+    const size_t start = slash == std::string::npos ? 0 : slash + 1;
+    const std::string name = path.substr(start);
+    std::string out;
+    for (size_t i = 0; i < name.size(); ++i) {
+        if (name[i] != '%') {
+            out += name[i];
+            continue;
+        }
+        if (i + 1 < name.size() && name[i + 1] == '%') {  // (a % written as a pattern writes it)
+            out += "%%";
+            ++i;
+            continue;
+        }
+        size_t j = i + 1;
+        while (j < name.size() && name[j] >= '0' && name[j] <= '9') ++j;
+        if (!numbered && j < name.size() && name[j] == 'd') {
+            out += name.substr(i, j + 1 - i);
+            numbered = true;
+            i = j;
+            continue;
+        }
+        out += "%%";  // (the name's own)
+    }
+    if (!numbered) return path;
+    // (the folder as a pattern: as it is when each % is written %%, else its every % its own)
+    const std::string dir = path.substr(0, start);
+    bool lone = false;
+    for (size_t i = 0; i < dir.size(); ++i)
+        if (dir[i] == '%') {
+            if (i + 1 < dir.size() && dir[i + 1] == '%') ++i;
+            else lone = true;
+        }
+    return (lone ? escapeFramePattern(dir) : dir) + out;
+}
+
+std::string exportFramePattern(const std::string& path) {
+    bool numbered = false;
+    const std::string pattern = numberedFramePattern(path, numbered);
+    if (numbered) return pattern;
+    const size_t slash = path.find_last_of("/\\"), dot = path.find_last_of('.');
+    const size_t at = dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : path.size();
+    return escapeFramePattern(path.substr(0, at)) + "_%06d" + escapeFramePattern(path.substr(at));
+}
+
 std::string imageSequenceFrame(const ImageSequence& s, int n) {
     // Read as FFmpeg reads the pattern (never as a printf format: a name may hold any text): %% a % of the name, one
     // %d or %0Nd the number. A pattern FFmpeg refuses names no frame, and is given back as it is.

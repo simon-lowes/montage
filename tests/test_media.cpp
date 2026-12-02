@@ -14059,6 +14059,49 @@ private slots:
         QCOMPARE(pulled.active()->vfxReturns, o.returns);
     }
 
+    // Nightly 2 Dec: an export of numbered frames into a folder "100% Final" is numbered by its own frame number or, with
+    // none, by one put before the extension; a % of the folder or the name is never taken for the number (it was: the
+    // export failed, its frames could not be checked as a segment, and its signed frames were looked for elsewhere).
+    void framesExportedIntoAFolderWithAPercent() {
+        bool numbered = false;
+        QCOMPARE(numberedFramePattern("/x/100% Final/shot_%04d.png", numbered), std::string("/x/100%% Final/shot_%04d.png"));
+        QVERIFY(numbered);
+        QCOMPARE(numberedFramePattern("/x/100%% Final/50%%_wipe.%04d.png", numbered), std::string("/x/100%% Final/50%%_wipe.%04d.png"));
+        QCOMPARE(numberedFramePattern("/x/50%_wipe_%04d.png", numbered), std::string("/x/50%%_wipe_%04d.png"));
+        QCOMPARE(numberedFramePattern("/x/100% Final/50%_wipe.png", numbered), std::string("/x/100% Final/50%_wipe.png"));
+        QVERIFY(!numbered);
+        QCOMPARE(exportFramePattern("/x/100% Final/50%_wipe.png"), std::string("/x/100%% Final/50%%_wipe_%06d.png"));
+        QCOMPARE(exportSidecarStem("/x/100% Final/shot_%04d.png"), std::string("/x/100% Final/shot"));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 32, s.height = 18, s.fps = Rational{25, 1};
+        edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 5));
+        const QString folder = QString::fromStdString(path("frames 100% Final"));
+        QVERIFY(QDir().mkpath(folder));
+        std::string err;
+        // Named with no number: frames "50%_wipe_000000.png" on.
+        ExportSettings st;
+        st.path = (folder + "/50%_wipe.png").toStdString();
+        st.videoCodec = "png";
+        st.audioCodec = "none";
+        QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+        for (int n = 0; n < 5; ++n) QVERIFY2(QFileInfo::exists(folder + QStringLiteral("/50%_wipe_%1.png").arg(n, 6, 10, QChar('0'))), qPrintable(QString::number(n)));
+        QCOMPARE(exportSignedPath(st), escapeFramePattern(folder.toStdString()) + "/50%%_wipe_%06d.png");
+        // Checked as a segment: its five frames are found.
+        ExportSettings segment = st;
+        segment.in = 0, segment.out = 5;
+        SegmentCheck check;
+        QVERIFY2(checkExportSegment(segment, check, &err), err.c_str());
+        QCOMPARE(check.frames, int64_t(5));
+        // With its own number, the folder as it is: frames "shot.1001.png" on.
+        st.path = (folder + "/shot.%04d.png").toStdString();
+        st.startNumber = 1001;
+        QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+        for (int n = 1001; n < 1006; ++n) QVERIFY2(QFileInfo::exists(folder + QStringLiteral("/shot.%1.png").arg(n)), qPrintable(QString::number(n)));
+        QCOMPARE(QDir(folder).entryList(QDir::Files).size(), 10);
+        QDir(folder).removeRecursively();
+    }
+
     // Nightly 2 Dec: VFX pulls into a folder with a % in its name get their frames (the folder was put in the frames'
     // pattern as it is, and FFmpeg took its % for the number), and the files beside an export of numbered frames are
     // named after the frames' name with its own % kept (it was cut at the first %, a doubled one or not).
