@@ -840,6 +840,17 @@ static QStringList spellings(const QString& path) {
     return out;
 }
 
+// Every way the guard on Montage's own files takes a text: its spellings as written and, when it has spaces or other
+// white space before or after it, as trimmed too, since a tool may trim the text it is given (Capture trims its folder)
+// and then reaches a folder the text as written does not name.
+static QStringList guardedSpellings(const QString& path) {
+    QStringList out = spellings(path);
+    if (const QString trimmed = path.trimmed(); trimmed != path)
+        for (const QString& s : spellings(trimmed))
+            if (!out.contains(s)) out << s;
+    return out;
+}
+
 // A path as the file system takes it: symbolic links followed as far as it exists (`existing`, that part; `whole`,
 // all of it exists), the rest kept as written under it. `bare`: with the names before it that FFmpeg takes off
 // (spellings' last), else as written.
@@ -967,7 +978,7 @@ static bool reachedByIdentity(const ResolvedPath& p, const ResolvedPath& o, bool
 
 bool mcpPathReaches(const QString& path, const QString& own, McpNameRules rules, bool orHolding) {
     const ResolvedPath o = resolvedPath(own, false);
-    for (const QString& spelt : spellings(path)) {
+    for (const QString& spelt : guardedSpellings(path)) {
         const ResolvedPath p = resolvedPath(spelt, false);
         if (reachedByName(mcpFoldedName(p.name, rules), mcpFoldedName(o.name, rules), orHolding) || reachedByIdentity(p, o, orHolding)) return true;
     }
@@ -1059,7 +1070,7 @@ QString mcpOwnFileNamed(const QString& tool, const QJsonObject& arguments, const
     // (each way the path can be taken, written or as FFmpeg takes it: "ab:/../x" is the folder "ab:"'s parent's x to
     // the one, /x to the other)
     auto named = [&](const QString& path, bool orHolding) -> const char* {
-        for (const QString& spelt : spellings(path)) {
+        for (const QString& spelt : guardedSpellings(path)) {
             const ResolvedPath p = resolvedPath(spelt, false);
             const QString pn = mcpFoldedName(p.name, rules);
             for (const Own& o : owns)

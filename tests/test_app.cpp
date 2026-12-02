@@ -13138,7 +13138,17 @@ private slots:
                    keyInfo(chain) + "<Capabilities/></Device>";
         };
         std::string flm = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><FacilityListMessage xmlns=\"http://www.smpte-ra.org/ns/430-16/2017/FLM\" "
+        // Nightly 2 Dec: Capture trims the folder it is given, so a folder with a space or a tab before or after it
+        // is the DKDMs (or the folder that holds them) to it. The guard refuses those as well, and nothing is
+        // recorded there.
+        for (const QString& padded : {dkdms + " ", " " + dkdms, dkdms + "\t", home + "/Montage "}) {
+            const QJsonObject args{{"action", "record"}, {"folder", padded}};
+            QVERIFY2(mcpOwnFileNamed("montage_capture", args, mcpCallPaths("montage_capture", args, false)).contains("where Montage keeps"), qPrintable(padded));
+            const QJsonObject r = call(*win_->liveLink(), "montage_capture", args);
+            QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("where Montage keeps"), QJsonDocument(r).toJson().constData());
+        }
                           "xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><MessageId>urn:uuid:" + dcp::uuidString(dcp::newUuid()) +
+        QVERIFY(!QFileInfo::exists(home + "/Montage "));
                           "</MessageId><IssueDate>2026-11-01T10:00:00Z</IssueDate><FacilityInfo><FacilityID>urn:x-facilityID:test:park</FacilityID>"
                           "<FacilityName>Park Screens</FacilityName><FacilityTimeZone>Europe/London</FacilityTimeZone><Circuit>none</Circuit><AddressList/>"
                           "</FacilityInfo><AuditoriumList>";
