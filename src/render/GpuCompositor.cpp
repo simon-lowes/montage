@@ -645,6 +645,19 @@ void Device::letGoIdle() {
     // left alone), they are let go: the next frame makes them again, once.
     if (idleLetGo_ || !rhi_ || std::chrono::steady_clock::now() - lastDrawn_ < std::chrono::milliseconds(idleMs.load())) return;
     idleLetGo_ = true;
+    // On FFmpeg's own device its decoders submit to the same queues (Vulkan) or use the same context (D3D11) from their
+    // own threads: the empty frame below submits, and the textures go, holding the lock a drawn frame holds.
+    std::unique_lock<std::recursive_mutex> queues;
+    if (shared_ && backend_ == QRhi::Vulkan) queues = std::unique_lock(vulkanQueueMutex());
+    struct D3D11Turn {
+        bool on;
+        explicit D3D11Turn(bool on) : on(on) {
+            if (on) hw::lockSharedD3D11(true);
+        }
+        ~D3D11Turn() {
+            if (on) hw::lockSharedD3D11(false);
+        }
+    } turn(shared_ && backend_ == QRhi::D3D11);
     while (!pool_.empty()) dropPooled(pool_.size() - 1);
     while (!splatSets_.empty()) dropSplatSet(splatSets_.size() - 1);
     // So too the LUTs and the filters' shared tables (Aperture Glare's spectra), uploaded again from what the CPU holds
@@ -657,6 +670,7 @@ void Device::letGoIdle() {
     QRhiCommandBuffer* cb = nullptr;
     if (rhi_->beginOffscreenFrame(&cb) == QRhi::FrameOpSuccess) rhi_->endOffscreenFrame();
     countHeld();
+    if (queues.owns_lock()) queues.unlock();
     std::lock_guard statsLock(gStatsMutex);
     gStats.textureBytes = heldBytes, gStats.tableBytes = tableBytes;
     if (logFallbacks()) std::fprintf(stderr, "montage gpu: textures kept for later frames let go, none drawn for %d s\n", idleMs.load() / 1000);

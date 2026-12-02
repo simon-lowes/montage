@@ -40422,6 +40422,28 @@ colorspaces:
         QVERIFY(gpu::execute(frameOf(small, "gaussian_blur", {{"radius", 6}}), &out));
         QCOMPARE(out.px, blurred.px);
         QVERIFY(gpu::stats().textureBytes >= 3 * smallBytes);
+        // (nightly 2 Dec) On FFmpeg's own Vulkan device, whose queues its decoders submit to from their own threads,
+        // the idle release submits its empty frame only while it holds the queues' lock: held here by a decoder for a
+        // second, nothing is let go until the lock is given back, and then it is.
+        if (QString::fromStdString(gpu::deviceName()).startsWith("Vulkan") && gpu::mappedHardware().find("vulkan") != std::string::npos) {
+            gpu::setIdleReleaseForTesting(100);
+            QVERIFY(gpu::execute(frameOf(small, "gaussian_blur", {{"radius", 6}}), &out));
+            QVERIFY(gpu::stats().textureBytes >= 3 * smallBytes);
+            {
+                std::lock_guard decoder(vulkanQueueMutex());
+                QElapsedTimer held;
+                held.start();
+                while (held.elapsed() < 1000) QTest::qWait(50);
+                QVERIFY2(gpu::stats().textureBytes >= 3 * smallBytes, qPrintable(QString::number(gpu::stats().textureBytes)));
+            }
+            QElapsedTimer after;
+            after.start();
+            while (gpu::stats().textureBytes >= smallBytes && after.elapsed() < 20000) QTest::qWait(50);
+            QVERIFY2(gpu::stats().textureBytes < smallBytes, qPrintable(QString::number(gpu::stats().textureBytes)));
+            gpu::setIdleReleaseForTesting(0);
+            QVERIFY(gpu::execute(frameOf(small, "gaussian_blur", {{"radius", 6}}), &out));
+            QCOMPARE(out.px, blurred.px);
+        }
     }
     // Masks and effects finished from the picture, drawn on the GPU as on the CPU: People masks and a depth worked out
     // from the picture (the models' places taken by stand-ins), Cryptomatte masks, masks bent with a surface track,
