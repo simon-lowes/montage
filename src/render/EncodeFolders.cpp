@@ -47,8 +47,15 @@ QString EncodeFolderScan::key(const QString& file) const {
     return entryKey(QDir::cleanPath(QDir(folder_.input).absoluteFilePath(file)), folder_.preset);
 }
 
+EncodeFolderScan::LedgerStamp EncodeFolderScan::ledgerStamp() const {
+    const QFileInfo fi(ledgerPath());
+    if (!fi.exists()) return {};
+    return {fi.size(), fi.lastModified().toMSecsSinceEpoch(), fi.birthTime().isValid() ? fi.birthTime().toMSecsSinceEpoch() : 0, true};
+}
+
 void EncodeFolderScan::reload() {
     ledger_.clear();
+    stamp_ = ledgerStamp();
     QFile f(ledgerPath());
     if (!f.open(QIODevice::ReadOnly)) return;
     const QJsonObject all = QJsonDocument::fromJson(f.readAll()).object();
@@ -97,6 +104,9 @@ std::vector<QString> EncodeFolderScan::ready(qint64 now) {
     std::vector<QString> out;
     const QDir dir(folder_.input);
     if (!dir.exists()) return out;
+    // The ledger read again when another folder (or process) has written to it since: one sharing this output folder
+    // may have just written an encode into this input folder, which is not to be encoded again.
+    if (!(ledgerStamp() == stamp_)) reload();
     std::map<QString, Seen> next;
     waiting_ = 0;
     for (const QFileInfo& fi : dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot, QDir::Name)) {
@@ -160,7 +170,9 @@ bool EncodeFolderScan::markDone(const QString& file, const QString& output) {
     QSaveFile f(ledgerPath());
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(QJsonObject{{"files", files}, {"encodes", encodes}}).toJson());
-    return f.commit();
+    const bool committed = f.commit();
+    stamp_ = ledgerStamp();  // (what this scan wrote itself is not read again)
+    return committed;
 }
 
 void EncodeFolderScan::letGo(const QString& file) {

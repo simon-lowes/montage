@@ -34,7 +34,8 @@ public:
     const EncodeFolder& folder() const { return folder_; }
 
     // Looked at at `now` (milliseconds, any clock): the files that have stopped growing and are neither encoded nor
-    // taken (begun and not yet ended), by name. Each is given once: taken until marked done or let go.
+    // taken (begun and not yet ended), nor an encode any folder sharing the ledger wrote here (the ledger is read again
+    // when it has changed), by name. Each is given once: taken until marked done or let go.
     std::vector<QString> ready(qint64 now);
     // Whether the ledger has the file as it is now (its size and time) encoded.
     bool encoded(const QString& file) const;
@@ -68,6 +69,13 @@ private:
     std::map<QString, Done> ledger_;  // by key(): this folder's and every other's that shares the output folder
     std::map<QString, Seen> taken_;   // as it was when taken
     std::map<QString, Seen> failed_;  // as it was when it failed: tried again once it changes
+    struct LedgerStamp {
+        qint64 size = 0, modified = 0, born = 0;
+        bool there = false;
+        bool operator==(const LedgerStamp&) const = default;
+    };
+    LedgerStamp stamp_;  // the ledger as it was last read or written
+    LedgerStamp ledgerStamp() const;
     QString ledgerPath() const;
     QString key(const QString& file) const;  // a file's entry: its path and the preset
     // The file's entry: its own, else one by its bare name from a ledger of before that has it as it is now.

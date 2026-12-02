@@ -21185,6 +21185,42 @@ const auto seq = [this] { return state()->sequence(); };
         jobs->reloadFolders();
     }
 
+    // Nightly 2 Dec: two folders that encode into the folder they watch (one with an AAC preset, one with WAV). Each
+    // scan reads the shared ledger again once the other has written to it, so neither takes the other's encode for a
+    // new file: before, each was one encode behind and they encoded each other's output until the disk was full.
+    void encodeFoldersIntoTheirOwnInput() {
+        const QString in = dir_.path() + "/encode-loop";
+        QVERIFY(QDir().mkpath(in));
+        QFile source(QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav"));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        auto write = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        QVERIFY(write(in + "/take.wav", source.readAll()));
+        qint64 now = QDateTime::currentMSecsSinceEpoch() + 60000;
+        EncodeFolderScan aacs({in, "Audio - AAC (M4A)", in}, 0), wavs({in, "Audio - WAV 24-bit", in}, 0);
+        QCOMPARE(aacs.ready(now), std::vector<QString>{"take.wav"});
+        QCOMPARE(wavs.ready(now), std::vector<QString>{"take.wav"});
+        // The AAC folder's encode lands in the folder; the WAV folder does not take it.
+        const QString m4a = aacs.outputFor("take.wav");
+        QCOMPARE(m4a, in + "/take.m4a");
+        QVERIFY(write(m4a, "aac") && aacs.markDone("take.wav", m4a));
+        QVERIFY(wavs.ready(now += 1000).empty());
+        // Nor does the AAC folder take the WAV folder's (beside the source, as "take 2.wav").
+        const QString wav = wavs.outputFor("take.wav");
+        QCOMPARE(wav, in + "/take 2.wav");
+        QVERIFY(write(wav, "wav") && wavs.markDone("take.wav", wav));
+        QVERIFY(aacs.ready(now += 1000).empty());
+        QVERIFY(wavs.ready(now += 1000).empty());
+        QVERIFY(aacs.ready(now += 1000).empty());
+        // A new file is still taken by both.
+        QVERIFY(write(in + "/next.wav", "next"));
+        QCOMPARE(aacs.ready(now += 1000), std::vector<QString>{"next.wav"});
+        QCOMPARE(wavs.ready(now), std::vector<QString>{"next.wav"});
+        QDir(in).removeRecursively();
+    }
+
     void encodeFolderFromTheCommandLine() {
         // montage-cli encode-folder: three files put in the folder are each encoded once, a fourth still growing is
         // passed over until it stops, and with --once it ends when nothing is left; run again, it encodes nothing.
