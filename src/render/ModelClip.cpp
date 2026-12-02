@@ -1079,8 +1079,11 @@ std::vector<SolvedSceneMesh> solvedSceneModels(const Project& p, const Sequence&
             // run the other way leaves some: CFF's, macOS's). Decided from its own corners and normals: the scene's
             // corners come through the camera's map, whose last digits differ from one compiler's arithmetic to
             // another's (fused multiply-adds), and a sliver's turn, near nothing, with them. The own corners are the
-            // font's floats, so their sides and cross product are exact in doubles, the same everywhere. A triangle
-            // with next to no area there, or whose normals lie nearly in its plane, is taken as running with them.
+            // font's floats: their sides are exact in doubles (corners of like size), and their cross product and its
+            // dot with the normals are rounded (fused or not) by some 1e-16 of their size, far inside the margins
+            // below, so a triangle is decided the same everywhere but for one lying on a margin to the last digit. A
+            // triangle with next to no area there, or whose normals lie nearly in its plane, is taken as running with
+            // them.
             auto againstNormals = [](const PosedTriangles& tr, std::vector<char>& against) {
                 against.assign(tr.indices.size() / 3, 0);
                 for (size_t i = 0; i + 2 < tr.indices.size(); i += 3) {

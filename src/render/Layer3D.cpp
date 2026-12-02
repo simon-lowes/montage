@@ -336,13 +336,16 @@ bool title3dInScene(const Sequence& seq, const Clip& c, FrameTime t) {
         const long index = std::lround(c.generator.p("camera_index", t - c.start, 1)) - 1;
         if (!model || index < 0 || size_t(index) >= model->cameras.size()) return false;
     }
+    // (and through the same one of its cameras: depths seen from two cameras are not merged)
+    const long camera = std::lround(c.generator.p("camera_index", t - c.start, 1));
+    auto sameCamera = [&](const Clip& k, const Effect& g) { return file.empty() || std::lround(g.p("camera_index", t - k.start, 1)) == camera; };
     for (const Track& track : seq.videoTracks) {
         if (track.muted) continue;
         for (const Clip& k : track.clips) {
             if (!k.enabled || t < k.start || t >= k.end() || k.id == c.id) continue;
             if (k.isGenerator() && k.generator.type == "model3d") {
-                if (shadowWorldOf(seq, k, k.generator, t) == world) return true;
-            } else if (const Effect* l = firstLayer3D(k); l && shadowWorldOf(seq, k, *l, t) == world) {
+                if (shadowWorldOf(seq, k, k.generator, t) == world && sameCamera(k, k.generator)) return true;
+            } else if (const Effect* l = firstLayer3D(k); l && shadowWorldOf(seq, k, *l, t) == world && sameCamera(k, *l)) {
                 return true;
             }
         }

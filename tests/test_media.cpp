@@ -44569,6 +44569,31 @@ private slots:
         s.videoTracks[1].clips[0].generator.params["camera_index"] = Param(1.0);
         s.videoTracks[0].clips[0].effects[0].params["camera"] = 0.0;
         QVERIFY(!title3dInScene(s, s.videoTracks[1].clips[0], 3));
+        // (nightly 2 Dec) Through a file of two cameras, the title stands in the scene with a card seen through the same
+        // one of them, and not with a card seen through the other (their depths, seen from two places, are not merged).
+        QTemporaryDir twoDir;
+        const QString two = twoDir.filePath("two-cameras.usda");
+        {
+            QFile out(two);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            out.write("#usda 1.0\n(\n    upAxis = \"Y\"\n)\n\n");
+            for (const char* cam : {"Cam", "Side"})
+                out.write(QByteArray("def Camera \"") + cam + "\"\n{\n    float focalLength = 50\n    float horizontalAperture = 36\n"
+                          "    float verticalAperture = 20.25\n    float2 clippingRange = (0.1, 1000)\n"
+                          "    double3 xformOp:translate = (" + (std::string(cam) == "Cam" ? "0" : "4") + ", 0, 8)\n"
+                          "    uniform token[] xformOpOrder = [\"xformOp:translate\"]\n}\n\n");
+        }
+        Effect& cardLayer = s.videoTracks[0].clips[0].effects[0];
+        cardLayer.params["camera"] = 2.0;
+        cardLayer.strings["camera_file"] = two.toStdString();
+        s.videoTracks[1].clips[0].generator.strings["camera_file"] = two.toStdString();
+        for (int cardCam : {1, 2})
+            for (int titleCam : {1, 2}) {
+                cardLayer.params["camera_index"] = Param(double(cardCam));
+                s.videoTracks[1].clips[0].generator.params["camera_index"] = Param(double(titleCam));
+                QVERIFY2(title3dInScene(s, s.videoTracks[1].clips[0], 3) == (cardCam == titleCam),
+                         qPrintable(QString("the card through camera %1, the title through camera %2").arg(cardCam).arg(titleCam)));
+            }
     }
 
     void titlesInTheSceneShadowEachOther() {
