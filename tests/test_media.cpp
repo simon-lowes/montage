@@ -14228,6 +14228,74 @@ private slots:
         QVERIFY(res.value("isError").toBool());  // (no clips)
     }
 
+    void vfxPullsNumberPlatesAsTheSourceDoes() {
+        if (!exrAvailable()) QSKIP("Needs the OpenEXR library");
+        // Numbered OpenEXR frames from 1001, and a pull from 20 frames into them (frames 1021 to 1025 of the files, 8
+        // frames of handles either side), its source's timecode near midnight.
+        const auto pullFirst = [&](const char* name, Rational fps, double timecodeFrames, bool drop, int n, std::map<std::string, ExrAttribute>& h) {
+            const QString dir = QString::fromStdString(path(name));
+            QDir().mkpath(dir);
+            std::string err;
+            for (int k = 0; k < 40; ++k) {
+                ExrOutLayer l{"", {"R", "G", "B"}, std::vector<float>(size_t(16) * 8 * 3, 0.01f * float(k))};
+                if (!writeExr((dir + QStringLiteral("/plate.%1.exr").arg(1001 + k)).toStdString(), 16, 8, {l}, "zip", {}, &err)) return err;
+            }
+            ImageSequence frames;
+            frames.pattern = (dir + "/plate.%04d.exr").toStdString();
+            frames.first = 1001, frames.last = 1040, frames.fps = fps;
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 16, s.height = 8, s.fps = fps;
+            MediaItem m = probeOrFail(p, imageSequencePath(frames));
+            m.timecode = timecodeFrames * fps.den / fps.num;  // (as media carry it: the first frame's count over the real rate)
+            if (drop) m.metadata["timecode_drop"] = "1";
+            p.media.push_back(m);
+            Clip c = makeClip(p, m, TrackKind::Video, s);
+            c.sourceIn = 20;
+            c.duration = 5;
+            edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+            VfxPullOptions o;
+            o.folder = path((std::string(name) + "-pulls").c_str());
+            std::vector<VfxShot> shots;
+            if (!exportVfxPulls(p, s, {c.id}, o, &shots, nullptr, nullptr, &err)) return err;
+            if (shots.size() != 1) return std::string("no shot");
+            char file[32];
+            std::snprintf(file, sizeof file, ".%04d.exr", n);
+            if (!readExrAttributes(shots[0].folder + "/" + shots[0].name + file, h, &err)) return err;
+            return std::string();
+        };
+        const auto text = [](std::map<std::string, ExrAttribute>& h, const char* k) { return h.count(k) ? h[k].type + " " + h[k].text : std::string("missing"); };
+        // At 23.976 the timecode starts at 23:59:00:00, a day of labels at 24 a second less a minute; the cut's first
+        // frame (plate 1001) is 20 frames on. It was written as 00:00:28:00, the day taken as 86,400 s of 23.976 frames.
+        std::map<std::string, ExrAttribute> h;
+        std::string err = pullFirst("numbered-23976", Rational{24000, 1001}, (23 * 3600 + 59 * 60) * 24.0, false, 1001, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 23:59:00:20"));
+        // The frame's number in the source is the file's own number (1021), not its place from the first file (20).
+        QCOMPARE(text(h, "imageCounter"), std::string("int 1021"));
+        // The first handle frame (plate 993) is file 1013.
+        h.clear();
+        err = pullFirst("numbered-23976-head", Rational{24000, 1001}, (23 * 3600 + 59 * 60) * 24.0, false, 993, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "imageCounter"), std::string("int 1013"));
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 23:59:00:12"));
+        // 59.94 without drop frame, the same way (a day of 60 labels a second).
+        h.clear();
+        err = pullFirst("numbered-5994", Rational{60000, 1001}, (23 * 3600 + 59 * 60) * 60.0, false, 1001, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 23:59:00:20"));
+        // 29.97 drop frame: a day is 2,589,408 frames. The first file is 20 frames before midnight, so the cut's first
+        // frame (file 1021) is midnight itself, which was written as 24:00:00;00.
+        h.clear();
+        err = pullFirst("numbered-2997df", Rational{30000, 1001}, 2589408.0 - 20, true, 1001, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 00:00:00;00"));
+        h.clear();
+        err = pullFirst("numbered-2997df-before", Rational{30000, 1001}, 2589408.0 - 20, true, 1000, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 23:59:59;29"));
+    }
+
     void vfxPullsCarryWhatThePlateKnows() {
         if (!exrAvailable()) QSKIP("Needs the OpenEXR library");
         // The footage: 4 s at 25 fps, grey, recorded on a camera and lens the media's metadata names, from 01:00:00:00.

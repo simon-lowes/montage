@@ -30,6 +30,7 @@
 #include "media/DeepImage.h"
 #include "media/Exr.h"
 #include "media/Image.h"
+#include "media/ImageSequence.h"
 #include "media/LensCalibration.h"
 #include "media/Matting.h"
 #include "media/MediaPool.h"
@@ -107,6 +108,8 @@ struct PullLayers {
     double timecode = -1;  // the source's start timecode (seconds), -1 = none
     Rational timecodeRate{0, 1};
     bool dropFrame = false;
+    bool numbered = false;  // the source is numbered files (`files`): imageCounter is the number of the one read
+    ImageSequence files;
     bool clipNegative = false, clipOver = false;
 
     bool operator()(FrameTime f, int W, int H, std::vector<ExrOutLayer>& layers, std::map<std::string, std::string>& attributes,
@@ -115,10 +118,17 @@ struct PullLayers {
         const double sec = double(first + f) / mediaFps;
         if (metadata) {
             for (const auto& [k, v] : header) attributes[k] = v;
-            attributes["imageCounter"] = std::to_string(first + f);
+            // (a movie's frames counted from 0; numbered files by their own numbers, the file a time reads as
+            // exrFrameFile finds it)
+            const long long counter = numbered ? (long long)files.first + std::clamp((long long)std::floor(std::max(0.0, sec) * files.fps.toDouble() + 1e-6), 0LL,
+                                                                                     (long long)files.frames() - 1)
+                                               : (long long)(first + f);
+            attributes["imageCounter"] = std::to_string(counter);
             if (timecode >= 0 && timecodeRate.valid()) {
-                // (the time of day, past midnight round again)
-                const long long perDay = (long long)std::llround(timecodeRate.toDouble() * 86400);
+                // (the time of day, past midnight round again: a day of labels, at the timecode's whole frames per
+                // second less those drop frame skips, not a day of real time at 23.976 or 59.94)
+                const long long nominal = std::max(1LL, (long long)std::llround(timecodeRate.toDouble()));
+                const long long perDay = nominal * 86400 - (dropFrame && isDropFrameRate(timecodeRate) ? nominal / 30 * 2592 : 0);
                 long long n = (long long)std::llround((timecode + sec) * timecodeRate.toDouble());
                 if (perDay > 0) n = ((n % perDay) + perDay) % perDay;
                 attributes["timeCode"] = formatTimecode(FrameTime(n), timecodeRate, dropFrame);
@@ -257,6 +267,7 @@ void plateHeader(const Project& p, const Sequence& seq, const MediaItem& m, cons
         pl.timecodeRate = m.fps;
         pl.dropFrame = meta("timecode_drop") == "1";
     }
+    pl.numbered = parseImageSequencePath(uninterpretedPath(m.path), pl.files) && pl.files.frames() > 0;
 }
 
 }  // namespace
