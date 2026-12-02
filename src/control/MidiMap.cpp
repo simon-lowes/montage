@@ -140,6 +140,7 @@ void Decoder::pause(int ch) {
     c.pending = 0;
     c.quiet = true;
     c.soloFine = -1;
+    c.soloChain = false;
 }
 
 // The half a channel holds, as one that came alone: a fine half with the coarse half its parameter last had (none yet:
@@ -147,9 +148,12 @@ void Decoder::pause(int ch) {
 // means (MIDI 1.0), for a parameter that sends fine halves (one that does not has had its value already). A coarse half
 // held straight after a fine half that went out at once, released for a pause, is that fine half's pair, sent fine half
 // first: it goes out with it, and when the fine half came after a pause, the pair alone shows the parameter's order.
+// So does the last coarse half of a burst of such pairs (nightly 2 Dec: it went out with a fine half of 0, and the
+// order learnt wrong was never learnt anew from a burst).
 void Decoder::release(int ch, const std::function<void(const Event&)>& out, bool pausing) {
     Channel& c = ch_[ch];
     const int after = std::exchange(c.heldAfter, -1);
+    const bool chain = std::exchange(c.heldAfterChain, false);
     if (c.held < 0) return;
     const int held = c.held;
     c.held = -1;
@@ -158,7 +162,7 @@ void Decoder::release(int ch, const std::function<void(const Event&)>& out, bool
     const auto id = std::make_tuple(ch, c.rpn, param);
     if (!c.heldFine && after >= 0 && pausing) {
         out({key, (held << 7) | after, 16384});
-        if (c.heldAfterQuiet) c.pending = 2;
+        if (c.heldAfterQuiet || chain) c.pending = 2;
     } else if (c.heldFine) {
         if (const auto it = coarse_.find(id); it != coarse_.end()) out({key, (it->second << 7) | held, 16384});
     } else if (fine_.count(id)) {
@@ -214,8 +218,9 @@ void Decoder::feed(const MidiMessage& m, const std::function<void(const Event&)>
             if (c.held >= 0 && atUs >= 0 && c.heldAt >= 0 && atUs - c.heldAt > kPairUs) release(ch, out, true);
             // (a fine half sent at once just before, with no pause since: this half may be its pair's other half)
             const int solo = late ? -1 : std::exchange(c.soloFine, -1);
-            const bool soloQuiet = c.soloQuiet;
+            const bool soloQuiet = c.soloQuiet, soloChain = c.soloChain;
             c.soloFine = -1;
+            c.soloChain = false;
             // The order a pair alone shows (a pause before it and after it, which a run of halves alone cannot give)
             // is taken as the parameter's; a later pair alone can show it anew. Only one order is acted on: a
             // parameter that sends its coarse half first (MIDI 1.0's order) has a fine half that comes with nothing
@@ -228,12 +233,22 @@ void Decoder::feed(const MidiMessage& m, const std::function<void(const Event&)>
             c.lastAt = atUs;
             if (c.held >= 0 && c.heldFine != fineHalf) {
                 const int coarse = fineHalf ? c.held : v, fine = fineHalf ? v : c.held;
+                // (a coarse half held straight after a fine half that went out at once, now paired with the next
+                // fine half: a burst sent fine half first, under the order learnt wrong. That fine half is kept as
+                // the next coarse half's own)
+                const bool chained = fineHalf && c.heldAfter >= 0;
                 c.pending = c.heldQuiet ? (c.heldFine ? 2 : 1) : 0;
                 c.held = -1;
                 c.heldAfter = -1;
+                c.heldAfterChain = false;
                 fine_.insert(id);
                 coarse_[id] = coarse;
                 out({key, (coarse << 7) | fine, 16384});
+                if (chained) {
+                    c.soloFine = v;
+                    c.soloQuiet = false;
+                    c.soloChain = true;
+                }
                 return;
             }
             c.pending = 0;
@@ -252,6 +267,7 @@ void Decoder::feed(const MidiMessage& m, const std::function<void(const Event&)>
                 if (!fine_.count(id)) out({key, v, 128});  // a parameter that (so far) sends only the coarse half
                 c.heldAfter = solo;
                 c.heldAfterQuiet = soloQuiet;
+                c.heldAfterChain = solo >= 0 && soloChain;
             }
             c.held = v;
             c.heldFine = fineHalf;

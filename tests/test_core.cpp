@@ -2613,6 +2613,28 @@ private slots:
             events = decode({0xB1, 38, 30, 0xB1, 6, 8});
             QVERIFY(events.size() == 1 && events[0].value == (8 << 7 | 30));
             QVERIFY(rest().empty() && !decoder.holding());
+            // Nightly 2 Dec: the same controller, its order learnt wrongly the same way, then a burst of pairs half a
+            // millisecond apart, (7, 8) (7, 10) (8, 3) sent fine half first. The burst ends on (8, 3), not (8, 0),
+            // and the order is learnt anew from it: the next burst, (9, 5) (9, 6), comes as two whole values with
+            // nothing left held.
+            decoder.reset();
+            events = timed({{{0xB1, 99, 3}, 0}, {{0xB1, 98, 4}, 100}, {{0xB1, 6, 6}, 200}, {{0xB1, 38, 10}, 1200},
+                            {{0xB1, 38, 8}, 20000}, {{0xB1, 6, 7}, 20500}, {{0xB1, 38, 10}, 21000}, {{0xB1, 6, 7}, 21500},
+                            {{0xB1, 38, 3}, 22000}, {{0xB1, 6, 8}, 22500}});
+            // (within the burst each fine half goes out with the coarse half before it, as for a coarse half that
+            // did not change: the order is not known yet there)
+            QCOMPARE(events.size(), size_t(5));
+            QCOMPARE(events[2].value, 6 << 7 | 8);
+            QCOMPARE(events[4].value, 7 << 7 | 3);
+            QVERIFY(decoder.holding());
+            events = timed({{{0xB1, 38, 5}, 40000}});
+            QCOMPARE(events.size(), size_t(1));
+            QCOMPARE(events[0].value, 8 << 7 | 3);
+            events = timed({{{0xB1, 6, 9}, 40500}, {{0xB1, 38, 6}, 41000}, {{0xB1, 6, 9}, 41500}});
+            QCOMPARE(events.size(), size_t(2));
+            QCOMPARE(events[0].value, 9 << 7 | 5);
+            QCOMPARE(events[1].value, 9 << 7 | 6);
+            QVERIFY(!decoder.holding());
             decoder = saved;
         }
         // A coarse half alone, from a parameter that sends fine halves: its fine half is 0 (MIDI 1.0).

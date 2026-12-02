@@ -93,10 +93,13 @@ private:
         // A fine half that went out at once, as a parameter that sends its coarse half first has it (its order
         // learnt), and the coarse half held straight after it: when a pause follows them, they were a pair sent fine
         // half first, and go out as one (the order learnt wrong, and learnt anew when the fine half came after a pause).
+        // A fine half that ended a pair begun by such a held coarse half is kept the same way (soloChain): in a burst
+        // of pairs sent fine half first, each coarse half comes straight after its own fine half, so the burst's last
+        // coarse half, held at its end, goes out with the fine half before it, and shows the parameter's order.
         int soloFine = -1;
-        bool soloQuiet = false;
+        bool soloQuiet = false, soloChain = false;
         int heldAfter = -1;  // (the held coarse half's fine half, sent at once before it; -1 none)
-        bool heldAfterQuiet = false;
+        bool heldAfterQuiet = false, heldAfterChain = false;
         // A pause in data entry since its last half: a parameter chosen, a flush, or more than kPairUs between halves.
         bool quiet = true;
         int64_t lastAt = -1;  // when its last data entry half came (-1 not known)
