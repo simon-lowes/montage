@@ -82,6 +82,7 @@
 #include <QTemporaryFile>
 #include <QSysInfo>
 #include <QCoreApplication>
+#include <QRegularExpression>
 #include "core/ProjectIO.h"
 #include "core/ProjectLock.h"
 #include "core/Production.h"
@@ -13299,12 +13300,13 @@ private slots:
         };
         QString why = check(*s, 300);
         QVERIFY2(why.isEmpty(), qPrintable(why));
-        // The L cut's sound trimmed by a second, then written out and read back: the trim kept, and no split values
-        // written back.
+        // The L cut's sound trimmed by a second, then written out and read back: the trim kept, the split edit written
+        // with the sound as it is now (11 s), not the file's split values.
         for (Clip& c : s->audioTracks.at(0).clips)
             if (c.name == "Leaves") c.duration = 275;
         const std::string out = exportFcpXml(p, *s);
-        QVERIFY(out.find("audioStart") == std::string::npos && out.find("audioDuration") == std::string::npos);
+        const QRegularExpressionMatch leaves = QRegularExpression("<asset-clip [^>]*name=\"Leaves\"[^>]*>").match(QString::fromStdString(out));
+        QVERIFY2(leaves.hasMatch() && leaves.captured(0).contains("audioDuration=\"11s\""), qPrintable(QString::fromStdString(out)));
         Project back = makeDefaultProject();
         ImportResult again = importXmlTimeline(back, out);
         QVERIFY2(again.ok, again.error.c_str());
@@ -13316,7 +13318,7 @@ private slots:
     // clip's and a J cut's sound starting under the last clip's both play whole (FCPXML plays the two together), each
     // on a track of its own where they meet, with no "overlapping clips" trim; and a split edit's volume and pan keys,
     // in the clip's own time, land where its sound is at that time, not shifted by where its picture starts. Written
-    // out and read back, both stay.
+    // out, each is a split edit again (audioStart and audioDuration on its clip), and read back it is as it was.
     void fcpxmlSplitEditsBesideEachOther() {
         const std::string xml =
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<fcpxml version=\"1.11\"><resources>"
@@ -13376,12 +13378,43 @@ private slots:
         QVERIFY2(why.isEmpty(), qPrintable(why));
         // The pictures meet as cuts on the first track.
         QCOMPARE(s->videoTracks.at(0).clips.size(), size_t(3));
+        // Written out, each split edit is one element of the storyline again, its sound's stretch as audioStart and
+        // audioDuration in the clip's own time (not a sound connected below), with its keys in that time.
         const std::string out = exportFcpXml(p, *s);
+        const QString text = QString::fromStdString(out);
+        const auto element = [&](const char* name) {
+            const QRegularExpression re(QStringLiteral("<asset-clip [^>]*name=\"%1\"[^>]*>").arg(QLatin1String(name)));
+            QStringList all;
+            for (auto it = re.globalMatch(text); it.hasNext();) all << it.next().captured(0);
+            return all;
+        };
+        QCOMPARE(text.count(QStringLiteral("name=\"Leaves\"")), 1);
+        QCOMPARE(text.count(QStringLiteral("name=\"Arrives\"")), 1);
+        QCOMPARE(text.count(QStringLiteral("name=\"Stays\"")), 1);
+        const QStringList l = element("Leaves"), st = element("Stays"), a = element("Arrives");
+        QVERIFY2(l.size() == 1 && !l[0].contains("lane=") && l[0].contains("audioStart=\"0s\"") && l[0].contains("audioDuration=\"12s\""), qPrintable(text));
+        QVERIFY2(st.size() == 1 && !st[0].contains("audioStart") && !st[0].contains("audioDuration"), qPrintable(text));
+        QVERIFY2(a.size() == 1 && !a[0].contains("lane=") && a[0].contains("audioStart=\"38s\"") && a[0].contains("audioDuration=\"12s\""), qPrintable(text));
+        QVERIFY2(text.contains("<keyframe time=\"38s\" value=\"-12dB\"/>") && text.contains("<keyframe time=\"40s\" value=\"0dB\"/>"), qPrintable(text));
+        // Read back, every sound on the track it had and as it was, and written out again, the same file.
         Project back = makeDefaultProject();
         ImportResult again = importXmlTimeline(back, out);
         QVERIFY2(again.ok, again.error.c_str());
-        why = check(*back.findSequence(again.sequence));
-        QVERIFY2(why.isEmpty(), qPrintable(why + "\n" + QString::fromStdString(out)));
+        for (const std::string& w : again.warnings) QVERIFY2(w.find("Overlapping") == std::string::npos, w.c_str());
+        const Sequence& bs = *back.findSequence(again.sequence);
+        why = check(bs);
+        QVERIFY2(why.isEmpty(), qPrintable(why + "\n" + text));
+        QCOMPARE(bs.audioTracks.size(), s->audioTracks.size());
+        for (size_t i = 0; i < s->audioTracks.size(); ++i) {
+            QCOMPARE(bs.audioTracks[i].clips.size(), s->audioTracks[i].clips.size());
+            for (size_t k = 0; k < s->audioTracks[i].clips.size(); ++k) {
+                const Clip &x = s->audioTracks[i].clips[k], &y = bs.audioTracks[i].clips[k];
+                QVERIFY(x.name == y.name && x.start == y.start && x.duration == y.duration && x.sourceIn == y.sourceIn);
+                QVERIFY(x.audio.params == y.audio.params);
+                QVERIFY(x.linkGroup && y.linkGroup);  // (still tied to its picture)
+            }
+        }
+        QCOMPARE(exportFcpXml(back, bs), out);
     }
 
     void fcpxml115CarriedThrough() {

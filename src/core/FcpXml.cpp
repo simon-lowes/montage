@@ -1224,6 +1224,13 @@ struct FcpxWriter {
         w.writeAttribute("name", q(c.name));
         w.writeAttribute("start", c.isGenerator() ? "0s" : ts(c.sourceIn + head));
         w.writeAttribute("duration", ts(double(c.duration) - head - tail));
+        // A split edit's sound (spine(): in sync with the picture over another stretch): where it starts in the
+        // element's time, and how long it plays.
+        const bool split = withAudio && audio && !audioOnly && (audio->start != c.start || audio->duration != c.duration);
+        if (split) {
+            w.writeAttribute("audioStart", t(audio->sourceIn));
+            w.writeAttribute("audioDuration", t(double(audio->duration)));
+        }
         if (!c.enabled) w.writeAttribute("enabled", "0");
         if (!roleAttr.isEmpty() && sound && !sound->role.empty()) w.writeAttribute(roleAttr, fcpRole(sound->role));
         // What the clip (and its sound) brought from FCPXML and Montage does not use, written back where it was.
@@ -1300,7 +1307,7 @@ struct FcpxWriter {
         }
         // A multicam clip's picture adjustments go in the angle it shows (its mc-source), its sound's on the clip.
         if (!audioOnly && !mc) videoAdjustments(c, local0, primitive, flush);
-        if (sound) audioAdjustments(*sound, local0, panner, flush);
+        if (sound) audioAdjustments(*sound, split ? audio->sourceIn : local0, panner, flush);  // (a split edit's keys from its audioStart)
         if (inner && inner->multicam && nested.count(inner->id)) {
             flush(22);
             // Which angle is seen and which heard (Montage's mix of every source becomes the seen angle's sound: for
@@ -1482,6 +1489,21 @@ struct FcpxWriter {
                             e.withAudio = true;
                             e.audio = &a;
                             riding.insert(a.id);
+                        }
+                    }
+            // A split edit (a J or L cut): its linked sound on any track, over another stretch of time but still in sync
+            // with the picture (the same source at the same offset), rides in its element as audioStart and
+            // audioDuration.
+            if (!e.audio && !c.isGenerator() && !nestedOf(c) && c.speed == 1.0 && !c.reverse && !c.ramped())
+                for (Id other : edit::linkedClips(seq, c.id))
+                    if (auto loc = edit::locate(seq, other); loc && loc->track.kind == TrackKind::Audio) {
+                        const Clip& a = seq.audioTracks[size_t(loc->track.index)].clips[loc->index];
+                        if (a.mediaId == c.mediaId && a.speed == 1.0 && !a.reverse && !a.ramped() && a.head == 0 && a.tail == 0 &&
+                            a.start < c.end() && a.end() > c.start && std::fabs((a.sourceIn - double(a.start)) - (c.sourceIn - double(c.start))) < 1e-6) {
+                            e.withAudio = true;
+                            e.audio = &a;
+                            riding.insert(a.id);
+                            break;
                         }
                     }
             spine.push_back(e);
