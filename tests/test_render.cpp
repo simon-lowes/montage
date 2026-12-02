@@ -29053,7 +29053,7 @@ colorspaces:
         const AVCodec* x264 = avcodec_find_encoder_by_name("libx264");
         const AVCodec* h264 = avcodec_find_decoder(AV_CODEC_ID_H264);
         if (!x264 || !h264) QSKIP("Needs FFmpeg's libx264 encoder and H.264 decoder");
-        // The pictures: 10 groups of 25 (each from a keyframe, its sequence and picture parameter sets before it), a bar
+        // The pictures: 11 groups of 25 (each from a keyframe, its sequence and picture parameter sets before it), a bar
         // moving across a grey ramp, 320 by 180, in Annex B.
         struct Coded {
             std::vector<uint8_t> bytes;
@@ -29085,7 +29085,7 @@ colorspaces:
                     av_packet_unref(pkt);
                 }
             };
-            for (int i = 0; i < 250; ++i) {
+            for (int i = 0; i < 275; ++i) {
                 QVERIFY(av_frame_make_writable(f) >= 0);
                 for (int y = 0; y < 180; ++y)
                     for (int x = 0; x < 320; ++x) f->data[0][y * f->linesize[0] + x] = uint8_t(std::abs(x - (i * 7) % 320) < 12 ? 235 : 40 + x / 2);
@@ -29101,8 +29101,8 @@ colorspaces:
             avcodec_send_frame(enc, nullptr);
             take();
         }
-        QCOMPARE(int(coded.size()), 250);
-        for (int g = 0; g < 10; ++g) QVERIFY(coded[size_t(g * 25)].key);
+        QCOMPARE(int(coded.size()), 275);
+        for (int g = 0; g < 11; ++g) QVERIFY(coded[size_t(g * 25)].key);
 
         // The endpoint, on a port free for TCP and UDP both (its media shares the number).
         int port = 0;
@@ -29420,6 +29420,18 @@ colorspaces:
         const int64_t lostStall = ep.status().lost - lostBeforeStall;
         QVERIFY2(lostStall >= 9998 && lostStall < 10100, qPrintable(QString::number(lostStall)));
         QVERIFY2(ep.status().keyframesAsked > askedBeforeStall, qPrintable(QString::number(ep.status().keyframesAsked)));
+        // 3c. Nightly 2 Dec: the same SSRCs numbered afresh with RTP times two hours on, as a sender that starts its
+        // time afresh at random is ahead by more than a second half the time. Not a stall (the time moved on by far
+        // more than the time since the last packets): not counted lost, and a keyframe is still asked for.
+        QThread::msleep(1100);
+        const int64_t lostBeforeAfresh = ep.status().lost;
+        const int askedBeforeAfresh = ep.status().keyframesAsked;
+        vSeq += 20000, aSeq += 20000;
+        vTs += 7200u * 90000u, aTs += 7200u * 48000u;
+        QVERIFY2((problem = groupDecodes("numbers and times afresh")).isEmpty(), qPrintable(problem));
+        const int64_t lostAfresh = ep.status().lost - lostBeforeAfresh;
+        QVERIFY2(lostAfresh < 100, qPrintable(QString::number(lostAfresh)));
+        QVERIFY2(ep.status().keyframesAsked > askedBeforeAfresh, qPrintable(QString::number(ep.status().keyframesAsked)));
 
         // 4. Packets with no payload, then a group whose every packet is padded (each picture and sound packet with
         // 1 to 40 bytes of it), then packets whose padding is longer than they are (passed over).

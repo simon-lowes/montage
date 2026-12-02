@@ -318,6 +318,7 @@ constexpr size_t kQueuedBytes = size_t(64) << 20;   // packets waiting to be rea
 constexpr double kReportsWait = 3.0;                // seconds the sender's reports are waited for before arrival lines the sound up
 constexpr int kFramesHeld = 8;                      // pictures seen before the feed begins (their rate is measured from them)
 constexpr double kTimingKept = 15.0;                // seconds of the sender's reports (and of its sound's packets) a stream's timing is taken from
+constexpr double kStallSlack = 5.0;                 // seconds a stall's RTP time may move on by past the time it took
 
 double secondsNow() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
 
@@ -460,6 +461,7 @@ struct Stream {
     int64_t lastExt = 0;
     bool numbered = false;
     uint16_t lastSeq = 0;
+    double lastCame = 0;  // when its last packet came (secondsNow())
     struct Held {
         std::vector<uint8_t> data;
         int64_t ts = 0;
@@ -730,11 +732,13 @@ struct Feed {
         if (s.numbered) {
             const int16_t step = int16_t(r.seq - s.lastSeq);
             // A jump of a few seconds' packets is a loss. A longer one is a loss too where the RTP time moved on with
-            // it by more than a second under the same SSRC (a stall: Wi-Fi gone for seconds), and otherwise the
-            // sender starting its numbers afresh. Either way the pictures after it need a keyframe: a browser sends
-            // none unasked.
+            // it by more than a second under the same SSRC, and by no more than the time since the last packet and a
+            // few seconds (a stall: Wi-Fi gone for seconds), and otherwise the sender starting its numbers afresh
+            // (nightly 2 Dec: one that starts its RTP time afresh too, at random, is ahead by more than a second half
+            // the time). Either way the pictures after it need a keyframe: a browser sends none unasked.
             const bool jumped = step > 3000 || step < -3000;
-            const bool stalled = jumped && s.seen && r.ssrc == s.ssrc && ts - s.lastExt > int64_t(s.clock);
+            const double rtpGap = double(ts - s.lastExt) / s.clock;
+            const bool stalled = jumped && s.seen && r.ssrc == s.ssrc && rtpGap > 1 && rtpGap <= now - s.lastCame + kStallSlack;
             if ((step > 1 && step <= 3000) || stalled) {
                 lost += (stalled ? int64_t(uint16_t(r.seq - s.lastSeq)) : int64_t(step)) - 1;
                 if (isVideo && holding && !started) heldLost = true;
@@ -753,6 +757,7 @@ struct Feed {
         }
         if (!s.seen || ts > s.lastExt) s.lastExt = ts, s.lastTs = r.ts;
         s.seen = true;
+        s.lastCame = now;
         s.ssrc = r.ssrc;
         std::vector<uint8_t> data(d, d + n);
         if (started) {
