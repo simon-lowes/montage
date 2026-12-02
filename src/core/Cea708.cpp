@@ -303,8 +303,13 @@ bool captionsFrom708(const std::vector<std::pair<double, CcTriplet>>& triplets, 
                 } else if (c == 0x0C) {
                     clear(windows[size_t(current)]);
                 } else if (c == 0x08) {
+                    // (a whole character back: its UTF-8 continuation bytes, then the byte it begins with)
                     Window& w = windows[size_t(current)];
-                    if (size_t(w.row) < w.rows.size() && !w.rows[size_t(w.row)].empty()) w.rows[size_t(w.row)].pop_back();
+                    if (size_t(w.row) < w.rows.size()) {
+                        std::string& row = w.rows[size_t(w.row)];
+                        while (!row.empty() && (uint8_t(row.back()) & 0xC0) == 0x80) row.pop_back();
+                        if (!row.empty()) row.pop_back();
+                    }
                 } else if (c == 0x0E) {
                     Window& w = windows[size_t(current)];
                     if (size_t(w.row) < w.rows.size()) w.rows[size_t(w.row)].clear();

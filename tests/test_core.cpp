@@ -3968,6 +3968,21 @@ private slots:
             QVERIFY2(back.size() == 2, qPrintable(QString::number(back.size())));
             QCOMPARE(back[0].text, std::string("ONE\nTWO"));  // typed in, one caption
             QCOMPARE(back[1].text, std::string("TWO\nTHREE"));  // scrolled up past its two rows
+            // Nightly 2 Dec: a backspace after a letter outside ASCII (G1's e acute, two bytes in UTF-8) takes the
+            // whole letter back, not one byte of it: what is typed after it reads as UTF-8 should.
+            packets = {{0x98, 0x38, 0x80 | 90, 50, (7 << 4) | 1, 31, 0x09, 'C', 'A', 'F', 0xE9}, {0x08, 'E'}};
+            rollup.clear();
+            for (size_t k = 0; k < packets.size(); ++k) {
+                std::vector<uint8_t> pk{0, uint8_t((1 << 5) | packets[k].size())};
+                pk.insert(pk.end(), packets[k].begin(), packets[k].end());
+                if (pk.size() % 2) pk.push_back(0);
+                pk[0] = uint8_t(((sq++ & 3) << 6) | (pk.size() / 2));
+                for (size_t i = 0; i < pk.size(); i += 2) rollup.push_back({double(k), {uint8_t(i ? 0xFE : 0xFF), pk[i], pk[i + 1]}});
+            }
+            QVERIFY(captionsFrom708(rollup, {30, 1}, back, &err, &painted));
+            QVERIFY(!back.empty());
+            QCOMPARE(back.front().text, std::string("CAF\xc3\xa9"));
+            QCOMPARE(back.back().text, std::string("CAFE"));
         }
         // 23.976 is written as "24" and read back on its own frames, with no drift an hour in.
         const std::vector<Caption> late = {{86400, 86460, "An hour in", {}}};
