@@ -83,6 +83,7 @@ struct ConsolidateResult {
     int framesCoded = 0;   // and those coded
     int baked = 0;         // clips baked
     std::vector<std::string> leftOut;  // "<sequence>: <clip> (disabled)" / "(hidden under <clip>)"
+    std::vector<std::string> warnings;  // what was not kept as it was, and where it went instead
 };
 
 // The media items the sequences use, directly or through nested sequences and multicam clips.

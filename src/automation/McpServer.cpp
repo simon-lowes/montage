@@ -7906,11 +7906,13 @@ void McpServer::Impl::addTools() {
             if (res.baked) text += QStringLiteral(", %1 clip(s) baked").arg(res.baked);
             for (const std::string& m : res.missing) text += QStringLiteral("\nMissing: ") + QString::fromStdString(m);
             for (const std::string& c : res.leftOut) text += QStringLiteral("\nLeft out: ") + QString::fromStdString(c);
-            QJsonArray leftOut;
+            for (const std::string& w : res.warnings) text += QStringLiteral("\nNote: ") + QString::fromStdString(w);
+            QJsonArray leftOut, warnings;
             for (const std::string& c : res.leftOut) leftOut.append(QString::fromStdString(c));
+            for (const std::string& w : res.warnings) warnings.append(QString::fromStdString(w));
             return ok(text, QJsonObject{{"project", QString::fromStdString(res.projectPath)}, {"copied", res.copied}, {"trimmed", res.trimmed},
                                         {"framesCopied", res.framesCopied}, {"framesCoded", res.framesCoded}, {"baked", res.baked},
-                                        {"leftOut", leftOut}});
+                                        {"leftOut", leftOut}, {"warnings", warnings}});
         });
 
     add("montage_transcribe", "Transcribe",

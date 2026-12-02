@@ -26134,22 +26134,66 @@ print(path)
             }
         }
 
-        // As movies (no codec: each one's own, here FFV1, with trim and no output alike): the movie's mix would lose
-        // two of its four streams, so its sound goes beside it, the clips keeping their channels.
+        // As movies (no codec: each one's own, here FFV1 in Matroska, with trim and no output alike): its four streams
+        // stay in the movie as they were, as PCM, each sound clip still on the movie and the channel it picked.
         o = ConsolidateOptions{};
         o.folder = (finalFolder + "/movie").toStdString();
         o.trim = true;
         o.codec = "";
         o.handleUnit = "none";
         QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        QVERIFY(res.warnings.empty());
         Project movies;
         QVERIFY2(loadProject(res.projectPath, movies, &err), err.c_str());
         {
             const MediaItem* movie = movies.findMedia(take.id);
-            QVERIFY(movie && QString::fromStdString(movie->path).endsWith(".mkv") && !movie->hasAudio);
-            const Clip* c = edit::clipById(*movies.active(), right);
+            QVERIFY2(movie && QString::fromStdString(movie->path).endsWith(".mkv") && movie->hasAudio, movie ? movie->path.c_str() : "");
+            QCOMPARE(movie->audioStreams, (std::vector<int>{1, 1, 1, 1}));
+            MediaItem file;
+            QVERIFY(probeMedia(movie->path, file));
+            QCOMPARE(file.audioStreams, (std::vector<int>{1, 1, 1, 1}));
+            QVERIFY2(std::fabs(file.duration - 0.8) < 0.05, qPrintable(QString::number(file.duration)));
+            QCOMPARE(QDir(QFileInfo(QString::fromStdString(movie->path)).path()).entryList({"*take*.wav"}, QDir::Files).size(), 0);
+            for (const auto& [id, want] : {std::pair{right, was[1]}, std::pair{left, was[0]}}) {
+                const Clip* c = edit::clipById(*movies.active(), id);
+                QVERIFY(c && c->mediaId == take.id && c->channels.size() == 1);
+                QVERIFY2(std::fabs(level(movie->path, c->channels) - want) < 0.002, qPrintable(QString::number(level(movie->path, c->channels))));
+            }
+        }
+        // As ProRes in QuickTime, the same: the four streams in the movie.
+        o.folder = (finalFolder + "/mov").toStdString();
+        o.output = "movie";
+        o.codec = "prores_ks";
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        QVERIFY(res.warnings.empty());
+        {
+            Project mov;
+            QVERIFY2(loadProject(res.projectPath, mov, &err), err.c_str());
+            const MediaItem* movie = mov.findMedia(take.id);
+            QVERIFY(movie && QString::fromStdString(movie->path).endsWith(".mov") && movie->audioStreams == (std::vector<int>{1, 1, 1, 1}));
+            const Clip* c = edit::clipById(*mov.active(), right);
+            QVERIFY(c && c->mediaId == take.id && c->channels == std::vector<int>{1});
+            QVERIFY(std::fabs(level(movie->path, {1}) - was[1]) < 0.002);
+        }
+        // As H.264 in MP4, whose sound is AAC: the four streams cannot be in it as they were, so they go beside it as one
+        // four-channel WAV, the clips keeping their channels, and the job says so.
+        o.folder = (finalFolder + "/mp4").toStdString();
+        o.output = "movie";
+        o.codec = "libx264";
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        QCOMPARE(res.warnings.size(), size_t(1));
+        QVERIFY2(QString::fromStdString(res.warnings[0]).contains("4 channels in 4 streams") && QString::fromStdString(res.warnings[0]).contains(".mp4"),
+                 res.warnings[0].c_str());
+        Project mp4;
+        QVERIFY2(loadProject(res.projectPath, mp4, &err), err.c_str());
+        {
+            const MediaItem* movie = mp4.findMedia(take.id);
+            QVERIFY(movie && QString::fromStdString(movie->path).endsWith(".mp4") && !movie->hasAudio);
+            const Clip* c = edit::clipById(*mp4.active(), right);
             QVERIFY(c && c->mediaId != take.id && c->channels == std::vector<int>{1});
-            QVERIFY(std::fabs(level(movies.findMedia(c->mediaId)->path, {1}) - was[1]) < 0.002);
+            const MediaItem* snd = mp4.findMedia(c->mediaId);
+            QVERIFY(snd && snd->channels == 4 && QString::fromStdString(snd->path).endsWith(".wav"));
+            QVERIFY(std::fabs(level(snd->path, {1}) - was[1]) < 0.002);
         }
 
         // Baked to OpenEXR frames in "100% Final": the movie named after "50%_take" too.

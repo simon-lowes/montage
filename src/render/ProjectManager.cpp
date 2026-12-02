@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -172,6 +173,156 @@ bool writeSoundPart(const std::string& source, double from, double to, int rate,
         if (rc < 0) return done(false, "Cannot write " + path);
     }
     if (av_write_trailer(oc) < 0) return done(false, "Cannot write " + path);
+    return done(true, {});
+}
+
+// Whether a movie of the extension holds sound as it was recorded: PCM of any number of channels in a stream, and
+// several such streams (MOV, MXF, Matroska). An MP4 as Consolidate writes it holds its sound only as AAC.
+bool holdsPcmSound(const std::string& ext) {
+    const QString e = QString::fromStdString(ext).toLower();
+    return e == QLatin1String(".mov") || e == QLatin1String(".mxf") || e == QLatin1String(".mkv");
+}
+
+// Writes `movie` again with the sound of `wav` (24-bit PCM) in it: the movie's pictures copied as they are (with its
+// timecode and metadata), then the sound as `streams` says, the channels of each stream in turn (several channels
+// counts summing to the WAV's: a camera's tracks, a poly recording's), else as one stream. The movie's own sound, if
+// any, is left out. False with why, the movie as it was.
+bool muxSoundInto(const fs::path& movie, const fs::path& wav, const std::vector<int>& streams, const std::atomic<bool>* cancel, std::string& error) {
+    const std::string moviePath = utf8(movie), wavPath = utf8(wav);
+    const fs::path temp = movie.parent_path() / ("." + utf8(movie.stem()) + ".sound" + utf8(movie.extension()));
+    std::error_code ec;
+    fs::remove(temp, ec);
+    AVFormatContext *pictures = nullptr, *sound = nullptr, *oc = nullptr;
+    AVPacket* pkt = av_packet_alloc();
+    AVPacket* part = av_packet_alloc();
+    auto done = [&](bool ok, const std::string& why) {
+        if (!ok) error = why;
+        if (oc && oc->pb) avio_closep(&oc->pb);
+        avformat_free_context(oc);
+        avformat_close_input(&pictures);
+        avformat_close_input(&sound);
+        av_packet_free(&pkt);
+        av_packet_free(&part);
+        std::error_code e;
+        if (ok) fs::rename(temp, movie, e);  // (every file closed by now)
+        if (ok && e) ok = false, error = "Cannot write " + moviePath;
+        if (!ok) fs::remove(temp, e);
+        return ok;
+    };
+    if (!pkt || !part) return done(false, "Out of memory");
+    if (openMediaInput(&pictures, moviePath) < 0 || avformat_find_stream_info(pictures, nullptr) < 0) return done(false, "Cannot read " + moviePath);
+    if (openMediaInput(&sound, wavPath) < 0 || avformat_find_stream_info(sound, nullptr) < 0) return done(false, "Cannot read " + wavPath);
+    if (sound->nb_streams != 1 || sound->streams[0]->codecpar->codec_id != AV_CODEC_ID_PCM_S24LE) return done(false, "Its sound is not 24-bit PCM");
+    const AVCodecParameters* in = sound->streams[0]->codecpar;
+    const int total = in->ch_layout.nb_channels, rate = in->sample_rate;
+    if (total <= 0 || rate <= 0) return done(false, "It has no sound");
+    std::vector<int> counts = streams;
+    int sum = 0;
+    for (int c : counts) sum += c > 0 ? c : total + 1;
+    if (counts.size() < 2 || sum != total) counts = {total};
+    if (avformat_alloc_output_context2(&oc, nullptr, nullptr, moviePath.c_str()) < 0 || !oc) return done(false, "Cannot write " + moviePath);
+    av_dict_copy(&oc->metadata, pictures->metadata, 0);
+    // The pictures: every video stream, copied. (A timecode track is made again from its stream's "timecode".)
+    std::map<int, int> videoOut;  // input stream -> output stream
+    std::string timecode;
+    for (unsigned i = 0; i < pictures->nb_streams; ++i)
+        if (const AVDictionaryEntry* tc = av_dict_get(pictures->streams[i]->metadata, "timecode", nullptr, 0); tc && timecode.empty()) timecode = tc->value;
+    for (unsigned i = 0; i < pictures->nb_streams; ++i) {
+        const AVStream* is = pictures->streams[i];
+        if (is->codecpar->codec_type != AVMEDIA_TYPE_VIDEO) continue;
+        AVStream* os = avformat_new_stream(oc, nullptr);
+        if (!os || avcodec_parameters_copy(os->codecpar, is->codecpar) < 0) return done(false, "Out of memory");
+        os->time_base = is->time_base;
+        os->avg_frame_rate = is->avg_frame_rate;
+        os->r_frame_rate = is->r_frame_rate;
+        os->sample_aspect_ratio = is->sample_aspect_ratio;
+        os->disposition = is->disposition;
+        av_dict_copy(&os->metadata, is->metadata, 0);
+        if (!timecode.empty() && videoOut.empty()) av_dict_set(&os->metadata, "timecode", timecode.c_str(), 0);
+        videoOut[int(i)] = os->index;
+    }
+    if (videoOut.empty()) return done(false, moviePath + " has no picture");
+    // The sound: a stream for each count, its channels as the WAV's (its layout where it is one stream of one).
+    std::vector<AVStream*> audioOut;
+    for (const int count : counts) {
+        AVStream* os = avformat_new_stream(oc, nullptr);
+        if (!os) return done(false, "Out of memory");
+        AVCodecParameters* par = os->codecpar;
+        par->codec_type = AVMEDIA_TYPE_AUDIO;
+        par->codec_id = AV_CODEC_ID_PCM_S24LE;
+        par->sample_rate = rate;
+        if (counts.size() == 1 && in->ch_layout.order == AV_CHANNEL_ORDER_NATIVE) av_channel_layout_copy(&par->ch_layout, &in->ch_layout);
+        else if (count <= 2) av_channel_layout_default(&par->ch_layout, count);
+        else par->ch_layout.order = AV_CHANNEL_ORDER_UNSPEC, par->ch_layout.nb_channels = count;
+        par->bits_per_coded_sample = 24;
+        par->block_align = 3 * count;
+        par->bit_rate = int64_t(rate) * count * 24;
+        os->time_base = AVRational{1, rate};
+        audioOut.push_back(os);
+    }
+    if (avio_open(&oc->pb, utf8(temp).c_str(), AVIO_FLAG_WRITE) < 0 || avformat_write_header(oc, nullptr) < 0) return done(false, "Cannot write " + moviePath);
+    // Written in time order, a packet of pictures or of sound, whichever is earlier.
+    int64_t soundAt = 0;  // samples written
+    bool picturesLeft = true, soundLeft = true;
+    bool havePicture = false;
+    AVPacket* picture = av_packet_alloc();
+    auto readPicture = [&] {
+        while (picturesLeft && !havePicture) {
+            if (av_read_frame(pictures, picture) < 0) {
+                picturesLeft = false;
+                break;
+            }
+            if (videoOut.count(picture->stream_index)) havePicture = true;
+            else av_packet_unref(picture);
+        }
+    };
+    bool fine = picture != nullptr;
+    while (fine && (picturesLeft || soundLeft)) {
+        if (cancel && cancel->load()) {
+            error = "Cancelled";
+            fine = false;
+            break;
+        }
+        readPicture();
+        const AVStream* ps = havePicture ? pictures->streams[picture->stream_index] : nullptr;
+        const int64_t pictureTs = havePicture ? (picture->dts != AV_NOPTS_VALUE ? picture->dts : picture->pts) : AV_NOPTS_VALUE;
+        const bool pictureFirst = havePicture && (!soundLeft || pictureTs == AV_NOPTS_VALUE ||
+                                                  av_compare_ts(pictureTs, ps->time_base, soundAt, AVRational{1, rate}) <= 0);
+        if (pictureFirst) {
+            const int out = videoOut[picture->stream_index];
+            av_packet_rescale_ts(picture, ps->time_base, oc->streams[out]->time_base);
+            picture->stream_index = out;
+            picture->pos = -1;
+            fine = av_interleaved_write_frame(oc, picture) >= 0;
+            havePicture = false;
+            continue;
+        }
+        if (!soundLeft) break;
+        if (av_read_frame(sound, pkt) < 0) {
+            soundLeft = false;
+            continue;
+        }
+        const int frames = pkt->size / (3 * total);
+        int first = 0;
+        for (size_t k = 0; k < audioOut.size() && fine; ++k) {
+            const int count = counts[k];
+            if (av_new_packet(part, frames * 3 * count) < 0) {
+                fine = false;
+                break;
+            }
+            for (int f = 0; f < frames; ++f) std::memcpy(part->data + size_t(f) * 3 * count, pkt->data + (size_t(f) * total + first) * 3, size_t(3 * count));
+            part->stream_index = audioOut[k]->index;
+            part->pts = part->dts = av_rescale_q(soundAt, AVRational{1, rate}, audioOut[k]->time_base);
+            part->duration = av_rescale_q(frames, AVRational{1, rate}, audioOut[k]->time_base);
+            fine = av_interleaved_write_frame(oc, part) >= 0;
+            first += count;
+        }
+        soundAt += frames;
+        av_packet_unref(pkt);
+    }
+    av_packet_free(&picture);
+    if (!fine) return done(false, error.empty() ? "Cannot write " + moviePath : error);
+    if (av_write_trailer(oc) < 0) return done(false, "Cannot write " + moviePath);
     return done(true, {});
 }
 
@@ -1035,10 +1186,15 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             st.crf = 16;
             st.preset = "medium";
             if (tg.bitrate > 0) st.videoBitrate = tg.bitrate;
-            // Its sound goes beside the frames, and beside a movie when the movie's mix would lose some of it (more than
-            // two channels, or several streams: a poly recording, a camera's tracks, an ambisonic field), as WAV.
-            const bool soundApart = m.hasAudio && (tg.frames || m.channels > 2 || m.audioStreams.size() > 1);
-            st.audioCodec = m.hasAudio && !soundApart ? tg.audio : "none";
+            // Its sound, where the movie's own mix would lose some of it (more than two channels, or several streams: a
+            // poly recording, a camera's tracks, an ambisonic field): in the movie as it was recorded, every channel and
+            // stream as PCM, where the container holds that. Beside it as WAV only where it cannot be in it: beside
+            // frames, beside a movie whose container does not hold it or whose file is read at another rate through
+            // Interpret Footage (that one said in the warnings).
+            const bool wholeSound = m.hasAudio && !tg.frames && (m.channels > 2 || m.audioStreams.size() > 1);
+            const bool soundInside = wholeSound && holdsPcmSound(tg.ext) && !conformed;
+            const bool soundApart = m.hasAudio && (tg.frames || (wholeSound && !soundInside));
+            st.audioCodec = m.hasAudio && !soundApart && !soundInside ? tg.audio : "none";
             st.colorSpace = space;
             fs::path dest;
             const std::string stem = utf8(src.stem());
@@ -1077,9 +1233,26 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                 path = imageSequencePath(out);
                 for (int n = out.first; n <= out.last; ++n) res.bytes += int64_t(fs::file_size(u8path(imageSequenceFrame(out, n)), ec));
             } else {
+                if (soundInside) {
+                    const fs::path wav = dest.parent_path() / ("." + utf8(dest.stem()) + ".sound.wav");
+                    const int rate = m.sampleRate > 0 ? m.sampleRate : 48000;
+                    const bool muxed = writeSoundPart(uninterpretedPath(original), from, to, rate, wav, cancel, err) &&
+                                       muxSoundInto(dest, wav, m.audioStreams, cancel, err);
+                    fs::remove(wav, ec);
+                    if (!muxed) return fail("Consolidating the sound of " + m.name + " failed: " + err);
+                }
                 res.bytes += int64_t(fs::file_size(dest, ec));
             }
-            if (!rebase(path, from, to - from)) return false;
+            int soundChannels = 0;  // (in every stream: `channels` is a stream's where there are several)
+            for (const int c : m.audioStreams) soundChannels += c;
+            if (m.audioStreams.size() < 2) soundChannels = m.channels;
+            if (wholeSound && !soundInside)
+                res.warnings.push_back(m.name + ": its sound (" + std::to_string(soundChannels) + " channels" +
+                                       (m.audioStreams.size() > 1 ? " in " + std::to_string(m.audioStreams.size()) + " streams" : std::string()) +
+                                       ") is beside its copy as WAV, " +
+                                       (conformed ? std::string("as the file is read at another rate (Interpret Footage)")
+                                                  : "as " + utf8(dest.extension()) + " holds sound only mixed"));
+            if (!rebase(path, from, to - from, soundInside)) return false;
             if (!keep(original, path, mode == "trimmed" ? "The part used, cut by Montage" : "The part used, transcoded by Montage")) return false;
             if (!space.empty()) {
                 // (video made for a display, written in linear light, holds that display's light: read back as that)
