@@ -287,6 +287,19 @@ extern "C" {
 
 namespace montage {
 
+namespace {
+// Whether a menu or dialog of the window may change a setting that it applies at once: not one that a facility's file
+// locks or the environment overrides (said in the status bar). What is in effect then is the setting's, prefs::get.
+bool mayChange(QMainWindow* window, const QString& key) {
+    const QString why = prefs::fixedBy(key);
+    if (why.isEmpty()) return true;
+    const prefs::Setting* s = prefs::find(key);
+    window->statusBar()->showMessage(QCoreApplication::translate("montage::MainWindow", "%1 is not changed: %2")
+                                         .arg(s ? QCoreApplication::translate("montage::Preferences", s->label) : key, why),
+                                     8000);
+    return false;
+}
+}  // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     access::install();
@@ -1758,7 +1771,11 @@ void MainWindow::buildMenus() {
             ->setObjectName(QStringLiteral("midiMap"));
     }
     editM->addSeparator();
-    QAction* preferences = add(editM, QT_TR_NOOP("Pre&ferences…"), QKeySequence::Preferences, [this] { PreferencesDialog::open(this); });
+    // (the platform's own key, less one Montage gives another command: KDE's Ctrl+Shift+comma is Swap with Previous Clip)
+    QList<QKeySequence> preferencesKeys = QKeySequence::keyBindings(QKeySequence::Preferences);
+    preferencesKeys.removeAll(QKeySequence(QStringLiteral("Ctrl+Shift+,")));
+    QAction* preferences = add(editM, QT_TR_NOOP("Pre&ferences…"), preferencesKeys.value(0), [this] { PreferencesDialog::open(this); });
+    if (preferencesKeys.size() > 1) preferences->setShortcuts(preferencesKeys);
     preferences->setObjectName(QStringLiteral("preferences"));
     preferences->setMenuRole(QAction::PreferencesRole);  // (the application menu's on macOS)
 
@@ -2327,6 +2344,10 @@ void MainWindow::buildMenus() {
         // Premiere's "insert and overwrite sequences as nests or individual clips".
         state_->setSequencesAsClips(prefs::toggle(QStringLiteral("editing/sequencesAsClips")));
         QAction* a = add(clipM, QT_TR_NOOP("Insert Sequences as Clips"), QKeySequence(), [this](bool on) {
+            if (!mayChange(this, QStringLiteral("editing/sequencesAsClips"))) {
+                if (auto* self = findChild<QAction*>(QStringLiteral("sequencesAsClips"))) self->setChecked(state_->sequencesAsClips());
+                return;
+            }
             state_->setSequencesAsClips(on);
             prefs::set(QStringLiteral("editing/sequencesAsClips"), on);
         });
@@ -2801,6 +2822,10 @@ void MainWindow::buildMenus() {
         const bool hw = prefs::toggle(QStringLiteral("playback/hardwareDecoding"));
         setHwDecodeMode(hw ? HwDecodeMode::Auto : HwDecodeMode::Off);
         QAction* a = add(play, QT_TR_NOOP("&Hardware Decoding"), QKeySequence(), [this](bool on) {
+            if (!mayChange(this, QStringLiteral("playback/hardwareDecoding"))) {
+                if (auto* self = findChild<QAction*>(QStringLiteral("hardwareDecoding"))) self->setChecked(hwDecodeMode() != HwDecodeMode::Off);
+                return;
+            }
             setHwDecodeMode(on ? HwDecodeMode::Auto : HwDecodeMode::Off);
             prefs::set(QStringLiteral("playback/hardwareDecoding"), on);
             MediaPool::instance().clear();  // reopen decoders with the new setting
@@ -2810,6 +2835,7 @@ void MainWindow::buildMenus() {
                                         : tr("Hardware decoding off: all video decodes on the CPU"),
                                      5000);
         });
+        a->setObjectName(QStringLiteral("hardwareDecoding"));
         a->setCheckable(true);
         a->setChecked(hw);
         a->setToolTip(tr("Decode H.264, HEVC, VP9, AV1 and ProRes on the GPU or media engine "
@@ -2843,6 +2869,10 @@ void MainWindow::buildMenus() {
         };
         describe(why);
         connect(g, &QAction::triggered, this, [this, g, describe](bool on) {
+            if (!mayChange(this, QStringLiteral("playback/gpuRendering"))) {
+                g->setChecked(!on);
+                return;
+            }
             std::string problem;
             if (on && !startGpuGuarded(&problem)) {
                 g->setChecked(false);
@@ -2914,6 +2944,10 @@ void MainWindow::buildMenus() {
         });
     // HDR sequences as HDR on an HDR or EDR display (app/HdrSurface.h); elsewhere, and in builds without it, tone mapped.
     hdrViewer_ = add(play, QT_TR_NOOP("HDR Viewer"), QKeySequence(), [this](bool on) {
+        if (!mayChange(this, QStringLiteral("playback/hdrViewer"))) {
+            hdrViewer_->setChecked(!on);
+            return;
+        }
         prefs::set(QStringLiteral("playback/hdrViewer"), on);
         hdrMessageShown_ = false;
         applyHdrViewer();
@@ -3320,6 +3354,7 @@ void MainWindow::buildMenus() {
         for (const auto& [mode, label] : choices) {
             const InferenceMode m = mode;
             QAction* a = runOn->addAction(label, this, [this, m] {
+                if (!mayChange(this, QStringLiteral("ai/inference"))) return;
                 setInferenceMode(m);
                 prefs::set(QStringLiteral("ai/inference"), QString::fromLatin1(inferenceModeName(m)));
                 statusBar()->showMessage(tr("AI models opened from now on run %1").arg(m == InferenceMode::Cpu ? tr("on the processor")
@@ -3332,10 +3367,12 @@ void MainWindow::buildMenus() {
             a->setChecked(m == saved);
             modes->addAction(a);
         }
-        // While MONTAGE_INFERENCE says where models run, the choices are fixed (and say why).
+        // While MONTAGE_INFERENCE says where models run, the choices are fixed (and say why); the one checked is the one
+        // in effect (set in the Preferences window too, or kept by a facility's lock).
         auto fixChoices = [this, modes] {
             const bool fixed = inferenceModeOverridden();
             for (QAction* a : modes->actions()) {
+                a->setChecked(a->objectName() == QStringLiteral("aiRunOn_") + QString::fromLatin1(inferenceModeName(inferenceMode())));
                 a->setEnabled(!fixed);
                 a->setToolTip(fixed ? tr("MONTAGE_INFERENCE=%1 is set: models run as it says").arg(QString::fromLatin1(inferenceModeName(inferenceMode())))
                                     : QString());
@@ -5990,6 +6027,11 @@ void MainWindow::setCompareWithReference(bool on) {
 }
 
 bool MainWindow::setAgentLink(bool on) {
+    // (not turned on or off against a facility's lock: it stays as the lock has it)
+    if (on != prefs::toggle(QStringLiteral("agentLink/enabled")) && !mayChange(this, QStringLiteral("agentLink/enabled"))) {
+        if (agentLinkAction_) agentLinkAction_->setChecked(liveLink_->running());
+        return false;
+    }
     QString err;
     const bool ok = on ? liveLink_->start(0, &err) : (liveLink_->stop(), true);
     if (!ok) statusBar()->showMessage(tr("The agent link could not start: %1").arg(err), 8000);
@@ -9868,7 +9910,30 @@ QDialog* MainWindow::controlSurfaceDialog() {
         oscStatus->setText(osc_->isRunning() ? tr("Listening on port %1.").arg(osc_->port()) : tr("Not listening."));
     };
     showOsc();
-    auto applyOsc = [this, oscOn, oscPort, oscNetwork, oscStatus, oscFeedback, showOsc] {
+    // A setting here that a facility's file locks, or the environment overrides, cannot be changed: its box is off
+    // (saying why), and a change that reaches it anyway is put back to what is in effect.
+    for (const auto& [key, box] : {std::pair<const char*, QWidget*>{"osc/enabled", oscOn}, {"osc/port", oscPort}, {"osc/feedbackPort", oscFeedback},
+                                   {"osc/network", oscNetwork}, {"osc/tools", oscTools}})
+        if (const QString why = prefs::fixedBy(QString::fromLatin1(key)); !why.isEmpty()) {
+            box->setEnabled(false);
+            box->setToolTip(why);
+        }
+    auto keepFixed = [this, oscOn, oscPort, oscNetwork] {
+        if (oscOn->isChecked() != prefs::toggle(QStringLiteral("osc/enabled")) && !mayChange(this, QStringLiteral("osc/enabled"))) {
+            const QSignalBlocker block(oscOn);
+            oscOn->setChecked(osc_->isRunning());
+        }
+        if (oscPort->value() != prefs::whole(QStringLiteral("osc/port")) && !mayChange(this, QStringLiteral("osc/port"))) {
+            const QSignalBlocker block(oscPort);
+            oscPort->setValue(prefs::whole(QStringLiteral("osc/port")));
+        }
+        if (oscNetwork->isChecked() != prefs::toggle(QStringLiteral("osc/network")) && !mayChange(this, QStringLiteral("osc/network"))) {
+            const QSignalBlocker block(oscNetwork);
+            oscNetwork->setChecked(prefs::toggle(QStringLiteral("osc/network")));
+        }
+    };
+    auto applyOsc = [this, oscOn, oscPort, oscNetwork, oscStatus, oscFeedback, showOsc, keepFixed] {
+        keepFixed();
         prefs::set(QStringLiteral("osc/port"), oscPort->value());
         prefs::set(QStringLiteral("osc/network"), oscNetwork->isChecked());
         QString err;
@@ -9892,13 +9957,23 @@ QDialog* MainWindow::controlSurfaceDialog() {
     connect(oscPort, &QSpinBox::editingFinished, dlg, [oscOn, applyOsc] {
         if (oscOn->isChecked()) applyOsc();
     });
-    connect(oscFeedback, &QSpinBox::valueChanged, dlg, [this, oscPort, oscStatus, showOsc](int port) {
+    connect(oscFeedback, &QSpinBox::valueChanged, dlg, [this, oscPort, oscStatus, oscFeedback, showOsc](int port) {
+        if (port != prefs::whole(QStringLiteral("osc/feedbackPort")) && !mayChange(this, QStringLiteral("osc/feedbackPort"))) {
+            const QSignalBlocker block(oscFeedback);
+            oscFeedback->setValue(osc_->feedbackPort());
+            return;
+        }
         if (port != 0 && port == oscPort->value()) return oscStatus->setText(tr("The feedback port must differ from the port listened on."));
         osc_->setFeedbackPort(quint16(port));
         prefs::set(QStringLiteral("osc/feedbackPort"), port);
         showOsc();
     });
-    connect(oscTools, &QCheckBox::toggled, dlg, [this](bool on) {
+    connect(oscTools, &QCheckBox::toggled, dlg, [this, oscTools](bool on) {
+        if (on != prefs::toggle(QStringLiteral("osc/tools")) && !mayChange(this, QStringLiteral("osc/tools"))) {
+            const QSignalBlocker block(oscTools);
+            oscTools->setChecked(osc_->toolsAllowed());
+            return;
+        }
         osc_->setToolsAllowed(on);
         prefs::set(QStringLiteral("osc/tools"), on);
     });

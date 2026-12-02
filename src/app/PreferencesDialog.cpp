@@ -6,6 +6,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -16,12 +17,15 @@
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QTableWidget>
+#include <QHeaderView>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include "Language.h"
 #include "core/Preferences.h"
 #include "core/ProposedEdit.h"
+#include "media/Inference.h"
 
 namespace montage {
 
@@ -177,11 +181,23 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         const QString path = QFileDialog::getOpenFileName(this, tr("Read Settings"), QString(), tr("Montage settings (*.json)"));
         QString why;
         QStringList passed;
+        QDialog* review = nullptr;
         if (path.isEmpty()) return;
-        if (!loadFrom(path, &passed, &why)) QMessageBox::warning(this, tr("Read Settings"), why);
-        else if (!passed.isEmpty())
+        if (!loadFrom(path, &passed, &why, &review)) QMessageBox::warning(this, tr("Read Settings"), why);
+        else if (!review)
             QMessageBox::information(this, tr("Read Settings"),
-                                     tr("These were passed over (locked here, or not Montage's settings): %1").arg(passed.join(QStringLiteral(", "))));
+                                     passed.isEmpty() ? tr("Nothing in this file changes your settings.")
+                                                      : tr("Nothing in this file changes your settings. These were passed over (locked here, "
+                                                           "or not Montage's settings): %1")
+                                                            .arg(passed.join(QStringLiteral(", "))));
+    });
+    // A setting that takes effect at once when changed here: where AI models run (the rest are read where they are used,
+    // or from the next start).
+    connect(this, &PreferencesDialog::changed, this, [](const QString& key) {
+        if (key != QLatin1String("ai/inference")) return;
+        InferenceMode m = InferenceMode::Auto;
+        parseInferenceMode(prefs::text(key).toStdString(), m);
+        setInferenceMode(m);
     });
     connect(all, &QPushButton::clicked, this, [this] {
         if (QMessageBox::question(this, tr("Restore All"), tr("Use every setting's default again?")) != QMessageBox::Yes) return;
@@ -415,11 +431,88 @@ void PreferencesDialog::showPage(const QString& page) {
 
 bool PreferencesDialog::saveTo(const QString& path, QString* why) { return prefs::saveTo(path, why); }
 
-bool PreferencesDialog::loadFrom(const QString& path, QStringList* passed, QString* why) {
-    const bool ok = prefs::loadFrom(path, passed, why);
-    refresh();
-    for (const prefs::Setting& s : prefs::all()) emit changed(s.key);
-    return ok;
+bool PreferencesDialog::loadFrom(const QString& path, QStringList* passed, QString* why, QDialog** review) {
+    if (review) *review = nullptr;
+    std::vector<prefs::FileChange> changes;
+    QStringList skipped;
+    if (!prefs::changesIn(path, &changes, &skipped, why)) return false;
+    if (passed) *passed = skipped;
+    if (changes.empty()) return true;
+    // What it changes, setting by setting, ticked to be set; one that runs a program, uses an address or lets others
+    // drive Montage unticked until it is ticked here.
+    auto* dlg = new QDialog(this);
+    dlg->setObjectName(QStringLiteral("preferencesReview"));
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(tr("Read Settings"));
+    auto* lay = new QVBoxLayout(dlg);
+    auto* intro = new QLabel(tr("%1 changes these settings. Only those ticked are set.").arg(QFileInfo(path).fileName()), dlg);
+    intro->setWordWrap(true);
+    lay->addWidget(intro);
+    auto* table = new QTableWidget(int(changes.size()), 3, dlg);
+    table->setObjectName(QStringLiteral("preferencesReviewChanges"));
+    table->setHorizontalHeaderLabels({tr("Setting"), tr("Now"), tr("From the file")});
+    table->verticalHeader()->hide();
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionMode(QAbstractItemView::NoSelection);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    bool anyRisky = false;
+    const auto value = [this](const QString& key, const QVariant& v) {
+        return prefs::find(key)->kind == prefs::Kind::Toggle ? (v.toBool() ? tr("On") : tr("Off")) : shownValue(key, v);
+    };
+    for (int i = 0; i < int(changes.size()); ++i) {
+        const prefs::FileChange& c = changes[size_t(i)];
+        const prefs::Setting& s = *prefs::find(c.key);
+        auto* name = new QTableWidgetItem(shown(s.label));
+        name->setData(Qt::UserRole, c.key);
+        name->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+        name->setCheckState(s.risky ? Qt::Unchecked : Qt::Checked);
+        name->setToolTip(s.risky ? tr("Names a program Montage runs or an address it uses, or lets other programs drive Montage: "
+                                      "tick it only if you trust where this file came from.")
+                                 : shown(s.description));
+        if (s.risky) {
+            QFont bold = name->font();
+            bold.setBold(true);
+            name->setFont(bold);
+            anyRisky = true;
+        }
+        table->setItem(i, 0, name);
+        table->setItem(i, 1, new QTableWidgetItem(value(c.key, c.now)));
+        auto* to = new QTableWidgetItem(value(c.key, c.value));
+        to->setToolTip(to->text());
+        table->setItem(i, 2, to);
+    }
+    lay->addWidget(table, 1);
+    if (anyRisky) {
+        auto* warn = new QLabel(tr("Settings in bold name a program Montage runs or an address it uses, or let other programs drive "
+                                   "Montage. They are set only if you tick them."),
+                                dlg);
+        warn->setObjectName(QStringLiteral("preferencesReviewRisky"));
+        warn->setWordWrap(true);
+        lay->addWidget(warn);
+    }
+    if (!skipped.isEmpty()) {
+        auto* over = new QLabel(tr("Passed over (locked here, or not Montage's settings): %1").arg(skipped.join(QStringLiteral(", "))), dlg);
+        over->setWordWrap(true);
+        lay->addWidget(over);
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, dlg);
+    QPushButton* apply = buttons->addButton(tr("Apply"), QDialogButtonBox::AcceptRole);
+    apply->setObjectName(QStringLiteral("preferencesReviewApply"));
+    lay->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+    connect(dlg, &QDialog::accepted, this, [this, table, changes] {
+        QStringList set;
+        for (int i = 0; i < table->rowCount(); ++i)
+            if (table->item(i, 0)->checkState() == Qt::Checked && prefs::set(changes[size_t(i)].key, changes[size_t(i)].value))
+                set << changes[size_t(i)].key;
+        refresh();
+        for (const QString& key : set) emit changed(key);
+    });
+    dlg->resize(720, std::min(560, dlg->sizeHint().height() + table->rowCount() * table->fontMetrics().lineSpacing()));
+    dlg->open();
+    if (review) *review = dlg;
+    return true;
 }
 
 }  // namespace montage

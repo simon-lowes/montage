@@ -282,7 +282,8 @@ public:
     // is a fact about the file, not an edit: undo keeps it, and the project is marked changed.
     bool isMediaGrowing(Id media) const;
     QStringList growingFiles() const;  // the files followed as growing now
-    int growingRefreshMs() const { return growingRefreshMs_; }
+    // (the setting "media/growingRefreshMs" as it is now: set here, in the Preferences window, or by a facility's lock)
+    int growingRefreshMs() const;
     void setGrowingRefreshMs(int ms);
     // Lengths read again now: of the growing files, or with none seen growing, of every media file (one written on a
     // network share from another computer is not noticed by itself). Done when growingRefreshed is emitted.

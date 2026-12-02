@@ -314,6 +314,8 @@
 #include "Recovery.h"
 #include "RenderQueue.h"
 #include "RenderQueuePanel.h"
+#include "media/HwAccel.h"
+#include "media/Inference.h"
 #include "render/BackgroundJobs.h"
 #include "media/ModelFiles.h"
 #include "render/RenderFarm.h"
@@ -21178,6 +21180,19 @@ const auto seq = [this] { return state()->sequence(); };
             written += 2048;
         };
         grow();
+        // Nightly 2 Dec: a file taken and then deleted is let go, so the file copied in again is given again.
+        {
+            const QString goneIn = root + "/gone-in";
+            QVERIFY(QDir().mkpath(goneIn));
+            EncodeFolderScan s({goneIn, "Audio - WAV 24-bit", root + "/gone-out"}, 0);
+            QVERIFY(write(goneIn + "/gone.wav", wav.left(wav.size() / 4)));
+            QCOMPARE(s.ready(later), std::vector<QString>{"gone.wav"});
+            QVERIFY(QFile::remove(goneIn + "/gone.wav"));
+            QVERIFY(s.ready(later + 100).empty());
+            QVERIFY(write(goneIn + "/gone.wav", wav.left(wav.size() / 2)));
+            QCOMPARE(s.ready(later + 200), std::vector<QString>{"gone.wav"});
+            QDir(goneIn).removeRecursively();
+        }
         auto run = [&](QProcess& p) {
             p.setProcessChannelMode(QProcess::SeparateChannels);
             p.start(QStringLiteral(MONTAGE_CLI), {QStringLiteral("encode-folder"), in, QStringLiteral("--preset"), QStringLiteral("Audio - WAV 24-bit"),

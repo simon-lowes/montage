@@ -84,7 +84,7 @@ EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaul
     });
     // Growing media: files being written looked at every second.
     clock_ = [] { return QDateTime::currentMSecsSinceEpoch(); };
-    growingRefreshMs_ = prefs::whole(QStringLiteral("media/growingRefreshMs"));
+    growingRefreshMs_ = growingRefreshMs();
     growthTimer_ = new QTimer(this);
     growthTimer_->setInterval(1000);
     connect(growthTimer_, &QTimer::timeout, this, &EditorState::checkGrowingMedia);
@@ -621,6 +621,7 @@ bool EditorState::applyProbedFacts(const std::string& path, const MediaItem& fre
 }
 
 void EditorState::checkGrowingMedia() {
+    growingRefreshMs_ = growingRefreshMs();  // (changed in the Preferences window since the last look, perhaps)
     const qint64 now = clock_();
     QStringList refresh, finished, started;
     for (auto it = growth_.begin(); it != growth_.end();) {
@@ -748,9 +749,12 @@ bool EditorState::isMediaGrowing(Id media) const {
     return it != growth_.end() && it->second.growing;
 }
 
+int EditorState::growingRefreshMs() const { return std::max(0, prefs::whole(QStringLiteral("media/growingRefreshMs"))); }
+
 void EditorState::setGrowingRefreshMs(int ms) {
-    growingRefreshMs_ = std::max(0, ms);
-    prefs::set(QStringLiteral("media/growingRefreshMs"), growingRefreshMs_);
+    QString why;
+    if (!prefs::set(QStringLiteral("media/growingRefreshMs"), std::max(0, ms), &why)) message(why, 5000);
+    growingRefreshMs_ = growingRefreshMs();
 }
 
 void EditorState::refreshGrowingMedia() {
