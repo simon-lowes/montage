@@ -36447,6 +36447,100 @@ colorspaces:
         QVERIFY(small.px == smallBefore.px);
     }
 
+    void grainAsDecodedAtTenBitsForHdr() {
+        // An AV1 export of an HDR (PQ) sequence codes 10-bit pictures. The parameters Grain as Decoded fits (for the
+        // 8-bit pictures it takes an export to code) are, frame by frame, the ones that export carries, as dav1d reads
+        // them: they do not depend on the coded depth. Its synthesis on dav1d's 10-bit picture without the grain is
+        // dav1d's picture with it within one code, and on a rendered frame of the cleaned sequence it puts the grain on.
+        if (!avcodec_find_encoder_by_name("libsvtav1") || !avcodec_find_decoder_by_name("libdav1d")) QSKIP("This FFmpeg has no SVT-AV1, or no dav1d");
+        QTemporaryDir dir;
+        const int kFrames = 8;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {24, 1};
+        s.colorSpace = "rec2100pq";
+        std::string err;
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = 320, gs.height = 180, gs.fps = {24, 1};
+            Clip c = makeGeneratorClip(gen, "color", kFrames);
+            c.generator.params["color.r"] = Param(0.45);
+            c.generator.params["color.g"] = Param(0.5);
+            c.generator.params["color.b"] = Param(0.4);
+            Effect grain = makeEffect(gen, "film_grain");
+            grain.params["amount"] = Param(0.45);
+            grain.params["color"] = Param(1.0);
+            c.effects.push_back(grain);
+            QVERIFY(edit::overwrite(gen, gs, {TrackKind::Video, 0}, c).ok);
+            ExportSettings st;
+            st.videoCodec = "ffv1", st.pixFmt = "yuv444p", st.audioCodec = "none";
+            st.path = dir.filePath("plate.mkv").toStdString();
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+            MediaItem m;
+            QVERIFY(probeMedia(st.path, m));
+            m.id = p.newId();
+            p.media.push_back(m);
+            QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, -1, {TrackKind::Video, 0}, {}, false).ok);
+        }
+        const ExportPreset* preset = nullptr;
+        for (const ExportPreset& pr : exportPresets())
+            if (!preset && pr.settings.videoCodec == "libsvtav1") preset = &pr;
+        QVERIFY(preset);
+        ExportSettings av1 = preset->settings;
+        av1.pixFmt.clear(), av1.colorSpace.clear(), av1.audioCodec = "none";
+        av1.filmGrain = "measure";
+        av1.path = dir.filePath("carried.mp4").toStdString();
+        QVERIFY2(exportSequence(p, s, av1, nullptr, nullptr, &err), err.c_str());
+        GrainAsDecoded preview;
+        QVERIFY2(preview.prepare(p, s, "measure", nullptr, &err), err.c_str());
+        QCOMPARE(preview.shots().size(), size_t(1));
+        QVERIFY2(preview.shots()[0].grain.apply, preview.shots()[0].note.c_str());
+        av1streams::Stream st;
+        {
+            AVFormatContext* f = nullptr;
+            QVERIFY(avformat_open_input(&f, av1.path.c_str(), nullptr, nullptr) >= 0 && avformat_find_stream_info(f, nullptr) >= 0);
+            const int v = av_find_best_stream(f, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+            QVERIFY(v >= 0);
+            const AVCodecParameters* par = f->streams[v]->codecpar;
+            st.config.assign(par->extradata, par->extradata + par->extradata_size);
+            AVPacket* pkt = av_packet_alloc();
+            while (av_read_frame(f, pkt) >= 0) {
+                if (pkt->stream_index == v) st.packets.emplace_back(pkt->data, pkt->data + pkt->size);
+                av_packet_unref(pkt);
+            }
+            av_packet_free(&pkt);
+            avformat_close_input(&f);
+        }
+        std::vector<av1streams::Picture> beside, applied;
+        QVERIFY(av1streams::decode(st, true, beside) && av1streams::decode(st, false, applied));
+        QCOMPARE(int(beside.size()), kFrames);
+        QCOMPARE(int(applied.size()), kFrames);
+        int worst = 0;
+        for (int i = 0; i < kFrames; ++i) {
+            const av1streams::Picture& b = beside[size_t(i)];
+            QCOMPARE(b.depth, 10);
+            QVERIFY2(b.hasGrain, qPrintable(QString("frame %1: dav1d found no grain").arg(i)));
+            const Av1FilmGrain mine = preview.at(i);
+            QVERIFY2(mine.seed == b.grain.seed && mine.sameParameters(b.grain), qPrintable(QString("frame %1").arg(i)));
+            av1streams::Picture ours = b;
+            Av1GrainPicture pic = ours.forGrain();
+            preview.apply(i, pic);
+            for (int pl = 0; pl < 3; ++pl)
+                for (size_t j = 0; j < ours.plane[pl].size(); ++j)
+                    worst = std::max(worst, std::abs(int(ours.plane[pl][j]) - int(applied[size_t(i)].plane[pl][j])));
+        }
+        QVERIFY2(worst <= 1, qPrintable(QString("Grain as Decoded is off dav1d's picture by up to %1").arg(worst)));
+        RenderOptions o;
+        const Image clean = renderProgramFrame(preview.cleanProject(), preview.cleanSequence(), 3, o);
+        Image shown = clean;
+        preview.apply(3, shown);
+        double movedBy = 0;
+        for (size_t j = 0; j < clean.px.size(); j += 4) movedBy += std::fabs(shown.px[j + 1] - clean.px[j + 1]);
+        movedBy /= double(clean.px.size() / 4);
+        qInfo("Grain as Decoded moves the cleaned HDR frame's green by %.4f on average", movedBy);
+        QVERIFY2(movedBy > 0.01, QByteArray::number(movedBy));
+    }
     void streamingAv1GrainOnEveryRung() {
         // An AV1 package of two grainy shots (Grain Match's model, of two strengths) and three rungs, carrying the grain
         // as parameters: on every rung Montage's reading of the frame headers finds grain on every shown frame, a seed

@@ -431,7 +431,7 @@ bool exportCarryingGrain(const Project& p, const Sequence& seq, const ExportSett
         // (the shot is the programme frame's; the seed the delivered frame's own, so no two frames share one)
         const int64_t shown = rate.active() ? deliveredPicture(rate, frame, total).a : frame;
         auto it = std::upper_bound(shots.begin(), shots.end(), FrameTime(shown), [](FrameTime f, const Av1GrainShot& sh) { return f < sh.end; });
-        if (it == shots.end() || !it->grain.apply) return g;
+        if (it == shots.end() || shown < it->first || !it->grain.apply) return g;
         g = it->grain;
         g.seed = av1GrainSeed(frame);
         return g;

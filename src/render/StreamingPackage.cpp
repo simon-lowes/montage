@@ -1414,7 +1414,7 @@ bool exportStreamingPackage(const Project& p, const Sequence& seq, const Streami
                 Av1FilmGrain g;
                 auto it = std::upper_bound(v.grainShots.begin(), v.grainShots.end(), FrameTime(frame),
                                            [](FrameTime f, const Av1GrainShot& sh) { return f < sh.end; });
-                if (frame < 0 || it == v.grainShots.end() || !it->grain.apply) return g;
+                if (frame < 0 || it == v.grainShots.end() || frame < it->first || !it->grain.apply) return g;
                 g = it->grain;
                 g.seed = av1GrainSeed(frame);
                 return g;
