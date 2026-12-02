@@ -2552,6 +2552,9 @@ struct LiveOrigin::State {
             });
             QObject::connect(socket, &QAbstractSocket::errorOccurred, &server, [this, raw](QAbstractSocket::SocketError e) {
                 if (raw->gone) return;
+                // (a client closing its end with nothing left to send it, its answer taken or between requests, is
+                // how a connection ends, not a failure: nightly 2 Dec)
+                if (e == QAbstractSocket::RemoteHostClosedError && raw->socket->bytesToWrite() == 0 && !raw->sending && !raw->streaming) return;
                 ++failed;
                 const std::string text = raw->socket->errorString().toStdString() + " (" + std::to_string(int(e)) + "), " +
                                          std::to_string(raw->socket->bytesToWrite()) + " bytes still to send" + (raw->done ? ", answered" : "");

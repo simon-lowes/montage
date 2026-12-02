@@ -37503,6 +37503,47 @@ colorspaces:
     // Nightly 23 Nov: clients that ask for a file, or for the segment being made, and read none of it make the origin
     // hold a quarter of a megabyte each, not the files they asked for; and 256 of them on the growing segment do not
     // keep the next player out.
+    // Nightly 2 Dec: clients that close their connections once they have their answers, or before asking anything
+    // (as a browser's connection made ahead of need is), are not counted as connections that failed.
+    void liveOriginClosedByClientsIsNoFailure() {
+        QTemporaryDir dir;
+        {
+            QFile f(dir.filePath("live.m3u8"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#EXTM3U\n#EXT-X-VERSION:7\n");
+        }
+        LiveOrigin origin;
+        std::string err;
+        QVERIFY2(origin.start(dir.path().toStdString(), 0, [](const std::string&) { return false; }, &err), err.c_str());
+        for (int i = 0; i < 5; ++i) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
+            QVERIFY(s.waitForConnected(5000));
+            s.write("GET /live.m3u8 HTTP/1.1\r\nHost: x\r\n\r\n");
+            QByteArray in;
+            QElapsedTimer t;
+            t.start();
+            while (!in.contains("#EXT-X-VERSION:7") && t.elapsed() < 5000 && s.state() == QAbstractSocket::ConnectedState) {
+                s.waitForReadyRead(100);
+                in += s.readAll();
+            }
+            QVERIFY2(in.startsWith("HTTP/1.1 200") && in.contains("#EXT-X-VERSION:7"), in.constData());
+            s.disconnectFromHost();
+            if (s.state() != QAbstractSocket::UnconnectedState) QVERIFY(s.waitForDisconnected(5000));
+        }
+        for (int i = 0; i < 5; ++i) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
+            QVERIFY(s.waitForConnected(5000));
+            QTest::qWait(100);
+            s.disconnectFromHost();
+            if (s.state() != QAbstractSocket::UnconnectedState) QVERIFY(s.waitForDisconnected(5000));
+        }
+        QTest::qWait(500);
+        QCOMPARE(origin.connectionsFailed(), int64_t(0));
+        QCOMPARE(origin.lastConnectionError(), std::string());
+    }
+
     void liveOriginUnreadFilesAndSegments() {
         QTemporaryDir dir;
         const int size = 24 << 20;  // (more than a loopback connection holds on its way, on any of the systems)
