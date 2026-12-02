@@ -28606,8 +28606,44 @@ colorspaces:
             const bool viaHost = pair == QStringLiteral("relay host %1").arg(transport);
             const quint64 before = viaHost ? fake->fromPeers.load() : fake->sendIndications.load();
             const quint64 presented = quint64(tab.js("__montage.presented").toDouble());
-            QThread::msleep(2000);
-            QVERIFY(quint64(tab.js("__montage.presented").toDouble()) > presented + 20);
+            // (for a failure, each way the pictures go, every quarter second: what Chrome showed, and Firefox
+            // with it, what Montage encoded, what each bridge carried each way, and what the relay passed on; and
+            // before and after, what Chrome's video received, decoded and asked for again)
+            auto chromeVideo = [&] {
+                return tab.js("__montage.pc.getStats().then(r => { let o = 'no video'; r.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video')"
+                              " o = s.packetsReceived + ' packets, ' + s.framesDecoded + ' decoded (' + s.keyFramesDecoded + ' key), ' + s.framesDropped + ' dropped, ' +"
+                              " s.pliCount + ' PLI, ' + s.nackCount + ' NACK, ' + (s.freezeCount || 0) + ' freezes'; }); return o; })")
+                    .toString();
+            };
+            auto ways = [&] {
+                const ReviewStats now = rig.review->stats();
+                QString t = QStringLiteral("%1 shown").arg(tab.js("__montage.presented").toInt());
+                if (firefoxPlays) t += QStringLiteral(" (Firefox %1)").arg(fx.js("__montage.presented").toInt());
+                t += QStringLiteral(", %1 encoded, %2 skipped, bridges").arg(now.encoded).arg(now.skipped);
+                for (const auto& b : now.bridges) t += QStringLiteral(" %1/%2").arg(b.toRelay).arg(b.fromRelay);
+                return t + QStringLiteral(", relay %1 sent on, %2 from peers").arg(fake->sendIndications.load()).arg(fake->fromPeers.load());
+            };
+            QStringList trace{"Chrome's video: " + chromeVideo(), ways()};
+            QElapsedTimer watched;
+            watched.start();
+            while (watched.elapsed() < 2000) {
+                QThread::msleep(250);
+                trace << ways();
+            }
+            {
+                const ReviewStats now = rig.review->stats();
+                QStringList rungs;
+                for (int n : now.rungViewers) rungs << QString::number(n);
+                trace << "Chrome's video: " + chromeVideo() + QStringLiteral("; viewers on each size %1, %2 probes, %3 moved down for queueing")
+                                                               .arg(rungs.join('/'))
+                                                               .arg(now.probes)
+                                                               .arg(now.queueMoves);
+            }
+            const quint64 shown = quint64(tab.js("__montage.presented").toDouble());
+            // (told beside the failure, whose message is cut short)
+            if (shown <= presented + 20)
+                for (const QString& line : trace) qInfo("Chrome showed too few: %s", qPrintable(line));
+            QVERIFY2(shown > presented + 20, qPrintable(QStringLiteral("%1 shown before, %2 after").arg(presented).arg(shown)));
             const quint64 carried = (viaHost ? fake->fromPeers.load() : fake->sendIndications.load()) - before;
             QVERIFY2(carried > 40, std::to_string(carried).c_str());
             // (those from the bridges' own addresses at the relay, the ones the browsers chose to send to: Chrome's own, from
