@@ -19504,6 +19504,175 @@ private slots:
         }
     }
 
+    void aafOperationsAroundOneClip() {
+        // A mono sound and a movie, 6 s each at 25 fps. On the sound's track, one 100-frame clip whose gain and pan both
+        // move; on the picture's, 50 frames of the movie at 200 %. Written to AAF, each clip's gain and pan are
+        // operations over it, in a sequence for each track, and the picture's speed a Motion Control over it.
+        const int rate = 48000;
+        const std::string sound = path("around-mono.wav");
+        {
+            QFile f(QString::fromStdString(sound));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int frames = rate * 6;
+            QByteArray data;
+            QDataStream out(&data, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + frames * 2);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << quint32(frames * 2);
+            for (int i = 0; i < frames; ++i) out << qint16(8000);
+            f.write(data);
+        }
+        std::string err;
+        const std::string movieFile = path("around-movie.mp4");
+        {
+            Project src = makeDefaultProject();
+            Sequence& ss = *src.active();
+            ss.fps = {25, 1};
+            ss.width = 160, ss.height = 120;
+            edit::overwrite(src, ss, {TrackKind::Video, 0}, makeGeneratorClip(src, "color", 150));
+            ExportSettings st = findExportPreset("H.264 - High Quality")->settings;
+            st.path = movieFile;
+            st.preset = "ultrafast";
+            QVERIFY2(exportSequence(src, ss, st, nullptr, nullptr, &err), err.c_str());
+        }
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.width = 160, s.height = 120;
+        const MediaItem snd = probeOrFail(p, sound), movie = probeOrFail(p, movieFile);
+        p.media.push_back(snd);
+        p.media.push_back(movie);
+        s.audioTracks.resize(1);
+        Clip a;
+        a.id = p.newId();
+        a.mediaId = snd.id;
+        a.name = snd.name;
+        a.duration = 100;
+        a.audio = makeEffect(p, "volume");
+        Param gain, pan;
+        gain.addKey(0, -20.0);
+        gain.addKey(99, -2.0);
+        pan.addKey(0, -0.6);
+        pan.addKey(99, 0.6);
+        a.audio.params["gain_db"] = gain;
+        a.audio.params["pan"] = pan;
+        s.audioTracks[0].clips = {a};
+        Clip v = makeClip(p, movie, TrackKind::Video, s);
+        v.duration = 50;
+        v.speed = 2;
+        s.videoTracks.resize(1);
+        s.videoTracks[0].clips = {v};
+        const std::string aaf = path("around.aaf");
+        AafExportResult r;
+        QVERIFY2(exportAaf(p, s, aaf, &r, {}, nullptr, &err), err.c_str());
+        QCOMPARE(r.trackLanes, 0);
+        CfbEntry root;
+        QVERIFY2(readCompoundFile(aaf, root, &err), err.c_str());
+        // The two tracks' sequences (a timeline slot's segment with components), and the operation over each one's clip:
+        // the sound's pan over its gain, the picture's Motion Control over its source clip.
+        const auto starts = [](const std::string& n, const char* prefix) { return n.rfind(prefix, 0) == 0; };
+        const auto child = [&](CfbEntry& e, const char* prefix) -> CfbEntry* {
+            for (CfbEntry& c : e.children)
+                if (c.storage && starts(c.name, prefix) && c.name.size() > 3 && c.name.compare(c.name.size() - 3, 3, "{0}") == 0) return &c;
+            return nullptr;
+        };
+        std::vector<CfbEntry*> segments;
+        std::function<void(CfbEntry&)> walk = [&](CfbEntry& e) {
+            for (CfbEntry& c : e.children) {
+                if (c.storage && starts(c.name, "Segment-") && child(c, "Components-")) segments.push_back(&c);
+                if (c.storage) walk(c);
+            }
+        };
+        walk(root);
+        CfbEntry *soundSeq = nullptr, *pictureOp = nullptr;
+        for (CfbEntry* seg : segments) {
+            CfbEntry* comp = child(*seg, "Components-");
+            CfbEntry* in = child(*comp, "InputSegments-");
+            if (!in) continue;
+            if (child(*in, "InputSegments-")) soundSeq = seg;
+            else pictureOp = comp;
+        }
+        QVERIFY(soundSeq && pictureOp);
+        const CfbEntry soundOp = *child(*soundSeq, "Components-");
+        const auto import = [&](const CfbEntry& tree, const char* name, Project& in) -> const Sequence* {
+            const std::string file = path(name);
+            std::string e;
+            if (!writeCompoundFile(file, tree, &e)) return nullptr;
+            const ImportResult ir = importAaf(in, file, [](const std::string& f, MediaItem& mi) { return probeMedia(f, mi); });
+            return ir.ok ? in.findSequence(ir.sequence) : nullptr;
+        };
+        const auto followed = [](const Param& back, const Param& sent, double speed, int frames) {
+            double worst = 0;
+            for (int f = 0; f < frames; ++f) worst = std::max(worst, std::fabs(back.atTime(f) - sent.atTime(f * speed)));
+            return worst;
+        };
+        // The sound's operations straight in its slot, with no sequence around them: still the clip's gain and pan. The
+        // pan was read as the track's (its input was another operation), and the clip came in with no pan.
+        {
+            CfbEntry tree = root;
+            std::vector<CfbEntry*> found;
+            std::function<void(CfbEntry&)> find = [&](CfbEntry& e) {
+                for (CfbEntry& c : e.children) {
+                    if (c.storage && c.name == soundSeq->name && child(c, "Components-") && child(*child(c, "Components-"), "InputSegments-") &&
+                        child(*child(*child(c, "Components-"), "InputSegments-"), "InputSegments-"))
+                        found.push_back(&c);
+                    if (c.storage) find(c);
+                }
+            };
+            find(tree);
+            QCOMPARE(found.size(), size_t(1));
+            const std::string keep = found[0]->name;
+            *found[0] = soundOp;
+            found[0]->name = keep;
+            Project in = makeDefaultProject();
+            const Sequence* rs = import(tree, "around-bare.aaf", in);
+            QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
+            const Track& t = rs->audioTracks[0];
+            QVERIFY(!t.panAuto.animated() && !t.volumeAuto.animated());
+            QVERIFY2(std::fabs(t.pan) < 1e-6 && std::fabs(t.volumeDb) < 1e-6, qPrintable(QString("%1 %2").arg(t.pan).arg(t.volumeDb)));
+            const Clip& c = t.clips[0];
+            QVERIFY(c.audio.params.count("gain_db") && c.audio.params.count("pan"));
+            const double g = followed(c.audio.params.at("gain_db"), gain, 1, 100), pn = followed(c.audio.params.at("pan"), pan, 1, 100);
+            QVERIFY2(g < 0.02 && pn < 0.002, qPrintable(QString("%1 dB, pan %2").arg(g).arg(pn)));
+        }
+        // The sound's operations inside a Motion Control at 200 %: the clip takes 50 frames, and its gain and pan play
+        // over those 50 as they did over its 100 frames of source. They were placed in the source's time, twice as long.
+        {
+            CfbEntry tree = root;
+            std::vector<CfbEntry*> found;
+            std::function<void(CfbEntry&)> find = [&](CfbEntry& e) {
+                for (CfbEntry& c : e.children) {
+                    if (c.storage && c.name == soundSeq->name && child(c, "Components-") && child(*child(c, "Components-"), "InputSegments-") &&
+                        child(*child(*child(c, "Components-"), "InputSegments-"), "InputSegments-"))
+                        found.push_back(child(c, "Components-"));
+                    if (c.storage) find(c);
+                }
+            };
+            find(tree);
+            QCOMPARE(found.size(), size_t(1));
+            CfbEntry speed = *pictureOp;
+            CfbEntry* input = child(speed, "InputSegments-");
+            QVERIFY(input);
+            const std::string inputName = input->name, compName = found[0]->name;
+            *input = soundOp;
+            input->name = inputName;
+            *found[0] = speed;
+            found[0]->name = compName;
+            Project in = makeDefaultProject();
+            const Sequence* rs = import(tree, "around-fast.aaf", in);
+            QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
+            const Clip& c = rs->audioTracks[0].clips[0];
+            QVERIFY2(c.duration == 50 && std::fabs(c.speed - 2) < 1e-6, qPrintable(QString("%1 frames at %2").arg(c.duration).arg(c.speed)));
+            QVERIFY(c.audio.params.count("gain_db") && c.audio.params.count("pan"));
+            const double g = followed(c.audio.params.at("gain_db"), gain, 2, 50), pn = followed(c.audio.params.at("pan"), pan, 2, 50);
+            QVERIFY2(g < 0.02 && pn < 0.002, qPrintable(QString("%1 dB, pan %2").arg(g).arg(pn)));
+        }
+    }
+
     void sharedProjectsOverMcp() {
         McpServer server;
         auto call = [&](const char* tool, const QJsonObject& args) {

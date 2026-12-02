@@ -600,6 +600,14 @@ double place(Reader& r, const Obj& seg, double pos, std::vector<Piece>& out, con
                     p.cutPoint /= warp;
                     p.fadeIn /= warp;
                     p.fadeOut /= warp;
+                    // Lanes from operations inside this one, in its input's time too (those from around it are on the
+                    // timeline already); a speed lane inside it plays at this speed as well.
+                    const auto onTimeline = [&](Lane& l, double scale) {
+                        for (auto& pt : l.points) pt.first = pos + (pt.first - pos) / warp, pt.second *= scale;
+                    };
+                    if (inner.gain.empty()) onTimeline(p.gain, 1);
+                    if (!inner.pan && inner.panKeys.empty()) onTimeline(p.panKeys, 1);
+                    if (inner.ramp.empty()) onTimeline(p.ramp, warp);
                 }
                 if (p.kind == Piece::Clip) p.len = std::max(0.0, std::min(p.len, pos + len - p.pos));  // what plays is the operation's length
             }
@@ -695,8 +703,17 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
             const double toFrames = rateOf(s.rate) > 0 ? f / rateOf(s.rate) : 1;  // (a slot with no rate at the sequence's)
             // A sound track's volume and pan: gain and pan operations over the whole of its sequence (its fader, still
             // or riding as automation lanes).
+            // (only operations over a sequence: those over a clip with no sequence around it are the clip's own)
+            const auto overSequence = [](Obj o) {
+                for (int depth = 0; o.is(kOperationGroup) && depth < 64; ++depth) {
+                    const std::vector<Obj> in = strongList(o, 0x0b02);
+                    if (in.empty()) return false;
+                    o = in.front();
+                }
+                return o.is(kSequence);
+            };
             Obj top = s.segment;
-            while (snd && top.is(kOperationGroup)) {
+            while (snd && top.is(kOperationGroup) && overSequence(top)) {
                 const std::vector<Obj> inputs = strongList(top, 0x0b02);
                 if (inputs.empty() || !(inputs.front().is(kSequence) || inputs.front().is(kOperationGroup))) break;
                 const double len = double(std::max<int64_t>(0, top.i64(0x0202)));
