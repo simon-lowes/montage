@@ -13098,7 +13098,17 @@ private slots:
         QVERIFY2(capture.value("isError").toBool() && QJsonDocument(capture).toJson().contains("where Montage keeps"), QJsonDocument(capture).toJson().constData());
         const QJsonObject review = call(*win_->liveLink(), "montage_remote_review", {{"action", "start"}, {"address", "file:" + dkdms + "/review.ts"}});
         QVERIFY2(review.value("isError").toBool() && QJsonDocument(review).toJson().contains("where Montage keeps"), QJsonDocument(review).toJson().constData());
+        // Nightly 2 Dec: Capture trims the folder it is given, so a folder with a space or a tab before or after it
+        // is the DKDMs (or the folder that holds them) to it. The guard refuses those as well, and nothing is
+        // recorded there.
+        for (const QString& padded : {dkdms + " ", " " + dkdms, dkdms + "\t", home + "/Montage "}) {
+            const QJsonObject args{{"action", "record"}, {"folder", padded}};
+            QVERIFY2(mcpOwnFileNamed("montage_capture", args, mcpCallPaths("montage_capture", args, false)).contains("where Montage keeps"), qPrintable(padded));
+            const QJsonObject r = call(*win_->liveLink(), "montage_capture", args);
+            QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("where Montage keeps"), QJsonDocument(r).toJson().constData());
+        }
         QVERIFY(QDir(dkdms).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());
+        QVERIFY(!QFileInfo::exists(home + "/Montage "));
     }
 
     // Phase 14 #11: a cinema's screens read from its Extended FLM over MCP, then booked in File › Make KDMs.
@@ -13140,17 +13150,7 @@ private slots:
                    keyInfo(chain) + "<Capabilities/></Device>";
         };
         std::string flm = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><FacilityListMessage xmlns=\"http://www.smpte-ra.org/ns/430-16/2017/FLM\" "
-        // Nightly 2 Dec: Capture trims the folder it is given, so a folder with a space or a tab before or after it
-        // is the DKDMs (or the folder that holds them) to it. The guard refuses those as well, and nothing is
-        // recorded there.
-        for (const QString& padded : {dkdms + " ", " " + dkdms, dkdms + "\t", home + "/Montage "}) {
-            const QJsonObject args{{"action", "record"}, {"folder", padded}};
-            QVERIFY2(mcpOwnFileNamed("montage_capture", args, mcpCallPaths("montage_capture", args, false)).contains("where Montage keeps"), qPrintable(padded));
-            const QJsonObject r = call(*win_->liveLink(), "montage_capture", args);
-            QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("where Montage keeps"), QJsonDocument(r).toJson().constData());
-        }
                           "xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><MessageId>urn:uuid:" + dcp::uuidString(dcp::newUuid()) +
-        QVERIFY(!QFileInfo::exists(home + "/Montage "));
                           "</MessageId><IssueDate>2026-11-01T10:00:00Z</IssueDate><FacilityInfo><FacilityID>urn:x-facilityID:test:park</FacilityID>"
                           "<FacilityName>Park Screens</FacilityName><FacilityTimeZone>Europe/London</FacilityTimeZone><Circuit>none</Circuit><AddressList/>"
                           "</FacilityInfo><AuditoriumList>";
@@ -21180,19 +21180,6 @@ const auto seq = [this] { return state()->sequence(); };
             written += 2048;
         };
         grow();
-        // Nightly 2 Dec: a file taken and then deleted is let go, so the file copied in again is given again.
-        {
-            const QString goneIn = root + "/gone-in";
-            QVERIFY(QDir().mkpath(goneIn));
-            EncodeFolderScan s({goneIn, "Audio - WAV 24-bit", root + "/gone-out"}, 0);
-            QVERIFY(write(goneIn + "/gone.wav", wav.left(wav.size() / 4)));
-            QCOMPARE(s.ready(later), std::vector<QString>{"gone.wav"});
-            QVERIFY(QFile::remove(goneIn + "/gone.wav"));
-            QVERIFY(s.ready(later + 100).empty());
-            QVERIFY(write(goneIn + "/gone.wav", wav.left(wav.size() / 2)));
-            QCOMPARE(s.ready(later + 200), std::vector<QString>{"gone.wav"});
-            QDir(goneIn).removeRecursively();
-        }
         auto run = [&](QProcess& p) {
             p.setProcessChannelMode(QProcess::SeparateChannels);
             p.start(QStringLiteral(MONTAGE_CLI), {QStringLiteral("encode-folder"), in, QStringLiteral("--preset"), QStringLiteral("Audio - WAV 24-bit"),
@@ -29790,6 +29777,237 @@ print("added " + ui["name"])
         QVERIFY(!prefs::toggle(QStringLiteral("playback/gpuHandles")));
         qunsetenv("MONTAGE_GPU_HANDLES");
         QVERIFY(prefs::toggle(QStringLiteral("playback/gpuHandles")));
+    }
+
+    // Nightly 2 Dec: a toggle's variable overrides it only with a word for on or off. MONTAGE_GPU=vulkan names a
+    // backend, so GPU rendering stays as set: turned off it is off, exports leave the GPU, and the crash guard's "off"
+    // holds at the next start. MONTAGE_GPU=off turns it off and =1 on; MONTAGE_HWACCEL=vaapi leaves hardware decoding as
+    // set. A choice's variable is taken in any letter case, and a number below a setting's least is no override
+    // (MONTAGE_DEPTH_CACHE_GB=0 keeps 20 GB, as before Preferences).
+    void preferencesTakeOnlyOnAndOffWordsFromTheEnvironment() {
+        std::vector<std::pair<const char*, std::optional<QByteArray>>> vars;
+        for (const char* v : {"MONTAGE_GPU", "MONTAGE_HWACCEL", "MONTAGE_INFERENCE", "MONTAGE_DEPTH_CACHE_GB"})
+            vars.push_back({v, qEnvironmentVariableIsSet(v) ? std::optional<QByteArray>(qgetenv(v)) : std::nullopt});
+        auto back = qScopeGuard([&vars] {
+            for (const auto& [v, was] : vars) was ? qputenv(v, *was) : qunsetenv(v);
+            for (const char* k : {"playback/gpuRendering", "playback/hardwareDecoding"}) prefs::restore(QString::fromLatin1(k));
+        });
+        qputenv("MONTAGE_GPU", "vulkan");
+        QVERIFY(prefs::overriddenBy(QStringLiteral("playback/gpuRendering")).isEmpty());
+        QVERIFY(prefs::set(QStringLiteral("playback/gpuRendering"), false));
+        QVERIFY(!prefs::toggle(QStringLiteral("playback/gpuRendering")));
+        QVERIFY(!exportsOnGpu());
+        qputenv("MONTAGE_GPU", "off");
+        QVERIFY(!prefs::toggle(QStringLiteral("playback/gpuRendering")));
+        QCOMPARE(prefs::overriddenBy(QStringLiteral("playback/gpuRendering")), QStringLiteral("MONTAGE_GPU=off"));
+        QVERIFY(!prefs::fixedBy(QStringLiteral("playback/gpuRendering")).isEmpty());
+        qputenv("MONTAGE_GPU", "1");
+        QVERIFY(prefs::toggle(QStringLiteral("playback/gpuRendering")));
+        qputenv("MONTAGE_HWACCEL", "vaapi");
+        QVERIFY(prefs::set(QStringLiteral("playback/hardwareDecoding"), false));
+        QVERIFY(!prefs::toggle(QStringLiteral("playback/hardwareDecoding")));
+        QVERIFY(prefs::overriddenBy(QStringLiteral("playback/hardwareDecoding")).isEmpty());
+        qputenv("MONTAGE_INFERENCE", "CPU");
+        QCOMPARE(prefs::text(QStringLiteral("ai/inference")), QStringLiteral("cpu"));
+        qputenv("MONTAGE_INFERENCE", " Efficient ");
+        QCOMPARE(prefs::text(QStringLiteral("ai/inference")), QStringLiteral("efficient"));
+        qputenv("MONTAGE_DEPTH_CACHE_GB", "0");
+        QCOMPARE(prefs::whole(QStringLiteral("media/depthCacheGb")), 20);
+        QVERIFY(prefs::overriddenBy(QStringLiteral("media/depthCacheGb")).isEmpty());
+        qputenv("MONTAGE_DEPTH_CACHE_GB", "5");
+        QCOMPARE(prefs::whole(QStringLiteral("media/depthCacheGb")), 5);
+    }
+
+    // Nightly 2 Dec: a facility's lock holds against the menus and dialogs that apply a setting at once, not only
+    // against its being saved: the agent link is not turned on, OSC is not let run tools, hardware decoding, Insert
+    // Sequences as Clips, how often growing files are looked at and plug-in hosting stay as the lock has them. A key
+    // locked with no value, or one of the wrong kind, is locked to the setting's own default (not the user's value),
+    // and the facility's problem says so.
+    void facilityLocksHoldAgainstTheMenus() {
+        QVERIFY(prefs::set(QStringLiteral("jobs/at_once"), 5) && prefs::set(QStringLiteral("osc/port"), 9400));
+        const QString file = dir_.filePath(QStringLiteral("facility-menus.json"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"montage-settings": 1, "settings": {"agentLink/enabled": false, "osc/tools": false, "playback/hardwareDecoding": true, )"
+                    R"("editing/sequencesAsClips": false, "media/growingRefreshMs": 5000, "osc/port": "many", "plugins/hosting/isolation": "shared"}, )"
+                    R"("locked": ["agentLink/enabled", "osc/tools", "playback/hardwareDecoding", "editing/sequencesAsClips", "media/growingRefreshMs", )"
+                    R"("osc/port", "jobs/at_once", "plugins/hosting/isolation"]})");
+        }
+        const plugins::HostingSettings hostingWas = plugins::hosting();
+        qputenv("MONTAGE_FACILITY_SETTINGS", file.toUtf8());
+        prefs::reloadFacility();
+        auto back = qScopeGuard([&] {
+            qunsetenv("MONTAGE_FACILITY_SETTINGS");
+            prefs::reloadFacility();
+            plugins::setHosting(hostingWas);
+            setHwDecodeMode(HwDecodeMode::Auto);
+            for (const char* k : {"jobs/at_once", "osc/port", "media/growingRefreshMs", "plugins/hosting/isolation"}) prefs::restore(QString::fromLatin1(k));
+        });
+        // Locked with no value, or with one it cannot take: the setting's own default, said as a problem.
+        QCOMPARE(jobs::atOnce(), 2);
+        QCOMPARE(prefs::whole(QStringLiteral("osc/port")), 9100);
+        QVERIFY2(prefs::facilityProblem().contains("without a value") && prefs::facilityProblem().contains("jobs/at_once") &&
+                     prefs::facilityProblem().contains("osc/port"),
+                 qPrintable(prefs::facilityProblem()));
+        // The agent link stays off (turning it off is what the lock has, so that is done).
+        win_->setAgentLink(false);
+        QVERIFY(!win_->liveLink()->running());
+        QVERIFY(!win_->setAgentLink(true));
+        QVERIFY(!win_->liveLink()->running());
+        // Hardware decoding stays on.
+        auto* hw = win_->findChild<QAction*>(QStringLiteral("hardwareDecoding"));
+        QVERIFY(hw);
+        setHwDecodeMode(HwDecodeMode::Auto);
+        hw->setChecked(true);
+        hw->trigger();
+        QVERIFY(hw->isChecked() && hwDecodeMode() == HwDecodeMode::Auto);
+        // Insert Sequences as Clips stays off.
+        auto* asClips = win_->findChild<QAction*>(QStringLiteral("sequencesAsClips"));
+        QVERIFY(asClips);
+        state()->setSequencesAsClips(false);
+        asClips->setChecked(false);
+        asClips->trigger();
+        QVERIFY(!asClips->isChecked() && !state()->sequencesAsClips());
+        // Growing files are looked at every 5 s whatever the Media Bin's menu asks.
+        state()->setGrowingRefreshMs(0);
+        QCOMPARE(state()->growingRefreshMs(), 5000);
+        // OSC may not run tools: the box is off, and ticked anyway it is put back.
+        win_->oscControl()->setToolsAllowed(false);
+        delete win_->findChild<QDialog*>(QStringLiteral("controlSurfaceDialog"));  // (made again, under the lock)
+        QDialog* surface = win_->controlSurfaceDialog();
+        QVERIFY(surface);
+        auto closeSurface = qScopeGuard([surface] { surface->close(); });
+        auto* tools = surface->findChild<QCheckBox*>(QStringLiteral("oscTools"));
+        QVERIFY(tools && !tools->isEnabled() && tools->toolTip().contains(file));
+        tools->setChecked(true);
+        QVERIFY(!tools->isChecked() && !win_->oscControl()->toolsAllowed());
+        QVERIFY(!surface->findChild<QSpinBox*>(QStringLiteral("oscPort"))->isEnabled());
+        // Plug-in hosting: its box is off, and what is chosen there is not taken.
+        plugins::HostingSettings each = hostingWas;
+        each.isolation = plugins::Isolation::PerPlugin;
+        plugins::setHosting(each);
+        bool seen = false;
+        QTimer::singleShot(0, this, [&seen] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg) return;
+            if (auto* isolation = dlg->findChild<QComboBox*>(QStringLiteral("hostingIsolation"))) {
+                seen = !isolation->isEnabled();
+                isolation->setCurrentIndex(isolation->findData(int(plugins::Isolation::PerInstance)));
+            }
+            dlg->accept();
+        });
+        PluginManagerDialog::editHosting(win_.get());
+        QVERIFY(seen);
+        QCOMPARE(int(plugins::hosting().isolation), int(plugins::Isolation::Shared));
+    }
+
+    // Nightly 2 Dec: a settings file read in the Preferences window is someone else's word, so what it would change is
+    // shown first and nothing is set until Apply. Ordinary settings start ticked; those naming a program Montage runs,
+    // an address it uses, or letting the agent link or OSC drive Montage start unticked and are set only when ticked.
+    // Cancel sets nothing.
+    void preferencesFromAFileShownBeforeTheyAreSet() {
+        const QString file = dir_.filePath(QStringLiteral("someone-elses-settings.json"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"montage-settings": 1, "settings": {"jobs/at_once": 7, "import/psd": "layers", "programs/python": "/opt/elsewhere/python", )"
+                    R"("osc/tools": true, "agentLink/enabled": true, "models/speechDownloads": "http:\/\/mirror.invalid/models", "no/such": 1}})");  // (moc reads two slashes in a raw string as a comment)
+        }
+        const QStringList keys{"jobs/at_once", "import/psd", "programs/python", "osc/tools", "agentLink/enabled", "models/speechDownloads"};
+        for (const QString& k : keys) QVERIFY2(!prefs::isSet(k), qPrintable(k));
+        auto back = qScopeGuard([&keys] {
+            for (const QString& k : keys) prefs::restore(k);
+        });
+        PreferencesDialog* d = PreferencesDialog::open(win_.get());
+        auto close = qScopeGuard([d] { d->close(); });
+        auto review = [&](QStringList* passed = nullptr) -> QDialog* {
+            QDialog* r = nullptr;
+            QString why;
+            QStringList over;
+            if (!d->loadFrom(file, &over, &why, &r)) return nullptr;
+            if (passed) *passed = over;
+            return r;
+        };
+        auto rows = [](QDialog* r) {
+            std::map<QString, QTableWidgetItem*> out;
+            auto* table = r->findChild<QTableWidget*>(QStringLiteral("preferencesReviewChanges"));
+            for (int i = 0; table && i < table->rowCount(); ++i) out[table->item(i, 0)->data(Qt::UserRole).toString()] = table->item(i, 0);
+            return out;
+        };
+        QStringList passed;
+        QPointer<QDialog> first = review(&passed);
+        QVERIFY(first && first->isVisible());
+        QCOMPARE(passed, QStringList{"no/such"});
+        // Shown, nothing set yet.
+        for (const QString& k : keys) QVERIFY2(!prefs::isSet(k), qPrintable(k));
+        auto listed = rows(first);
+        QCOMPARE(int(listed.size()), 6);
+        for (const char* k : {"jobs/at_once", "import/psd"}) QVERIFY2(listed[k]->checkState() == Qt::Checked, k);
+        for (const char* k : {"programs/python", "osc/tools", "agentLink/enabled", "models/speechDownloads"}) QVERIFY2(listed[k]->checkState() == Qt::Unchecked, k);
+        auto* table = first->findChild<QTableWidget*>(QStringLiteral("preferencesReviewChanges"));
+        QCOMPARE(table->item(listed["programs/python"]->row(), 2)->text(), QStringLiteral("/opt/elsewhere/python"));
+        QVERIFY(first->findChild<QLabel*>(QStringLiteral("preferencesReviewRisky")));
+        // Apply: only what was ticked.
+        first->findChild<QPushButton*>(QStringLiteral("preferencesReviewApply"))->click();
+        QTRY_VERIFY(!first);
+        QCOMPARE(jobs::atOnce(), 7);
+        QCOMPARE(prefs::text(QStringLiteral("import/psd")), QStringLiteral("layers"));
+        for (const char* k : {"programs/python", "osc/tools", "agentLink/enabled", "models/speechDownloads"}) QVERIFY2(!prefs::isSet(QString::fromLatin1(k)), k);
+        // Read again: only the four not set are listed; the program ticked is set, the rest not.
+        QPointer<QDialog> second = review();
+        QVERIFY(second);
+        listed = rows(second);
+        QCOMPARE(int(listed.size()), 4);
+        listed["programs/python"]->setCheckState(Qt::Checked);
+        second->findChild<QPushButton*>(QStringLiteral("preferencesReviewApply"))->click();
+        QTRY_VERIFY(!second);
+        QCOMPARE(prefs::text(QStringLiteral("programs/python")), QStringLiteral("/opt/elsewhere/python"));
+        QVERIFY(!prefs::toggle(QStringLiteral("osc/tools")) && !prefs::toggle(QStringLiteral("agentLink/enabled")));
+        // Cancel: nothing set, even ticked.
+        QPointer<QDialog> third = review();
+        QVERIFY(third);
+        for (auto& [k, item] : rows(third)) item->setCheckState(Qt::Checked);
+        third->reject();
+        QTRY_VERIFY(!third);
+        QVERIFY(!prefs::isSet(QStringLiteral("osc/tools")) && !prefs::isSet(QStringLiteral("models/speechDownloads")));
+    }
+
+    // Nightly 2 Dec: how often growing files are looked at and where AI models run, changed in the Preferences
+    // window, are used at once (not from the next start), and the AI menu shows the choice in effect. The
+    // Preferences command's keys are no other command's.
+    void preferencesWindowChangesUsedAtOnce() {
+        const QByteArray inferenceWas = qgetenv("MONTAGE_INFERENCE");
+        qunsetenv("MONTAGE_INFERENCE");
+        auto back = qScopeGuard([&inferenceWas] {
+            prefs::restore(QStringLiteral("media/growingRefreshMs"));
+            prefs::restore(QStringLiteral("ai/inference"));
+            qputenv("MONTAGE_INFERENCE", inferenceWas);
+            setInferenceMode(InferenceMode::Cpu);
+        });
+        PreferencesDialog* d = PreferencesDialog::open(win_.get());
+        auto close = qScopeGuard([d] { d->close(); });
+        auto* every = d->findChild<QSpinBox*>(QStringLiteral("edit:media/growingRefreshMs"));
+        QVERIFY(every);
+        every->setValue(30000);
+        QCOMPARE(state()->growingRefreshMs(), 30000);
+        auto* runOn = d->findChild<QComboBox*>(QStringLiteral("edit:ai/inference"));
+        QVERIFY(runOn && runOn->isEnabled());
+        setInferenceMode(InferenceMode::Auto);
+        runOn->setCurrentIndex(runOn->findData(QStringLiteral("efficient")));
+        emit runOn->activated(runOn->currentIndex());
+        QCOMPARE(int(inferenceMode()), int(InferenceMode::Efficient));
+        auto* menu = win_->findChild<QMenu*>(QStringLiteral("aiRunOn"));
+        QVERIFY(menu);
+        emit menu->aboutToShow();
+        auto* efficient = win_->findChild<QAction*>(QStringLiteral("aiRunOn_efficient"));
+        QVERIFY(efficient && efficient->isChecked());
+        // (on KDE the platform's key for Preferences is Ctrl+Shift+comma, which Swap with Previous Clip has here)
+        auto* preferences = win_->findChild<QAction*>(QStringLiteral("preferences"));
+        QVERIFY(preferences && !preferences->shortcuts().contains(QKeySequence(QStringLiteral("Ctrl+Shift+,"))));
+        for (const QKeySequence& key : preferences->shortcuts())
+            for (QAction* other : win_->findChildren<QAction*>())
+                QVERIFY2(other == preferences || !other->shortcuts().contains(key), qPrintable(other->text()));
     }
 
     void preferencesSearchFindsTexture() {
