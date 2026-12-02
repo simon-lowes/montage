@@ -183,9 +183,11 @@ Image renderTitle(const Effect& g, FrameTime t, int w, int h, double scale, Fram
 // once, not at every time through the shutter, unless its text or its letters' styles change between them).
 long titleLayoutsMade();
 // How many points an SVG's letters bent along their path (method="stretch") have been made of so far (tests: each
-// letter is held to kMostBentPoints, however large it is drawn in the path's terms).
+// letter is held to kMostBentPoints, however large it is drawn in the path's terms, and a title's letters together to
+// about kMostBentPointsPerTitle, however many there are).
 long svgBentPoints();
 constexpr int kMostBentPoints = 1 << 16;
+constexpr long kMostBentPointsPerTitle = 1L << 20;
 // One render at a time between frames, without motion blur.
 Image renderTitleAt(const Effect& g, double t, int w, int h, double scale, FrameTime duration, double fps, const TitlePathFn& path = {},
                     const TitleLayerFn& layer = {});

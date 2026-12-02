@@ -47074,6 +47074,25 @@ private slots:
             const long bent = svgBentPoints() - bentBefore;
             qInfo("four letters stretched a thousand times: %ld points bent", bent);
             QVERIFY2(bent > 0 && bent <= 8 * (kMostBentPoints + 64), qPrintable(QString::number(bent)));
+            // (nightly 2 Dec) The letters of a title share one limit between them: sixty-four letters as large, round a
+            // closed path (where every one is drawn), are bent from about kMostBentPointsPerTitle in all, each letter
+            // once, and every one of them is still drawn. (Each was held only to its own limit, and bent twice: some
+            // 3.5 million points here, and up to 650 million, 15 GB, for 5,000 letters.) Laid out, not painted: each
+            // letter wraps the ring two thousand times.
+            std::string many;
+            for (int i = 0; i < 16; ++i) many += "HEMN";
+            const std::vector<SvgText> crowd = textsOf(write(
+                "stretch-many.svg", std::string("<defs><path id=\"ring\" d=\"M 100 40 A 60 60 0 0 1 100 160 A 60 60 0 0 1 100 40 Z\"/></defs>"
+                                                "<text font-size=\"1000\" textLength=\"48000000\" lengthAdjust=\"spacingAndGlyphs\" ") + look +
+                                        "><textPath xlink:href=\"#ring\" method=\"stretch\">" + many + "</textPath></text>"));
+            QCOMPARE(int(crowd.size()), 1);
+            const long crowdBefore = svgBentPoints();
+            const std::vector<TitleGlyph> crowdGlyphs = titleGlyphs(svgTextTitle(crowd[0]), 0, 200, 200, 1.0, 30, 30);
+            const long crowdBent = svgBentPoints() - crowdBefore;
+            QCOMPARE(int(crowdGlyphs.size()), 64);
+            QVERIFY(std::none_of(crowdGlyphs.begin(), crowdGlyphs.end(), [](const TitleGlyph& g) { return g.path.isEmpty(); }));
+            qInfo("sixty-four letters stretched a thousand times: %ld points bent", crowdBent);
+            QVERIFY2(crowdBent > 64 && crowdBent <= kMostBentPointsPerTitle * 5 / 4, qPrintable(QString::number(crowdBent)));
         }
         // writing-mode vertical-rl: set top to bottom from y 20, x 100 the column's middle. Latin letters (mixed
         // orientation, the default) turned a quarter clockwise, each moving the pen down by its advance and its middle
