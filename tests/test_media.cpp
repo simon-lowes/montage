@@ -19403,6 +19403,107 @@ private slots:
         QVERIFY2(laneSpeed < 0.01, qPrintable(QString::number(laneSpeed)));
     }
 
+    void aafLongGainLanesStayBounded() {
+        // A mono sound 6 s long, and a 137-frame clip of it at 25 fps on one track: the clip's gain eased from -20 dB to
+        // -3 dB and the track's volume riding from -40 dB to 0 dB, both written as amplitude points along the curve.
+        const int rate = 48000;
+        const std::string sound = path("long-lane.wav");
+        {
+            QFile f(QString::fromStdString(sound));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int frames = rate * 6;
+            QByteArray data;
+            QDataStream out(&data, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + frames * 2);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << quint32(frames * 2);
+            for (int i = 0; i < frames; ++i) out << qint16(8000);
+            f.write(data);
+        }
+        constexpr int64_t kLength = 137;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.audioTracks.resize(1);
+        const MediaItem m = probeOrFail(p, sound);
+        p.media.push_back(m);
+        Clip c;
+        c.id = p.newId();
+        c.mediaId = m.id;
+        c.name = m.name;
+        c.start = 0;
+        c.duration = kLength;
+        c.audio = makeEffect(p, "volume");
+        Param gain;
+        gain.addKey(0, -20.0, Interp::SineInOut);
+        gain.addKey(kLength - 1, -3.0);
+        c.audio.params["gain_db"] = gain;
+        s.audioTracks[0].clips = {c};
+        s.audioTracks[0].volumeAuto.addKey(0, -40.0);
+        s.audioTracks[0].volumeAuto.addKey(kLength - 1, 0.0);
+        const std::string aaf = path("long-lane.aaf");
+        std::string err;
+        AafExportResult r;
+        QVERIFY2(exportAaf(p, s, aaf, &r, {}, nullptr, &err), err.c_str());
+        QCOMPARE(r.trackLanes, 1);
+        QByteArray bytes;
+        {
+            QFile f(QString::fromStdString(aaf));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            bytes = f.readAll();
+        }
+        // Each length of 137 frames (the track's sequence, its clip and the gain operations over both) made 2^40 frames,
+        // and then 2^60, in a file of the same size: its points, which are fractions of their operation's length, as far
+        // apart. Reading it once added a key for every frame between the first point and the last, and past 2^53 frames
+        // never got to the end.
+        const auto int64Bytes = [](int64_t v) {
+            QByteArray b(8, '\0');
+            for (int i = 0; i < 8; ++i) b[i] = char((uint64_t(v) >> (8 * i)) & 0xff);
+            return b;
+        };
+        QVERIFY2(bytes.count(int64Bytes(kLength)) >= 4, qPrintable(QString::number(bytes.count(int64Bytes(kLength)))));
+        for (const int shift : {40, 60}) {
+            const int64_t length = int64_t(1) << shift;
+            const std::string crafted = path(("long-lane-" + std::to_string(shift) + ".aaf").c_str());
+            {
+                QByteArray b = bytes;
+                b.replace(int64Bytes(kLength), int64Bytes(length));
+                QFile f(QString::fromStdString(crafted));
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(b);
+            }
+            Project in = makeDefaultProject();
+            const ImportResult ir = importAaf(in, crafted, [](const std::string& f, MediaItem& mi) { return probeMedia(f, mi); });
+            QVERIFY2(ir.ok, ir.error.c_str());
+            const Sequence* rs = in.findSequence(ir.sequence);
+            QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
+            const Track& t = rs->audioTracks[0];
+            const Clip& rc = t.clips[0];
+            QCOMPARE(rc.duration, FrameTime(length));
+            QVERIFY(rc.audio.params.count("gain_db"));
+            const Param& rg = rc.audio.params.at("gain_db");
+            // A few keys each, in order, however far apart the points.
+            QVERIFY2(t.volumeAuto.keys.size() > 1 && t.volumeAuto.keys.size() < 1000, qPrintable(QString::number(t.volumeAuto.keys.size())));
+            QVERIFY2(rg.keys.size() > 1 && rg.keys.size() < 1000, qPrintable(QString::number(rg.keys.size())));
+            for (const Param* lane : {&t.volumeAuto, &rg})
+                for (size_t i = 1; i < lane->keys.size(); ++i) QVERIFY(lane->keys[i - 1].t < lane->keys[i].t);
+            if (shift == 60) continue;  // (past 2^52 frames, keys are taken as that far)
+            // At 2^40 the levels are where the lanes, stretched as far, put them: within 0.01 dB at 2,000 places.
+            const double stretch = double(length) / double(kLength);
+            double worstTrack = 0, worstClip = 0;
+            for (int i = 0; i <= 2000; ++i) {
+                const double at = double(length) * i / 2000;
+                worstTrack = std::max(worstTrack, std::fabs(trackVolumeAt(t, at) - s.audioTracks[0].volumeAuto.atTime(at / stretch)));
+                worstClip = std::max(worstClip, std::fabs(rg.atTime(at) - gain.atTime(at / stretch)));
+            }
+            QVERIFY2(worstTrack < 0.01 && worstClip < 0.01, qPrintable(QString("track %1 dB, clip %2 dB").arg(worstTrack).arg(worstClip)));
+        }
+    }
+
     void sharedProjectsOverMcp() {
         McpServer server;
         auto call = [&](const char* tool, const QJsonObject& args) {
