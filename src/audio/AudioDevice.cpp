@@ -500,8 +500,11 @@ struct Io {
         }
         for (; historyRead < hw; ++historyRead) {
             const Block b = history[size_t(historyRead) & size_t(size - 1)];
-            // (written over while it was read: the callbacks ran that far ahead; what is left is not known)
-            if (historyWritten.load(std::memory_order_acquire) - historyRead > size) {
+            // (being written over while it was read, as it is from the moment the count reaches its place a ring
+            // later, or written over: the callbacks ran that far ahead; what is left is not known. Nightly 2 Dec: a
+            // block read while the callback wrote it was taken, torn)
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (historyWritten.load(std::memory_order_relaxed) - historyRead >= size) {
                 sent.clear();
                 sentFromStart = false;
                 continue;
@@ -597,6 +600,8 @@ void Io::process(const float* input, int ic, float* output, int oc, int frames) 
     // it there by the time it takes the block).
     {
         const int64_t hw = historyWritten.load(std::memory_order_relaxed);
+        // (the count that says this place is being written is out before the place is: the feed thread reads it after)
+        std::atomic_thread_fence(std::memory_order_release);
         history[size_t(hw) & (history.size() - 1)] = Block{frames, 0, n, r, base};
         historyWritten.store(hw + 1, std::memory_order_release);
     }
@@ -832,8 +837,14 @@ struct Engine::Impl {
     std::condition_variable retryCv;
     std::atomic<bool> standInNow{false};
     std::atomic<bool> clientLeft{false};  // an output or input let go since the retry thread last looked
+    // When an output or input last let go (steady_clock's count). The device chosen is not asked for again until
+    // kAfterLeaving has passed since (nightly 2 Dec: a seek or a restart of playback lets its output go and adds it
+    // again straight after, and the retry woken in between held openM through closing the stand-in and opening it
+    // again, which the new output waited for on the window's thread).
+    std::atomic<int64_t> leftAt{0};
+    static constexpr std::chrono::milliseconds kAfterLeaving{1000};
     // When the retry is next due (standInTried + retryEvery, as steady_clock's count), for the retry thread to wake
-    // then rather than at its next look; and `poked`, set under retryM when a client lets go, to try at once (a
+    // then rather than at its next look; and `poked`, set under retryM when a client lets go, to try soon after (a
     // retry that came due while a client played through the stand-in waited for it to go).
     std::atomic<int64_t> retryDue{0};
     bool poked = false;
@@ -1217,7 +1228,13 @@ bool Engine::Impl::openWith(const DeviceSettings& s, std::string* why) {
 void Engine::Impl::retryChosenLocked() {
     if (!standIn || !stream) return;
     if (clientLeft.exchange(false)) retryEvery = std::chrono::seconds(3), noteRetryDue();
-    if (std::chrono::steady_clock::now() - standInTried < retryEvery) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - standInTried < retryEvery) return;
+    const auto left = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(leftAt.load()));
+    if (now - left < kAfterLeaving) {
+        retryDue = (left + kAfterLeaving).time_since_epoch().count();
+        return;
+    }
     {
         std::lock_guard<std::mutex> l(m);
         if (!outputs.empty() || !inputs.empty()) return;
@@ -1437,6 +1454,7 @@ void Engine::removeOutput(int id) {
         if (gone) d_->publishLocked();
     }
     if (gone) {
+        d_->leftAt = std::chrono::steady_clock::now().time_since_epoch().count();
         d_->clientLeft = true;
         d_->settle();
         d_->pokeRetry();
@@ -1514,6 +1532,7 @@ void Engine::removeInput(int id) {
         if (gone) d_->publishLocked();
     }
     if (gone) {
+        d_->leftAt = std::chrono::steady_clock::now().time_since_epoch().count();
         d_->clientLeft = true;
         d_->settle();
         d_->pokeRetry();

@@ -4572,6 +4572,60 @@ private slots:
         QVERIFY(e.isOpen());
     }
 
+    void standInRetryWaitsOutASeek() {
+        // Nightly 2 Dec: with the device chosen away and its next try due while playback runs through the stand-in, a
+        // seek lets the output go and adds it again a moment later. The try does not start in between (it would hold
+        // the engine through closing the stand-in, asking for the device and opening the stand-in again, 600 ms here,
+        // while the window waited to add its output): the output is added at once, and the device is asked for again
+        // only once playback has stopped for a second.
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.output = s.input = "loopback";
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QVERIFY(e.status().standIn);
+        away.openMs = 300;
+        audiodev::setLoopbackOptions(away);
+        TonePump tone;
+        auto render = [&](float* o, int ch, int n) { return tone.render(o, ch, n); };
+        int out = e.addOutput(&tone, 48000, 2, render);
+        QVERIFY(out >= 0);
+        // (past the time the first try was due, three seconds after the stand-in opened)
+        QElapsedTimer playing;
+        playing.start();
+        while (playing.elapsed() < 3500) QThread::msleep(50);
+        QCOMPARE(e.status().standInRetries, int64_t(0));
+        for (int seek = 0; seek < 3; ++seek) {
+            e.removeOutput(out);
+            QThread::msleep(40);
+            QElapsedTimer adding;
+            adding.start();
+            out = e.addOutput(&tone, 48000, 2, render);
+            const qint64 took = adding.elapsed();
+            QVERIFY(out >= 0);
+            QVERIFY2(took < 250, qPrintable(QStringLiteral("seek %1 waited %2 ms").arg(seek).arg(took)));
+            QThread::msleep(100);
+        }
+        QCOMPARE(e.status().standInRetries, int64_t(0));
+        QVERIFY(e.status().standIn);
+        // Stopped: the try comes a second later, and the stand-in opens again.
+        e.removeOutput(out);
+        QElapsedTimer stopped;
+        stopped.start();
+        while (e.status().standInRetries < 1 && stopped.elapsed() < 6000) QThread::msleep(20);
+        QCOMPARE(e.status().standInRetries, int64_t(1));
+        QVERIFY2(stopped.elapsed() >= 900, qPrintable(QString::number(stopped.elapsed())));
+        QVERIFY(e.status().standIn);
+        QVERIFY(e.isOpen());
+    }
+
     void loopbackFollowsRateChanges() {
         // The device's rate changed mid-session (as a server's is): Montage follows it, resampling its 48 kHz both ways,
         // and recordings still land where they were played.
