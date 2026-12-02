@@ -2545,10 +2545,13 @@ private slots:
 
     // Phase 18 #11: a PQ feed recorded (ST 2110-20 with its ST 2108-1 HDR metadata, to ProRes in QuickTime and in
     // MXF): the file states the feed's mastering display (its primaries, white and luminance range) and its light
-    // levels (MaxCLL and MaxFALL), as a reader finds them in the file's header, beside its PQ transfer.
+    // levels (MaxCLL and MaxFALL), as a reader finds them in the file's header, beside its PQ transfer. Nightly 2 Dec:
+    // so does a QuickTime file whose feed's ST 2108-1 packets begin only after its first pictures are recorded, within
+    // its first fragment (half a second, whose cut writes the moov).
     void captureHdrMetadataRecorded() {
         namespace st = st2110;
-        for (const char* file : {"capture-hdr.mov", "capture-hdr.mxf"}) {
+        for (const char* file : {"capture-hdr.mov", "capture-hdr.mxf", "capture-hdr-late.mov"}) {
+            const bool late = QString(file).contains("late");
             int ports[3];
             {
                 st::Receiver probe[3];
@@ -2570,7 +2573,8 @@ private slots:
             output::Signal stated;
             stated.eotf = output::Eotf::Pq, stated.hdrMetadata = true, stated.masteringP3 = true, stated.masteringPeak = 1000, stated.masteringMin = 0.0050;
             stated.maxCll = 1200, stated.maxFall = 350;
-            tx.setFrameAnc({st::hdrMetadataPacket(stated)});
+            if (!late) tx.setFrameAnc({st::hdrMetadataPacket(stated)});
+            std::atomic<bool> ancNow{false};  // (late: sent once the recording has two pictures without it)
             st::Raster raster(W, H, st::Sampling::Ycc422, 10);
             for (int y = 0; y < H; ++y) {
                 uint16_t* d = raster.row(y);
@@ -2579,7 +2583,12 @@ private slots:
             std::atomic<bool> stop{false};
             std::thread sending([&] {
                 const std::vector<float> sound(size_t(1920) * 2, 0.0f);
+                bool ancSet = !late;
                 for (int t = 0; !stop && t < 25 * 30; ++t) {
+                    if (!ancSet && ancNow) {
+                        tx.setFrameAnc({st::hdrMetadataPacket(stated)});
+                        ancSet = true;
+                    }
                     const output::Timecode tc = output::timecodeOf(FrameTime(36000 * 25 + t), {25, 1});
                     if (!tx.send(raster, sound.data(), 1920, &tc, {}, &stop)) break;
                 }
@@ -2589,9 +2598,16 @@ private slots:
             cs.video.url = tx.sdpVideo() + tx.sdpAudio() + tx.sdpAnc();
             cs.path = path(file);
             cs.codec = "prores_proxy";
-            cs.seconds = 1;
+            cs.seconds = late ? 2 : 1;
             Recorder rec;
             QVERIFY2(rec.start(cs, &err), err.c_str());
+            if (late) {
+                QElapsedTimer recording;
+                recording.start();
+                while (rec.status().frames < 2 && recording.elapsed() < 15000) QThread::msleep(5);
+                QVERIFY2(rec.status().frames >= 2, file);
+                ancNow = true;
+            }
             const bool ended = rec.wait(20);
             stop = true;
             sending.join();
