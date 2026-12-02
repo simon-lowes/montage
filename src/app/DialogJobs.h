@@ -198,6 +198,7 @@ private:
         std::shared_ptr<Shared> shared;
         QFutureWatcher<bool> watcher;
         bool started = false, watched = false, resumed = false, saidPaused = false;
+        bool goOn = false;  // paused, asked to go on, and waiting for a place (as many run at once as jobs may)
     };
     struct Offered {
         QString kind, title;

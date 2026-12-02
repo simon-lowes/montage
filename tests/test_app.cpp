@@ -7514,7 +7514,8 @@ private slots:
 
     void dialogTasksKeepToAtOnce() {
         // Tasks run as many at once as background jobs may (Settings' jobs/at_once), the rest waiting their turn; a
-        // paused task gives its thread back to the pool and its place to one waiting.
+        // paused task gives its thread back to the pool and its place to one waiting, and asked to go on while as many
+        // run as may, waits its turn too (nightly 2 Dec: it went on at once, three running with two allowed).
         const int atOnce = jobs::atOnce();
         jobs::setAtOnce(2);
         auto putBack = qScopeGuard([atOnce] { jobs::setAtOnce(atOnce); });
@@ -7545,9 +7546,24 @@ private slots:
         QTRY_COMPARE(DialogJobs::taskThreadsInUse(), 2);
         QTest::qWait(300);
         QCOMPARE(DialogJobs::taskThreadsInUse(), 2);
-        // Going on, it takes a thread again.
+        // Asked to go on while two run: it is listed as waiting, and no third thread is taken.
         jobsHere.setPaused(ids[0], false);
-        QTRY_COMPARE(DialogJobs::taskThreadsInUse(), 3);
+        QTest::qWait(300);
+        QCOMPARE(runningOnes(), QStringList(ids.mid(1, 2)));
+        QCOMPARE(DialogJobs::taskThreadsInUse(), 2);
+        for (const auto& t : jobsHere.tasks())
+            if (t.id == ids[0]) QVERIFY(!t.running && !t.paused);
+        // Another paused: the first goes on in its place, on a thread of its own again.
+        jobsHere.setPaused(ids[1], true);
+        QTRY_COMPARE(runningOnes(), (QStringList{ids[0], ids[2]}));
+        QTRY_COMPARE(DialogJobs::taskThreadsInUse(), 2);
+        QTest::qWait(300);
+        QCOMPARE(DialogJobs::taskThreadsInUse(), 2);
+        QCOMPARE(runningOnes(), (QStringList{ids[0], ids[2]}));
+        // (the second asked to go on waits too, and goes on once the others are done)
+        jobsHere.setPaused(ids[1], false);
+        QTest::qWait(100);
+        QCOMPARE(runningOnes(), (QStringList{ids[0], ids[2]}));
         release->store(true);
         QTRY_VERIFY_WITH_TIMEOUT(jobsHere.tasks().empty(), 20000);
         QTRY_COMPARE(DialogJobs::taskThreadsInUse(), 0);

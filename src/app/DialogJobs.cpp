@@ -611,12 +611,21 @@ void DialogJobs::startTask(Task& t) {
 
 void DialogJobs::startWaitingTasks() {
     // (as many tasks run at once as background jobs may, jobs::atOnce; one paused gives its place up, and those taken
-    // up again wait their turn with the rest)
+    // up again wait their turn with the rest, as one paused and asked to go on does: nightly 2 Dec, it went on at
+    // once, one more than the limit)
     int running = 0;
     for (const auto& t : tasks_) running += t->started && !t->shared->paused.load() ? 1 : 0;
     for (const auto& t : tasks_) {
-        if (t->started) continue;
         if (running >= jobs::atOnce()) break;
+        if (t->started) {
+            if (t->goOn) {
+                const std::lock_guard<std::mutex> hold(t->shared->pausing);
+                t->goOn = false;
+                t->shared->paused = false;
+                ++running;
+            }
+            continue;
+        }
         if (t->resumed) emit resumed(t->title);
         startTask(*t);
         ++running;
@@ -793,15 +802,19 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
 std::vector<DialogJobs::TaskInfo> DialogJobs::tasks() const {
     std::vector<TaskInfo> out;
     for (const auto& t : tasks_)
-        out.push_back({t->id, t->kind, t->title, t->shared->done.load(), t->started, t->shared->paused.load(), {}, t->input});
+        out.push_back({t->id, t->kind, t->title, t->shared->done.load(), t->started && !t->goOn, t->shared->paused.load() && !t->goOn, {}, t->input});
     return out;
 }
 
 void DialogJobs::setPaused(const QString& id, bool paused) {
     if (Task* t = task(id)) {
+        int running = 0;
+        for (const auto& other : tasks_) running += other->started && !other->shared->paused.load() ? 1 : 0;
         const std::lock_guard<std::mutex> hold(t->shared->pausing);
         t->shared->pauseAt = -1;
-        t->shared->paused = paused;
+        // (one paused that is to go on while as many run as may waits for a place, and is listed as waiting)
+        t->goOn = !paused && t->started && t->shared->paused.load() && running >= jobs::atOnce();
+        if (!t->goOn) t->shared->paused = paused;
     }
     emit tasksChanged();
 }
