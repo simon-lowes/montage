@@ -6,10 +6,12 @@
 #include <QImage>
 #include <QTemporaryDir>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <list>
 #include <map>
 #include <mutex>
+#include <optional>
 
 #include "media/CameraSolve.h"
 #include "core/Expression.h"
@@ -823,7 +825,11 @@ std::string cardPicturePng(const Project& p, const Sequence& seq, size_t track, 
     return bytes.toStdString();
 }
 
+std::atomic<long> gMostSampledCorners{kMostSampledCorners};
+
 }  // namespace
+
+void setMostSampledCornersForTesting(long corners) { gMostSampledCorners = corners > 0 ? corners : kMostSampledCorners; }
 
 std::vector<SolvedSceneMesh> solvedSceneModels(const Project& p, const Sequence& seq, size_t track, const Clip& footage) {
     std::vector<SolvedSceneMesh> out;
@@ -945,7 +951,8 @@ std::vector<SolvedSceneMesh> solvedSceneModels(const Project& p, const Sequence&
     // through the same lens with no transform the title is in proportion. Its place at each frame is its transform's
     // time samples (the turn, scale and move that best carry its first frame's corners to that frame's, mirrored at a
     // frame mirrored otherwise than the first); where that leaves a corner more than 1e-4 px from where the picture
-    // shows it (its letters animate, or another lens bends it), its points and normals are written at every frame too,
+    // shows it (its letters animate, or another lens bends it), its points and normals are written at every frame too
+    // (at fewer, evenly spaced, past kMostSampledCorners),
     // and a frame whose letters make other triangles (letters that come and go) has its own triangles and colours. Its
     // triangles are turned to run round their normals in its own space, so its faces stay outward as USD reads a mesh
     // (a transform whose determinant is negative turns the winding round).
@@ -1096,11 +1103,43 @@ std::vector<SolvedSceneMesh> solvedSceneModels(const Project& p, const Sequence&
             };
             // Each of the solve's frames it plays over, with its own triangles there: a frame whose letters differ from
             // the first's (letters that come and go, or join and part) is written with its own. A frame where it shows
-            // nothing, or cannot be placed, is written as hidden.
-            std::vector<Placed> frames;
+            // nothing, or cannot be placed, is written as hidden. The frames are placed one at a time: of each, only its
+            // transform is kept, and what it would write in its own space (points, normals, triangles and colours)
+            // while the frames kept for that hold no more than kMostSampledCorners corners in all; past that, every
+            // other one of them is let go (and from then on every other frame is kept), and so on, the last frame kept
+            // too. (All of them held at once in the scene's space came to some 21 GB for a 10,000-triangle title over
+            // ten minutes.)
             std::vector<double> hiddenAt;
             int lastFrame = -1;
             const FrameTime from = std::max(c.start, footage.start), to = std::min(c.end(), footage.end());
+            // Each frame's transform: the rotation (Horn's, through the quaternion of the largest eigenvalue), scale and
+            // move that best carry the first frame's corners to this frame's, through a mirror where the picture is
+            // mirrored at one and not the other (its determinant then negative, so the transform carries the mirror and
+            // the triangles' turn in its own space stands). A frame with other triangles than the first's keeps the
+            // transform of the frame before, its points written in it.
+            struct Fit {
+                double R[9], s, T[3];
+                double flip = 1;  // -1: its own z mirrored before the rotation
+            };
+            struct Sample {
+                double tc = 0;
+                size_t at = 0;  // (the how-manyth frame placed)
+                std::vector<float> pts, nrm, colors;
+                std::vector<uint32_t> ix;
+            };
+            const size_t mostCorners = size_t(std::max(1L, gMostSampledCorners.load()));
+            SolvedSceneMesh m;
+            size_t nv = 0;
+            std::vector<double> P;
+            double pp = 0;
+            bool mirrored0 = false;
+            std::vector<float> colors0;
+            std::vector<uint32_t> indices0;
+            std::vector<Fit> fits;
+            std::vector<Sample> kept;
+            std::optional<Sample> pending;  // (the last frame placed, when it is not one kept)
+            size_t keptCorners = 0, every = 1;
+            bool exact = true, turnsChange = false, coloursChange = false;
             for (FrameTime t = from; t < to; ++t) {
                 const int frame = cameraSolveFrame(seq, footage, *solve, t - footage.start);
                 if (frame <= lastFrame) continue;
@@ -1112,147 +1151,146 @@ std::vector<SolvedSceneMesh> solvedSceneModels(const Project& p, const Sequence&
                     continue;
                 }
                 f.tc = frame;
-                const PosedTriangles& tr = mesh.triangles;
-                againstNormals(tr, f.against);
-                f.colors.reserve(tr.indices.size() * 3);
-                for (size_t i = 0; i < tr.indices.size(); ++i)
-                    for (size_t a = 0; a < 3; ++a) f.colors.push_back(tr.indices[i] * 4 + a < tr.colors.size() ? tr.colors[tr.indices[i] * 4 + a] : 1.0f);
-                if (frames.empty()) first = std::move(mesh);
-                frames.push_back(std::move(f));
-            }
-            if (frames.empty()) continue;
-            const size_t nv = frames.front().X.size() / 3;
-            if (nv == 0) continue;
-            SolvedSceneMesh m;
-            m.title = true;
-            m.name = c.name.empty() ? c.generator.s("text") : c.name;
-            m.doubleSided = true;
-            if (first.model && !first.model->materials.empty()) m.roughness = first.model->materials[0].roughness, m.metallic = first.model->materials[0].metallic;
-            // Its own space: the scene's at its first frame, about the middle of its corners there.
-            const Placed& f0 = frames.front();
-            double c0[3] = {0, 0, 0};
-            for (size_t i = 0; i < nv; ++i)
-                for (int a = 0; a < 3; ++a) c0[a] += f0.X[i * 3 + size_t(a)] / double(nv);
-            std::vector<double> P(nv * 3);
-            double pp = 0;
-            for (size_t i = 0; i < nv * 3; ++i) P[i] = f0.X[i] - c0[i % 3], pp += P[i] * P[i];
-            if (!(pp > 0)) continue;
-            double sum[3] = {0, 0, 0};
-            for (size_t i = 0; i < nv; ++i)
-                for (int a = 0; a < 3; ++a) {
-                    m.positions.push_back(float(P[i * 3 + size_t(a)]));
-                    m.normals.push_back(float(f0.N[i * 3 + size_t(a)]));
-                    sum[a] += f0.colors[i * 3 + size_t(a)];
+                {
+                    const PosedTriangles& tr = mesh.triangles;
+                    againstNormals(tr, f.against);
+                    f.colors.reserve(tr.indices.size() * 3);
+                    for (size_t i = 0; i < tr.indices.size(); ++i)
+                        for (size_t a = 0; a < 3; ++a) f.colors.push_back(tr.indices[i] * 4 + a < tr.colors.size() ? tr.colors[tr.indices[i] * 4 + a] : 1.0f);
                 }
-            m.colors = f0.colors;
-            m.color = {float(sum[0] / double(nv)), float(sum[1] / double(nv)), float(sum[2] / double(nv)), float(std::clamp(first.opacity, 0.0, 1.0))};
-            // Each frame's transform: the rotation (Horn's, through the quaternion of the largest eigenvalue), scale and
-            // move that best carry the first frame's corners to this frame's, through a mirror where the picture is
-            // mirrored at one and not the other (its determinant then negative, so the transform carries the mirror and
-            // the triangles' turn in its own space stands). A frame with other triangles than the first's keeps the
-            // transform of the frame before, its points written in it.
-            struct Fit {
-                double R[9], s, T[3];
-                double flip = 1;  // -1: its own z mirrored before the rotation
-            };
-            std::vector<Fit> fits;
-            bool exact = true;
-            for (const Placed& f : frames) {
-                if (f.X.size() != nv * 3) {
-                    fits.push_back(fits.back());  // (the first frame always has the first's triangles)
-                    exact = false;
-                    continue;
+                if (fits.empty()) {
+                    // Its own space: the scene's at its first frame, about the middle of its corners there.
+                    first = std::move(mesh);
+                    nv = f.X.size() / 3;
+                    double c0[3] = {0, 0, 0};
+                    for (size_t i = 0; i < nv; ++i)
+                        for (int a = 0; a < 3; ++a) c0[a] += f.X[i * 3 + size_t(a)] / double(nv);
+                    P.resize(nv * 3);
+                    for (size_t i = 0; i < nv * 3; ++i) P[i] = f.X[i] - c0[i % 3], pp += P[i] * P[i];
+                    if (!(pp > 0)) break;
+                    m.title = true;
+                    m.name = c.name.empty() ? c.generator.s("text") : c.name;
+                    m.doubleSided = true;
+                    if (first.model && !first.model->materials.empty()) m.roughness = first.model->materials[0].roughness, m.metallic = first.model->materials[0].metallic;
+                    double sum[3] = {0, 0, 0};
+                    for (size_t i = 0; i < nv; ++i)
+                        for (int a = 0; a < 3; ++a) {
+                            m.positions.push_back(float(P[i * 3 + size_t(a)]));
+                            m.normals.push_back(float(f.N[i * 3 + size_t(a)]));
+                            sum[a] += f.colors[i * 3 + size_t(a)];
+                        }
+                    m.colors = f.colors;
+                    m.color = {float(sum[0] / double(nv)), float(sum[1] / double(nv)), float(sum[2] / double(nv)), float(std::clamp(first.opacity, 0.0, 1.0))};
+                    mirrored0 = f.mirrored;
+                    colors0 = f.colors;
                 }
                 Fit fit;
-                fit.flip = f.mirrored != f0.mirrored ? -1 : 1;
-                auto own = [&](size_t i, int a) { return a == 2 ? fit.flip * P[i * 3 + 2] : P[i * 3 + size_t(a)]; };
-                for (int a = 0; a < 3; ++a) {
-                    fit.T[a] = 0;
-                    for (size_t i = 0; i < nv; ++i) fit.T[a] += f.X[i * 3 + size_t(a)] / double(nv);
-                }
-                double Sm[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-                for (size_t i = 0; i < nv; ++i)
-                    for (int a = 0; a < 3; ++a)
-                        for (int b = 0; b < 3; ++b) Sm[a * 3 + b] += own(i, a) * (f.X[i * 3 + size_t(b)] - fit.T[b]);
-                const double xx = Sm[0], xy = Sm[1], xz = Sm[2], yx = Sm[3], yy = Sm[4], yz = Sm[5], zx = Sm[6], zy = Sm[7], zz = Sm[8];
-                const std::vector<double> Nm{xx + yy + zz, yz - zy,      zx - xz,       xy - yx,       yz - zy, xx - yy - zz, xy + yx,       zx + xz,
-                                             zx - xz,      xy + yx,      -xx + yy - zz, yz + zy,       xy - yx, zx + xz,      yz + zy,       -xx - yy + zz};
-                std::vector<double> values, vecs;
-                symmetricEigen(Nm, 4, values, vecs);
-                double qw = vecs[3], qx = vecs[7], qy = vecs[11], qz = vecs[15];
-                const double ql = std::sqrt(qw * qw + qx * qx + qy * qy + qz * qz);
-                qw /= ql, qx /= ql, qy /= ql, qz /= ql;
-                const double R[9] = {1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz),     2 * (qx * qz + qw * qy),
-                                     2 * (qx * qy + qw * qz),     1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx),
-                                     2 * (qx * qz - qw * qy),     2 * (qy * qz + qw * qx),     1 - 2 * (qx * qx + qy * qy)};
-                std::copy(R, R + 9, fit.R);
-                double yr = 0;
-                for (size_t i = 0; i < nv; ++i)
-                    for (int a = 0; a < 3; ++a)
-                        yr += (f.X[i * 3 + size_t(a)] - fit.T[a]) * (R[a * 3] * own(i, 0) + R[a * 3 + 1] * own(i, 1) + R[a * 3 + 2] * own(i, 2));
-                fit.s = yr / pp;
-                // (how far that leaves each corner from where the picture shows it)
-                for (size_t i = 0; i < nv && exact; ++i) {
-                    std::array<double, 3> Y;
-                    for (int a = 0; a < 3; ++a) Y[size_t(a)] = fit.T[a] + fit.s * (R[a * 3] * own(i, 0) + R[a * 3 + 1] * own(i, 1) + R[a * 3 + 2] * own(i, 2));
-                    const std::array<double, 3> qa = inCamera(f.sc, Y[0], Y[1], Y[2]), qb = inCamera(f.sc, f.X[i * 3], f.X[i * 3 + 1], f.X[i * 3 + 2]);
-                    double ua, va, ub, vb;
-                    onScreen(f.sc, qa, ua, va);
-                    onScreen(f.sc, qb, ub, vb);
-                    exact = qa[2] > 0 && std::hypot(ua - ub, va - vb) <= 1e-4;
-                }
-                if (!(fit.s > 0)) {
-                    if (fits.empty()) break;
-                    fit = fits.back(), exact = false;
+                if (f.X.size() != nv * 3) {
+                    fit = fits.back();  // (the first frame always has the first's triangles)
+                    exact = false;
+                } else {
+                    fit.flip = f.mirrored != mirrored0 ? -1 : 1;
+                    auto own = [&](size_t i, int a) { return a == 2 ? fit.flip * P[i * 3 + 2] : P[i * 3 + size_t(a)]; };
+                    for (int a = 0; a < 3; ++a) {
+                        fit.T[a] = 0;
+                        for (size_t i = 0; i < nv; ++i) fit.T[a] += f.X[i * 3 + size_t(a)] / double(nv);
+                    }
+                    double Sm[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+                    for (size_t i = 0; i < nv; ++i)
+                        for (int a = 0; a < 3; ++a)
+                            for (int b = 0; b < 3; ++b) Sm[a * 3 + b] += own(i, a) * (f.X[i * 3 + size_t(b)] - fit.T[b]);
+                    const double xx = Sm[0], xy = Sm[1], xz = Sm[2], yx = Sm[3], yy = Sm[4], yz = Sm[5], zx = Sm[6], zy = Sm[7], zz = Sm[8];
+                    const std::vector<double> Nm{xx + yy + zz, yz - zy,      zx - xz,       xy - yx,       yz - zy, xx - yy - zz, xy + yx,       zx + xz,
+                                                 zx - xz,      xy + yx,      -xx + yy - zz, yz + zy,       xy - yx, zx + xz,      yz + zy,       -xx - yy + zz};
+                    std::vector<double> values, vecs;
+                    symmetricEigen(Nm, 4, values, vecs);
+                    double qw = vecs[3], qx = vecs[7], qy = vecs[11], qz = vecs[15];
+                    const double ql = std::sqrt(qw * qw + qx * qx + qy * qy + qz * qz);
+                    qw /= ql, qx /= ql, qy /= ql, qz /= ql;
+                    const double R[9] = {1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz),     2 * (qx * qz + qw * qy),
+                                         2 * (qx * qy + qw * qz),     1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx),
+                                         2 * (qx * qz - qw * qy),     2 * (qy * qz + qw * qx),     1 - 2 * (qx * qx + qy * qy)};
+                    std::copy(R, R + 9, fit.R);
+                    double yr = 0;
+                    for (size_t i = 0; i < nv; ++i)
+                        for (int a = 0; a < 3; ++a)
+                            yr += (f.X[i * 3 + size_t(a)] - fit.T[a]) * (R[a * 3] * own(i, 0) + R[a * 3 + 1] * own(i, 1) + R[a * 3 + 2] * own(i, 2));
+                    fit.s = yr / pp;
+                    // (how far that leaves each corner from where the picture shows it)
+                    for (size_t i = 0; i < nv && exact; ++i) {
+                        std::array<double, 3> Y;
+                        for (int a = 0; a < 3; ++a) Y[size_t(a)] = fit.T[a] + fit.s * (R[a * 3] * own(i, 0) + R[a * 3 + 1] * own(i, 1) + R[a * 3 + 2] * own(i, 2));
+                        const std::array<double, 3> qa = inCamera(f.sc, Y[0], Y[1], Y[2]), qb = inCamera(f.sc, f.X[i * 3], f.X[i * 3 + 1], f.X[i * 3 + 2]);
+                        double ua, va, ub, vb;
+                        onScreen(f.sc, qa, ua, va);
+                        onScreen(f.sc, qb, ub, vb);
+                        exact = qa[2] > 0 && std::hypot(ua - ub, va - vb) <= 1e-4;
+                    }
+                    if (!(fit.s > 0)) {
+                        if (fits.empty()) break;
+                        fit = fits.back(), exact = false;
+                    }
                 }
                 fits.push_back(fit);
-            }
-            if (fits.size() != frames.size()) continue;
-            // Each frame's triangles, turned so its corners run round its normals (outward) in its own space as the
-            // transform has it: where the title runs against its normals, or the picture is mirrored, or the transform
-            // mirrors (its own z), one of those and not the others' pairs.
-            std::vector<std::vector<uint32_t>> indices(frames.size());
-            bool turnsChange = false, coloursChange = false;
-            for (size_t fi = 0; fi < frames.size(); ++fi) {
-                const Placed& f = frames[fi];
-                std::vector<uint32_t>& ix = indices[fi];
-                ix.resize(f.X.size() / 3);
-                for (size_t i = 0; i < ix.size(); ++i) ix[i] = uint32_t(i);
-                const bool turn = f.mirrored != (fits[fi].flip < 0);
-                for (size_t t = 0; t + 2 < ix.size(); t += 3)
-                    if ((t / 3 < f.against.size() && f.against[t / 3]) != turn) std::swap(ix[t + 1], ix[t + 2]);
-                turnsChange = turnsChange || ix != indices[0];
-                coloursChange = coloursChange || f.colors != f0.colors;
-            }
-            m.indices = indices[0];
-            for (size_t fi = 0; fi < frames.size(); ++fi) {
-                const Fit& fit = fits[fi];
-                const Placed& f = frames[fi];
                 std::array<double, 16> M{};
                 for (int r = 0; r < 3; ++r)
                     for (int cc = 0; cc < 3; ++cc) M[size_t(r * 4 + cc)] = fit.s * fit.R[cc * 3 + r] * (r == 2 ? fit.flip : 1);
                 M[12] = fit.T[0], M[13] = fit.T[1], M[14] = fit.T[2], M[15] = 1;
                 m.motion.push_back({f.tc, M});
-                if (turnsChange) m.indexSamples.push_back({f.tc, indices[fi]});
-                if (coloursChange) m.colorSamples.push_back({f.tc, f.colors});
-                if (exact) continue;
+                // Its triangles, turned so its corners run round its normals (outward) in its own space as the
+                // transform has it: where the title runs against its normals, or the picture is mirrored, or the
+                // transform mirrors (its own z), one of those and not the others' pairs.
+                Sample here;
+                here.tc = f.tc, here.at = fits.size() - 1;
+                std::vector<uint32_t>& ix = here.ix;
+                ix.resize(f.X.size() / 3);
+                for (size_t i = 0; i < ix.size(); ++i) ix[i] = uint32_t(i);
+                const bool turn = f.mirrored != (fit.flip < 0);
+                for (size_t tt = 0; tt + 2 < ix.size(); tt += 3)
+                    if ((tt / 3 < f.against.size() && f.against[tt / 3]) != turn) std::swap(ix[tt + 1], ix[tt + 2]);
+                if (here.at == 0) indices0 = ix;
+                turnsChange = turnsChange || ix != indices0;
+                coloursChange = coloursChange || f.colors != colors0;
                 // (its corners and normals in its own space at that frame: the transform undone)
                 const size_t n = f.X.size() / 3;
-                std::vector<float> pts(n * 3), nrm(n * 3);
+                here.pts.resize(n * 3), here.nrm.resize(n * 3);
                 for (size_t i = 0; i < n; ++i)
                     for (int a = 0; a < 3; ++a) {
                         double x = 0, nn = 0;
                         for (int b = 0; b < 3; ++b) x += fit.R[b * 3 + a] * (f.X[i * 3 + size_t(b)] - fit.T[b]), nn += fit.R[b * 3 + a] * f.N[i * 3 + size_t(b)];
                         const double flip = a == 2 ? fit.flip : 1;
-                        pts[i * 3 + size_t(a)] = float(flip * x / fit.s);
-                        nrm[i * 3 + size_t(a)] = float(flip * nn);
+                        here.pts[i * 3 + size_t(a)] = float(flip * x / fit.s);
+                        here.nrm[i * 3 + size_t(a)] = float(flip * nn);
                     }
-                m.pointSamples.push_back({f.tc, std::move(pts)});
-                m.normalSamples.push_back({f.tc, std::move(nrm)});
+                here.colors = std::move(f.colors);
+                if (here.at % every != 0) {
+                    pending = std::move(here);
+                    continue;
+                }
+                pending.reset();
+                keptCorners += n;
+                kept.push_back(std::move(here));
+                while (keptCorners > mostCorners && kept.size() > 1) {
+                    every *= 2;
+                    kept.erase(std::remove_if(kept.begin(), kept.end(), [every](const Sample& k) { return k.at % every != 0; }), kept.end());
+                    keptCorners = 0;
+                    for (const Sample& k : kept) keptCorners += k.pts.size() / 3;
+                }
             }
+            if (fits.empty()) continue;
+            if (pending) kept.push_back(std::move(*pending));
+            m.indices = indices0;
+            for (Sample& k : kept) {
+                if (turnsChange) m.indexSamples.push_back({k.tc, std::move(k.ix)});
+                if (coloursChange) m.colorSamples.push_back({k.tc, std::move(k.colors)});
+                if (exact) continue;
+                m.pointSamples.push_back({k.tc, std::move(k.pts)});
+                m.normalSamples.push_back({k.tc, std::move(k.nrm)});
+            }
+            kept.clear();
             // (hidden where it shows nothing: each time code shown or not, from the first that changes)
             if (!hiddenAt.empty()) {
-                for (const Placed& f : frames) m.shownSamples.push_back({f.tc, true});
+                for (const auto& [tc, M] : m.motion) m.shownSamples.push_back({tc, true});
                 for (double h : hiddenAt) m.shownSamples.push_back({h, false});
                 std::sort(m.shownSamples.begin(), m.shownSamples.end());
             }

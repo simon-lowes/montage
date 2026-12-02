@@ -45453,6 +45453,43 @@ private slots:
             }
             qInfo("letters coming in, read back by Montage: %.2g px off", off);
             QVERIFY(off < 1e-3);
+            // (nightly 2 Dec) What it writes at its frames in its own space holds about kMostSampledCorners corners in
+            // all (here set to a third of what its nine frames hold): written at fewer frames, evenly spaced from the
+            // first, and at the last, each as it was when written at every frame; its transform still at all nine.
+            // (Every frame's corners were held at once, and written whatever their number.)
+            size_t all = 0, most = 0;
+            for (const auto& [tc, v] : mt.pointSamples) all += v.size() / 3, most = std::max(most, v.size() / 3);
+            setMostSampledCornersForTesting(long(all / 3));
+            SolvedSceneMesh few;
+            const bool fewPlaced = placed(solve, typing, few);
+            setMostSampledCornersForTesting(0);
+            QVERIFY(fewPlaced);
+            QVERIFY(few.motion == mt.motion);
+            QVERIFY(few.positions == mt.positions && few.normals == mt.normals && few.indices == mt.indices && few.colors == mt.colors);
+            QVERIFY(few.shownSamples == mt.shownSamples);
+            QVERIFY2(few.pointSamples.size() >= 2 && few.pointSamples.size() < mt.pointSamples.size(), qPrintable(QString::number(few.pointSamples.size())));
+            QCOMPARE(few.normalSamples.size(), few.pointSamples.size());
+            QCOMPARE(few.indexSamples.size(), few.pointSamples.size());
+            QCOMPARE(few.colorSamples.size(), few.pointSamples.size());
+            QCOMPARE(few.pointSamples.front().first, mt.pointSamples.front().first);
+            QCOMPARE(few.pointSamples.back().first, mt.pointSamples.back().first);
+            const double step = few.pointSamples[1].first - few.pointSamples[0].first;
+            QVERIFY(step >= 2);
+            size_t written = 0;
+            for (size_t k = 0; k < few.pointSamples.size(); ++k) {
+                const double tc = few.pointSamples[k].first;
+                if (k + 1 < few.pointSamples.size()) QCOMPARE(tc, few.pointSamples[0].first + step * double(k));
+                const size_t f = size_t(tc - mt.pointSamples[0].first);
+                QCOMPARE(mt.pointSamples[f].first, tc);
+                QVERIFY(few.pointSamples[k].second == mt.pointSamples[f].second);
+                QVERIFY(few.normalSamples[k] == mt.normalSamples[f]);
+                QVERIFY(few.indexSamples[k] == mt.indexSamples[f]);
+                QVERIFY(few.colorSamples[k] == mt.colorSamples[f]);
+                written += few.pointSamples[k].second.size() / 3;
+            }
+            qInfo("letters coming in, a third of their corners allowed: written at %d of its nine frames, %zu corners of %zu", int(few.pointSamples.size()),
+                  written, all);
+            QVERIFY2(written <= all / 3 + most, qPrintable(QString("%1 corners written of %2").arg(written).arg(all)));
         }
         for (Track& t : s.videoTracks) t.clips.clear();
     }
