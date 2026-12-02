@@ -28091,8 +28091,9 @@ colorspaces:
     // Nightly 27 Nov: a 401 or 438 challenge that is not signed, made up by someone on the way and arriving ahead of
     // the relay's own answer to each Refresh, does not end the bridge, put it in error or change its login. With no
     // nonce, or a realm of its own, it is counted and not used, and the relay's signed answer keeps the address; a
-    // 438 with a nonce and no other realm is asked again under the same login, and the relay's answer is taken in
-    // the end. The relay never sees a login it refuses.
+    // 438 with a nonce and no other realm has its nonce tried beside the Refresh under the same login (the relay
+    // calls that nonce stale), and the relay's signed answer to the Refresh as first sent is taken. The relay never
+    // sees a login it refuses.
     void reviewRelayUnsignedChallengesKeepTheBridge() {
         using namespace montage::output;
         using montage::reviewtest::FakeRelay;
@@ -28133,19 +28134,19 @@ colorspaces:
                 QVERIFY2(said->cv.wait_for(lock, std::chrono::seconds(15), [&] { return said->done; }) && said->error.empty(), qPrintable(row));
             }
             const int refusedBefore = relay.loginsRefused, refreshesBefore = relay.refreshes, madeBefore = relay.challengesMadeUp;
+            const int staleBefore = relay.staleNonces;
+            const bool triedBeside = made.code == 438 && made.nonce && !made.realm;
             relay.madeUpRealm = made.realm;
             relay.madeUpNonce = made.nonce;
             relay.madeUpChallenge = made.code;
             // Three Refreshes kept by the relay (about three seconds), each answered first by a made-up challenge, and
-            // the bridge's count of an answer it would not use. (All three waited for: the relay counts a Refresh before
-            // it looks whether to make a challenge up for it, so with the Refreshes alone the last could find the
-            // challenges already turned off; and a 438 with a nonce alone is asked again with that nonce three times,
-            // each time challenged again, so the bridge counts only the fourth challenge in a row, which three counted
-            // could find turned off too.)
+            // the bridge's count of an answer it would not use, or for a 438 with a nonce alone, the relay's count of
+            // that nonce tried. (All three waited for: the relay counts a Refresh before it looks whether to make a
+            // challenge up for it, so with the Refreshes alone the last could find the challenges already turned off.)
             QElapsedTimer waited;
             waited.start();
-            while (waited.elapsed() < 12000 &&
-                   (relay.refreshes < refreshesBefore + 3 || relay.challengesMadeUp < madeBefore + 3 || bridge.answersRefused() < 1))
+            while (waited.elapsed() < 12000 && (relay.refreshes < refreshesBefore + 3 || relay.challengesMadeUp < madeBefore + 3 ||
+                                                (triedBeside ? relay.staleNonces <= staleBefore : bridge.answersRefused() < 1)))
                 QThread::msleep(20);
             relay.madeUpChallenge = 0;
             QVERIFY2(relay.refreshes >= refreshesBefore + 3, qPrintable(row + "; " + relay.told()));
@@ -28153,11 +28154,82 @@ colorspaces:
             QVERIFY2(!bridge.ended(), qPrintable(row));
             QVERIFY2(bridge.lastError().empty(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
             QCOMPARE(relay.loginsRefused.load(), refusedBefore);
-            // Counted as not signed: each one with no nonce or another realm, and a 438's once it has been asked
-            // again three times.
-            QVERIFY2(bridge.answersRefused() >= 1, qPrintable(row));
+            // Counted as not signed: each one with no nonce or another realm. A 438's nonce is tried: the relay
+            // calls it stale.
+            if (triedBeside) QVERIFY2(relay.staleNonces > staleBefore, qPrintable(row));
+            else QVERIFY2(bridge.answersRefused() >= 1, qPrintable(row));
             QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
         }
+    }
+
+    // Nightly 2 Dec: someone on the way who answers every Refresh first, unsigned, cannot let the bridge's address run
+    // out. Three 438s with nonces of their own ahead of each of the relay's answers (its stale-nonce answers too) do
+    // not take the place of the Refresh as first sent, whose signed answer keeps the address over five lifetimes; when
+    // the relay's own nonce's time is up meanwhile, the nonce in its stale-nonce answer is taken and used from then
+    // on; and a made-up 401 does not win against a relay that takes a while to answer (here 150 ms, a second and a
+    // half of the bridge's clock: past the first resending, well inside the six seconds a Refresh is sent for).
+    void reviewRelayInjectedChallengesDoNotEndTheAddress() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        // (the bridges' protocol clock ten times as fast: an address for two seconds, a Refresh every second)
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        FakeRelay::Config config;
+        config.udp = true;
+        config.user = "reviewer";
+        config.password = "relay-password-02";
+        config.lifetime = 20;
+        const TurnLogin login{"reviewer", "relay-password-02"};
+        FakeRelay relay(config);
+        std::string why;
+        QVERIFY2(relay.start(&why), why.c_str());
+        RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+        QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+        auto carries = [&](const QString& row, int forMs) {
+            const int refreshesBefore = relay.refreshes;
+            QElapsedTimer run;
+            run.start();
+            while (run.elapsed() < forMs && !bridge.ended() && bridge.lastError().empty()) QThread::msleep(20);
+            QVERIFY2(!bridge.ended(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(bridge.lastError().empty(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(relay.refreshes >= refreshesBefore + 4, qPrintable(row + "; " + relay.told()));
+            QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+        };
+        relay.madeUpRealm = false;
+        relay.madeUpNonce = true;
+        relay.madeUpEach = 3;
+        relay.madeUpChallenge = 438;
+        const int madeBefore = relay.challengesMadeUp;
+        carries(QStringLiteral("three made-up 438s ahead of each answer"), 10000);
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(relay.challengesMadeUp >= madeBefore + 12);
+        // The relay's nonce renewed: the bridge's next Refresh is called stale, and the relay's nonce is taken.
+        const int staleBefore = relay.staleNonces;
+        relay.nonceAge = 1;
+        carries(QStringLiteral("the relay's nonce renewed, with made-up 438s"), 10000);
+        if (QTest::currentTestFailed()) return;
+        relay.madeUpChallenge = 0;
+        // (with nothing made up any more, each Refresh carries the relay's new nonce: none is called stale)
+        QElapsedTimer settle;
+        settle.start();
+        while (settle.elapsed() < 1500) QThread::msleep(20);
+        const int staleAfter = relay.staleNonces, refreshesAfter = relay.refreshes;
+        QVERIFY(staleAfter > staleBefore);
+        while (relay.refreshes < refreshesAfter + 2 && settle.elapsed() < 8000) QThread::msleep(20);
+        QVERIFY(relay.refreshes >= refreshesAfter + 2);
+        QCOMPARE(relay.staleNonces.load(), staleAfter);
+        // A made-up 401 with no nonce ahead of an answer the relay gives late.
+        const uint64_t refusedBefore = bridge.answersRefused();
+        relay.slowRefreshMs = 150;
+        relay.madeUpEach = 1;
+        relay.madeUpNonce = false;
+        relay.madeUpChallenge = 401;
+        carries(QStringLiteral("a made-up 401 ahead of a slow answer"), 10000);
+        if (QTest::currentTestFailed()) return;
+        relay.madeUpChallenge = 0;
+        relay.slowRefreshMs = 0;
+        QVERIFY(bridge.answersRefused() > refusedBefore);
+        QCOMPARE(relay.loginsRefused.load(), 0);
     }
 
     // Phase 16: a review only through a relay that is reached over TCP, over TLS, or on ::1 alone, played in Chrome

@@ -22,6 +22,7 @@
 #include <QSslSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QTimer>
 #include <QUdpSocket>
 #include <QtEndian>
@@ -65,16 +66,22 @@ public:
     std::atomic<bool> refusePermission{false};  // a CreatePermission answered 403 (the peer is not let in)
     std::atomic<bool> unsignedRefusals{false};  // a refusal sent unsigned, as one made up on the way would be
     // A challenge made up on the way, unsigned, that reaches the client ahead of the relay's own answer to each Refresh
-    // that keeps the address: 0 none, else 401 or 438, with a realm of its own and a nonce where asked.
+    // that keeps the address (its stale-nonce answer too): 0 none, else 401 or 438, with a realm of its own and a nonce
+    // where asked (a different one each time), madeUpEach of them in a row.
     std::atomic<int> madeUpChallenge{0};
     std::atomic<bool> madeUpRealm{false}, madeUpNonce{true};
+    std::atomic<int> madeUpEach{1};
+    // The relay's nonce: a request signed with any other is answered 438 Stale Nonce, unsigned, with the relay's
+    // (RFC 8489). Raising nonceAge gives the relay a new nonce, as when its nonce's time is up.
+    std::atomic<int> nonceAge{0};
+    std::atomic<int> slowRefreshMs{0};  // a Refresh that keeps the address answered this long after it came
     // Each answer's attributes changed before it is signed (and each packet passed on from a peer), a different way
     // every time, from this seed: values with bytes changed, cut short or longer, attributes left out, said twice
     // or under another's name. What arrives is well formed and rightly signed, and says something else.
     std::atomic<quint32> mangle{0};
     // What it has done.
     std::atomic<int> connections{0}, allocations{0}, refreshes{0}, released{0}, permissions{0}, channelBinds{0};
-    std::atomic<int> loginsRefused{0}, loginsExpired{0}, familiesRefused{0}, challengesMadeUp{0}, mismatches{0};
+    std::atomic<int> loginsRefused{0}, loginsExpired{0}, familiesRefused{0}, challengesMadeUp{0}, mismatches{0}, staleNonces{0};
     std::atomic<quint64> sendIndications{0}, channelData{0}, toPeers{0}, fromPeers{0};
     std::atomic<quint64> bytesOverUdp{0}, bytesOverStream{0};
     // The connectivity checks it carried that say they are from the controlling end (ICE-CONTROLLING), and those of
@@ -439,7 +446,7 @@ private:
         const quint16 type = get16(d, 0);
         const QByteArray id = d.mid(8, 12);
         const qsizetype end = std::min<qsizetype>(d.size(), 20 + get16(d, 2));
-        QByteArray user, data, peerRaw;
+        QByteArray user, data, peerRaw, nonceGiven;
         qsizetype integrityAt = -1;
         quint32 lifetime = 0;
         bool lifetimeGiven = false;
@@ -451,6 +458,7 @@ private:
             if (at + 4 + n > end) return;
             const QByteArray value = d.mid(at + 4, n);
             if (t == 0x0006) user = value;
+            if (t == 0x0015) nonceGiven = value;
             if (t == 0x0013) data = value;
             if (t == 0x0012) peerRaw = value;
             if (t == 0x0008 && integrityAt < 0) integrityAt = at;
@@ -484,14 +492,35 @@ private:
         }
         if (type & 0x0110) return;  // (not a request)
         const QByteArray realm = "fake-relay";
+        const QByteArray nonce = "a nonce of the fake relay's" + (nonceAge ? " (" + QByteArray::number(nonceAge.load()) + ")" : QByteArray());
         auto challenge = [&](const QByteArray& code) {
             QByteArray a;
-            attribute(a, 0x0009, QByteArray::fromHex("0000") + code + "Unauthorized");
+            attribute(a, 0x0009, QByteArray::fromHex("0000") + code + (code == QByteArray::fromHex("0426") ? "Stale Nonce" : "Unauthorized"));
             attribute(a, 0x0014, realm);
-            attribute(a, 0x0015, "a nonce of the fake relay's");
+            attribute(a, 0x0015, nonce);
             write(c, udp, message(type | 0x0110, id, a));
         };
+        // (made up by someone on the way ahead of the relay's own answer to a Refresh that keeps the address)
+        const bool keeping = type == 0x0004 && c.back && !(lifetimeGiven && lifetime == 0);
+        auto madeUp = [&] {
+            const int code = madeUpChallenge;
+            if (!keeping || !code) return;
+            for (int k = 0; k < madeUpEach; ++k) {
+                QByteArray made;
+                attribute(made, 0x0009, QByteArray::fromHex("0000") + (code == 438 ? QByteArray::fromHex("0426") + "Stale Nonce" : QByteArray::fromHex("0401") + "Unauthorized"));
+                if (madeUpRealm) attribute(made, 0x0014, "a realm made up on the way");
+                if (madeUpNonce) attribute(made, 0x0015, "a nonce made up on the way " + QByteArray::number(int(challengesMadeUp)));
+                ++challengesMadeUp;
+                write(c, udp, message(type | 0x0110, id, made));
+            }
+        };
         if (integrityAt < 0) return challenge(QByteArray::fromHex("0401"));
+        if (nonceGiven != nonce) {
+            ++staleNonces;
+            note(QStringLiteral("%1 asks %2 with a stale nonce").arg(c.fromPort).arg(type, 4, 16, QChar('0')));
+            madeUp();
+            return challenge(QByteArray::fromHex("0426"));
+        }
         // The login: its key is the MD5 of user:realm:password, and the request's HMAC-SHA1 under it must be right.
         const QByteArray key = QCryptographicHash::hash(user + ":" + realm + ":" + passwordOf(user), QCryptographicHash::Md5);
         QByteArray covered = d.left(integrityAt);
@@ -593,14 +622,8 @@ private:
         if (c.stream && hangUp.exchange(false)) return c.stream->disconnectFromHost();
         if (c.stream && garbage.exchange(false)) return write(c, udp, QByteArray::fromHex("c0ffee00c0ffee00c0ffee00"));
         if (c.stream && channelNoise) write(c, udp, QByteArray::fromHex("4abc0005") + "noise" + QByteArray(3, '\0'));
-        if (const int code = madeUpChallenge; type == 0x0004 && !refused && c.back && code) {
-            QByteArray made;
-            attribute(made, 0x0009, QByteArray::fromHex("0000") + (code == 438 ? QByteArray::fromHex("0426") + "Stale Nonce" : QByteArray::fromHex("0401") + "Unauthorized"));
-            if (madeUpRealm) attribute(made, 0x0014, "a realm made up on the way");
-            if (madeUpNonce) attribute(made, 0x0015, "a nonce made up on the way");
-            ++challengesMadeUp;
-            write(c, udp, message(type | 0x0110, id, made));
-        }
+        if (!refused) madeUp();
+        if (const int slow = slowRefreshMs; keeping && !refused && slow) QThread::msleep(slow);
         write(c, udp, answer);
     }
 
