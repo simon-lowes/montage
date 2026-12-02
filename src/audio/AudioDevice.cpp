@@ -840,9 +840,10 @@ struct Engine::Impl {
     // When an output or input last let go (steady_clock's count). The device chosen is not asked for again until
     // kAfterLeaving has passed since (nightly 2 Dec: a seek or a restart of playback lets its output go and adds it
     // again straight after, and the retry woken in between held openM through closing the stand-in and opening it
-    // again, which the new output waited for on the window's thread).
+    // again, which the new output waited for on the window's thread). Short: a client that comes a moment later
+    // than that, as the next one to play does, finds the device taken up again.
     std::atomic<int64_t> leftAt{0};
-    static constexpr std::chrono::milliseconds kAfterLeaving{1000};
+    static constexpr std::chrono::milliseconds kAfterLeaving{50};
     // When the retry is next due (standInTried + retryEvery, as steady_clock's count), for the retry thread to wake
     // then rather than at its next look; and `poked`, set under retryM when a client lets go, to try soon after (a
     // retry that came due while a client played through the stand-in waited for it to go).
