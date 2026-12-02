@@ -22287,6 +22287,48 @@ colorspaces:
 
     // NMOS receivers: a controller hands each one a sender's SDP (two paths, ST 2022-7) through IS-05, the parameters
     // follow it, and the streams those parameters describe are received; IS-04's target connects and disconnects.
+    void jpegXsCodestreamLengthChecked() {
+        // A lossless picture is as long as it comes to, past the rate the encoder was opened with (5 bits a pixel, an
+        // export's when none is asked): the test picture's grain alone needs more, and it comes back exact. Each
+        // lossless picture's length (Lcod) is its own, so the decoder set up for the first decodes the second without
+        // being set up again; the second with an Lcod past the data given, or inside its own header, is refused, and
+        // the same decoder still decodes the picture as it was.
+        using montage::JxsSampling;
+        if (!montage::jpegXsAvailable()) QSKIP("Built without SVT-JPEG-XS");
+        const int w = 320, h = 192;
+        std::string why;
+        montage::JxsEncodeSettings es;
+        es.width = w, es.height = h, es.depth = 10, es.sampling = JxsSampling::Ycc422, es.lossless = true, es.bppNum = 5;
+        montage::JxsEncoder enc;
+        QVERIFY2(enc.open(es, &why), why.c_str());
+        std::vector<uint8_t> cs[2];
+        montage::JxsPicture pics[2];
+        for (int f = 0; f < 2; ++f) {
+            pics[f] = jxsTestPicture(w, h, 10, JxsSampling::Ycc422, f * 7);
+            QVERIFY2(enc.encode(pics[f], cs[f], nullptr, &why), why.c_str());
+            QVERIFY2(cs[f].size() > size_t(w) * size_t(h) * 5 / 8, qPrintable(QString("%1 bytes").arg(cs[f].size())));
+        }
+        QVERIFY(cs[0].size() != cs[1].size());
+        montage::JxsDecoder dec;
+        montage::JxsPicture back;
+        QVERIFY2(dec.decode(cs[0].data(), cs[0].size(), back, &why), why.c_str());
+        QVERIFY(back == pics[0]);
+        montage::JxsHeader hd;
+        QVERIFY(montage::readJxsHeader(cs[1].data(), cs[1].size(), hd) && hd.lcod == cs[1].size());
+        auto withLcod = [&](uint32_t n) {
+            std::vector<uint8_t> b = cs[1];
+            for (int i = 0; i < 4; ++i) b[hd.pihAt + 4 + size_t(i)] = uint8_t(n >> (24 - 8 * i));
+            return b;
+        };
+        for (const uint32_t bad : {uint32_t(cs[1].size() + 4096), uint32_t(hd.headerBytes)}) {
+            const std::vector<uint8_t> b = withLcod(bad);
+            QVERIFY2(!dec.decode(b.data(), b.size(), back, &why), qPrintable(QString("Lcod %1 was decoded").arg(bad)));
+            QVERIFY2(QString::fromStdString(why).contains("Lcod"), why.c_str());
+        }
+        QVERIFY2(dec.decode(cs[1].data(), cs[1].size(), back, &why), why.c_str());
+        QVERIFY(back == pics[1]);
+        QCOMPARE(dec.decodersMade(), 1);
+    }
     void nmosReceivers() {
         using namespace montage::output;
         namespace st = montage::st2110;
