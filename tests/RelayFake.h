@@ -330,8 +330,7 @@ private:
                 auto it = streamClients_.find(s);
                 if (it == streamClients_.end()) return;
                 // (a connection that ends takes its address with it)
-                if (it.value()->back) it.value()->back->deleteLater();
-                it.value()->back = nullptr;
+                letGoOfBack(*it.value());
                 streamClients_.erase(it);
                 s->deleteLater();
             });
@@ -353,6 +352,16 @@ private:
         udpClients_.clear();
         streamClients_.clear();
         home_ = nullptr;
+    }
+
+    // A client's relayed port let go of. Its handler holds the client by address, so it is cut off first: the socket
+    // goes only on a later pass of the loop, and what reached it meanwhile would otherwise be handed to a client
+    // that is gone (a connection that ended) or to the port that replaced it.
+    static void letGoOfBack(Client& c) {
+        if (!c.back) return;
+        QObject::disconnect(c.back, nullptr, nullptr, nullptr);
+        c.back->deleteLater();
+        c.back = nullptr;
     }
 
     void write(Client& c, QUdpSocket* udp, const QByteArray& b) {
@@ -572,14 +581,12 @@ private:
                 refuse("0425", "Allocation Mismatch");
             } else if (lifetimeGiven && lifetime == 0) {
                 ++released;
-                c.back->deleteLater();
-                c.back = nullptr;
+                letGoOfBack(c);
                 c.allowed.clear();
                 c.channels.clear();
                 attribute(a, 0x000D, QByteArray(4, '\0'));
             } else if (forget.exchange(false)) {
-                c.back->deleteLater();
-                c.back = nullptr;
+                letGoOfBack(c);
                 c.allowed.clear();
                 c.channels.clear();
                 refuse("0425", "Allocation Mismatch");
