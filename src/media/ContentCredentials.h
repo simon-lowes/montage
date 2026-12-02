@@ -20,8 +20,10 @@ bool contentCredentialsAvailable();  // built with the C2PA library (scripts/bui
 bool contentCredentialsFormat(const std::string& path);
 // Every other file, an image sequence and a package (an IMF or DCP folder) carry them beside: a manifest binding every
 // byte of the file, of the sequence's frames or of the package's files (in order of name), at `name.c2pa` beside the
-// file, beside the frames of "name.%04d.exr" (or a sequence's media path), or beside the package's folder.
-std::string credentialSidecarPath(const std::string& path);
+// file (`name.ext.c2pa` where another file of the name is beside it, as A001.mxf and A001.mkv), beside the frames of
+// "name.%04d.exr" (or a sequence's media path), or beside the package's folder. `writing`: where a new one goes (the
+// one read otherwise). A media path read through Interpret Footage is its file's.
+std::string credentialSidecarPath(const std::string& path, bool writing = false);
 std::vector<std::string> credentialBoundFiles(const std::string& path);  // (in the order their bytes are bound)
 bool hasCredentialSidecar(const std::string& path);
 
@@ -66,6 +68,9 @@ struct CredentialOptions {
     std::string parent;
     std::string parentAction = "c2pa.transcoded";
     std::string parentDescription;
+    // The file was just made from `parent` (not signed before): a manifest left beside it by an earlier copy of the
+    // name is not taken for its own.
+    bool freshCopy = false;
     // The ingredients' assertions that name people (authors, signers' identity assertions) left out of the new manifest,
     // as redactions.
     bool redact = false;

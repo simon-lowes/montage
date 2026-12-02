@@ -25907,6 +25907,278 @@ print(path)
             QDir(QString::fromStdString(path(d))).removeRecursively();
     }
 
+    // Nightly 2 Dec: Consolidate with % in its folder's and its sources' names and {frame} twice in the pattern, the
+    // channels of poly and multichannel sound kept with each clip's picks, Content Credentials beside sources read
+    // through Interpret Footage and beside two sources of one name, and its handles and codec choices.
+    void consolidateNamesChannelsAndCredentials() {
+        std::string err;
+        const int W = 64, H = 36;
+        auto bytesOf = [](const std::string& f) {
+            QFile in(QString::fromStdString(f));
+            return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
+        };
+        // An image sequence named "50%_wipe.1001.png" to 1010 in a folder "src 50%": its pattern writes each % of the
+        // names as %%, and names its frames back.
+        const QString plates = QString::fromStdString(path("pmc-src 50%"));
+        QVERIFY(QDir().mkpath(plates));
+        for (int n = 1001; n <= 1010; ++n) {
+            QImage img(W, H, QImage::Format_RGB32);
+            img.fill(QColor(20 * (n - 1000), 80, 160));
+            QVERIFY(img.save(plates + QStringLiteral("/50%_wipe.%1.png").arg(n)));
+        }
+        ImageSequence wipe;
+        QVERIFY(detectImageSequence((plates + "/50%_wipe.1005.png").toStdString(), wipe));
+        QVERIFY2(QString::fromStdString(wipe.pattern).endsWith("pmc-src 50%%/50%%_wipe.%d.png"), wipe.pattern.c_str());
+        QCOMPARE(QString::fromStdString(imageSequenceFrame(wipe, 1003)), plates + "/50%_wipe.1003.png");
+        QCOMPARE(imageSequenceName(wipe), std::string("50%_wipe.[1001-1010].png"));
+        wipe.fps = Rational{25, 1};
+        // A pattern that is not FFmpeg's names no frame rather than reaching a printf format.
+        ImageSequence wrong;
+        wrong.pattern = "/x/%s_%04d_%04d.png";
+        QCOMPARE(imageSequenceFrame(wrong, 3), wrong.pattern);
+        // A movie "50%_take.mkv" (FFV1, 2 s) whose sound is four mono streams: the left and right of a stereo mix at
+        // different levels, then two silent ones.
+        writeWav(path("pmc-lr.wav"), 48000, 2.0, 0.1f, 0.3f);
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = W, gs.height = H, gs.fps = Rational{25, 1};
+            Clip ramp = makeGeneratorClip(gen, "color", 50);
+            ramp.generator.params["color.r"].addKey(0, 0.1);
+            ramp.generator.params["color.r"].addKey(49, 0.9);
+            edit::overwrite(gen, gs, {TrackKind::Video, 0}, ramp);
+            MediaItem lr = probeOrFail(gen, path("pmc-lr.wav"));
+            gen.media.push_back(lr);
+            Clip snd = makeClip(gen, lr, TrackKind::Audio, gs);
+            snd.duration = 50;
+            edit::overwrite(gen, gs, {TrackKind::Audio, 0}, snd);
+            ExportSettings st;
+            st.path = path("pmc-50%_take.mkv");
+            st.videoCodec = "ffv1";
+            st.audioCodec = "pcm_s24le";
+            st.monoAudioTracks = 4;
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+        }
+        // An eight-channel recording (16-bit, 2 s), each channel at its own level.
+        const std::string poly = path("pmc-poly.wav");
+        {
+            const int rate = 48000, channels = 8, frames = rate * 2;
+            QByteArray data;
+            for (int i = 0; i < frames; ++i)
+                for (int c = 0; c < channels; ++c) {
+                    const int16_t v = int16_t(std::lround(0.05 * (c + 1) * 32767));
+                    data.append(reinterpret_cast<const char*>(&v), 2);
+                }
+            auto u32 = [](uint32_t v) { return QByteArray(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [](uint16_t v) { return QByteArray(reinterpret_cast<const char*>(&v), 2); };
+            QByteArray wav = "RIFF" + u32(uint32_t(36 + data.size())) + "WAVEfmt " + u32(16) + u16(1) + u16(channels) + u32(rate) +
+                             u32(uint32_t(rate * channels * 2)) + u16(channels * 2) + u16(16) + "data" + u32(uint32_t(data.size())) + data;
+            QFile f(QString::fromStdString(poly));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(wav) == wav.size());
+        }
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{25, 1};
+        MediaItem seqItem = probeOrFail(p, imageSequencePath(wipe)), take = probeOrFail(p, path("pmc-50%_take.mkv")), eight = probeOrFail(p, poly);
+        QCOMPARE(take.audioStreams, (std::vector<int>{1, 1, 1, 1}));
+        QCOMPARE(eight.channels, 8);
+        for (const MediaItem* m : {&seqItem, &take, &eight}) p.media.push_back(*m);
+        auto place = [&](const MediaItem& m, TrackKind kind, int track, FrameTime start, double in, FrameTime duration, std::vector<int> channels = {}) {
+            Clip c = makeClip(p, m, kind, s);
+            c.start = start, c.sourceIn = in, c.duration = duration, c.channels = channels;
+            auto& tracks = kind == TrackKind::Video ? s.videoTracks : s.audioTracks;
+            while (int(tracks.size()) <= track) tracks.push_back(Track{});
+            edit::overwrite(p, s, {kind, track}, c);
+            return c.id;
+        };
+        place(seqItem, TrackKind::Video, 0, 0, 2, 4);  // frames 1003 to 1006
+        place(take, TrackKind::Video, 0, 4, 10, 20);
+        const Id right = place(take, TrackKind::Audio, 0, 4, 10, 20, {1});  // the louder of the stereo mix's sides
+        const Id left = place(take, TrackKind::Audio, 1, 4, 10, 20, {0});
+        const Id fourth = place(eight, TrackKind::Audio, 2, 0, 12.5, 25, {3});
+        const QString finalFolder = QString::fromStdString(path("pmc-100% Final"));
+        // What a clip's channels sound like, as their level on the left.
+        auto level = [&](const std::string& file, const std::vector<int>& channels) {
+            AudioBufferPtr b = decodeAudio(file, 48000, &err, nullptr, channels);
+            if (!b || b->frames() < 4800) return -1.0;
+            double sum = 0;
+            for (int64_t i = 2400; i < b->frames() - 2400; ++i) sum += b->samples[size_t(i) * 2];
+            return sum / double(b->frames() - 4800);
+        };
+        const double was[4] = {level(path("pmc-50%_take.mkv"), {0}), level(path("pmc-50%_take.mkv"), {1}), level(poly, {3}), level(poly, {7})};
+        QVERIFY2(was[1] > 2 * was[0] && was[0] > 0.02, qPrintable(QStringLiteral("%1 %2").arg(was[0]).arg(was[1])));
+
+        // Trimmed into "100% Final", named "{clip}_{frame}_{frame}" (one number), the sound files' used parts too.
+        ConsolidateOptions o;
+        o.folder = (finalFolder + "/trimmed").toStdString();
+        o.output = "trimmed";
+        o.handleUnit = "none";
+        o.namePattern = "{clip}_{frame}_{frame}";
+        o.trimSound = true;
+        ConsolidateResult res;
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        Project trimmed;
+        QVERIFY2(loadProject(res.projectPath, trimmed, &err), err.c_str());
+        {
+            ImageSequence got;
+            QVERIFY2(parseImageSequencePath(trimmed.findMedia(seqItem.id)->path, got), trimmed.findMedia(seqItem.id)->path.c_str());
+            QCOMPARE(got.first, 1003);
+            QCOMPARE(got.last, 1006);
+            size_t at = 0, length = 0;
+            const std::string name = QFileInfo(QString::fromStdString(got.pattern)).fileName().toStdString();
+            QVERIFY2(findFrameNumberSpec(name, at, length) && name.find('%', at + length) == std::string::npos, name.c_str());
+            for (int n = 1003; n <= 1006; ++n) {
+                const std::string frame = imageSequenceFrame(got, n);
+                QVERIFY2(QString::fromStdString(frame).startsWith(finalFolder + "/trimmed/Media/"), frame.c_str());
+                QCOMPARE(bytesOf(frame), bytesOf(imageSequenceFrame(wipe, n)));
+            }
+            QCOMPARE(QDir(QFileInfo(QString::fromStdString(imageSequenceFrame(got, 1003))).path()).entryList(QDir::Files).size(), 4);
+            // The eight-channel recording's used half second: still eight channels, its clip still on the fourth.
+            const MediaItem* m = trimmed.findMedia(eight.id);
+            MediaItem file;
+            QVERIFY(probeMedia(m->path, file));
+            QCOMPARE(file.channels, 8);
+            QCOMPARE(m->channels, 8);
+            QVERIFY2(std::fabs(file.duration - 1.0) < 0.05, qPrintable(QString::number(file.duration)));
+            const Clip* c = edit::clipById(*trimmed.active(), fourth);
+            QVERIFY(c && c->channels == std::vector<int>{3});
+            QVERIFY2(std::fabs(level(m->path, {3}) - was[2]) < 0.002, qPrintable(QString::number(level(m->path, {3}))));
+            QVERIFY(std::fabs(level(m->path, {7}) - was[3]) < 0.002);
+        }
+
+        // To TIFF frames in "100% Final": the movie of "50%_take" as frames named after it, its four streams beside them
+        // as one four-channel WAV, each sound clip still on the channel it picked.
+        o = ConsolidateOptions{};
+        o.folder = (finalFolder + "/frames").toStdString();
+        o.output = "frames";
+        o.frames = "tiff";
+        o.handleUnit = "none";
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        Project frames;
+        QVERIFY2(loadProject(res.projectPath, frames, &err), err.c_str());
+        {
+            ImageSequence got;
+            QVERIFY2(parseImageSequencePath(frames.findMedia(take.id)->path, got), frames.findMedia(take.id)->path.c_str());
+            QCOMPARE(got.last - got.first + 1, 20);
+            QVERIFY2(QFileInfo::exists(QString::fromStdString(imageSequenceFrame(got, got.first))), imageSequenceFrame(got, got.first).c_str());
+            QVERIFY(QString::fromStdString(imageSequenceFrame(got, got.first)).contains("/pmc-50%_take.0"));
+            for (const auto& [id, want] : {std::pair{right, was[1]}, std::pair{left, was[0]}}) {
+                const Clip* c = edit::clipById(*frames.active(), id);
+                QVERIFY(c && c->mediaId != take.id && c->channels.size() == 1);
+                const MediaItem* snd = frames.findMedia(c->mediaId);
+                QVERIFY(snd && snd->channels == 4);
+                QVERIFY2(std::fabs(level(snd->path, c->channels) - want) < 0.002, qPrintable(QString::number(level(snd->path, c->channels))));
+            }
+        }
+
+        // As movies (no codec: each one's own, here FFV1, with trim and no output alike): the movie's mix would lose
+        // two of its four streams, so its sound goes beside it, the clips keeping their channels.
+        o = ConsolidateOptions{};
+        o.folder = (finalFolder + "/movie").toStdString();
+        o.trim = true;
+        o.codec = "";
+        o.handleUnit = "none";
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        Project movies;
+        QVERIFY2(loadProject(res.projectPath, movies, &err), err.c_str());
+        {
+            const MediaItem* movie = movies.findMedia(take.id);
+            QVERIFY(movie && QString::fromStdString(movie->path).endsWith(".mkv") && !movie->hasAudio);
+            const Clip* c = edit::clipById(*movies.active(), right);
+            QVERIFY(c && c->mediaId != take.id && c->channels == std::vector<int>{1});
+            QVERIFY(std::fabs(level(movies.findMedia(c->mediaId)->path, {1}) - was[1]) < 0.002);
+        }
+
+        // Baked to OpenEXR frames in "100% Final": the movie named after "50%_take" too.
+        if (exrAvailable()) {
+            o = ConsolidateOptions{};
+            o.folder = (finalFolder + "/baked").toStdString();
+            o.output = "frames";
+            o.bake = true;
+            o.handleUnit = "none";
+            QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+            QVERIFY(res.baked >= 1);
+            Project baked;
+            QVERIFY2(loadProject(res.projectPath, baked, &err), err.c_str());
+            const Clip& shot = baked.active()->videoTracks[0].clips.at(1);
+            ImageSequence got;
+            QVERIFY2(parseImageSequencePath(baked.findMedia(shot.mediaId)->path, got), baked.findMedia(shot.mediaId)->path.c_str());
+            QCOMPARE(got.last - got.first + 1, 20);
+            QVERIFY2(QFileInfo::exists(QString::fromStdString(imageSequenceFrame(got, got.last))), imageSequenceFrame(got, got.last).c_str());
+        }
+
+        // Handles past an hour either side are refused, not rendered without end.
+        o = ConsolidateOptions{};
+        o.folder = (finalFolder + "/long").toStdString();
+        o.trim = true;
+        o.handles = 1e308;
+        QVERIFY(!consolidateProject(p, o, &res, {}, nullptr, &err));
+        QVERIFY2(err.find("an hour") != std::string::npos, err.c_str());
+        o.handleUnit = "frames", o.handleFrames = 1 << 30;
+        QVERIFY(!consolidateProject(p, o, &res, {}, nullptr, &err));
+
+        // Copied whole: a source read through Interpret Footage keeps its manifest beside its copy, and two sources of
+        // one name (A001.mxf and A001.mkv, each with its own A001.c2pa) keep theirs apart.
+        {
+            const QString a = QString::fromStdString(path("pmc-cam-a")), b = QString::fromStdString(path("pmc-cam-b"));
+            QVERIFY(QDir().mkpath(a) && QDir().mkpath(b));
+            auto write = [](const QString& f, const QByteArray& d) {
+                QFile out(f);
+                return out.open(QIODevice::WriteOnly) && out.write(d) == d.size();
+            };
+            QVERIFY(write(a + "/A001.mxf", "mxf") && write(a + "/A001.c2pa", "the mxf's manifest"));
+            QVERIFY(write(b + "/A001.mkv", "mkv") && write(b + "/A001.c2pa", "the mkv's manifest"));
+            Interpretation wide;
+            wide.par = 1.5;
+            const std::string interpreted = interpretedPath((a + "/A001.mxf").toStdString(), wide);
+            QCOMPARE(credentialSidecarPath(interpreted), (a + "/A001.c2pa").toStdString());
+            QVERIFY(hasCredentialSidecar(interpreted));
+            Project cams = makeDefaultProject();
+            Sequence& cs = *cams.active();
+            for (const std::string& file : {interpreted, (b + "/A001.mkv").toStdString()}) {
+                MediaItem m;
+                m.id = cams.newId();
+                m.kind = MediaKind::Video;
+                m.path = file;
+                m.name = QFileInfo(QString::fromStdString(uninterpretedPath(file))).fileName().toStdString();
+                m.hasVideo = true, m.width = W, m.height = H, m.fps = Rational{25, 1}, m.duration = 2;
+                cams.media.push_back(m);
+                Clip c = makeClip(cams, m, TrackKind::Video, cs);
+                c.start = cs.duration(), c.duration = 10;
+                edit::overwrite(cams, cs, {TrackKind::Video, 0}, c);
+            }
+            o = ConsolidateOptions{};
+            o.folder = path("pmc-whole");
+            QVERIFY2(consolidateProject(cams, o, &res, {}, nullptr, &err), err.c_str());
+            QCOMPARE(res.copied, 2);
+            Project whole;
+            QVERIFY(loadProject(res.projectPath, whole));
+            for (const auto& [i, manifest] : {std::pair{0, "the mxf's manifest"}, std::pair{1, "the mkv's manifest"}}) {
+                const std::string copy = uninterpretedPath(whole.media[size_t(i)].path);
+                QVERIFY2(hasCredentialSidecar(copy), copy.c_str());
+                QCOMPARE(bytesOf(credentialSidecarPath(copy)), QByteArray(manifest));
+            }
+            // Written beside one of two files of a name, a new manifest has the file's whole name.
+            QCOMPARE(credentialSidecarPath((a + "/A001.mxf").toStdString(), true), (a + "/A001.c2pa").toStdString());
+            QVERIFY(write(a + "/A001.mov", "mov"));
+            QCOMPARE(credentialSidecarPath((a + "/A001.mov").toStdString(), true), (a + "/A001.mov.c2pa").toStdString());
+            // A file whose name only looks like a pattern is that file.
+            QVERIFY(write(a + "/Interview%20day.mxf", "x"));
+            QCOMPARE(credentialSidecarPath((a + "/Interview%20day.mxf").toStdString()), (a + "/Interview%20day.c2pa").toStdString());
+            QCOMPARE(credentialBoundFiles((a + "/Interview%20day.mxf").toStdString()), std::vector<std::string>{(a + "/Interview%20day.mxf").toStdString()});
+            // A sequence in a folder with a % in its name: its frames and its manifest's place.
+            QCOMPARE(credentialBoundFiles(imageSequencePath(wipe)).size(), size_t(10));
+            QCOMPARE(credentialSidecarPath(imageSequencePath(wipe)), (plates + "/50%_wipe.c2pa").toStdString());
+            QCOMPARE(credentialBoundFiles(escapeFramePattern(plates.toStdString()) + "/50%%_wipe.%04d.png").size(), size_t(10));
+            QDir(a).removeRecursively();
+            QDir(b).removeRecursively();
+        }
+        QDir(finalFolder).removeRecursively();
+        QDir(plates).removeRecursively();
+        QDir(QString::fromStdString(path("pmc-whole"))).removeRecursively();
+        for (const char* f : {"pmc-lr.wav", "pmc-50%_take.mkv", "pmc-poly.wav"}) QFile::remove(QString::fromStdString(path(f)));
+    }
+
     void smartRendering() {
         // The source: one second of a changing ramp in ProRes 422 HQ, 128 x 72 at 25 fps.
         Project gen = makeDefaultProject();
@@ -49453,6 +49725,29 @@ private slots:
         // Redacted, the export is still valid.
         QVERIFY2(render(after, *after.active(), path("beside/redacted.mp4"), "libx264", "", true), err.c_str());
         QVERIFY2(readContentCredentials(path("beside/redacted.mp4"), c, &err) && c.present && c.state == "Valid", c.state.c_str());
+        // Nightly 2 Dec: the camera file read through Interpret Footage still gives its copy its credentials.
+        {
+            Project wide = p;
+            Interpretation in;
+            in.par = 1.5;
+            wide.findMedia(m.id)->path = interpretedPath(cam, in);
+            o.folder = path("beside/interpreted");
+            QVERIFY2(consolidateProject(wide, o, &res, {}, nullptr, &err), err.c_str());
+            Project copied;
+            QVERIFY(loadProject(res.projectPath, copied));
+            QVERIFY2(readContentCredentials(copied.findMedia(m.id)->path, c, &err) && c.present, copied.findMedia(m.id)->path.c_str());
+            QCOMPARE(c.through, std::string("cam.mp4"));
+        }
+        // A copy made again by a job taken up after it was cut short (its earlier manifest still beside it) has its
+        // source as its parent, not its own earlier manifest.
+        {
+            const std::string again = path("beside/again.mkv");
+            QVERIFY(QFile::copy(MONTAGE_TEST_DATA_DIR "/jfk.wav", QString::fromStdString(again)));
+            for (int run = 0; run < 2; ++run)
+                QVERIFY2(keepCredentialsThroughCopy(cam, again, {certs, key, {}}, "The part used, cut by Montage", &err), err.c_str());
+            QVERIFY2(readContentCredentials(again, c, &err) && c.present && c.state == "Valid", c.state.c_str());
+            QCOMPARE(c.through, std::string("cam.mp4"));
+        }
         QDir(QString::fromStdString(path("beside"))).removeRecursively();
     }
 

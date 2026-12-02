@@ -7028,6 +7028,18 @@ private slots:
             QVERIFY(finishing.findChild<QComboBox*>("pmFrames")->isEnabled());
             QVERIFY(!finishing.findChild<QComboBox*>("pmCodec")->isEnabled());
             QCOMPARE(consolidateChoicesJson(finishing.options()), consolidateChoicesJson(finish));
+            // Nightly 2 Dec: a preset's choices beyond what the dialog's boxes used to allow (20 source folders, two
+            // minutes of handles, 200000 frames) are read back as they were, not cut down without a word.
+            ConsolidateOptions wide = finish;
+            wide.folderDepth = 20;
+            finishing.setChoices(wide);
+            QCOMPARE(finishing.options().folderDepth, 20);
+            wide.handleUnit = "seconds", wide.handles = 120;
+            finishing.setChoices(wide);
+            QCOMPARE(finishing.options().handles, 120.0);
+            wide.handleUnit = "frames", wide.handleFrames = 200000;
+            finishing.setChoices(wide);
+            QCOMPARE(finishing.options().handleFrames, 200000);
             // A preset kept in the project is offered; chosen, it sets the dialog, and the compare view says what it sets.
             QVERIFY(state()->apply("Preset", [](Project& p, Sequence&) {
                 p.consolidatePresets["Hand-off"] = R"({"output":"trimmed","handleUnit":"none"})";

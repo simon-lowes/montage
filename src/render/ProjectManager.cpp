@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <vector>
@@ -19,6 +20,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QString>
 
 #include "ColorSpace.h"
@@ -54,6 +56,123 @@ fs::path u8path(const std::string& s) { return fs::path(std::u8string(s.begin(),
 std::string utf8(const fs::path& p) {
     const std::u8string s = p.generic_u8string();
     return std::string(s.begin(), s.end());
+}
+
+// An image sequence's pattern in a folder: the folder's own % written %%, so neither FFmpeg nor Montage takes it for
+// the number (the file name is a pattern already: ImageSequence.h).
+std::string framePattern(const fs::path& dir, const std::string& file) { return escapeFramePattern(utf8(dir)) + "/" + file; }
+
+// The part of a file's sound from `from` to `to` seconds (sample 0 its time 0) as one 24-bit WAV at `rate`: every
+// channel of every audio stream, in order, as Clip::channels numbers them, nothing mixed, so each clip's channels are
+// still those it picked (a stream that cannot be decoded is silence, its channels keeping their places). A file of one
+// stream keeps its channels' layout. False with why.
+bool writeSoundPart(const std::string& source, double from, double to, int rate, const fs::path& dest, const std::atomic<bool>* cancel,
+                    std::string& error) {
+    const int64_t a = std::max<int64_t>(0, std::llround(from * rate)), b = std::llround(to * rate);
+    if (rate <= 0 || b <= a) return error = "Nothing of its sound is used", false;
+    // Each stream is decoded in turn: its part kept in a file beside the WAV, then all of them written side by side.
+    struct Part {
+        int count = 0;
+        int64_t at = 0;  // the stream's frames decoded so far
+        std::unique_ptr<QTemporaryFile> file;
+    };
+    std::map<int, Part> parts;  // by the stream's first channel
+    bool wrote = true;
+    int total = 0;
+    const std::string folder = utf8(dest.parent_path());
+    const bool decoded = decodeSourceChannels(
+        source, rate, (double(b) + 0.5) / rate,
+        [&](int channel, int count, const float* samples, size_t frames) {
+            Part& part = parts[channel];
+            if (!part.file) {
+                part.count = count;
+                part.file = std::make_unique<QTemporaryFile>(QString::fromStdString(folder + "/.montage-sound-XXXXXX"));
+                wrote = wrote && part.file->open();
+            }
+            const int64_t start = part.at, end = part.at + int64_t(frames);
+            part.at = end;
+            const int64_t lo = std::max(start, a), hi = std::min(end, b);
+            if (hi > lo && wrote) {
+                const qint64 bytes = qint64(hi - lo) * count * qint64(sizeof(float));
+                wrote = part.file->write(reinterpret_cast<const char*>(samples + (lo - start) * count), bytes) == bytes;
+            }
+        },
+        &total, &error, cancel);
+    if (!decoded) return false;
+    if (!wrote) return error = "Cannot write beside " + utf8(dest), false;
+    if (total <= 0) return error = "It has no sound", false;
+    AVChannelLayout layout{};
+    AVFormatContext* in = nullptr;
+    if (openMediaInput(&in, source) >= 0) {
+        if (avformat_find_stream_info(in, nullptr) >= 0)
+            for (unsigned i = 0; i < in->nb_streams; ++i)
+                if (in->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && in->streams[i]->codecpar->ch_layout.nb_channels == total &&
+                    in->streams[i]->codecpar->ch_layout.order == AV_CHANNEL_ORDER_NATIVE)
+                    av_channel_layout_copy(&layout, &in->streams[i]->codecpar->ch_layout);
+        avformat_close_input(&in);
+    }
+    AVFormatContext* oc = nullptr;
+    const std::string path = utf8(dest);
+    if (avformat_alloc_output_context2(&oc, nullptr, "wav", path.c_str()) < 0 || !oc) {
+        av_channel_layout_uninit(&layout);
+        return error = "Cannot write " + path, false;
+    }
+    AVStream* st = avformat_new_stream(oc, nullptr);
+    AVPacket* pkt = av_packet_alloc();
+    auto done = [&](bool ok, const std::string& why) {
+        if (!ok) error = why;
+        if (oc && oc->pb) avio_closep(&oc->pb);
+        avformat_free_context(oc);
+        av_packet_free(&pkt);
+        av_channel_layout_uninit(&layout);
+        std::error_code ec;
+        if (!ok) fs::remove(dest, ec);
+        return ok;
+    };
+    if (!st || !pkt) return done(false, "Out of memory");
+    AVCodecParameters* par = st->codecpar;
+    par->codec_type = AVMEDIA_TYPE_AUDIO;
+    par->codec_id = AV_CODEC_ID_PCM_S24LE;
+    par->sample_rate = rate;
+    if (layout.nb_channels == total) av_channel_layout_copy(&par->ch_layout, &layout);
+    else par->ch_layout.order = AV_CHANNEL_ORDER_UNSPEC, par->ch_layout.nb_channels = total;
+    par->bits_per_coded_sample = 24;
+    par->block_align = 3 * total;
+    par->bit_rate = int64_t(rate) * total * 24;
+    st->time_base = AVRational{1, rate};
+    AVDictionary* options = nullptr;
+    av_dict_set(&options, "rf64", "auto", 0);  // (past 4 GB)
+    const bool opened = avio_open(&oc->pb, path.c_str(), AVIO_FLAG_WRITE) >= 0 && avformat_write_header(oc, &options) >= 0;
+    av_dict_free(&options);
+    if (!opened) return done(false, "Cannot write " + path);
+    for (auto& [channel, part] : parts) part.file->seek(0);
+    const int64_t block = 4096;
+    std::vector<float> read;
+    for (int64_t at = 0; at < b - a; at += block) {
+        if (cancel && cancel->load()) return done(false, "Cancelled");
+        const int64_t n = std::min(block, b - a - at);
+        if (av_new_packet(pkt, int(n * 3 * total)) < 0) return done(false, "Out of memory");
+        std::fill(pkt->data, pkt->data + pkt->size, uint8_t(0));
+        for (auto& [channel, part] : parts) {
+            read.assign(size_t(n) * size_t(part.count), 0.0f);
+            part.file->read(reinterpret_cast<char*>(read.data()), qint64(read.size() * sizeof(float)));  // (short at its end: silence)
+            for (int64_t i = 0; i < n; ++i)
+                for (int c = 0; c < part.count && channel + c < total; ++c) {
+                    const float v = std::clamp(read[size_t(i * part.count + c)], -1.0f, 1.0f);
+                    const int32_t q = int32_t(std::lround(double(v) * 8388607.0));
+                    uint8_t* to = pkt->data + (i * total + channel + c) * 3;
+                    to[0] = uint8_t(q), to[1] = uint8_t(q >> 8), to[2] = uint8_t(q >> 16);
+                }
+        }
+        pkt->stream_index = 0;
+        pkt->pts = pkt->dts = av_rescale_q(at, AVRational{1, rate}, st->time_base);
+        pkt->duration = av_rescale_q(n, AVRational{1, rate}, st->time_base);
+        const int rc = av_write_frame(oc, pkt);
+        av_packet_unref(pkt);
+        if (rc < 0) return done(false, "Cannot write " + path);
+    }
+    if (av_write_trailer(oc) < 0) return done(false, "Cannot write " + path);
+    return done(true, {});
 }
 
 // The sequences kept: those chosen and every one they nest, at any depth.
@@ -279,6 +398,9 @@ int timecodeFrames(const std::string& tc, double fps) {
     return n > 100000000 ? -1 : int(n);
 }
 
+// The longest handles, either side of what is used.
+constexpr double kMaxHandleSeconds = 3600;
+
 // A name made safe for a file on every system.
 std::string safeFileName(const std::string& in) {
     QString s = QString::fromStdString(in).trimmed();
@@ -331,9 +453,9 @@ std::string patternName(const std::string& pattern, const Project& q, const Medi
     // (an image sequence by its frames' name, without their numbers: "plate" for plate.%04d.exr)
     QString clip = QFileInfo(QString::fromStdString(m.name)).completeBaseName();
     if (ImageSequence frames; parseImageSequencePath(m.path, frames)) {
-        const QString file = QFileInfo(QString::fromStdString(frames.pattern)).fileName();
-        const qsizetype at = file.indexOf(QLatin1Char('%'));
-        clip = at > 0 ? file.left(at) : QString();
+        const std::string file = QFileInfo(QString::fromStdString(frames.pattern)).fileName().toStdString();
+        size_t at = 0, length = 0;
+        clip = findFrameNumberSpec(file, at, length) && at > 0 ? QString::fromStdString(unescapeFramePattern(file.substr(0, at))) : QString();
         while (!clip.isEmpty() && QStringLiteral(" ._-").contains(clip.back())) clip.chop(1);
         if (clip.isEmpty()) clip = QFileInfo(QString::fromStdString(m.name)).completeBaseName();
     }
@@ -342,8 +464,12 @@ std::string patternName(const std::string& pattern, const Project& q, const Medi
     out.replace(QStringLiteral("{tape}"), meta("tape"));
     out.replace(QStringLiteral("{scene}"), meta("scene"));
     out.replace(QStringLiteral("{take}"), meta("take"));
-    // ({frame} marked by a character no name keeps, once the name is safe)
-    out.replace(QStringLiteral("{frame}"), QStringLiteral("FRAMExNUMBERx18"));
+    // ({frame} marked by a character no name keeps, once the name is safe; a frame has one number, so only the first
+    // {frame} is it and any other is left out)
+    if (const qsizetype at = out.indexOf(QStringLiteral("{frame}")); at >= 0) {
+        out.replace(at, 7, QStringLiteral("FRAMExNUMBERx18"));
+        out.remove(QStringLiteral("{frame}"));
+    }
     return QString::fromStdString(safeFileName(out.toStdString())).replace(QStringLiteral("FRAMExNUMBERx18"), QStringLiteral("\x01")).toStdString();
 }
 
@@ -450,16 +576,23 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
     auto besideToo = [&](const std::string& source, const std::string& copy) {
         if (!hasCredentialSidecar(source)) return;
         std::error_code e;
-        fs::copy_file(u8path(credentialSidecarPath(source)), u8path(credentialSidecarPath(copy)), fs::copy_options::overwrite_existing, e);
+        fs::copy_file(u8path(credentialSidecarPath(source)), u8path(credentialSidecarPath(copy, true)), fs::copy_options::overwrite_existing, e);
     };
     if (mode != "whole" && mode != "trimmed" && mode != "movie" && mode != "frames") return fail("Unknown way of consolidating: " + o.output);
     if (mode == "frames" && o.frames != "exr" && o.frames != "dpx" && o.frames != "tiff") return fail("Image sequences are OpenEXR, DPX or TIFF");
     static const std::set<std::string> movieCodecs{"prores_ks", "dnxhd", "libx264", "libx265", "ffv1"};
-    if (mode == "movie" && !(o.output.empty() || o.codec.empty() || movieCodecs.count(o.codec))) return fail("Movies are ProRes, DNxHR, H.264, HEVC or FFV1");
-    if (mode == "movie" && o.output.empty() && !movieCodecs.count(o.codec)) return fail("Movies are ProRes, DNxHR, H.264, HEVC or FFV1");
+    // (no codec: each video's own where Montage writes it, else ProRes, with `output` "movie" or `trim` alike)
+    if (mode == "movie" && !o.codec.empty() && !movieCodecs.count(o.codec)) return fail("Movies are ProRes, DNxHR, H.264, HEVC or FFV1");
     static const std::set<std::string> units{"seconds", "frames", "timecode", "none", "whole"};
     if (!units.count(o.handleUnit)) return fail("Handles are seconds, frames, a timecode, none or the whole file");
     if (o.handleUnit == "timecode" && timecodeFrames(o.handleTimecode, 25) < 0) return fail("The handles' timecode " + o.handleTimecode + " does not read");
+    // Handles of at most an hour either side (more would render or copy without end where a file's length is not known,
+    // as a still's is not); the whole file is "whole".
+    const bool longHandles = o.handleUnit == "seconds"    ? !(o.handles <= kMaxHandleSeconds)
+                             : o.handleUnit == "frames"   ? o.handleFrames > int(kMaxHandleSeconds) * 120
+                             : o.handleUnit == "timecode" ? timecodeFrames(o.handleTimecode, 25) > int(kMaxHandleSeconds) * 25
+                                                          : false;
+    if (longHandles) return fail("Handles are at most an hour either side (for all of each file, choose the whole file)");
     if (!o.colorSpace.empty() && o.colorSpace != "working" && !findColorSpace(o.colorSpace)) return fail("Unknown colour space " + o.colorSpace);
     ConsolidateResult res;
     const fs::path folder = u8path(o.folder), mediaDir = folder / "Media";
@@ -578,7 +711,7 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                         const ColorSpace& seqSpace = sequenceColorSpace(s);
                         space = seqSpace.transfer == Transfer::Linear ? seqSpace.id : linearColorSpace(seqSpace.primaries).id;
                         st.colorSpace = space;
-                        st.path = utf8(dest / u8path(stem + ".%04d.exr"));
+                        st.path = framePattern(dest, escapeFramePattern(stem) + ".%04d.exr");
                     } else {
                         dest = uniqueIn(mediaDir, stem, ".mov", taken, own);
                         begin(dest);
@@ -720,7 +853,8 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             to = wholeFile && m.duration > 0 ? m.duration : m.duration > 0 ? std::min(m.duration, last + handle) : last + handle;
         }
         // What was done to the media item's file: its clips, transcript and the rest moved to the new file's time.
-        auto rebase = [&](const std::string& path, double shift, double span) -> bool {
+        // `soundAsItWas`: its sound written channel for channel (writeSoundPart), not mixed as its clips played it.
+        auto rebase = [&](const std::string& path, double shift, double span, bool soundAsItWas = false) -> bool {
             MediaItem fresh;
             std::string err;
             if (!probeMedia(path, fresh, &err)) return fail("Cannot read the consolidated " + m.name + ": " + err);
@@ -728,13 +862,16 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             m.duration = fresh.duration;
             m.videoCodec = fresh.videoCodec;
             m.audioCodec = fresh.audioCodec;
+            // (the new file's channels, as many as it has: the same as the source's when written as they were)
+            m.hasAudio = fresh.hasAudio;
+            if (fresh.hasAudio) m.sampleRate = fresh.sampleRate, m.channels = fresh.channels, m.audioStreams = fresh.audioStreams;
             m.proxyPath.clear();
             m.visual.reset();
             m.sounds.reset();
             m.faces.reset();
             for (double* tc : {&m.timecode, &m.ltcTimecode, &m.fileTimecode})
                 if (*tc >= 0) *tc += shift;
-            m.ltcChannel = -1;  // the new file's sound is what its clips played, without the LTC
+            if (!soundAsItWas) m.ltcChannel = -1;  // the new file's sound is what its clips played, without the LTC
             if (m.transcript) {
                 auto shifted = std::make_shared<Transcript>(*m.transcript);
                 std::erase_if(shifted->segments, [&](const TranscriptSegment& g) { return g.end <= shift || g.start >= shift + span; });
@@ -786,12 +923,12 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             if (!named.empty()) {
                 // (the pattern's name, the number where {frame} says or after it, the extension kept)
                 const std::string ext = utf8(u8path(frames.pattern).extension());
-                const QRegularExpressionMatch num = QRegularExpression(QStringLiteral("%0?\\d*d")).match(QString::fromStdString(fileName));
-                const std::string number = num.hasMatch() ? num.captured(0).toStdString() : std::string("%04d");
+                size_t at = 0, length = 0;
+                const std::string number = findFrameNumberSpec(fileName, at, length) ? fileName.substr(at, length) : std::string("%04d");
                 newName = named.find('\x01') != std::string::npos ? QString::fromStdString(named).replace(QChar('\x01'), QString::fromStdString(number)).toStdString() + ext
                                                                  : named + "." + number + ext;
             }
-            copy.pattern = utf8(out / u8path(newName));
+            copy.pattern = framePattern(out, newName);
             for (int n = a; n <= b; ++n) {
                 if (cancel && cancel->load()) return fail("Cancelled");
                 const fs::path from1 = u8path(imageSequenceFrame(frames, n)), to1 = u8path(imageSequenceFrame(copy, n));
@@ -820,7 +957,7 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                 res.bytes += int64_t(fs::file_size(to1, ec));
                 wrote = true;
             }
-            frames.pattern = utf8(seqFolder / u8path(frames.pattern).filename());
+            frames.pattern = framePattern(seqFolder, utf8(u8path(frames.pattern).filename()));
             besideToo(original, imageSequencePath(frames));
             m.path = interpretedPath(imageSequencePath(frames), reading);
             m.proxyPath.clear();
@@ -829,16 +966,34 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             continue;
         }
         const bool trimSound = part && sound && o.trimSound && !wholeFile && m.kind == MediaKind::Audio;
-        if (part && (video || trimSound) && !(mode == "trimmed" && wholeFile)) {
+        // The used part of its sound at `dest`, every channel as it was (writeSoundPart); a conformed file's (Interpret
+        // Footage) read in the file's own seconds and kept conformed. `path` gets the new media path.
+        Interpretation conform;
+        const bool conformed = parseInterpretation(m.path, conform) && conform.conformed();
+        auto soundPart = [&](const fs::path& dest, std::string& path) -> bool {
+            std::string err;
+            const double k = conformed ? conform.timeScale() : 1.0;  // (the file's seconds in a second of media time)
+            if (!writeSoundPart(uninterpretedPath(original), from * k, to * k, m.sampleRate > 0 ? m.sampleRate : 48000, dest, cancel, err))
+                return fail("Consolidating the sound of " + m.name + " failed: " + err);
+            res.bytes += int64_t(fs::file_size(dest, ec));
+            path = conformed ? interpretedPath(utf8(dest), reading) : utf8(dest);
+            return true;
+        };
+        if (trimSound) {
+            // A sound file's used part, nothing mixed: as many channels as it has, each clip still playing those it picked.
+            const fs::path dest = uniqueIn(dir, movieName(utf8(src.stem()) + "_trim"), ".wav", taken, own);
+            begin(dest);
+            std::string path;
+            if (!soundPart(dest, path) || !rebase(path, from, to - from, true)) return false;
+            if (!keep(original, utf8(dest), "The part used, cut by Montage")) return false;
+            continue;
+        }
+        if (part && video && !(mode == "trimmed" && wholeFile)) {
             // Render the span through a sequence of the media's own size and rate.
             Project t = makeDefaultProject();
             Sequence& ts = *t.active();
-            if (video) {
-                ts.width = m.width, ts.height = m.height;
-                ts.fps = m.fps.valid() ? m.fps : Rational{30, 1};
-            } else {
-                ts.fps = firstKept.fps;
-            }
+            ts.width = m.width, ts.height = m.height;
+            ts.fps = m.fps.valid() ? m.fps : Rational{30, 1};
             if (const std::string cs = m.colorOverride.empty() ? m.colorSpace : m.colorOverride; !cs.empty()) ts.colorSpace = cs;
             ts.spherical = !m.projection.empty();  // 360° footage whole, not as a view
             ts.vr180 = m.projection == "vr180";
@@ -851,12 +1006,8 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                 return fail("Cannot place " + m.name + " to consolidate it");
             // How: its own format, cut where it can be without coding again; a movie; or an image sequence.
             Target tg;
-            const Coding coding = mode == "trimmed" || (o.output == "movie" && o.codec.empty()) ? codingOf(mediaFileOnDisk(m.path)) : Coding{};
-            if (trimSound) {
-                tg.codec = "none";
-                tg.audio = "pcm_s24le";
-                tg.ext = ".wav";
-            } else if (mode == "frames") {
+            const Coding coding = mode == "trimmed" || (mode == "movie" && o.codec.empty()) ? codingOf(mediaFileOnDisk(m.path)) : Coding{};
+            if (mode == "frames") {
                 tg.frames = true;
                 tg.codec = o.frames;
                 tg.ext = o.frames == "tiff" ? ".tif" : "." + o.frames;
@@ -865,13 +1016,13 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                 const std::string ownCodec = ownEncoder(coding);
                 tg = movieTarget(ownCodec.empty() ? std::string("prores_ks") : ownCodec, coding, !ownCodec.empty());
                 if (ownCodec == "libx264" || ownCodec == "libx265") tg.bitrate = coding.bitrate;
-            } else if (o.output.empty()) {
+            } else if (o.output.empty() && !o.codec.empty()) {
                 tg = movieTarget(o.codec, coding, false);  // (as Consolidate always made them)
             } else {
                 const std::string ownCodec = o.codec.empty() ? ownEncoder(coding) : std::string();
                 tg = movieTarget(o.codec.empty() ? (ownCodec.empty() ? std::string("prores_ks") : ownCodec) : o.codec, coding, o.codec.empty() && !ownCodec.empty());
             }
-            const std::string space = trimSound ? std::string() : spaceFor(m, tg.frames && o.frames == "exr");
+            const std::string space = spaceFor(m, tg.frames && o.frames == "exr");
             // (OpenEXR frames of footage in linear light come through a sequence graded in that light, so its values
             // below 0 and over 1 are kept as they are rather than through a display's range)
             if (const ColorSpace& mine = mediaColorSpace(m); tg.frames && o.frames == "exr" && mine.sceneReferred && mine.transfer == Transfer::Linear)
@@ -884,7 +1035,10 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             st.crf = 16;
             st.preset = "medium";
             if (tg.bitrate > 0) st.videoBitrate = tg.bitrate;
-            st.audioCodec = m.hasAudio && !tg.frames ? tg.audio : "none";
+            // Its sound goes beside the frames, and beside a movie when the movie's mix would lose some of it (more than
+            // two channels, or several streams: a poly recording, a camera's tracks, an ambisonic field), as WAV.
+            const bool soundApart = m.hasAudio && (tg.frames || m.channels > 2 || m.audioStreams.size() > 1);
+            st.audioCodec = m.hasAudio && !soundApart ? tg.audio : "none";
             st.colorSpace = space;
             fs::path dest;
             const std::string stem = utf8(src.stem());
@@ -892,10 +1046,10 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                 dest = uniqueIn(dir, movieName(stem), "", taken, own);
                 begin(dest);
                 fs::create_directories(dest, ec);
-                const std::string base = named.empty() ? stem : named;
+                const std::string base = named.empty() ? escapeFramePattern(stem) : named;
                 const std::string file = base.find('\x01') != std::string::npos ? QString::fromStdString(base).replace(QChar('\x01'), QStringLiteral("%04d")).toStdString() + tg.ext
                                                                                : base + ".%04d" + tg.ext;
-                st.path = utf8(dest / u8path(file));
+                st.path = framePattern(dest, file);
                 st.startNumber = (imageSequence ? frames.first : 0) + int(std::llround(from * mfps));
             } else {
                 dest = uniqueIn(dir, movieName(stem + "_trim"), tg.ext, taken, own);
@@ -910,10 +1064,8 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                     nullptr, &copiedFrames))
                 return fail("Consolidating " + m.name + " failed: " + err);
             const int written = int(std::llround((to - from) * fps));
-            if (video) {
-                res.framesCopied += copiedFrames;
-                res.framesCoded += std::max(0, written - copiedFrames);
-            }
+            res.framesCopied += copiedFrames;
+            res.framesCoded += std::max(0, written - copiedFrames);
             std::string path = st.path;
             if (tg.frames) {
                 ImageSequence out;
@@ -927,43 +1079,42 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             } else {
                 res.bytes += int64_t(fs::file_size(dest, ec));
             }
-            const bool hadSound = m.hasAudio;
             if (!rebase(path, from, to - from)) return false;
             if (!keep(original, path, mode == "trimmed" ? "The part used, cut by Montage" : "The part used, transcoded by Montage")) return false;
-            if (!space.empty() && !trimSound) {
+            if (!space.empty()) {
                 // (video made for a display, written in linear light, holds that display's light: read back as that)
                 const ColorSpace* written = findColorSpace(space);
                 const bool displayLight = written && written->sceneReferred && !sceneReferredWorking(ts) && !mediaColorSpace(m).sceneReferred;
                 m.colorSpace = displayLight ? displayLightOf(*written).id : space;
                 m.colorOverride.clear();
             }
-            if (tg.frames) {
+            if (soundApart) {
+                // Its sound beside, every channel as it was, for its sound clips (still playing the channels they picked).
                 m.hasAudio = false;
                 m.audioCodec.clear();
-                if (hadSound) {
-                    // Its sound beside the frames, as WAV, for its sound clips.
-                    const fs::path wav = uniqueIn(dir, movieName(stem), ".wav", taken, own);
-                    begin(wav);
-                    ExportSettings sw;
-                    sw.path = utf8(wav);
-                    sw.videoCodec = "none";
-                    sw.audioCodec = "pcm_s24le";
-                    if (!exportSequence(t, ts, sw, {}, cancel, &err)) return fail("Consolidating the sound of " + m.name + " failed: " + err);
-                    MediaItem snd;
-                    if (!probeMedia(sw.path, snd, &err)) return fail("Cannot read the consolidated sound of " + m.name + ": " + err);
-                    snd.id = q.newId();
-                    snd.name = utf8(wav.filename());
-                    snd.bin = m.bin;
-                    snd.metadata = m.metadata;
-                    snd.timecode = m.timecode;
-                    res.bytes += int64_t(fs::file_size(wav, ec));
-                    for (Sequence& s : q.sequences)
-                        for (Track& tr : s.audioTracks)
-                            for (Clip& c : tr.clips)
-                                if (c.mediaId == m.id) c.mediaId = snd.id, c.channels.clear();
-                    if (!keep(original, sw.path, "Its sound, written beside its frames by Montage")) return false;
-                    added.push_back(std::move(snd));
-                }
+                m.channels = 0;
+                m.audioStreams.clear();
+                const fs::path wav = uniqueIn(dir, movieName(tg.frames ? stem : stem + "_trim"), ".wav", taken, own);
+                begin(wav);
+                std::string soundPath;
+                if (!soundPart(wav, soundPath)) return false;
+                MediaItem snd;
+                if (!probeMedia(soundPath, snd, &err)) return fail("Cannot read the consolidated sound of " + m.name + ": " + err);
+                snd.id = q.newId();
+                snd.name = utf8(wav.filename());
+                snd.bin = m.bin;
+                snd.metadata = m.metadata;
+                snd.timecode = m.timecode;
+                snd.audioChannelMode = copy.audioChannelMode;
+                snd.ltcChannel = copy.ltcChannel;
+                snd.ambisonic = copy.ambisonic;
+                for (Sequence& s : q.sequences)
+                    for (Track& tr : s.audioTracks)
+                        for (Clip& c : tr.clips)
+                            if (c.mediaId == m.id) c.mediaId = snd.id;
+                if (!keep(original, utf8(wav), tg.frames ? "Its sound, written beside its frames by Montage" : "Its sound, written beside its picture by Montage"))
+                    return false;
+                added.push_back(std::move(snd));
             }
         } else {
             // A Photoshop layer is its file's: the file is copied once for all its layers.

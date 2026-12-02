@@ -13,7 +13,7 @@
 namespace montage {
 
 struct ImageSequence {
-    std::string pattern;  // the files, with the number as %d or %0Nd
+    std::string pattern;  // the files, with the number as %d or %0Nd (and any % of the names as %%)
     int first = 0, last = 0;
     Rational fps{24, 1};
     int frames() const { return last - first + 1; }
@@ -24,6 +24,11 @@ bool parseImageSequencePath(const std::string& path, ImageSequence& out);
 std::string imageSequencePath(const ImageSequence& s);
 // The file holding frame `n` (in the sequence's own numbering).
 std::string imageSequenceFrame(const ImageSequence& s, int n);
+// A pattern is FFmpeg's: a % of a folder's or a file's own name is written %%, and the number is the one %d or %0Nd.
+// Text put in a pattern as it is (each % doubled), and back; where the number is in a file name (false: none).
+std::string escapeFramePattern(const std::string& text);
+std::string unescapeFramePattern(const std::string& text);
+bool findFrameNumberSpec(const std::string& name, size_t& at, size_t& length);
 // "shot_[1001-1048].exr".
 std::string imageSequenceName(const ImageSequence& s);
 // The file a media path is on disk: itself, a sequence's first frame, or a Photoshop layer's file.

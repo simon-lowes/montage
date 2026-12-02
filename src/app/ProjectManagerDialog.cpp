@@ -131,12 +131,12 @@ ProjectManagerDialog::ProjectManagerDialog(EditorState* state, QWidget* parent) 
     handleUnit_->addItem(tr("The whole file"), QStringLiteral("whole"));
     handles_ = new QDoubleSpinBox(handleRow);
     handles_->setObjectName(QStringLiteral("pmHandles"));
-    handles_->setRange(0, 60);
+    handles_->setRange(0, 3600);  // (an hour, as Consolidate takes: render/ProjectManager.h)
     handles_->setValue(1.0);
     handles_->setSuffix(tr(" s"));
     handleFrames_ = new QSpinBox(handleRow);
     handleFrames_->setObjectName(QStringLiteral("pmHandleFrames"));
-    handleFrames_->setRange(0, 100000);
+    handleFrames_->setRange(0, 432000);
     handleFrames_->setSuffix(tr(" frames"));
     handleTimecode_ = new QLineEdit(handleRow);
     handleTimecode_->setObjectName(QStringLiteral("pmHandleTimecode"));
@@ -175,7 +175,7 @@ ProjectManagerDialog::ProjectManagerDialog(EditorState* state, QWidget* parent) 
     form->addRow(tr("Names:"), names_);
     depth_ = new QSpinBox(this);
     depth_->setObjectName(QStringLiteral("pmDepth"));
-    depth_->setRange(0, 16);
+    depth_->setRange(0, 64);  // (as presets keep it)
     depth_->setSpecialValueText(tr("None"));
     depth_->setToolTip(tr("How many of each source's folders are kept above it in the new Media folder"));
     form->addRow(tr("Source folders kept:"), depth_);
