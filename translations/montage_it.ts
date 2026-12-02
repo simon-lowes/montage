@@ -22123,10 +22123,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">Scegliere l&apos;ingresso e l&apos;uscita MIDI della superficie.</translation>
     </message>
     <message>
-        <source>OSC (Stream Deck, Loupedeck, X-keys through Bitfocus Companion; TouchOSC; QLab)</source>
-        <translation type="unfinished">OSC (Stream Deck, Loupedeck, X-keys tramite Bitfocus Companion; TouchOSC; QLab)</translation>
-    </message>
-    <message>
         <source>Listen for OSC messages</source>
         <translation type="unfinished">Ascolta i messaggi OSC</translation>
     </message>
@@ -24347,6 +24343,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Sample Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 is not changed: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>OSC (button panels, control-surface apps, show-control software and lighting desks)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -28910,10 +28914,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>These were passed over (locked here, or not Montage&apos;s settings): %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Use every setting&apos;s default again?</source>
         <translation type="unfinished"></translation>
     </message>
@@ -28996,6 +28996,54 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>None</source>
         <translation type="unfinished">Nessuno</translation>
+    </message>
+    <message>
+        <source>Nothing in this file changes your settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing in this file changes your settings. These were passed over (locked here, or not Montage&apos;s settings): %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 changes these settings. Only those ticked are set.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Setting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From the file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation type="unfinished">Il</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation type="unfinished">Spento</translation>
+    </message>
+    <message>
+        <source>Names a program Montage runs or an address it uses, or lets other programs drive Montage: tick it only if you trust where this file came from.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Settings in bold name a program Montage runs or an address it uses, or let other programs drive Montage. They are set only if you tick them.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Passed over (locked here, or not Montage&apos;s settings): %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation type="unfinished">Applica</translation>
     </message>
 </context>
 <context>
