@@ -2869,3 +2869,40 @@ CI fixes on PR #74 (not nightly findings): `captureFromWhip` on macOS judged eac
 The new texts of this phase are in the seven .ts files unfinished, for drafting (904aaab, bbade19).
 
 Full runs, with other items' uncommitted work in the tree at times: core 174 passed; media 317 passed, 56 skipped; plugins 98 passed, 2 skipped; app 337 passed, 28 skipped, and 1 failed (`adrPanelRecordsTakes`, fixed in 15f2653 and passing after the tests before it); render, with Qt 6.8 offscreen on llvmpipe, 293 passed, 24 skipped, and 3 failed (`ofxSharedTextures`, `openFxHandlesIntoTheCompositorsTextures` and `openFxPixelTransfersIgnoreLeftState`, OpenFX OpenGL tests whose contexts do not share here, untouched by this phase).
+
+# Phase 20
+
+The second of the seven phases in `docs/research/phase19-25-roadmap.md` (approved by the owner on 27 November 2026) builds the simple mode the owner approved on 26 November 2026. Simple is an optional view over the same project and the same full application: the same project file, edit operations, undo history and renderer. It never removes, hides by default, cuts or simplifies a professional feature, and switching to Full shows everything, unchanged. The roadmap's five infrastructure slots are folded into the design's fifteen items: the local language-model runtime into 13, verified model downloads into 7, the CI harness for suggestions into 8 and 11, beginner export presets into 6, and the starter asset pack into 15.
+
+Rules that hold in code and tests throughout: ideas come from project data, never from analysing a rendered video; every automatic edit keeps each clip's picture and its own sound together; a generated cut is a whole edit, never a template with fixed slots; unused moments are never offered as additions to a generated cut, and there is no control to show one person more; every clip is analysed and preferences only re-rank; music ideas cut straight onto beats or bars from the existing beat analysis, spaced by tempo and the length or pace setting (never by the number of clips), with no transitions or effects at beats; only the user's own music is used; Adjust acts only on a setting the user changes, and going back generates nothing. No new library or model.
+
+- [ ] 1. Simple / Full switch: in the View menu and at the top right, remembered per user; the first launch asks once ("Just want to make a video?" or "I know editing") in the start window's held place
+  - Test: a project is byte-identical after switching both ways; Full mode's menus, panels and shortcuts are identical with and without the feature.
+- [ ] 2. Simple layout: media tiles, the player, the story row, the Ideas panel, File, Edit and Help menus, and the basic shortcuts
+  - Test: an app test finds only the expected controls in Simple, and every control again in Full.
+- [ ] 3. Story row editing: reorder, trim, split, and delete that closes the gap; music, voice and title rows beneath
+  - Test: each edit gives the expected tracks and one undo step.
+- [ ] 4. Work done in Full mode, seen from Simple: badges on what Simple cannot show, a read-only view of it, and "Make a simple copy"
+  - Test: a graded, masked, many-track project opened and saved through Simple round-trips unchanged.
+- [ ] 5. Simple clip settings: volume, speed (half, normal, double), fit or fill, text, looks, fades and a dissolve
+  - Test: each writes the same values as Full mode's own controls.
+- [ ] 6. One-button export: Phone, Widescreen and Square, loudness levelled, built on Export Versions (the roadmap's beginner export presets)
+  - Test: each export has the right size, length and loudness.
+- [ ] 7. Background analysis on import, and one prompt for the optional model downloads with their total size, each download hash-verified and licence-checked
+  - Test: each file is analysed once, the results survive reopening, and Simple works offline without the models.
+- [ ] 8. Edit plans: a recipe with its settings and a seed gives a plan; a plan previews without rendering and applies as a new version of the cut; each plan has a fingerprint; a CI harness of fixture projects with fixed seeds
+  - Test: the same seed gives the same plan; apply and undo restore the project.
+- [ ] 9. Whole-cut recipes: Best moments, Cut to the music, a story from what is said, a theme, and a vertical short
+  - Test: each plan keeps within its length and shape, on the fixture projects.
+- [ ] 10. Polish recipes: pauses and filler words, levels and ducking, shaky or dark shots, a title, fades, and shortening
+  - Test: each changes only what it says it changes.
+- [ ] 11. Idea generator: endless ideas from the recipes, each new
+  - Test: over 200 dismissals no fingerprint repeats and every plan is valid.
+- [ ] 12. Idea cards: title, why, thumbnails and preview; Use this, Not this and Adjust; back and forward through ideas already shown; keyboard and screen reader
+  - Test: an app test goes through the cards by keyboard alone, and every control has its accessible name.
+- [ ] 13. Local language model for themes and titles, with seeded variety and a template fallback (the roadmap's offline runtime; each model's weight licence flagged)
+  - Test: titles parse; the same seed gives the same title; everything works with no model.
+- [ ] 14. Preferences learned locally from dismissal reasons and the ideas used, and "Forget my preferences"
+  - Test: three "too long" dismissals shorten later ideas; Forget clears what was learned.
+- [ ] 15. Starter pack and documentation: CC0 music, sound effects, titles and transitions as an optional verified download; a Simple mode section in the README and a Getting started page in Help
+  - Test: the pack's files match their hashes and licences; the docs build and their links resolve.
