@@ -84,6 +84,7 @@ add_library(montage_engine STATIC
   core/ProposedEdit.h core/ProposedEdit.cpp
   core/Recipe.h core/Recipe.cpp
   core/ProjectTemplates.h core/ProjectTemplates.cpp
+  core/SimpleStory.h core/SimpleStory.cpp
   core/Storyboard.h core/Storyboard.cpp
   automation/ScriptHost.h automation/ScriptHost.cpp
   automation/PythonHost.h automation/PythonHost.cpp

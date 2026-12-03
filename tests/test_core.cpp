@@ -89,6 +89,7 @@
 #include "core/Production.h"
 #include "core/ProjectTemplates.h"
 #include "core/ProposedEdit.h"
+#include "core/SimpleStory.h"
 #include "media/Decoder.h"
 #include "render/Compositor.h"
 #include "render/SampleProject.h"
@@ -158,6 +159,63 @@ struct Fixture {
 };
 
 }  // namespace
+
+// Simple mode's story row (core/SimpleStory.h): a cut at 25 fps with three videos with sound (10, 8 and 6 seconds), a
+// still, a song and a voice recording, none of them placed.
+struct SimpleFixture {
+    Project p;
+    Id seq = 0, a = 0, b = 0, c = 0, still = 0, song = 0, voice = 0;
+    SimpleFixture() {
+        Sequence s = makeSequence(p, "Cut", 1920, 1080, Rational{25, 1});
+        seq = s.id;
+        p.sequences.push_back(s);
+        p.activeSequence = seq;
+        a = add("a.mov", MediaKind::Video, 10);
+        b = add("b.mov", MediaKind::Video, 8);
+        c = add("c.mov", MediaKind::Video, 6);
+        still = add("still.png", MediaKind::Image, 0);
+        song = add("song.wav", MediaKind::Audio, 120);
+        voice = add("voice.wav", MediaKind::Audio, 20);
+    }
+    Id add(const char* name, MediaKind kind, double duration) {
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = kind;
+        m.name = name;
+        m.path = std::string("/nonexistent/") + name;
+        m.duration = duration;
+        m.hasVideo = kind != MediaKind::Audio;
+        m.hasAudio = kind != MediaKind::Image;
+        m.width = 1920;
+        m.height = 1080;
+        m.fps = {25, 1};
+        p.media.push_back(m);
+        return m.id;
+    }
+    Sequence& s() { return *p.findSequence(seq); }
+    // The media each story clip plays, in order.
+    std::vector<Id> order() {
+        std::vector<Id> out;
+        for (const simple::RowClip& r : simple::storyOf(p, s()).story) out.push_back(edit::clipById(s(), r.clip)->mediaId);
+        return out;
+    }
+    // Each story clip's sound is linked to it, starts and ends with it and plays the same media from the same place;
+    // no gaps between story clips.
+    bool inStep() {
+        FrameTime at = 0;
+        for (const simple::RowClip& r : simple::storyOf(p, s()).story) {
+            const Clip* v = edit::clipById(s(), r.clip);
+            const Clip* snd = edit::clipById(s(), r.sound);
+            if (v->start != at) return false;
+            at = v->end();
+            if (!snd) continue;
+            if (snd->linkGroup != v->linkGroup || !v->linkGroup || snd->start != v->start || snd->duration != v->duration ||
+                snd->mediaId != v->mediaId || std::fabs(snd->sourceIn - v->sourceIn) > 1e-9)
+                return false;
+        }
+        return true;
+    }
+};
 
 class TestCore : public QObject {
     Q_OBJECT
@@ -7692,6 +7750,370 @@ private slots:
         QCOMPARE(proposal::apply(p, onto, &err), Id(0));
         QVERIFY(!err.empty());
         QCOMPARE(projectToJson(p), locked);
+    }
+
+    void simpleStoryRowEdits() {
+        // Each story row edit gives the tracks expected: pictures on V1 in order, each with its own sound on A1 beside
+        // it, no gaps; music on A2 stays where it is.
+        SimpleFixture fx;
+        Project& p = fx.p;
+        QVERIFY(simple::addToStory(p, fx.s(), fx.a, 0).ok);
+        QVERIFY(simple::addToStory(p, fx.s(), fx.b, 99).ok);  // (past the end: at the end)
+        QVERIFY(simple::addToStory(p, fx.s(), fx.still, 1).ok);  // between a and b
+        QCOMPARE(fx.order(), (std::vector<Id>{fx.a, fx.still, fx.b}));
+        QVERIFY(fx.inStep());
+        simple::Story st = simple::storyOf(p, fx.s());
+        QCOMPARE(int(st.story.size()), 3);
+        QVERIFY(st.story[0].sound && !st.story[1].sound && st.story[2].sound);  // (a still has no sound)
+        QCOMPARE(fx.s().videoTracks[0].clips[2].start, FrameTime(250 + 125));  // a is 10 s, the still 5 s
+        QVERIFY(std::none_of(st.story.begin(), st.story.end(), [](const simple::RowClip& r) { return r.fullModeWork; }));
+        QCOMPARE(simple::tooComplex(p, fx.s()), std::string());
+
+        // Music under the whole cut on A2, not sync-locked, so story edits leave it be; sound alone dropped into the
+        // story goes there too, after the music.
+        QVERIFY(simple::addMusic(p, fx.s(), fx.song, 0).ok);
+        QVERIFY(!fx.s().audioTracks[1].syncLock);
+        QCOMPARE(int(simple::storyOf(p, fx.s()).music.size()), 1);
+        const Clip music = fx.s().audioTracks[1].clips[0];
+        QVERIFY(simple::addVoice(p, fx.s(), fx.voice, 50).ok);
+        QCOMPARE(fx.s().audioTracks[2].clips[0].start, FrameTime(50));
+        QVERIFY(simple::addTitle(p, fx.s(), 0, "Beach day").ok);
+        QCOMPARE(fx.s().videoTracks[1].clips[0].generator.s("text"), std::string("Beach day"));
+        QCOMPARE(simple::tooComplex(p, fx.s()), std::string());
+
+        // Reorder: b to the front; its sound comes with it and the cut has no gap.
+        const Id clipB = simple::storyOf(p, fx.s()).story[2].clip;
+        QVERIFY(simple::moveInStory(p, fx.s(), clipB, 0).ok);
+        QCOMPARE(fx.order(), (std::vector<Id>{fx.b, fx.a, fx.still}));
+        QVERIFY(fx.inStep());
+        QVERIFY(!simple::moveInStory(p, fx.s(), clipB, 0).ok);  // already there: no edit
+        QVERIFY(simple::moveInStory(p, fx.s(), clipB, 2).ok);
+        QCOMPARE(fx.order(), (std::vector<Id>{fx.a, fx.still, fx.b}));
+        QVERIFY(fx.inStep());
+        QCOMPARE(fx.s().audioTracks[1].clips[0], music);
+
+        // Trim: a's end a second earlier, with its sound; what follows moves up. Its start a second later likewise.
+        Id clipA = simple::storyOf(p, fx.s()).story[0].clip;
+        QVERIFY(simple::trimClip(p, fx.s(), clipA, edit::Edge::Out, -25).ok);
+        QCOMPARE(edit::clipById(fx.s(), clipA)->duration, FrameTime(225));
+        QVERIFY(fx.inStep());
+        QVERIFY(simple::trimClip(p, fx.s(), clipA, edit::Edge::In, 25).ok);
+        QCOMPARE(edit::clipById(fx.s(), clipA)->duration, FrameTime(200));
+        QCOMPARE(edit::clipById(fx.s(), clipA)->sourceIn, 25.0);
+        QVERIFY(fx.inStep());
+        // (no further than the media: a is 10 s long, 8 s of it shown from 1 s in)
+        QVERIFY(simple::trimClip(p, fx.s(), clipA, edit::Edge::Out, 1000).ok);
+        QCOMPARE(edit::clipById(fx.s(), clipA)->duration, FrameTime(225));
+        QVERIFY(fx.inStep());
+        QCOMPARE(fx.s().audioTracks[1].clips[0], music);
+
+        // Split at a frame: picture and sound together, each half linked to its own sound.
+        QVERIFY(simple::splitAt(p, fx.s(), 100).ok);
+        QCOMPARE(fx.order(), (std::vector<Id>{fx.a, fx.a, fx.still, fx.b}));
+        QVERIFY(fx.inStep());
+        st = simple::storyOf(p, fx.s());
+        QVERIFY(edit::clipById(fx.s(), st.story[0].clip)->linkGroup != edit::clipById(fx.s(), st.story[1].clip)->linkGroup);
+        QCOMPARE(simple::tooComplex(p, fx.s()), std::string());
+        QVERIFY(!simple::splitAt(p, fx.s(), 100).ok);  // (an edit already there)
+
+        // Delete: the clip and its sound go and the gap closes; the music stays.
+        QVERIFY(simple::removeClip(p, fx.s(), st.story[1].clip).ok);
+        QCOMPARE(fx.order(), (std::vector<Id>{fx.a, fx.still, fx.b}));
+        QVERIFY(fx.inStep());
+        QCOMPARE(int(fx.s().audioTracks[0].clips.size()), 2);  // a's and b's sound
+        QCOMPARE(fx.s().audioTracks[1].clips[0], music);
+        // On the other rows clips move and go without closing gaps.
+        const Id voiceClip = fx.s().audioTracks[2].clips[0].id;
+        QVERIFY(simple::moveOnRow(p, fx.s(), voiceClip, 25).ok);
+        QCOMPARE(fx.s().audioTracks[2].clips[0].start, FrameTime(75));
+        QVERIFY(!simple::moveOnRow(p, fx.s(), st.story[0].clip, 25).ok);
+        QVERIFY(simple::removeClip(p, fx.s(), voiceClip).ok);
+        QVERIFY(fx.s().audioTracks[2].clips.empty());
+        QCOMPARE(simple::tooComplex(p, fx.s()), std::string());
+        // A sequence is not added as a nested clip from Simple.
+        Sequence other = makeSequence(p, "Other", 1920, 1080, Rational{25, 1});
+        p.sequences.push_back(other);
+        MediaItem nestedItem;
+        nestedItem.id = p.newId();
+        nestedItem.kind = MediaKind::Sequence;
+        nestedItem.sequenceId = other.id;
+        nestedItem.hasVideo = true;
+        p.media.push_back(nestedItem);
+        QVERIFY(!simple::addToStory(p, fx.s(), nestedItem.id, 0).ok);
+    }
+
+    void simpleStoryFullModeWork() {
+        // Work done in Full mode gives a clip the badge; a cut too complex to show as rows says why; a simple copy is
+        // a new sequence Simple can edit, and the original is left as it was.
+        SimpleFixture fx;
+        Project& p = fx.p;
+        for (Id m : {fx.a, fx.b, fx.c}) QVERIFY(simple::addToStory(p, fx.s(), m, 99).ok);
+        auto story = [&](int k) { return simple::storyOf(p, fx.s()).story[size_t(k)].clip; };
+        auto picture = [&](int k) { return edit::clipById(fx.s(), story(k)); };
+        auto sound = [&](int k) { return edit::clipById(fx.s(), simple::soundOf(fx.s(), story(k))); };
+        QVERIFY(!simple::hasFullModeWork(p, fx.s(), story(0)));
+        // Simple's own settings give no badge.
+        QVERIFY(simple::setVolume(p, fx.s(), story(0), -6).ok);
+        QVERIFY(simple::setFill(p, fx.s(), story(0), true).ok);
+        QVERIFY(simple::setLook(p, fx.s(), story(0), "warm").ok);
+        QVERIFY(simple::setSpeed(p, fx.s(), story(0), 2).ok);
+        QVERIFY(simple::setDissolveAfter(p, fx.s(), story(0), true).ok);
+        QVERIFY(simple::setFade(p, fx.s(), story(0), edit::Edge::In, true).ok);
+        QVERIFY2(!simple::hasFullModeWork(p, fx.s(), story(0)), simple::fullModeWorkOf(p, fx.s(), story(0)).empty() ? "" : simple::fullModeWorkOf(p, fx.s(), story(0))[0].c_str());
+        // Each kind of Full-mode work gives it, on the picture or on its sound.
+        const Project plain = p;
+        const std::vector<std::pair<const char*, std::function<void()>>> kinds = {
+            {"effects", [&] { picture(1)->effects.push_back(makeEffect(p, "gaussian_blur")); }},
+            {"effects", [&] { Effect e = makeEffect(p, "color_correct"); e.params["temperature"].set(0, 20); picture(1)->effects = {e}; }},
+            {"effects", [&] { sound(1)->effects.push_back(makeEffect(p, "compressor")); }},
+            {"a colour node graph", [&] { picture(1)->grade.nodes.push_back(GradeNode{}); }},
+            {"keyframes or an expression", [&] { picture(1)->motion.params["opacity"].addKey(0, 100); picture(1)->motion.params["opacity"].addKey(10, 0); }},
+            {"keyframes or an expression", [&] { sound(1)->audio.params["gain_db"].addKey(0, 0); sound(1)->audio.params["gain_db"].addKey(5, -10); }},
+            {"a transform", [&] { picture(1)->motion.params["crop_left"].set(0, 10); }},
+            {"a transform", [&] { picture(1)->motion.params["fit"].set(0, 2); }},
+            {"pan", [&] { sound(1)->audio.params["pan"].set(0, 0.5); }},
+            {"a speed change", [&] { picture(1)->speed = 1.5; }},
+            {"reverse", [&] { picture(1)->reverse = true; }},
+            {"a blend mode", [&] { picture(1)->blendMode = "screen"; }},
+            {"an animation", [&] { picture(1)->animIn.type = "fade"; }},
+            {"a transition", [&] { QVERIFY(edit::addTransition(p, fx.s(), story(1), edit::Edge::Out, "wipe", 25).ok); }},
+        };
+        for (const auto& [why, make] : kinds) {
+            p = plain;
+            QVERIFY(!simple::hasFullModeWork(p, fx.s(), story(1)));
+            make();
+            const std::vector<std::string> work = simple::fullModeWorkOf(p, fx.s(), story(1));
+            QVERIFY2(std::find(work.begin(), work.end(), why) != work.end(), why);
+            QVERIFY(!simple::hasFullModeWork(p, fx.s(), story(2)) || std::string(why) == "a transition");
+            QVERIFY(simple::storyOf(p, fx.s()).story[1].fullModeWork);
+            // Simple's controls leave Full-mode settings be: a look over other effects, a volume that is keyed.
+            if (std::string(why) == "effects" && !picture(1)->effects.empty()) {
+                const Project before = p;
+                QVERIFY(!simple::setLook(p, fx.s(), story(1), "cool").ok);
+                QVERIFY(p == before);
+            }
+        }
+        p = plain;
+        sound(1)->audio.params["gain_db"].addKey(0, 0);
+        sound(1)->audio.params["gain_db"].addKey(5, -10);
+        QVERIFY(!simple::setVolume(p, fx.s(), story(1), -3).ok);
+        p = plain;
+
+        // The complexity rule.
+        QCOMPARE(simple::tooComplex(p, fx.s()), std::string());
+        Project q;
+        auto complexWith = [&](const std::function<void(Sequence&)>& make) {
+            q = plain;
+            make(*q.findSequence(fx.seq));
+            return simple::tooComplex(q, *q.findSequence(fx.seq));
+        };
+        QVERIFY(!complexWith([&](Sequence& s) { s.multicam = true; }).empty());
+        QVERIFY(!complexWith([&](Sequence& s) {
+                    Clip c = s.videoTracks[0].clips[0];
+                    c.id = 9999, c.linkGroup = 0;
+                    s.videoTracks[2].clips.push_back(c);
+                }).empty());  // a picture on V3
+        QVERIFY(!complexWith([&](Sequence& s) {
+                    Clip c = s.videoTracks[0].clips[0];
+                    c.id = 9999, c.linkGroup = 0;
+                    s.videoTracks[1].clips.push_back(c);
+                }).empty());  // a picture (not a graphic) on V2
+        QVERIFY(complexWith([&](Sequence& s) {
+                    Clip t = makeGeneratorClip(p, "title", 50);
+                    s.videoTracks[1].clips.push_back(t);
+                }).empty());  // a title on V2 is fine
+        QVERIFY(!complexWith([&](Sequence& s) {
+                    while (s.audioTracks.size() < 4) s.audioTracks.push_back(makeTrack(p, TrackKind::Audio, "A4"));
+                    Clip c = s.audioTracks[0].clips[0];
+                    c.id = 9999, c.linkGroup = 0;
+                    s.audioTracks[3].clips.push_back(c);
+                }).empty());  // sound on A4
+        QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[0].clips[0].start += 10; }).empty());  // out of step
+        QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[0].clips[1].linkGroup = 0; }).empty());  // sound with no picture
+        QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[2].locked = true; }).empty());
+        QVERIFY(!complexWith([&](Sequence& s) {
+                    Clip c = s.audioTracks[0].clips[0];
+                    c.id = 9999;
+                    s.audioTracks[1].clips.push_back(c);  // a second sound linked to the first picture, on A2
+                }).empty());
+        QVERIFY(!complexWith([&](Sequence& s) {
+                    Sequence inner = makeSequence(p, "Inner", 1920, 1080, Rational{25, 1});
+                    MediaItem m;
+                    m.id = 7777;
+                    m.kind = MediaKind::Sequence;
+                    m.sequenceId = inner.id;
+                    q.media.push_back(m);
+                    s.videoTracks[0].clips[0].mediaId = 7777;  // (a nested sequence on V1)
+                }).empty());
+
+        // A graded, masked, many-track cut: too complex; the simple copy is a new sequence Simple can edit, the
+        // original unchanged.
+        p = plain;
+        {
+            Sequence& s = fx.s();
+            Effect masked = makeEffect(p, "gaussian_blur");
+            masked.params["mask.shape"].set(0, 1);
+            s.videoTracks[0].clips[0].effects.push_back(masked);
+            s.videoTracks[0].clips[1].grade.nodes.push_back(GradeNode{});
+            // B-roll with its sound on V3 / A4, a title on V2, music on A2, another graphic on V2 over the title.
+            while (s.audioTracks.size() < 4) s.audioTracks.push_back(makeTrack(p, TrackKind::Audio, "A4"));
+            QVERIFY(edit::placeMedia(p, s, fx.c, 30, 0, 50, {TrackKind::Video, 2}, {TrackKind::Audio, 3}, false).ok);
+            Clip t = makeGeneratorClip(p, "title", 100);
+            t.start = 0;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 1}, t).ok);
+            // (a second title over the first, on a fourth picture track: it cannot fit on the titles row)
+            edit::addTrack(p, s, TrackKind::Video);
+            Clip t2 = makeGeneratorClip(p, "title", 100);
+            t2.start = 50;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 3}, t2).ok);
+            QVERIFY(edit::placeMedia(p, s, fx.song, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 1}, false, false, true).ok);
+        }
+        QVERIFY(!simple::tooComplex(p, fx.s()).empty());
+        const std::string originalJson = projectToJson(p);
+        const Sequence original = fx.s();
+        int leftOut = -1;
+        const Id copy = simple::makeSimpleCopy(p, fx.seq, &leftOut);
+        QVERIFY(copy && copy != fx.seq);
+        QCOMPARE(p.activeSequence, copy);
+        QCOMPARE(*p.findSequence(fx.seq), original);
+        const Sequence& sc = *p.findSequence(copy);
+        QCOMPARE(sc.name, std::string("Cut (simple copy)"));
+        QCOMPARE(simple::tooComplex(p, sc), std::string());
+        QCOMPARE(int(sc.videoTracks.size()), 2);
+        QCOMPARE(int(sc.audioTracks.size()), 3);
+        QCOMPARE(int(sc.videoTracks[0].clips.size()), 3);
+        QCOMPARE(int(sc.audioTracks[0].clips.size()), 3);
+        QCOMPARE(int(sc.videoTracks[1].clips.size()), 1);  // the title
+        QCOMPARE(int(sc.audioTracks[1].clips.size()), 1);  // the music
+        QCOMPARE(leftOut, 3);  // the B-roll, its sound and the second title
+        // The clips keep their own settings, and show the badge for them.
+        QCOMPARE(sc.videoTracks[0].clips[0].effects.size(), size_t(2));  // (its look and the masked blur)
+        QVERIFY(!sc.videoTracks[0].clips[1].grade.empty());
+        const simple::Story copied = simple::storyOf(p, sc);
+        QVERIFY(copied.story[0].fullModeWork && copied.story[1].fullModeWork && !copied.story[2].fullModeWork);
+        // With fresh ids: nothing in the copy shares an id with the original.
+        std::set<Id> ids;
+        for (const auto* list : {&original.videoTracks, &original.audioTracks})
+            for (const Track& t : *list)
+                for (const Clip& c : t.clips) ids.insert(c.id);
+        for (const auto* list : {&sc.videoTracks, &sc.audioTracks})
+            for (const Track& t : *list)
+                for (const Clip& c : t.clips) QVERIFY(!ids.count(c.id));
+        // The original saves as it did, apart from the new sequence and its bin item.
+        Project without = p;
+        without.sequences.erase(std::remove_if(without.sequences.begin(), without.sequences.end(), [&](const Sequence& q) { return q.id == copy; }),
+                                without.sequences.end());
+        without.media.erase(std::remove_if(without.media.begin(), without.media.end(), [&](const MediaItem& m) { return m.sequenceId == copy; }),
+                            without.media.end());
+        without.activeSequence = fx.seq;
+        Project origParsed;
+        QVERIFY(projectFromJson(originalJson, origParsed));
+        without.nextId = origParsed.nextId;
+        QCOMPARE(projectToJson(without), originalJson);
+    }
+
+    void simpleStorySettingsMatchFullMode() {
+        // Each Simple setting writes exactly what Full mode's own control or edit operation writes: the saved projects
+        // are the same.
+        SimpleFixture base;
+        Project& bp = base.p;
+        for (Id m : {base.a, base.b, base.c}) QVERIFY(simple::addToStory(bp, base.s(), m, 99).ok);
+        QVERIFY(simple::addTitle(bp, base.s(), 0, {}).ok);
+        const Project start = bp;
+        auto clipAt = [](Project& p, int k) { return p.active()->videoTracks[0].clips[size_t(k)].id; };
+        auto soundAt = [](Project& p, int k) { return p.active()->audioTracks[0].clips[size_t(k)].id; };
+        auto compare = [&](const char* what, const std::function<edit::Result(Project&, Sequence&)>& simpleWay,
+                           const std::function<void(Project&, Sequence&)>& fullWay) {
+            Project s = start, f = start;
+            const edit::Result r = simpleWay(s, *s.active());
+            QVERIFY2(r.ok, (std::string(what) + ": " + r.error).c_str());
+            fullWay(f, *f.active());
+            QVERIFY2(s != start, what);
+            QVERIFY2(projectToJson(s) == projectToJson(f), what);
+        };
+        // The Inspector's parameter rows: the parameter set at the playhead's place in the clip.
+        auto inspectorSet = [](Sequence& s, Id clip, Effect Clip::*which, const std::string& name, double v) {
+            Clip* c = edit::clipById(s, clip);
+            (c->*which).params[name].set(0, v);
+        };
+        // Volume: the Inspector's Volume "Gain (dB)" on the clip's sound.
+        compare("volume", [&](Project& p, Sequence& s) { return simple::setVolume(p, s, clipAt(p, 1), -9.5); },
+                [&](Project& p, Sequence& s) { inspectorSet(s, soundAt(p, 1), &Clip::audio, "gain_db", -9.5); });
+        // Speed: Speed/Duration (MainWindow::setSelectionSpeed with Maintain Audio Pitch).
+        for (double sp : {0.5, 2.0})
+            compare("speed", [&](Project& p, Sequence& s) { return simple::setSpeed(p, s, clipAt(p, 1), sp); },
+                    [&](Project& p, Sequence& s) {
+                        const Id id = clipAt(p, 1);
+                        edit::setMaintainPitch(p, s, id, true);
+                        QVERIFY(edit::setSpeed(p, s, id, sp, true, false).ok);
+                    });
+        // Fit or fill: the Inspector's Transform "Fit" choice (1 Fill).
+        compare("fill", [&](Project& p, Sequence& s) { return simple::setFill(p, s, clipAt(p, 0), true); },
+                [&](Project& p, Sequence& s) { inspectorSet(s, clipAt(p, 0), &Clip::motion, "fit", 1); });
+        // Text: the title's text in the Inspector.
+        compare("text", [&](Project& p, Sequence& s) { return simple::setText(p, s, p.active()->videoTracks[1].clips[0].id, "Beach day"); },
+                [&](Project& p, Sequence& s) { edit::clipById(s, p.active()->videoTracks[1].clips[0].id)->generator.strings["text"] = "Beach day"; });
+        // Looks: the effect from the Inspector's Add Effect menu, then each value set in its rows.
+        for (const simple::Look& look : simple::looks())
+            compare(look.id.c_str(), [&](Project& p, Sequence& s) { return simple::setLook(p, s, clipAt(p, 2), look.id); },
+                    [&](Project& p, Sequence& s) {
+                        Clip* c = edit::clipById(s, clipAt(p, 2));
+                        c->effects.push_back(makeEffect(p, look.effect));
+                        for (const auto& [n, v] : look.values) c->effects.back().params[n].set(0, v);
+                    });
+        // Fades: Add Transition on the picture's edge and Add Audio Crossfade on its sound's, a second long.
+        compare("fade in", [&](Project& p, Sequence& s) { return simple::setFade(p, s, clipAt(p, 0), edit::Edge::In, true); },
+                [&](Project& p, Sequence& s) {
+                    QVERIFY(edit::addTransition(p, s, clipAt(p, 0), edit::Edge::In, "cross_dissolve", 25).ok);
+                    QVERIFY(edit::addTransition(p, s, soundAt(p, 0), edit::Edge::In, "crossfade", 25).ok);
+                });
+        compare("fade out", [&](Project& p, Sequence& s) { return simple::setFade(p, s, clipAt(p, 2), edit::Edge::Out, true); },
+                [&](Project& p, Sequence& s) {
+                    QVERIFY(edit::addTransition(p, s, clipAt(p, 2), edit::Edge::Out, "cross_dissolve", 25).ok);
+                    QVERIFY(edit::addTransition(p, s, soundAt(p, 2), edit::Edge::Out, "crossfade", 25).ok);
+                });
+        // A fade only where the clip meets nothing: between clips it is a cut or a dissolve.
+        {
+            Project p = start;
+            QVERIFY(!simple::setFade(p, *p.active(), clipAt(p, 1), edit::Edge::In, true).ok);
+            QVERIFY(p == start);
+        }
+        // Dissolve: Add Transition and Add Audio Crossfade at the edit.
+        compare("dissolve", [&](Project& p, Sequence& s) { return simple::setDissolveAfter(p, s, clipAt(p, 0), true); },
+                [&](Project& p, Sequence& s) {
+                    QVERIFY(edit::addTransition(p, s, clipAt(p, 0), edit::Edge::Out, "cross_dissolve", 25).ok);
+                    QVERIFY(edit::addTransition(p, s, soundAt(p, 0), edit::Edge::Out, "crossfade", 25).ok);
+                });
+        // And back to a cut: Delete Transition on each, which gives the project it started from.
+        {
+            Project p = start;
+            QVERIFY(simple::setDissolveAfter(p, *p.active(), clipAt(p, 0), true).ok);
+            QVERIFY(simple::dissolveAfter(*p.active(), clipAt(p, 0)));
+            QVERIFY(simple::setDissolveAfter(p, *p.active(), clipAt(p, 0), false).ok);
+            QVERIFY(!simple::dissolveAfter(*p.active(), clipAt(p, 0)));
+            p.nextId = start.nextId;
+            QCOMPARE(projectToJson(p), projectToJson(start));
+            QVERIFY(simple::setFade(p, *p.active(), clipAt(p, 0), edit::Edge::In, true).ok);
+            QVERIFY(simple::fadeOf(*p.active(), clipAt(p, 0), edit::Edge::In));
+            QVERIFY(simple::setFade(p, *p.active(), clipAt(p, 0), edit::Edge::In, false).ok);
+            p.nextId = start.nextId;
+            QCOMPARE(projectToJson(p), projectToJson(start));
+        }
+        // What the controls read back.
+        {
+            Project p = start;
+            Sequence& s = *p.active();
+            QVERIFY(simple::setVolume(p, s, clipAt(p, 1), -4).ok && simple::volumeOf(s, clipAt(p, 1)) == -4);
+            QVERIFY(simple::setFill(p, s, clipAt(p, 1), true).ok && simple::fillOf(s, clipAt(p, 1)));
+            QVERIFY(simple::setLook(p, s, clipAt(p, 1), "vivid").ok);
+            QCOMPARE(simple::lookOf(s, clipAt(p, 1)), std::string("vivid"));
+            QVERIFY(simple::setLook(p, s, clipAt(p, 1), "black_white").ok);  // one look replaces another
+            QCOMPARE(simple::lookOf(s, clipAt(p, 1)), std::string("black_white"));
+            QCOMPARE(edit::clipById(s, clipAt(p, 1))->effects.size(), size_t(1));
+            QVERIFY(simple::setLook(p, s, clipAt(p, 1), "").ok);
+            QVERIFY(edit::clipById(s, clipAt(p, 1))->effects.empty());
+            QVERIFY(!simple::setVolume(p, s, clipAt(p, 1), -4).ok);  // (the same again is no edit)
+        }
     }
 
     void projectAndSequenceTemplates() {
