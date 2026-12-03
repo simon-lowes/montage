@@ -4,6 +4,7 @@
 #include "ColorGroups.h"
 #include "AdaptiveHdrMetadata.h"
 #include "Surround.h"
+#include "StoredAnalysis.h"
 #include "FilmCount.h"
 #include "Interpretation.h"
 #include "CompositeGraph.h"
@@ -1488,6 +1489,8 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
             o["faces"] = QJsonDocument::fromJson(QByteArray::fromStdString(faceIndexToJson(*m.faces))).object();
         if (m.sounds && !m.sounds->samples.empty())
             o["sounds"] = QJsonDocument::fromJson(QByteArray::fromStdString(visualIndexToJson(*m.sounds))).object();
+        if (m.analysis)
+            o["analysis"] = QJsonDocument::fromJson(QByteArray::fromStdString(storedAnalysisToJson(*m.analysis))).object();
         media.append(o);
     }
     root["media"] = media;
@@ -1653,6 +1656,11 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
             FaceIndex f;
             if (faceIndexFromJson(QJsonDocument(o.value("faces").toObject()).toJson(QJsonDocument::Compact).toStdString(), f))
                 m.faces = std::make_shared<const FaceIndex>(std::move(f));
+        }
+        if (o.contains("analysis")) {
+            StoredAnalysis a;
+            if (storedAnalysisFromJson(QJsonDocument(o.value("analysis").toObject()).toJson(QJsonDocument::Compact).toStdString(), a))
+                m.analysis = std::make_shared<const StoredAnalysis>(std::move(a));
         }
         m.duration = o.value("duration").toDouble();
         m.width = o.value("width").toInt();

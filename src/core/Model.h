@@ -171,6 +171,8 @@ struct AdaptiveHdrScene {
     bool operator==(const AdaptiveHdrScene&) const = default;
 };
 
+struct StoredAnalysis;  // core/StoredAnalysis.h
+
 // What a shot of the media shows, in words (render/FootageWords.h), for logging and search.
 struct ShotDescription {
     double start = 0, end = 0;  // media seconds
@@ -241,6 +243,9 @@ struct MediaItem {
     std::vector<std::string> keywords;
     std::map<std::string, std::string> metadata;  // scene, shot, take, camera, description, comment, ...
     std::vector<ShotDescription> shots;            // each shot described (Describe Shots), in order
+    // What Simple mode's background analysis found (core/StoredAnalysis.h): shot changes, liveliness, loudness, beats,
+    // and which analyses were made; null = never analysed so. Shared like the transcript.
+    std::shared_ptr<const StoredAnalysis> analysis;
     std::string created;                           // when it was recorded (ISO 8601, from the file), "" = unknown
     // Its ASC Framing Decision List (render/Fdl.h): the FDL cut down to the context describing it (JSON), "" = none;
     // and the framing decision shown ("" = the default intent's, else the first).

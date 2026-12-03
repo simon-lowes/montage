@@ -37,6 +37,7 @@
 #include "core/SpokenSearch.h"
 #include "core/OnScreenText.h"
 #include "core/AutoTag.h"
+#include "core/StoredAnalysis.h"
 #include "core/Automation.h"
 #include "core/CaptionTools.h"
 #include "core/ClipAnimation.h"
@@ -3456,6 +3457,116 @@ private slots:
         QVERIFY(!edit::removeGradeVersion(s, id, 0).ok);
         // Sound clips have no grade.
         QVERIFY(!edit::addGradeVersion(p, s, 999999).ok);
+    }
+
+    void storedAnalysisKeptWithProject() {
+        // Simple mode's analysis of a video and a music file goes out with the project and comes back as it was.
+        Project p = makeDefaultProject();
+        MediaItem v;
+        v.id = p.newId();
+        v.kind = MediaKind::Video;
+        v.name = "beach.mp4";
+        v.path = "/footage/beach.mp4";
+        v.duration = 3;
+        v.hasVideo = v.hasAudio = true;
+        MediaItem music;
+        music.id = p.newId();
+        music.kind = MediaKind::Audio;
+        music.name = "song.ogg";
+        music.path = "/music/song.ogg";
+        music.duration = 60;
+        music.hasAudio = true;
+        MediaItem still;
+        still.id = p.newId();
+        still.kind = MediaKind::Image;
+        still.name = "card.png";
+        still.path = "/footage/card.png";
+        still.hasVideo = true;
+        StoredAnalysis a;
+        a.cuts = {1.25, 2.5};
+        a.loudness = {0, 0.123456789012345, 1, 0.5, 0.25, 0};
+        a.movement = {0.1, 0.2, 0.3, 0.4, 0.5, 1.0 / 3.0};
+        a.lufs = -23.4;
+        a.markDone(AnalysisKind::SceneCuts);
+        a.markDone(AnalysisKind::Liveliness);
+        a.markDone(AnalysisKind::Transcript);  // made, and nothing was said
+        a.markFailed(AnalysisKind::Shots, "No model");
+        v.analysis = std::make_shared<const StoredAnalysis>(a);
+        StoredAnalysis b;
+        b.tempo = 120;
+        b.beats = {0.5, 1.0, 1.5, 2.0, 2.5};
+        b.downbeats = {0.5, 2.5};
+        b.beatsPerBar = 4;
+        b.beatsDuration = 60;
+        b.markDone(AnalysisKind::Beats);
+        music.analysis = std::make_shared<const StoredAnalysis>(b);
+        p.media = {v, music, still};
+        Project back;
+        QVERIFY(projectFromJson(projectToJson(p), back));
+        QCOMPARE(back.media.size(), size_t(3));
+        QVERIFY(back.media[0].analysis && back.media[1].analysis);
+        QVERIFY(!back.media[2].analysis);
+        QVERIFY(*back.media[0].analysis == a);  // every number exactly as it was
+        QVERIFY(*back.media[1].analysis == b);
+        QCOMPARE(projectToJson(back), projectToJson(p));
+
+        // Which analyses apply to what: cuts, liveliness, shots and the visual index to videos, beats to music, the
+        // transcript to anything with sound; stills have none.
+        QVERIFY(analysisApplies(v, AnalysisKind::SceneCuts) && analysisApplies(v, AnalysisKind::Visual));
+        QVERIFY(!analysisApplies(v, AnalysisKind::Beats));
+        QVERIFY(analysisApplies(music, AnalysisKind::Beats) && analysisApplies(music, AnalysisKind::Transcript));
+        QVERIFY(!analysisApplies(music, AnalysisKind::SceneCuts));
+        for (AnalysisKind k : kAllAnalyses) QVERIFY(!analysisApplies(still, k));
+        // An empty transcript is not written into the project file, but the analysis still counts as made once it
+        // is reopened, so the file is not transcribed again; a failure counts as tried, not made.
+        const MediaItem& v2 = back.media[0];
+        QVERIFY(!v2.transcript);
+        QVERIFY(analysisDone(v2, AnalysisKind::Transcript));
+        QVERIFY(!analysisDone(v2, AnalysisKind::Shots) && analysisFailed(v2, AnalysisKind::Shots));
+        QVERIFY(!analysisDone(v2, AnalysisKind::Visual) && !analysisFailed(v2, AnalysisKind::Visual));
+        QVERIFY(analysesWanted(v2, true) == std::vector<AnalysisKind>{AnalysisKind::Visual});
+        QVERIFY(analysesWanted(v2, false).empty());
+        // A result made in Full mode counts as made.
+        MediaItem described = v;
+        described.analysis.reset();
+        described.shots = {{0, 3, "a dog on a beach"}};
+        QVERIFY(analysisDone(described, AnalysisKind::Shots));
+        // Readiness over the project and over some of its items.
+        AnalysisReadiness r = analysisReadiness(back, AnalysisKind::SceneCuts);
+        QCOMPARE(r.total, 1);
+        QVERIFY(r.ready());
+        r = analysisReadiness(back, AnalysisKind::Transcript);
+        QCOMPARE(r.total, 2);
+        QCOMPARE(r.done, 1);
+        QVERIFY(!r.ready() && r.any());
+        QVERIFY(analysisReadiness(back, AnalysisKind::Beats, {music.id}).ready());
+        QVERIFY(!analysisReadiness(back, AnalysisKind::Beats, {v.id}).ready());  // nothing it applies to
+        QCOMPARE(analysisReadiness(back, AnalysisKind::Shots).failed, 1);
+        // Names round trip; an unknown analysis a later Montage makes is kept through a save.
+        for (AnalysisKind k : kAllAnalyses) {
+            AnalysisKind k2{};
+            QVERIFY(analysisFromName(analysisName(k), &k2) && k2 == k);
+        }
+        StoredAnalysis later;
+        QVERIFY(storedAnalysisFromJson("{\"done\":[\"cuts\",\"faces2\"]}", later));
+        QVERIFY(later.has(AnalysisKind::SceneCuts));
+        QVERIFY(QString::fromStdString(storedAnalysisToJson(later)).contains("faces2"));
+        QVERIFY(!storedAnalysisFromJson("[1,2]", later));
+
+        // Liveliness as Highlights scores it: sound and movement added, smoothed over a second either side.
+        const std::vector<double> curve = livelinessCurve(a);
+        QCOMPARE(curve.size(), size_t(6));
+        const double w0 = (3 * (0 + 0.1) + 2 * (0.123456789012345 + 0.2) + 1 * (1 + 0.3)) / 6;
+        QVERIFY(std::fabs(curve[0] - w0) < 1e-12);
+        QVERIFY(livelinessCurve(b).empty());
+
+        // Projects as earlier versions wrote them open with nothing analysed, and write no analysis back.
+        for (const char* name : {"five-band-eq.montage", "coloured-track-9-nov.montage", "title-in-scene-before-27-nov.montage"}) {
+            Project old;
+            QVERIFY(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/" + name, old));
+            for (const MediaItem& m : old.media) QVERIFY(!m.analysis);
+            QVERIFY(!QString::fromStdString(projectToJson(old)).contains("\"analysis\""));
+        }
     }
 
     void captionsFromClipTranscripts() {

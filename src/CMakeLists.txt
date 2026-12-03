@@ -12,6 +12,7 @@ add_library(montage_engine STATIC
   core/LinearSolve.h core/LinearSolve.cpp
   core/ObjectMask.h core/ObjectMask.cpp
   core/VisualIndex.h core/VisualIndex.cpp
+  core/StoredAnalysis.h core/StoredAnalysis.cpp
   core/AutoTag.h core/AutoTag.cpp
   core/Transcript.h core/Transcript.cpp
   core/Captions.h core/Captions.cpp
