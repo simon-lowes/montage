@@ -81,6 +81,7 @@ add_library(montage_engine STATIC
   core/MidiMaps.h core/MidiMaps.cpp
   core/Preferences.h core/Preferences.cpp
   core/ProposedEdit.h core/ProposedEdit.cpp
+  core/Recipe.h core/Recipe.cpp
   core/ProjectTemplates.h core/ProjectTemplates.cpp
   core/Storyboard.h core/Storyboard.cpp
   automation/ScriptHost.h automation/ScriptHost.cpp
