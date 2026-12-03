@@ -21,6 +21,7 @@
 // (srcTex) as mode 0 takes a decoded frame (24 does that itself when p[8].z says so), 27 a decoded frame's straight
 // colour (srcTex, or with p[1].x the 16-bit RGBA of mode 0 in src16) through its source stage, as render/FilmScan's
 // invertNegative (p[1].y) then restoreFade (p[1].z) do it, in the frame's own curve p[1].w (sourceStageUniforms).
+// 28 the picture kept only within its mask (times the mask: a compositing graph's mask node, render/CompositeRender).
 // Through the effect's mask where it has one (p[13..15]): its shape drawn on the CPU (maskTex), an HSL qualifier on
 // the colour as it comes in, inverted and faded, and the picture mixed with what the effect made by it (all four
 // channels, premultiplied, as the CPU mixes them).
@@ -566,6 +567,12 @@ void main() {
     if (mode >= 24) {
         if (mode == 25) {
             fragColor = resampled(xy);
+            return;
+        }
+        if (mode == 28) {
+            const vec4 px = texelFetch(srcTex, xy, 0);
+            const vec3 c = px.a > 0.0 ? px.rgb * (1.0 / px.a) : vec3(0.0);
+            fragColor = px * maskAt(xy, c, px.a);
             return;
         }
         if (mode == 27) {

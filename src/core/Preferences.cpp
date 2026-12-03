@@ -66,6 +66,11 @@ Setting restarting(Setting s) {
     return s;
 }
 
+Setting risky(Setting s) {
+    s.risky = true;
+    return s;
+}
+
 std::vector<Setting> build() {
     std::vector<Setting> v;
     const char* const general = kPages[0];
@@ -267,23 +272,23 @@ std::vector<Setting> build() {
         false)));
 
     // Programs
-    v.push_back(
+    v.push_back(risky(
         path(Kind::Program, "editing/stillProgram", programs, QT_TRANSLATE_NOOP("montage::Preferences", "Image editor"),
              QT_TRANSLATE_NOOP(
                  "montage::Preferences",
                  "The program Edit in Another Application opens stills in; asked for the first time when none is "
-                 "chosen.")));
-    v.push_back(
+                 "chosen."))));
+    v.push_back(risky(
         restarting(path(Kind::Program, "programs/python", programs, QT_TRANSLATE_NOOP("montage::Preferences", "Python"),
                         QT_TRANSLATE_NOOP("montage::Preferences",
                                           "The Python 3 scripts run with; python3 on the path unless one is chosen."),
-                        "MONTAGE_PYTHON")));
-    v.push_back(path(
+                        "MONTAGE_PYTHON"))));
+    v.push_back(risky(path(
         Kind::Program, "programs/browser", programs, QT_TRANSLATE_NOOP("montage::Preferences", "Browser for graphics"),
         QT_TRANSLATE_NOOP("montage::Preferences",
                           "The program browser graphics are drawn in; Chrome, Chromium or Edge where installed unless "
                           "one is chosen."),
-        "MONTAGE_CHROMIUM"));
+        "MONTAGE_CHROMIUM")));
 
     // Libraries
     v.push_back(
@@ -307,6 +312,12 @@ std::vector<Setting> build() {
                      QT_TRANSLATE_NOOP("montage::Preferences", "Graphics templates"),
                      QT_TRANSLATE_NOOP("montage::Preferences", "The folder graphics templates are kept in."),
                      "MONTAGE_TEMPLATES_DIR"));
+    v.push_back(path(Kind::Folder, "libraries/projectTemplates", libraries,
+                     QT_TRANSLATE_NOOP("montage::Preferences", "Project templates"),
+                     QT_TRANSLATE_NOOP("montage::Preferences",
+                                       "The folder your project and sequence templates are kept in; Montage's data folder "
+                                       "unless one is chosen."),
+                     "MONTAGE_PROJECT_TEMPLATES"));
     v.push_back(path(Kind::Folder, "libraries/scripts", libraries, QT_TRANSLATE_NOOP("montage::Preferences", "Scripts"),
                      QT_TRANSLATE_NOOP("montage::Preferences", "The folder scripts are kept in."),
                      "MONTAGE_SCRIPTS_DIR"));
@@ -328,13 +339,13 @@ std::vector<Setting> build() {
                      QT_TRANSLATE_NOOP("montage::Preferences",
                                        "Where the speech recognition models transcripts are made with are kept."),
                      "MONTAGE_WHISPER_MODELS"));
-    v.push_back(path(Kind::Text, "models/speechDownloads", models,
+    v.push_back(risky(path(Kind::Text, "models/speechDownloads", models,
                      QT_TRANSLATE_NOOP("montage::Preferences", "Speech models downloaded from"),
                      QT_TRANSLATE_NOOP(
                          "montage::Preferences",
                          "The address speech recognition models are downloaded from, for a copy kept nearer; empty for "
                          "their own."),
-                     "MONTAGE_WHISPER_MODEL_URL"));
+                     "MONTAGE_WHISPER_MODEL_URL")));
     v.push_back(path(
         Kind::Folder, "models/vmaf", models, QT_TRANSLATE_NOOP("montage::Preferences", "Quality models"),
         QT_TRANSLATE_NOOP("montage::Preferences",
@@ -356,37 +367,37 @@ std::vector<Setting> build() {
     }
 
     // Network
-    v.push_back(
+    v.push_back(risky(
         restarting(toggle("agentLink/enabled", network, QT_TRANSLATE_NOOP("montage::Preferences", "Agent link"),
                           QT_TRANSLATE_NOOP("montage::Preferences",
                                             "Assistants on this computer may drive Montage through its agent link."),
-                          false)));
-    v.push_back(
+                          false))));
+    v.push_back(risky(
         restarting(toggle("osc/enabled", network, QT_TRANSLATE_NOOP("montage::Preferences", "OSC control"),
-                          QT_TRANSLATE_NOOP("montage::Preferences", "Montage listens for OSC messages."), false)));
+                          QT_TRANSLATE_NOOP("montage::Preferences", "Montage listens for OSC messages."), false))));
     v.push_back(restarting(whole(
         "osc/port", network, QT_TRANSLATE_NOOP("montage::Preferences", "OSC port"),
         QT_TRANSLATE_NOOP("montage::Preferences", "The port OSC messages are listened for on."), 9100, 1, 65535)));
-    v.push_back(restarting(toggle(
+    v.push_back(risky(restarting(toggle(
         "osc/network", network, QT_TRANSLATE_NOOP("montage::Preferences", "OSC from other computers"),
         QT_TRANSLATE_NOOP("montage::Preferences", "OSC messages are taken from other computers, not only this one."),
-        false)));
+        false))));
     v.push_back(restarting(
         whole("osc/feedbackPort", network, QT_TRANSLATE_NOOP("montage::Preferences", "OSC feedback port"),
               QT_TRANSLATE_NOOP("montage::Preferences", "The port Montage's state is sent back to; 0 to send none."), 0,
               0, 65535)));
-    v.push_back(
+    v.push_back(risky(
         restarting(toggle("osc/tools", network, QT_TRANSLATE_NOOP("montage::Preferences", "OSC may run tools"),
                           QT_TRANSLATE_NOOP("montage::Preferences",
                                             "OSC messages may run the agent tools, which can change the project."),
-                          false)));
-    v.push_back(path(Kind::Text, "network/omtDiscovery", network,
+                          false))));
+    v.push_back(risky(path(Kind::Text, "network/omtDiscovery", network,
                      QT_TRANSLATE_NOOP("montage::Preferences", "OMT discovery server"),
                      QT_TRANSLATE_NOOP(
                          "montage::Preferences",
                          "The server network video sources are found through; found on the local network unless one is "
                          "named."),
-                     "MONTAGE_OMT_DISCOVERY_SERVER"));
+                     "MONTAGE_OMT_DISCOVERY_SERVER")));
     return v;
 }
 
@@ -397,6 +408,8 @@ struct Facility {
     QVariantMap values;
     QSet<QString> locked;
 };
+
+QVariant asKind(const Setting& s, const QVariant& v);
 
 QMutex& facilityMutex() {
     static QMutex m;
@@ -430,12 +443,25 @@ Facility& facilityLocked() {
     QStringList unknown;
     for (auto it = f.values.cbegin(); it != f.values.cend(); ++it)
         if (!find(it.key())) unknown << it.key();
-    for (const QString& k : std::as_const(f.locked))
+    QStringList valueless;
+    for (const QString& k : std::as_const(f.locked)) {
         if (!find(k) && !unknown.contains(k)) unknown << k;
+        // (locked with no value it can take: locked to the setting's own default)
+        if (const Setting* s = find(k); s && !asKind(*s, f.values.value(k)).isValid()) valueless << k;
+    }
+    QStringList problems;
     if (!unknown.isEmpty())
-        f.problem = QCoreApplication::translate(
+        problems << QCoreApplication::translate(
                         kContext, "The facility's settings file %1 names settings Montage does not have: %2")
                         .arg(f.file, unknown.join(QStringLiteral(", ")));
+    if (!valueless.isEmpty()) {
+        valueless.sort();
+        problems << QCoreApplication::translate(kContext,
+                                                "The facility's settings file %1 locks settings without a value they "
+                                                "can take, so their own defaults are used: %2")
+                        .arg(f.file, valueless.join(QStringLiteral(", ")));
+    }
+    f.problem = problems.join(QLatin1Char(' '));
     return f;
 }
 
@@ -449,6 +475,11 @@ bool offWord(const QString& v) {
     return w == QLatin1String("off") || w == QLatin1String("0") || w == QLatin1String("false") ||
            w == QLatin1String("no") || w == QLatin1String("none");
 }
+bool onWord(const QString& v) {
+    const QString w = v.trimmed().toLower();
+    return w == QLatin1String("on") || w == QLatin1String("1") || w == QLatin1String("true") ||
+           w == QLatin1String("yes");
+}
 
 // A value made the setting's kind (a number in its range, a choice one of its own); invalid when it cannot be.
 QVariant asKind(const Setting& s, const QVariant& v) {
@@ -456,9 +487,16 @@ QVariant asKind(const Setting& s, const QVariant& v) {
     bool ok = false;
     switch (s.kind) {
         case Kind::Toggle:
+            // (a word is on or off only when it says so: MONTAGE_GPU=vulkan names a backend and leaves the setting as
+            // it is, and a facility's "maybe" is no value)
             if (v.typeId() == QMetaType::Bool) return v.toBool();
-            if (v.typeId() == QMetaType::QString) return !offWord(v.toString());
-            return v.toDouble() != 0;
+            if (v.typeId() == QMetaType::QString) {
+                if (offWord(v.toString())) return false;
+                if (onWord(v.toString())) return true;
+                return {};
+            }
+            if (const double d = v.toDouble(&ok); ok && std::isfinite(d)) return d != 0;
+            return {};
         case Kind::Whole: {
             const double d = v.toDouble(&ok);
             if (!ok || !std::isfinite(d)) return {};
@@ -472,8 +510,9 @@ QVariant asKind(const Setting& s, const QVariant& v) {
         case Kind::Choice: {
             const QString c = v.toString();
             if (s.choices.empty()) return c;
+            // (in any letter case, with spaces around it: MONTAGE_INFERENCE=CPU is "cpu")
             for (const Choice& o : s.choices)
-                if (o.value == c) return c;
+                if (o.value.compare(c.trimmed(), Qt::CaseInsensitive) == 0) return o.value;
             return {};
         }
         default:
@@ -487,6 +526,13 @@ QVariant envValue(const Setting& s) {
     if (s.env.isEmpty()) return {};
     const QString e = qEnvironmentVariable(s.env.toLatin1().constData());
     if (e.isEmpty()) return {};
+    // (a number below the setting's least is no override, as these variables were read before Preferences:
+    // MONTAGE_DEPTH_CACHE_GB=0 keeps the setting's own 20 GB rather than one)
+    if (s.kind == Kind::Whole || s.kind == Kind::Number) {
+        bool ok = false;
+        const double d = e.trimmed().toDouble(&ok);
+        if (ok && d < s.min) return {};
+    }
     return asKind(s, e);
 }
 
@@ -533,8 +579,12 @@ QVariant get(const QString& key) {
     {
         QMutexLocker lock(&facilityMutex());
         const Facility& f = facilityLocked();
-        if (f.locked.contains(key))
+        // (a locked setting is the facility's value, or with none it can take, the setting's own default: never the
+        // user's, which the window shows cannot be changed)
+        if (f.locked.contains(key)) {
             if (const QVariant v = asKind(*s, f.values.value(key)); v.isValid()) return v;
+            return s->fallback;
+        }
     }
     if (const QVariant v = asKind(*s, store().value(key)); v.isValid()) return v;
     return defaultFor(key);
@@ -557,6 +607,14 @@ QString lockedBy(const QString& key) {
     QMutexLocker lock(&facilityMutex());
     const Facility& f = facilityLocked();
     return find(key) && f.locked.contains(key) ? f.file : QString();
+}
+
+QString fixedBy(const QString& key) {
+    if (const QString file = lockedBy(key); !file.isEmpty())
+        return QCoreApplication::translate(kContext, "Locked by the facility's settings file %1").arg(file);
+    if (const QString by = overriddenBy(key); !by.isEmpty())
+        return QCoreApplication::translate(kContext, "Overridden by %1 in the environment").arg(by);
+    return {};
 }
 
 bool set(const QString& key, const QVariant& value, QString* why) {
@@ -616,7 +674,7 @@ bool saveTo(const QString& path, QString* error) {
     return true;
 }
 
-bool loadFrom(const QString& path, QStringList* passed, QString* error) {
+bool changesIn(const QString& path, std::vector<FileChange>* changes, QStringList* passed, QString* error) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error) *error = QCoreApplication::translate(kContext, "%1 could not be read").arg(path);
@@ -631,10 +689,28 @@ bool loadFrom(const QString& path, QStringList* passed, QString* error) {
     const QJsonObject values = doc.object().value(QStringLiteral("settings")).toObject();
     for (auto it = values.begin(); it != values.end(); ++it) {
         const Setting* s = find(it.key());
-        if (!s || !set(it.key(), it.value().toVariant())) {
+        if (!s || !lockedBy(it.key()).isEmpty() || !asKind(*s, it.value().toVariant()).isValid())
             if (passed) *passed << it.key();
+    }
+    if (changes) {
+        changes->clear();
+        QSettings settings = store();
+        for (const Setting& s : all()) {
+            if (!values.contains(s.key) || !lockedBy(s.key).isEmpty()) continue;
+            const QVariant value = asKind(s, values.value(s.key).toVariant());
+            if (!value.isValid()) continue;
+            QVariant now = settings.contains(s.key) ? asKind(s, settings.value(s.key)) : QVariant();
+            if (!now.isValid()) now = defaultFor(s.key);
+            if (now != value) changes->push_back({s.key, now, value});
         }
     }
+    return true;
+}
+
+bool loadFrom(const QString& path, QStringList* passed, QString* error) {
+    std::vector<FileChange> changes;
+    if (!changesIn(path, &changes, passed, error)) return false;
+    for (const FileChange& c : changes) set(c.key, c.value);
     return true;
 }
 
@@ -695,6 +771,7 @@ const QStringList& remembered() {
         QStringLiteral("plugins/extraFolders"),
         QStringLiteral("plugins/extraFolders/*"),
         QStringLiteral("program/*"),
+        QStringLiteral("proposals/*"),
         QStringLiteral("proxy/*"),
         QStringLiteral("recentProjects"),
         QStringLiteral("render/*"),
@@ -712,6 +789,7 @@ const QStringList& remembered() {
         QStringLiteral("transcript/*"),
         QStringLiteral("vfx/*"),
         QStringLiteral("view/*"),
+        QStringLiteral("welcome/*"),
         QStringLiteral("window/*"),
         QStringLiteral("workspaceDirections/*"),
         QStringLiteral("workspaces/*"),

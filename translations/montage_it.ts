@@ -7366,10 +7366,6 @@ Download it now?</source>
         <source>Transcribing %1…</source>
         <translation type="unfinished">Trascrizione di %1…</translation>
     </message>
-    <message>
-        <source>Transcribing %1 (%2 of %3)…</source>
-        <translation type="unfinished">Trascrizione di %1 (%2 di %3)…</translation>
-    </message>
     <message numerus="yes">
         <source>Transcribed %n clip(s): %1 words</source>
         <translation type="unfinished">
@@ -22127,10 +22123,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">Scegliere l&apos;ingresso e l&apos;uscita MIDI della superficie.</translation>
     </message>
     <message>
-        <source>OSC (Stream Deck, Loupedeck, X-keys through Bitfocus Companion; TouchOSC; QLab)</source>
-        <translation type="unfinished">OSC (Stream Deck, Loupedeck, X-keys tramite Bitfocus Companion; TouchOSC; QLab)</translation>
-    </message>
-    <message>
         <source>Listen for OSC messages</source>
         <translation type="unfinished">Ascolta i messaggi OSC</translation>
     </message>
@@ -24272,6 +24264,108 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Grain as Decoded: %1 of %2 shots carry grain as parameters</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>a media item is gone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> · cleaning up sound %1 %</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hardware &amp;Self-Test…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Project from &amp;Template…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save Project as Template…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open the Sample Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Sequence from Template…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save Sequence as Template…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start &amp;Window…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A new project from the template “%1”</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Sequence from Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The template has no sequence</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No sequence is open</source>
+        <translation type="unfinished">Nessuna sequenza è aperta</translation>
+    </message>
+    <message>
+        <source>Save Sequence as Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save Project as Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name (media is left out; settings, tracks, bins and titles are kept):</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A template called “%1” exists. Replace it?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saved the template “%1”</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Making the sample project from Montage&apos;s own generators and music…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sample Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 is not changed: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>OSC (button panels, control-surface apps, show-control software and lighting desks)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>, %n note(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n thing(s) in the new project are not as they were.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -27419,6 +27513,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>No input %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>This display does not show HDR</source>
+        <translation type="unfinished">Questo display non mostra HDR</translation>
+    </message>
 </context>
 <context>
     <name>montage::OffloadDialog</name>
@@ -28770,6 +28868,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>The server network video sources are found through; found on the local network unless one is named.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Project templates</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The folder your project and sequence templates are kept in; Montage&apos;s data folder unless one is chosen.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::PreferencesDialog</name>
@@ -28819,10 +28925,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Read Settings</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>These were passed over (locked here, or not Montage&apos;s settings): %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -28880,6 +28982,82 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Default: off</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dismissed proposed edits</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forget All</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A proposed edit dismissed with Not this is never offered again; forget it to have it offered again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A proposed edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation type="unfinished">%1 (%2)</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation type="unfinished">Nessuno</translation>
+    </message>
+    <message>
+        <source>Nothing in this file changes your settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing in this file changes your settings. These were passed over (locked here, or not Montage&apos;s settings): %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 changes these settings. Only those ticked are set.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Setting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From the file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation type="unfinished">Il</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation type="unfinished">Spento</translation>
+    </message>
+    <message>
+        <source>Names a program Montage runs or an address it uses, or lets other programs drive Montage: tick it only if you trust where this file came from.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Settings in bold name a program Montage runs or an address it uses, or let other programs drive Montage. They are set only if you tick them.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Passed over (locked here, or not Montage&apos;s settings): %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation type="unfinished">Applica</translation>
     </message>
 </context>
 <context>
@@ -29217,6 +29395,83 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>nothing</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::ProposalBar</name>
+    <message>
+        <source>Preview</source>
+        <translation type="unfinished">Anteprima</translation>
+    </message>
+    <message>
+        <source>Play the proposed cut in the Program monitor; the project stays as it is</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make the proposed cut, in one step you can undo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dismiss it for good: it will not be offered again (Edit › Preferences lists what you dismissed)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Put it aside without using or dismissing it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This plan was dismissed for good (Edit › Preferences can clear what was dismissed)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>an agent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A proposed edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%1, offered by %2: %n shot(s), %3 s</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>(replaces the cut of %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(a new version of %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n more waiting.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Use Proposed Edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The proposed edit could not be made</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -31252,6 +31507,53 @@ background calls MCP runs at once</source>
     </message>
 </context>
 <context>
+    <name>montage::SampleProject</name>
+    <message>
+        <source>Morning</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Snowfall</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sparks</source>
+        <translation type="unfinished">Scintille</translation>
+    </message>
+    <message>
+        <source>The shot %1 could not be made: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be written</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be made</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The shot %1 could not be read back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation type="unfinished">Fermato</translation>
+    </message>
+    <message>
+        <source>Music bed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sample cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A day in colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::SamplerPanel</name>
     <message>
         <source>Track:</source>
@@ -31718,6 +32020,18 @@ works on, in its working space; read when the playhead stops</source>
         <source>Done.</source>
         <translation type="unfinished">Fatto.</translation>
     </message>
+    <message>
+        <source>Install Packages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 needs these Python packages, installed into an environment of its own (the computer&apos;s Python and other scripts are left as they are):
+
+%2
+
+Install them now?</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ScriptCutDialog</name>
@@ -31845,6 +32159,117 @@ Neither did I.</source>
             <numerusform></numerusform>
             <numerusform></numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>montage::SelfTestDialog</name>
+    <message>
+        <source>Hardware Self-Test</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measures what this computer does with Montage: how fast each codec plays at the size chosen, what the HDR viewer shows on this display, the audio device&apos;s round trip and the control surfaces found. The report can be saved and attached to an issue.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>UHD (3840 x 2160)</source>
+        <translation type="unfinished">UHD (3840 x 2160)</translation>
+    </message>
+    <message>
+        <source>HD (1920 x 1080)</source>
+        <translation type="unfinished">HD (1920 x 1080)</translation>
+    </message>
+    <message>
+        <source>Playback of each codec</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Audio round trip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Send a click to measure it (connect output 1 to input 1 with a cable first)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Control surfaces</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picture size:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measure:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Run</source>
+        <translation type="unfinished">Esegui</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">Ferma</translation>
+    </message>
+    <message>
+        <source>Save Report…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation type="unfinished">Copia</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">Chiudi</translation>
+    </message>
+    <message>
+        <source>Save Self-Test Report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Text files (*.txt)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Report saved to %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starting</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopping</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Playing the %1 clip in a Program monitor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measuring the audio round trip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Looking for control surfaces</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Asking the HDR viewer what it shows</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Montage HDR check</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation type="unfinished">Fermato</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation type="unfinished">Fatto</translation>
     </message>
 </context>
 <context>
@@ -33083,6 +33508,45 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
 </context>
 <context>
+    <name>montage::StartWindow</name>
+    <message>
+        <source>Welcome to Montage</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open a recent project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start a new project from a template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open the Sample Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A short project Montage makes on this computer from its own generators, titles and music, free to use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Another Project…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Empty Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show this window when Montage starts</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::StemsDialog</name>
     <message>
         <source>Separate Stems</source>
@@ -33281,6 +33745,120 @@ Right-click: width, LFE, height and audio object.</source>
     <message>
         <source>%1 (Tangent)</source>
         <translation type="unfinished">%1 (Tangent)</translation>
+    </message>
+</context>
+<context>
+    <name>montage::Templates</name>
+    <message>
+        <source>HD film, 24 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1920 × 1080 at 24 frames a second: tracks for picture and titles, dialogue, effects and music, an opening title and an end title.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interview, 25 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1920 × 1080 at 25 frames a second: tracks for the interview and cutaways, a sound track for each voice and the music, a name title to fill in.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical video, 30 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1080 × 1920 upright at 30 frames a second for phones, with a title at the start.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>UHD HDR, 25 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3840 × 2160 at 25 frames a second in Rec. 2100 PQ, mastered at 1000 nits.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be read</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 is not a Montage template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be read: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A template needs a name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be made</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be written</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Montage&apos;s own templates cannot be deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 could not be deleted</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::TemplatesDialog</name>
+    <message>
+        <source>New Sequence from Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Project from Template</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The template&apos;s sequence is added to this project, with its settings, tracks and titles.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A new project starts with the template&apos;s sequences, tracks, bins, titles and settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your templates are kept in %1 (Edit › Preferences › Libraries).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation type="unfinished">Crea</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation type="unfinished">Elimina</translation>
+    </message>
+    <message>
+        <source>%1 (yours)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 × %2 at %3 fps, %4 video and %5 audio tracks</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete Template</source>
+        <translation type="unfinished">Elimina modello</translation>
+    </message>
+    <message>
+        <source>Delete the template “%1”?</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

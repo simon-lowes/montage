@@ -31,9 +31,13 @@ public:
     // The page shown (its name as pages() has it).
     QString currentPage() const;
     void showPage(const QString& page);
-    // The settings written to a file, or read from one (each row shown again); false, with why, when it cannot be.
+    // The settings written to a file; false, with why, when it cannot be.
     bool saveTo(const QString& path, QString* why = nullptr);
-    bool loadFrom(const QString& path, QStringList* passed = nullptr, QString* why = nullptr);
+    // A file's settings read: what it would change is shown first, in a window of its own (preferencesReview) that
+    // sets only what is left ticked when Apply is pressed. Each setting that names a program Montage runs or an
+    // address it uses, or lets other programs drive Montage, starts unticked. Nothing to change: no window, and
+    // `review` null. False, with why, when the file cannot be read; what is passed over is listed in `passed`.
+    bool loadFrom(const QString& path, QStringList* passed = nullptr, QString* why = nullptr, QDialog** review = nullptr);
 
 signals:
     // A setting set or restored here.
@@ -54,12 +58,15 @@ private:
     void showRow(const QString& key);
     void setFrom(const QString& key, const QVariant& value);
     QString shownValue(const QString& key, const QVariant& value) const;
+    // The proposed edits dismissed for good (core/ProposedEdit.h), listed again.
+    void showDismissed();
 
     QLineEdit* search_ = nullptr;
     QListWidget* pages_ = nullptr;
     QStackedWidget* stack_ = nullptr;
     QLabel* problem_ = nullptr;
     QLabel* nothing_ = nullptr;
+    QListWidget* dismissed_ = nullptr;
     std::map<QString, Row> rows_;
     bool filling_ = false;
 };

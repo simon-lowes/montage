@@ -47,6 +47,10 @@ endif()
 set_tests_properties(test_media PROPERTIES TIMEOUT 2100)
 target_compile_definitions(test_media PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
                            MONTAGE_TEST_TOOLS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tools")
+if(TARGET montage-python)
+  add_dependencies(test_media montage-python)  # (scripts run in Montage's own Python)
+  target_compile_definitions(test_media PRIVATE MONTAGE_TEST_EMBEDDED_PYTHON="$<TARGET_FILE:montage-python>")
+endif()
 target_compile_definitions(test_core PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 # hls.js (Apache-2.0) and dash.js (BSD-3-Clause), test tools only (never shipped): test_render plays streaming packages
@@ -197,6 +201,8 @@ target_compile_definitions(test_render PRIVATE MONTAGE_TEST_OFX_DIR="${CMAKE_CUR
   MONTAGE_PLUGIN_HOST="$<TARGET_FILE:montage-pluginhost>")
 
 montage_test(test_plugins)
+target_link_libraries(test_plugins PRIVATE Qt6::Network)  # (the hardware self-test's stand-in Tangent hub)
+target_sources(test_plugins PRIVATE Priority.cpp)  # (threads' and children's priorities, said the system's way)
 add_dependencies(test_plugins montage_test_plugins montage_test_hang montage_test_crash montage_test_latency montage_test_sidechain
   montage_test_convolver montage-plugin-probe montage-pluginhost montage_test_ofx montage_test_ofx_crash)
 target_compile_definitions(test_plugins PRIVATE

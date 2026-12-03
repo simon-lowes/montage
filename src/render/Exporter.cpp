@@ -11,6 +11,7 @@
 #include "render/Av1GrainExport.h"
 #include "media/JpegXs.h"
 #include "media/ProResEncoder.h"
+#include "media/ImageSequence.h"
 #include "render/ProRes.h"
 #include "render/SegmentedExport.h"
 #include "render/ExportScaler.h"
@@ -1149,11 +1150,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     std::string outPath = s.path;
     if (imageSequence) {
         if (wantAudio) return fail("An image sequence has no sound: choose no audio codec");
-        if (outPath.find('%') == std::string::npos) {
-            const size_t slash = outPath.find_last_of("/\\"), dot = outPath.find_last_of('.');
-            const size_t at = dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : outPath.size();
-            outPath.insert(at, "_%06d");
-        }
+        // (its own frame number, else one before the extension; any other % the names' own: ImageSequence.h)
+        outPath = exportFramePattern(outPath);
     }
     Output o;
     int rc = avformat_alloc_output_context2(&o.oc, nullptr, imageSequence ? "image2" : av2Out || jxsOut ? "null" : s.format.empty() ? nullptr : s.format.c_str(),
@@ -2430,7 +2428,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     auto attachRegions = [&](FrameTime f, FrameTime rel, const Image* shown) {
         if (s.regions.empty()) return true;
         av_frame_remove_side_data(o.vframe, AV_FRAME_DATA_REGIONS_OF_INTEREST);
-        const std::vector<CodedRegion> given = codedRegionsAt(p, seq, s.regions, f, W, H, shown);
+        const std::vector<CodedRegion> given = codedRegionsAt(p, seq, s.regions, f, W, H, shown, stereoView);
         if (s.regionsGiven && s.pass != 1) s.regionsGiven(rel, given);
         if (given.empty()) return true;
         AVFrameSideData* sd = av_frame_new_side_data(o.vframe, AV_FRAME_DATA_REGIONS_OF_INTEREST, given.size() * sizeof(AVRegionOfInterest));
@@ -2949,12 +2947,17 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
 std::string exportSidecarStem(const std::string& path) {
     const size_t slash = path.find_last_of("/\\"), dot = path.find_last_of('.');
     std::string stem = path.substr(0, dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : path.size());
-    if (const size_t pct = stem.find('%'); pct != std::string::npos && (slash == std::string::npos || pct > slash)) {
-        size_t cut = pct;
-        if (cut > 0 && (stem[cut - 1] == '_' || stem[cut - 1] == '.' || stem[cut - 1] == '-')) --cut;
-        stem.erase(cut);
-    }
-    return stem;
+    // An image sequence's pattern (its name has a frame number of its own, ImageSequence.h): cut at the number, and its
+    // folder's and name's own % as they are on disk. Any other path is a file's name as it is.
+    bool numbered = false;
+    stem = numberedFramePattern(stem, numbered);
+    if (!numbered) return stem;
+    const size_t name = stem.find_last_of("/\\") == std::string::npos ? 0 : stem.find_last_of("/\\") + 1;
+    size_t at = 0, length = 0;
+    if (!findFrameNumberSpec(stem.substr(name), at, length)) return unescapeFramePattern(stem);
+    size_t cut = name + at;
+    if (cut > name && (stem[cut - 1] == '_' || stem[cut - 1] == '.' || stem[cut - 1] == '-')) --cut;
+    return unescapeFramePattern(stem.substr(0, cut));
 }
 
 std::string loudnessReportBase(const std::string& path) { return exportSidecarStem(path) + ".loudness"; }
@@ -3049,11 +3052,7 @@ bool exportCarriesCredentials(const ExportSettings& s) {
 
 std::string exportSignedPath(const ExportSettings& s) {
     // (numbered frames as exportImpl names them: the path's own number, or one put before the extension)
-    if (!exportIsImageSequence(s) || s.path.find('%') != std::string::npos) return s.path;
-    std::string out = s.path;
-    const size_t slash = out.find_last_of("/\\"), dot = out.find_last_of('.');
-    out.insert(dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : out.size(), "_%06d");
-    return out;
+    return exportIsImageSequence(s) ? exportFramePattern(s.path) : s.path;
 }
 
 namespace {
@@ -3382,6 +3381,10 @@ bool exportSequenceOnce(const Project& p, const Sequence& seq, const ExportSetti
         if (!checkCodingRegions(s.regions, &why)) {
         } else if (!encoderTakesRegions(s.videoCodec)) {
             why = "Regions coded finer go to H.264 (x264), HEVC (x265) or VP9 only";
+        } else if (const std::string skipped = presetSkipsRegions(s.videoCodec, s.preset); !skipped.empty()) {
+            why = skipped;
+        } else if (seq.stereo3d && s.stereo == "mv") {
+            why = "Regions coded finer cannot go in spatial video (MV-HEVC)";
         } else if (s.interlaced) {
             why = "Regions coded finer cannot be coded interlaced";
         } else if (!s.rateChange.empty()) {
@@ -3508,7 +3511,7 @@ bool exportSequenceOnce(const Project& p, const Sequence& seq, const ExportSetti
 bool exportNeedsHrdCheck(const ExportSettings& s, int copiedFrames) {
     const std::string& c = s.videoCodec;
     if (!s.hrdCheck || (c != "libx264" && c != "libx265" && c != "mpeg2video" && c != "libaom-av1")) return false;
-    if (s.profile == "avci100" || s.path.find('%') != std::string::npos) return false;  // (intra only; image sequences)
+    if (s.profile == "avci100" || exportIsImageSequence(s)) return false;  // (intra only; image sequences)
     return copiedFrames > 0 || s.hrd == "cbr" || s.hrd == "vbr";
 }
 

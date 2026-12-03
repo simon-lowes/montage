@@ -83,7 +83,9 @@ const int kLifetimeAsked = 600;          // seconds
 const int kPermissionEveryMs = 240000;   // (a permission lasts five minutes)
 const int kPermissionAgainMs = 1000;     // a CreatePermission unanswered is asked again this soon after
 const int kRefusedAgainMs = 5000;        // and a Refresh or CreatePermission refused this soon after
+const int kOtherPorts = 3;               // the first Allocate asked again from another port at most this often after a 437
 const int kResendMs[] = {300, 600, 1200, 2400, 1500};  // the waits after each sending of a request: six seconds in all
+const int kNoncesTried = 8;  // nonces from unsigned challenges tried beside one asking, at most
 const int kLookupMs = 5000;   // how long the relay's name is looked up for
 const int kReleaseMs = 250;   // how long the address given back waits for the relay's answer, each time
 const qint64 kStreamBacklog = 1 << 20;  // bytes waiting for a relay reached over TCP or TLS, past which packets are dropped
@@ -351,6 +353,7 @@ constexpr int kBridgesPerThread = 4;
 struct BridgeThread {
     std::thread thread;
     int users = 0;  // (under BridgeThreads::life)
+    bool ending = false;  // (under life) its last bridge gone and the thread being joined: not chosen again until it has ended
     std::mutex m;
     std::condition_variable cv;
     QObject* home = nullptr;  // (under m)
@@ -375,7 +378,7 @@ BridgeThread* joinBridgeThread() {
         if (c->users > 0 && c->users < kBridgesPerThread && (!t || c->users > t->users)) t = c.get();
     if (!t)
         for (const auto& c : all.all)
-            if (c->users == 0) {
+            if (c->users == 0 && !c->ending) {
                 t = c.get();
                 break;
             }
@@ -410,14 +413,23 @@ QObject* homeOf(BridgeThread* t) {
     std::lock_guard lock(t->m);
     return t->home;
 }
+// (the thread is joined without `life` held: a call it runs before it ends may begin or leave a bridge's thread, and
+// would wait for `life` while `life` waited for it. Nightly 2 Dec)
 void leaveBridgeThread(BridgeThread* t) {
-    std::lock_guard life(bridgeThreads().life);
-    if (--t->users > 0) return;
+    std::thread ending;
     {
-        std::lock_guard lock(t->m);
-        if (t->loop) QMetaObject::invokeMethod(t->loop, &QEventLoop::quit, Qt::QueuedConnection);
+        std::lock_guard life(bridgeThreads().life);
+        if (--t->users > 0) return;
+        {
+            std::lock_guard lock(t->m);
+            if (t->loop) QMetaObject::invokeMethod(t->loop, &QEventLoop::quit, Qt::QueuedConnection);
+        }
+        ending = std::move(t->thread);
+        t->ending = true;
     }
-    if (t->thread.joinable()) t->thread.join();
+    if (ending.joinable()) ending.join();
+    std::lock_guard life(bridgeThreads().life);
+    t->ending = false;
 }
 
 }  // namespace
@@ -598,19 +610,28 @@ struct RelayBridge::Impl {
     std::atomic<quint64> toRelay{0}, fromRelay{0}, refused{0}, repaired{0};
 
     // (on the thread)
+    // What the answers to one asking that were not signed with the login's key came to. It is shared by the
+    // asking's sendings under each nonce tried (see answered()).
+    struct Unsigned {
+        int count = 0;  // answers not used
+        // An unsigned 401 or 438 not taken as a challenge: the asking's answer if nothing signed has come by the time
+        // its six seconds of sending are up (the relay's own refusal, as of a login whose time is up, is often unsigned).
+        std::shared_ptr<const Message> held;
+        std::vector<QByteArray> nonces;  // taken from unsigned challenges and tried beside the asking, kNoncesTried at most
+    };
     struct Request {
         quint16 method = 0;
         std::vector<std::pair<quint16, QByteArray>> attributes;
-        int sends = 0, logins = 0, unproven = 0;
+        int sends = 0, logins = 0;
         qint64 resendAt = 0;
         // (a viewer's address the request names: written against the id of each sending, as an IPv6 one must be)
         bool hasPeer = false;
         Address peer;
         quint16 peerPort = 0;
         std::function<void(const Message* answer)> done;  // (null: no answer in time)
-        // An unsigned 401 or 438 not taken as a challenge: the request's answer if nothing signed has come by the time
-        // it would be sent again (the relay's own refusal, as of a login whose time is up, is often unsigned).
-        std::shared_ptr<const Message> held;
+        QByteArray nonce;    // the nonce it is sent with (the bridge's as it was sent, or one tried beside it)
+        bool tried = false;  // a sending under a nonce from an unsigned challenge
+        std::shared_ptr<Unsigned> unsure = std::make_shared<Unsigned>();
     };
     struct Alias {
         QUdpSocket* socket = nullptr;
@@ -620,6 +641,7 @@ struct RelayBridge::Impl {
     QObject* ctx = nullptr;  // what this bridge's connections and queued calls hang on
     QAbstractSocket* outer = nullptr;
     bool stream = false;     // TCP or TLS: STUN messages one after another in a stream of bytes
+    bool secure = false;     // TLS: nothing on the way can put a message of its own in
     QByteArray inbox;        // (a stream's bytes not yet a whole message)
     QTimer* timer = nullptr;
     std::map<QByteArray, Request> requests;
@@ -632,6 +654,8 @@ struct RelayBridge::Impl {
     bool allocated = false, asked = false, refreshing = false, lookingUp = false, connected = false, ended = false;
     bool relayedV6 = false;
     int families[2] = {4, 6}, familyAt = 0;
+    QHostAddress relayAt;      // the relay's address, as connected to
+    int otherPorts = 0;        // times the first Allocate was asked again from another port after a 437
     std::string refreshRefused;  // the relay's refusal of the last Refresh, until one is taken
     std::string permitRefused;   // and of the last CreatePermission, until one is taken
     std::string certificateRefused;  // why the relay's certificate was not taken
@@ -695,7 +719,7 @@ struct RelayBridge::Impl {
         if (!realm.isEmpty()) {
             putAttribute(b, kUsername, QByteArray::fromStdString(login.user));
             putAttribute(b, kRealm, realm);
-            putAttribute(b, kNonce, nonce);
+            putAttribute(b, kNonce, r.nonce.isEmpty() ? nonce : r.nonce);
             if (algorithm) {
                 // (the relay's list first, then the one chosen from it: libjuice's relay reads them in that order)
                 putAttribute(b, kPasswordAlgorithms, algorithms);
@@ -721,9 +745,10 @@ struct RelayBridge::Impl {
 
     // A request on its way. Over UDP it is sent again until answered, six seconds in all; a stream loses nothing, so
     // there it is sent once and waited for as long (RFC 8489 §6.2.2).
-    void send(Request r) {
-        if (!outer) return;
+    QByteArray send(Request r) {
+        if (!outer) return {};
         const QByteArray id = randomId();
+        if (r.nonce.isEmpty()) r.nonce = nonce;
         if (r.hasPeer) {
             r.attributes.erase(std::remove_if(r.attributes.begin(), r.attributes.end(), [](const auto& a) { return a.first == kXorPeerAddress; }), r.attributes.end());
             r.attributes.emplace_back(kXorPeerAddress, xorAddress(r.peer, r.peerPort, id));
@@ -732,6 +757,11 @@ struct RelayBridge::Impl {
         r.resendAt = now() + (stream ? std::accumulate(std::begin(kResendMs), std::end(kResendMs), 0) : kResendMs[0]);
         outer->write(build(r, id));
         requests[id] = std::move(r);
+        return id;
+    }
+    // Whether another sending of the same asking (under another nonce) still waits for its answer.
+    bool othersWait(const Request& r) const {
+        return std::any_of(requests.begin(), requests.end(), [&](const auto& e) { return e.second.unsure == r.unsure && &e.second != &r; });
     }
 
     void tick() {
@@ -760,14 +790,16 @@ struct RelayBridge::Impl {
             if (it == requests.end()) continue;
             Request r = std::move(it->second);
             requests.erase(it);
-            if (r.held) {
-                if (r.done) r.done(r.held.get());
+            // (the asking ends with its last sending: one under another nonce, which keeps the first one's times, may still wait)
+            if (othersWait(r)) continue;
+            if (r.unsure->held) {
+                if (r.done) r.done(r.unsure->held.get());
                 continue;
             }
-            if (r.unproven) {
+            if (const int unproven = r.unsure->count) {
                 // (answers came, but none that the login's key had signed: said as it is, where the request's end is told)
-                setError("The TURN relay did not answer in a way Montage could check: " + std::to_string(r.unproven) +
-                         (r.unproven == 1 ? " answer was" : " answers were") + " not signed with this review's login");
+                setError("The TURN relay did not answer in a way Montage could check: " + std::to_string(unproven) +
+                         (unproven == 1 ? " answer was" : " answers were") + " not signed with this review's login");
                 unprovenLost = true;
             }
             if (r.done) r.done(nullptr);
@@ -878,10 +910,16 @@ struct RelayBridge::Impl {
     // requests, an answer that is not signed with the same key is not used and is counted: the request goes on
     // waiting (over UDP, sent again as before). A refusal counts as much as a success: an unsigned 437 or 403 from
     // anyone on the way would end a bridge or a join. A 401 or 438 carries the relay's challenge, which a relay may
-    // send unsigned; once Montage signs, only such a challenge's nonce is taken, and only to ask again under the same
-    // realm and key: one that names another realm, or that would end the request (no nonce, or asked three times
-    // already), is counted as unsigned too, and held: it is the request's answer only if nothing signed comes by the
-    // time the request would be sent again (an answer from anyone on the way does not win the race with the relay's).
+    // send unsigned (RFC 8489 has a 438 sent so), so anyone on the way can make one up. Once Montage signs, such a
+    // challenge's nonce for the same realm is tried beside the asking, not in its place: the request is sent once more
+    // under it with another transaction id, and the sending under the old nonce goes on waiting, so the relay's own
+    // answer to it still counts. Whichever sending is answered signed is the asking's answer, and its nonce is the
+    // bridge's from then on. The sendings keep the first one's times (six seconds in all over UDP, however many
+    // nonces come), and an asking tries kNoncesTried nonces at most. A challenge that names another realm, has no
+    // nonce, or is a 401 to a sending that already carried the login, is counted as unsigned too, and held: it is the
+    // asking's answer only if nothing signed comes by the time its six seconds are up (an answer from anyone on the
+    // way does not win the race with the relay's). Over TLS nothing on the way can send one, so a challenge held
+    // there ends the asking a moment on. A challenge whose nonce is tried in another sending is not held.
     void answered(const Message& m, const QByteArray& raw) {
         auto it = requests.find(m.id);
         if (it == requests.end() || (m.type & ~0x0110) != it->second.method) return;
@@ -891,25 +929,46 @@ struct RelayBridge::Impl {
             const QByteArray* n = challenge ? m.find(kNonce) : nullptr;
             const QByteArray* rl = m.find(kRealm);
             Request& waiting = it->second;
-            const bool again = n && waiting.logins < 3 && (answerCode == 438 || waiting.logins == 0) && (!rl || *rl == realm);
-            if (!again) {
+            Unsigned& unsure = *waiting.unsure;
+            const bool fresh = n && !n->isEmpty() && std::find(unsure.nonces.begin(), unsure.nonces.end(), *n) == unsure.nonces.end() &&
+                               std::none_of(requests.begin(), requests.end(), [&](const auto& e) { return e.second.unsure == waiting.unsure && e.second.nonce == *n; });
+            const bool tryIt = fresh && int(unsure.nonces.size()) < kNoncesTried && (answerCode == 438 || waiting.logins == 0) && (!rl || *rl == realm);
+            if (!tryIt) {
                 ++refused;
-                ++waiting.unproven;
-                if (challenge && !waiting.held) {
-                    waiting.held = std::make_shared<const Message>(m);
-                    waiting.sends = int(std::size(kResendMs));
-                    waiting.resendAt = std::min(waiting.resendAt, now() + kResendMs[0]);
+                ++unsure.count;
+                // (not held where its nonce is tried in another sending, whose own answer then counts)
+                const bool triedBeside = n && !fresh && *n != waiting.nonce;
+                if (challenge && !unsure.held && !triedBeside) {
+                    unsure.held = std::make_shared<const Message>(m);
+                    // (over TLS it can only be the relay's: the asking ends soon, as if answered)
+                    if (secure)
+                        for (auto& [id, e] : requests)
+                            if (e.unsure == waiting.unsure) {
+                                e.sends = int(std::size(kResendMs));
+                                e.resendAt = std::min(e.resendAt, now() + kResendMs[0]);
+                            }
                 }
                 return;
             }
-            Request r = std::move(waiting);
-            requests.erase(it);
-            nonce = *n;
-            ++r.logins;
-            return send(std::move(r));
+            unsure.nonces.push_back(*n);
+            Request beside = waiting;
+            beside.nonce = *n;
+            beside.tried = true;
+            ++beside.logins;
+            const int sends = waiting.sends;
+            const qint64 resendAt = waiting.resendAt;
+            const QByteArray id = send(std::move(beside));
+            if (auto b = requests.find(id); b != requests.end()) {
+                b->second.sends = sends;
+                b->second.resendAt = resendAt;
+            }
+            return;
         }
         Request r = std::move(it->second);
         requests.erase(it);
+        // (the asking's sendings under other nonces are answered with this one; its nonce is the relay's)
+        for (auto e = requests.begin(); e != requests.end();) e = e->second.unsure == r.unsure ? requests.erase(e) : std::next(e);
+        if (r.tried) nonce = r.nonce;
         // (the relay answers in a way Montage can check again: a request lost to unsigned answers no longer stands)
         if (unprovenStands) {
             unprovenStands = false;
@@ -941,7 +1000,10 @@ struct RelayBridge::Impl {
                 key = QCryptographicHash::hash(said, hash);
                 md5Key = QCryptographicHash::hash(said, QCryptographicHash::Md5);
                 ++r.logins;
-                return send(std::move(r));
+                r.nonce.clear();
+                r.tried = false;
+                send(std::move(r));
+                return;
             }
         }
         if (r.done) r.done(&m);
@@ -974,6 +1036,7 @@ struct RelayBridge::Impl {
     // an address.
     void connectTo(const QHostAddress& address) {
         if (address.isNull()) return allocated_("The TURN relay's address (" + relay.host + ") was not found");
+        relayAt = address;
         setState("Connecting to the relay" + over());
         connectBy = now() + std::accumulate(std::begin(kResendMs), std::end(kResendMs), 0);
         if (relay.transport == RelayAddress::Transport::Udp) {
@@ -992,6 +1055,7 @@ struct RelayBridge::Impl {
             outer = tls;
             tls->setProxy(QNetworkProxy::NoProxy);
             stream = true;
+            secure = true;
             tls->setPeerVerifyMode(QSslSocket::VerifyPeer);
             // A pinned certificate is the relay's whoever signed it and whatever name it bears: the errors of a
             // certificate that is the pinned one are passed over, and no other certificate is taken.
@@ -1044,8 +1108,10 @@ struct RelayBridge::Impl {
         auto waiting = std::move(requests);
         requests.clear();
         if (allocateDone) return allocated_(said);
+        // (once for each asking, however many nonces it was sent under)
+        std::set<const Unsigned*> told;
         for (auto& [id, r] : waiting)
-            if (r.done) r.done(nullptr);
+            if (told.insert(r.unsure.get()).second && r.done) r.done(nullptr);
     }
     void linked() {
         if (connected || ended) return;
@@ -1085,6 +1151,11 @@ struct RelayBridge::Impl {
                     familyAt = 1;
                     return askForAddress();
                 }
+                // (437 to the first asking: the relay still holds an address for this port of ours, one a bridge
+                // let go of without the relay hearing, whose port the system has handed this socket again. RFC 8656
+                // has the client ask from another; a few times at most)
+                if (errorCode(*answer) == 437 && relay.transport == RelayAddress::Transport::Udp && otherPorts < kOtherPorts)
+                    return fromAnotherPort();
                 return allocated_(refusal(answer));
             }
             Address a;
@@ -1105,6 +1176,21 @@ struct RelayBridge::Impl {
             allocated_({});
         };
         send(std::move(r));
+    }
+    // The socket to the relay given up for a new one on another port (the old one held until the new one has its
+    // port, so the system cannot hand back the same), and the relay asked for an address again from there.
+    void fromAnotherPort() {
+        ++otherPorts;
+        QAbstractSocket* old = outer;
+        QObject::disconnect(old, nullptr, ctx, nullptr);
+        connected = false;
+        connectTo(relayAt);
+        {
+            std::lock_guard lock(m);
+            ports.erase(std::remove(ports.begin(), ports.end(), old->localPort()), ports.end());
+        }
+        old->abort();
+        old->deleteLater();
     }
     void allocated_(const std::string& why) {
         if (!why.empty()) {
@@ -1211,7 +1297,7 @@ struct RelayBridge::Impl {
                 if (n <= 0) continue;
                 d.truncate(n);
                 heard(d);
-                if (!outer) return;
+                if (outer != udp) return;  // (ended, or given up for a socket on another port)
             }
             return;
         }

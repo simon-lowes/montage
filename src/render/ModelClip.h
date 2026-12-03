@@ -84,5 +84,10 @@ ModelLight settingsLight(const Effect& g, FrameTime lt, const std::array<double,
 // 3D title over it placed in the scene by its own camera (its letters in one mesh, coloured corner by corner; for
 // writeSolveUsda).
 std::vector<SolvedSceneMesh> solvedSceneModels(const Project& p, const Sequence& seq, size_t track, const Clip& footage);
+// A 3D title's points, normals, triangles and colours written at its frames hold about this many corners in all (summed
+// over the frames): past it they are written at every other frame, then every fourth, and so on (its transform still
+// at every frame). Tests may set another (0: this one again).
+constexpr long kMostSampledCorners = 1L << 22;
+void setMostSampledCornersForTesting(long corners);
 
 }  // namespace montage

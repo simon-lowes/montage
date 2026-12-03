@@ -215,18 +215,6 @@ struct Lane {
     bool held = false;
     std::vector<std::pair<double, double>> points;
     bool empty() const { return points.empty(); }
-    double at(double t) const {
-        if (points.empty()) return 0;
-        if (t <= points.front().first) return points.front().second;
-        for (size_t i = 0; i + 1 < points.size(); ++i)
-            if (t < points[i + 1].first) {
-                if (held) return points[i].second;
-                const double span = points[i + 1].first - points[i].first;
-                const double u = span > 1e-12 ? (t - points[i].first) / span : 1;
-                return points[i].second + (points[i + 1].second - points[i].second) * u;
-            }
-        return points.back().second;
-    }
 };
 
 // A parameter's points placed on the timeline: an operation at `pos`, `len` long, in the slot's units.
@@ -243,22 +231,89 @@ constexpr double kGainTolerance = 0.005;
 // A frame count as it was meant: whole where it is within a millionth of a frame of one.
 double snapped(double f) { return std::fabs(f - std::round(f)) < 1e-6 ? std::round(f) : f; }
 
-// The keys that play a lane in Montage (`toFrames` takes its times to frames, `from` is the frame they count from,
-// `value` takes AAF's values to Montage's). Held points become held keys. Linear points become linear keys, and where
-// AAF interpolates in other units than Montage (`linear` false: amplitude, against Montage's dB), the lane is followed
-// at every frame between and thinned to within `tolerance`.
-Param keysOf(const Lane& l, double toFrames, double from, const std::function<double(double)>& value, bool linear, double tolerance) {
-    Param out;
-    if (l.empty()) return out;
-    const auto frame = [&](double t) { return snapped(t * toFrames) - from; };
-    if (l.held || linear || l.points.size() == 1) {
-        for (const auto& [t, v] : l.points) out.addKeyAt(frame(t), value(v), l.held ? Interp::Hold : Interp::Linear);
-        return out;
+// Frames further out than this are taken as this far: no timeline reaches them, and past it a double no longer counts
+// single frames.
+constexpr double kFarthestFrame = 4503599627370496.0;  // 2^52
+
+// A key added after the ones before it, so a lane is built in one pass: on the last key's frame it takes that key's
+// place (the later point wins its frame, as with addKeyAt).
+void appendKey(Param& p, double time, double v, Interp interp) {
+    time = std::isnan(time) ? 0.0 : std::clamp(time, -kFarthestFrame, kFarthestFrame);
+    const FrameTime t = FrameTime(std::floor(time));
+    if (!p.keys.empty() && p.keys.back().t > t) {  // (out of order: not expected, but kept right)
+        p.addKeyAt(time, v, interp);
+        return;
     }
-    const double a = frame(l.points.front().first), b = frame(l.points.back().first);
-    for (double f = std::ceil(a); f < b; f += 1) out.addKeyAt(f, value(l.at((f + from) / toFrames)));
-    for (const auto& [t, v] : l.points) out.addKeyAt(frame(t), value(v));  // (the points themselves win their frames)
-    thinKeys(out.keys, tolerance);
+    if (p.keys.empty() || p.keys.back().t < t) p.keys.push_back(Keyframe{t, v, interp});
+    Keyframe& k = p.keys.back();
+    k.v = v;
+    k.interp = interp;
+    k.sub = std::clamp(time - double(t), 0.0, 0.999999);
+}
+
+// The keys that play a lane in Montage (`toFrames` takes its times to frames, `from` is the frame they count from,
+// `value` takes AAF's values to Montage's), one key per point: held points become held keys, linear ones linear keys.
+Param keysOf(const Lane& l, double toFrames, double from, const std::function<double(double)>& value) {
+    Param out;
+    out.keys.reserve(l.points.size());
+    for (const auto& [t, v] : l.points) appendKey(out, snapped(t * toFrames) - from, value(v), l.held ? Interp::Hold : Interp::Linear);
+    return out;
+}
+
+// How far apart in dB the curve is followed between two AAF points, and how far Montage's straight line in dB between
+// two of those frames can be from the curve: amplitude linear between points is a logarithm in dB, and its chord over a
+// stretch where it moves by s dB is at most s^2 / 69.5 dB from it (0.00058 dB at 0.2 dB).
+constexpr double kFollowStepDb = 0.2;
+constexpr double kFollowErrorDb = 0.001;
+// At most this many frames are followed for one lane; a lane that would need more (only a file with absurd levels or a
+// great many points) is followed in larger steps.
+constexpr double kMostFollowed = 2'000'000;
+
+// The keys that play a gain lane in Montage: AAF's amplitude, linear between its points, in dB with `offsetDb` added and
+// never below Montage's -60 dB floor. Held points become held keys. Between linear points, which are a curve in dB,
+// the curve is followed at the frames where it has moved by kFollowStepDb (and at the frames either side of each), so
+// every frame between two of them is within kFollowErrorDb of the line between them, and the result is thinned to
+// within what is left of `tolerance`. However far apart two points are, that is a few hundred keys between them at
+// most, and the work is in proportion to the keys.
+Param gainKeysOf(const Lane& l, double toFrames, double from, double offsetDb, double tolerance) {
+    // Below `floorAmp` the level is the floor; above it, 20 log10 of the amplitude plus the offset.
+    const double floorAmp = std::max(0.001, std::pow(10.0, (-60.0 - offsetDb) / 20.0));
+    const double floorDb = std::max(-60.0, amplitudeDb(floorAmp) + offsetDb);
+    const auto db = [&](double a) { return a > floorAmp ? 20 * std::log10(a) + offsetDb : floorDb; };
+    if (l.held || l.points.size() < 2) return keysOf(l, toFrames, from, db);
+    const auto frame = [&](double t) {
+        const double f = snapped(t * toFrames) - from;
+        return std::isnan(f) ? 0.0 : std::clamp(f, -kFarthestFrame, kFarthestFrame);
+    };
+    // How many steps each stretch between points takes, the step widened where the whole lane would need too many.
+    double step = kFollowStepDb, steps = 0;
+    for (size_t i = 0; i + 1 < l.points.size(); ++i) steps += std::ceil(std::fabs(db(l.points[i + 1].second) - db(l.points[i].second)) / step);
+    if (steps * 2 > kMostFollowed) step *= steps * 2 / kMostFollowed;
+    Param out;
+    appendKey(out, frame(l.points.front().first), db(l.points.front().second), Interp::Linear);
+    for (size_t i = 0; i + 1 < l.points.size(); ++i) {
+        const double a0 = l.points[i].second, a1 = l.points[i + 1].second;
+        const double fa = frame(l.points[i].first), fb = frame(l.points[i + 1].first);
+        const double g0 = db(a0), g1 = db(a1);
+        if (fb - fa > 1 && a0 != a1 && g0 != g1) {
+            // Where the amplitude crosses each step's level (and the floor), as a frame; the frames either side of it.
+            const auto ampAt = [&](double f) { return a0 + (a1 - a0) * (f - fa) / (fb - fa); };
+            const auto add = [&](double f) {
+                if (f > fa && f < fb && (out.keys.empty() || double(out.keys.back().t) < f)) appendKey(out, f, db(ampAt(f)), Interp::Linear);
+            };
+            const double n = std::ceil(std::fabs(g1 - g0) / step);
+            for (double k = 0; k <= n; ++k) {
+                const double d = g0 + (g1 - g0) * k / n;
+                const double amp = d <= floorDb ? floorAmp : std::pow(10.0, (d - offsetDb) / 20.0);
+                const double x = fa + (amp - a0) / (a1 - a0) * (fb - fa);
+                if (!(x >= fa && x <= fb)) continue;
+                add(std::floor(x));
+                add(std::ceil(x));
+            }
+        }
+        appendKey(out, fb, g1, Interp::Linear);  // (the points themselves win their frames)
+    }
+    thinKeys(out.keys, std::max(0.0, tolerance - kFollowErrorDb));
     return out;
 }
 
@@ -545,6 +600,14 @@ double place(Reader& r, const Obj& seg, double pos, std::vector<Piece>& out, con
                     p.cutPoint /= warp;
                     p.fadeIn /= warp;
                     p.fadeOut /= warp;
+                    // Lanes from operations inside this one, in its input's time too (those from around it are on the
+                    // timeline already); a speed lane inside it plays at this speed as well.
+                    const auto onTimeline = [&](Lane& l, double scale) {
+                        for (auto& pt : l.points) pt.first = pos + (pt.first - pos) / warp, pt.second *= scale;
+                    };
+                    if (inner.gain.empty()) onTimeline(p.gain, 1);
+                    if (!inner.pan && inner.panKeys.empty()) onTimeline(p.panKeys, 1);
+                    if (inner.ramp.empty()) onTimeline(p.ramp, warp);
                 }
                 if (p.kind == Piece::Clip) p.len = std::max(0.0, std::min(p.len, pos + len - p.pos));  // what plays is the operation's length
             }
@@ -637,22 +700,31 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
             const int index = pic ? videoTrack++ : audioTrack++;
             Track& track = b.track(kind, index);
             if (!s.name.empty()) track.name = s.name;
-            const double toFrames = f / rateOf(s.rate);
+            const double toFrames = rateOf(s.rate) > 0 ? f / rateOf(s.rate) : 1;  // (a slot with no rate at the sequence's)
             // A sound track's volume and pan: gain and pan operations over the whole of its sequence (its fader, still
             // or riding as automation lanes).
+            // (only operations over a sequence: those over a clip with no sequence around it are the clip's own)
+            const auto overSequence = [](Obj o) {
+                for (int depth = 0; o.is(kOperationGroup) && depth < 64; ++depth) {
+                    const std::vector<Obj> in = strongList(o, 0x0b02);
+                    if (in.empty()) return false;
+                    o = in.front();
+                }
+                return o.is(kSequence);
+            };
             Obj top = s.segment;
-            while (snd && top.is(kOperationGroup)) {
+            while (snd && top.is(kOperationGroup) && overSequence(top)) {
                 const std::vector<Obj> inputs = strongList(top, 0x0b02);
                 if (inputs.empty() || !(inputs.front().is(kSequence) || inputs.front().is(kOperationGroup))) break;
                 const double len = double(std::max<int64_t>(0, top.i64(0x0202)));
                 const Lane gain = laneOf(top, kAmplitude, 0, len), pan = laneOf(top, kPan, 0, len);
                 if (!gain.empty() && !track.volumeAuto.animated()) {
-                    track.volumeAuto = keysOf(gain, toFrames, 0, [](double a) { return amplitudeDb(a); }, false, kGainTolerance);
+                    track.volumeAuto = gainKeysOf(gain, toFrames, 0, 0, kGainTolerance);
                     track.volumeDb = track.volumeAuto.keys.front().v;
                 } else if (const auto amp = parameterValue(top, kAmplitude, false); amp && gain.empty()) {
                     track.volumeDb += amplitudeDb(*amp);
                 } else if (!pan.empty() && !track.panAuto.animated()) {
-                    track.panAuto = keysOf(pan, toFrames, 0, [](double v) { return std::clamp(v, 0.0, 1.0) * 2 - 1; }, true, 0);
+                    track.panAuto = keysOf(pan, toFrames, 0, [](double v) { return std::clamp(v, 0.0, 1.0) * 2 - 1; });
                     track.pan = track.panAuto.keys.front().v;
                 } else if (const auto still = parameterValue(top, kPan, false); still && pan.empty()) {
                     track.pan = std::clamp(*still, 0.0, 1.0) * 2 - 1;
@@ -724,7 +796,7 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
                 }
                 Clip* c = b.addClip(kind, index, media, start, end - start, sourceIn, name);
                 if (!c) continue;
-                if (Param ramp = keysOf(pc.ramp, toFrames, double(start), [](double v) { return v * 100; }, true, 0); ramp.animated()) {
+                if (Param ramp = keysOf(pc.ramp, toFrames, double(start), [](double v) { return v * 100; }); ramp.animated()) {
                     // A speed that varies: a ramp, its speed (as a percentage) keyed where the AAF's points are.
                     const bool still = std::all_of(ramp.keys.begin(), ramp.keys.end(), [&](const Keyframe& k) { return std::fabs(k.v - ramp.keys.front().v) < 1e-6; });
                     if (still) {
@@ -738,14 +810,13 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
                     c->speed = pc.speed;
                 }
                 if (snd && !pc.gain.empty()) {
-                    const auto db = [&](double a) { return std::max(-60.0, amplitudeDb(a) + pc.gainDb); };
-                    c->audio.params["gain_db"] = keysOf(pc.gain, toFrames, double(start), db, false, kGainTolerance);
+                    c->audio.params["gain_db"] = gainKeysOf(pc.gain, toFrames, double(start), pc.gainDb, kGainTolerance);
                 } else if (snd && std::fabs(pc.gainDb) > 1e-6) {
                     c->audio.params["gain_db"] = Param(pc.gainDb);
                 }
                 const auto montagePan = [](double v) { return std::clamp(v, 0.0, 1.0) * 2 - 1; };
                 if (snd && !pc.panKeys.empty())
-                    c->audio.params["pan"] = keysOf(pc.panKeys, toFrames, double(start), montagePan, true, 0);
+                    c->audio.params["pan"] = keysOf(pc.panKeys, toFrames, double(start), montagePan);
                 else if (snd && pc.pan && std::fabs(montagePan(*pc.pan)) > 1e-6)
                     c->audio.params["pan"] = Param(montagePan(*pc.pan));
                 if (snd && channel >= 0)

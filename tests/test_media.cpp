@@ -1957,6 +1957,8 @@ private slots:
     void initTestCase() {
         // MCP's background calls kept in a job store of the tests' own.
         qputenv("MONTAGE_JOBS_DIR", QByteArray::fromStdString(path("jobs")));
+        // And beat grids kept on disk in a folder of their own.
+        qputenv("MONTAGE_BEATS_CACHE", QByteArray::fromStdString(path("beats")));
     }
 
     void captureFromFeeds() {
@@ -2543,10 +2545,13 @@ private slots:
 
     // Phase 18 #11: a PQ feed recorded (ST 2110-20 with its ST 2108-1 HDR metadata, to ProRes in QuickTime and in
     // MXF): the file states the feed's mastering display (its primaries, white and luminance range) and its light
-    // levels (MaxCLL and MaxFALL), as a reader finds them in the file's header, beside its PQ transfer.
+    // levels (MaxCLL and MaxFALL), as a reader finds them in the file's header, beside its PQ transfer. Nightly 2 Dec:
+    // so does a QuickTime file whose feed's ST 2108-1 packets begin only after its first pictures are recorded, within
+    // its first fragment (half a second, whose cut writes the moov).
     void captureHdrMetadataRecorded() {
         namespace st = st2110;
-        for (const char* file : {"capture-hdr.mov", "capture-hdr.mxf"}) {
+        for (const char* file : {"capture-hdr.mov", "capture-hdr.mxf", "capture-hdr-late.mov"}) {
+            const bool late = QString(file).contains("late");
             int ports[3];
             {
                 st::Receiver probe[3];
@@ -2568,7 +2573,8 @@ private slots:
             output::Signal stated;
             stated.eotf = output::Eotf::Pq, stated.hdrMetadata = true, stated.masteringP3 = true, stated.masteringPeak = 1000, stated.masteringMin = 0.0050;
             stated.maxCll = 1200, stated.maxFall = 350;
-            tx.setFrameAnc({st::hdrMetadataPacket(stated)});
+            if (!late) tx.setFrameAnc({st::hdrMetadataPacket(stated)});
+            std::atomic<bool> ancNow{false};  // (late: sent once the recording has two pictures without it)
             st::Raster raster(W, H, st::Sampling::Ycc422, 10);
             for (int y = 0; y < H; ++y) {
                 uint16_t* d = raster.row(y);
@@ -2577,7 +2583,12 @@ private slots:
             std::atomic<bool> stop{false};
             std::thread sending([&] {
                 const std::vector<float> sound(size_t(1920) * 2, 0.0f);
+                bool ancSet = !late;
                 for (int t = 0; !stop && t < 25 * 30; ++t) {
+                    if (!ancSet && ancNow) {
+                        tx.setFrameAnc({st::hdrMetadataPacket(stated)});
+                        ancSet = true;
+                    }
                     const output::Timecode tc = output::timecodeOf(FrameTime(36000 * 25 + t), {25, 1});
                     if (!tx.send(raster, sound.data(), 1920, &tc, {}, &stop)) break;
                 }
@@ -2587,9 +2598,16 @@ private slots:
             cs.video.url = tx.sdpVideo() + tx.sdpAudio() + tx.sdpAnc();
             cs.path = path(file);
             cs.codec = "prores_proxy";
-            cs.seconds = 1;
+            cs.seconds = late ? 2 : 1;
             Recorder rec;
             QVERIFY2(rec.start(cs, &err), err.c_str());
+            if (late) {
+                QElapsedTimer recording;
+                recording.start();
+                while (rec.status().frames < 2 && recording.elapsed() < 15000) QThread::msleep(5);
+                QVERIFY2(rec.status().frames >= 2, file);
+                ancNow = true;
+            }
             const bool ended = rec.wait(20);
             stop = true;
             sending.join();
@@ -14041,6 +14059,96 @@ private slots:
         QCOMPARE(pulled.active()->vfxReturns, o.returns);
     }
 
+    // Nightly 2 Dec: an export of numbered frames into a folder "100% Final" is numbered by its own frame number or, with
+    // none, by one put before the extension; a % of the folder or the name is never taken for the number (it was: the
+    // export failed, its frames could not be checked as a segment, and its signed frames were looked for elsewhere).
+    void framesExportedIntoAFolderWithAPercent() {
+        bool numbered = false;
+        QCOMPARE(numberedFramePattern("/x/100% Final/shot_%04d.png", numbered), std::string("/x/100%% Final/shot_%04d.png"));
+        QVERIFY(numbered);
+        QCOMPARE(numberedFramePattern("/x/100%% Final/50%%_wipe.%04d.png", numbered), std::string("/x/100%% Final/50%%_wipe.%04d.png"));
+        QCOMPARE(numberedFramePattern("/x/50%_wipe_%04d.png", numbered), std::string("/x/50%%_wipe_%04d.png"));
+        QCOMPARE(numberedFramePattern("/x/100% Final/50%_wipe.png", numbered), std::string("/x/100% Final/50%_wipe.png"));
+        QVERIFY(!numbered);
+        QCOMPARE(exportFramePattern("/x/100% Final/50%_wipe.png"), std::string("/x/100%% Final/50%%_wipe_%06d.png"));
+        QCOMPARE(exportSidecarStem("/x/100% Final/shot_%04d.png"), std::string("/x/100% Final/shot"));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 32, s.height = 18, s.fps = Rational{25, 1};
+        edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 5));
+        const QString folder = QString::fromStdString(path("frames 100% Final"));
+        QVERIFY(QDir().mkpath(folder));
+        std::string err;
+        // Named with no number: frames "50%_wipe_000000.png" on.
+        ExportSettings st;
+        st.path = (folder + "/50%_wipe.png").toStdString();
+        st.videoCodec = "png";
+        st.audioCodec = "none";
+        QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+        for (int n = 0; n < 5; ++n) QVERIFY2(QFileInfo::exists(folder + QStringLiteral("/50%_wipe_%1.png").arg(n, 6, 10, QChar('0'))), qPrintable(QString::number(n)));
+        QCOMPARE(exportSignedPath(st), escapeFramePattern(folder.toStdString()) + "/50%%_wipe_%06d.png");
+        // Checked as a segment: its five frames are found.
+        ExportSettings segment = st;
+        segment.in = 0, segment.out = 5;
+        SegmentCheck check;
+        QVERIFY2(checkExportSegment(segment, check, &err), err.c_str());
+        QCOMPARE(check.frames, int64_t(5));
+        // With its own number, the folder as it is: frames "shot.1001.png" on.
+        st.path = (folder + "/shot.%04d.png").toStdString();
+        st.startNumber = 1001;
+        QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+        for (int n = 1001; n < 1006; ++n) QVERIFY2(QFileInfo::exists(folder + QStringLiteral("/shot.%1.png").arg(n)), qPrintable(QString::number(n)));
+        QCOMPARE(QDir(folder).entryList(QDir::Files).size(), 10);
+        QDir(folder).removeRecursively();
+    }
+
+    // Nightly 2 Dec: VFX pulls into a folder with a % in its name get their frames (the folder was put in the frames'
+    // pattern as it is, and FFmpeg took its % for the number), and the files beside an export of numbered frames are
+    // named after the frames' name with its own % kept (it was cut at the first %, a doubled one or not).
+    void vfxPullsIntoAFolderWithAPercent() {
+        QCOMPARE(exportSidecarStem("/a/100%% Final/50%%_wipe.%04d.png"), std::string("/a/100% Final/50%_wipe"));
+        QCOMPARE(exportSidecarStem("/a/b/50%_wipe.mov"), std::string("/a/b/50%_wipe"));
+        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png"), std::string("/a/b.c/frames.loudness"));
+        const std::string footage = path("pct-plate.mov");
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = 64, gs.height = 36, gs.fps = Rational{25, 1};
+            edit::overwrite(gen, gs, {TrackKind::Video, 0}, makeGeneratorClip(gen, "color", 25));
+            ExportSettings st;
+            st.path = footage;
+            st.videoCodec = "prores_ks";
+            st.audioCodec = "none";
+            std::string err;
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+        }
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = Rational{25, 1};
+        MediaItem m = probeOrFail(p, footage);
+        p.media.push_back(m);
+        Clip a = makeClip(p, m, TrackKind::Video, s);
+        a.name = "Shot A";
+        a.sourceIn = 10;
+        a.duration = 5;
+        edit::overwrite(p, s, {TrackKind::Video, 0}, a);
+        VfxPullOptions o;
+        o.folder = path("pulls 100% final");
+        o.format = "tiff";
+        o.handles = 2;
+        std::vector<VfxShot> shots;
+        std::string err;
+        QVERIFY2(exportVfxPulls(p, s, {a.id}, o, &shots, nullptr, nullptr, &err), err.c_str());
+        QCOMPARE(shots.size(), size_t(1));
+        QCOMPARE(QString::fromStdString(shots[0].folder), QString::fromStdString(o.folder) + "/Shot_A");
+        for (int n = shots[0].firstFrame; n <= shots[0].lastFrame; ++n)
+            QVERIFY2(QFileInfo::exists(QString::fromStdString(shots[0].folder) + QStringLiteral("/Shot_A.%1.tif").arg(n, 4, 10, QChar('0'))),
+                     qPrintable(QString::number(n)));
+        QCOMPARE(QDir(QString::fromStdString(shots[0].folder)).entryList({"*.tif"}, QDir::Files).size(), shots[0].lastFrame - shots[0].firstFrame + 1);
+        QDir(QString::fromStdString(o.folder)).removeRecursively();
+        QFile::remove(QString::fromStdString(footage));
+    }
+
     void vfxPullsWithHandles() {
         // The footage: 2 s at 25 fps, red for the first second and blue for the second.
         const std::string footage = path("plate.mov");
@@ -14224,6 +14332,74 @@ private slots:
         QVERIFY(clipCdl(*edit::clipById(*back.active(), b.id), 0, got) && got.sameGrade(grade));
         res = call({{"project", project}, {"action", "export"}, {"path", amfPath}});
         QVERIFY(res.value("isError").toBool());  // (no clips)
+    }
+
+    void vfxPullsNumberPlatesAsTheSourceDoes() {
+        if (!exrAvailable()) QSKIP("Needs the OpenEXR library");
+        // Numbered OpenEXR frames from 1001, and a pull from 20 frames into them (frames 1021 to 1025 of the files, 8
+        // frames of handles either side), its source's timecode near midnight.
+        const auto pullFirst = [&](const char* name, Rational fps, double timecodeFrames, bool drop, int n, std::map<std::string, ExrAttribute>& h) {
+            const QString dir = QString::fromStdString(path(name));
+            QDir().mkpath(dir);
+            std::string err;
+            for (int k = 0; k < 40; ++k) {
+                ExrOutLayer l{"", {"R", "G", "B"}, std::vector<float>(size_t(16) * 8 * 3, 0.01f * float(k))};
+                if (!writeExr((dir + QStringLiteral("/plate.%1.exr").arg(1001 + k)).toStdString(), 16, 8, {l}, "zip", {}, &err)) return err;
+            }
+            ImageSequence frames;
+            frames.pattern = (dir + "/plate.%04d.exr").toStdString();
+            frames.first = 1001, frames.last = 1040, frames.fps = fps;
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 16, s.height = 8, s.fps = fps;
+            MediaItem m = probeOrFail(p, imageSequencePath(frames));
+            m.timecode = timecodeFrames * fps.den / fps.num;  // (as media carry it: the first frame's count over the real rate)
+            if (drop) m.metadata["timecode_drop"] = "1";
+            p.media.push_back(m);
+            Clip c = makeClip(p, m, TrackKind::Video, s);
+            c.sourceIn = 20;
+            c.duration = 5;
+            edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+            VfxPullOptions o;
+            o.folder = path((std::string(name) + "-pulls").c_str());
+            std::vector<VfxShot> shots;
+            if (!exportVfxPulls(p, s, {c.id}, o, &shots, nullptr, nullptr, &err)) return err;
+            if (shots.size() != 1) return std::string("no shot");
+            char file[32];
+            std::snprintf(file, sizeof file, ".%04d.exr", n);
+            if (!readExrAttributes(shots[0].folder + "/" + shots[0].name + file, h, &err)) return err;
+            return std::string();
+        };
+        const auto text = [](std::map<std::string, ExrAttribute>& h, const char* k) { return h.count(k) ? h[k].type + " " + h[k].text : std::string("missing"); };
+        // At 23.976 the timecode starts at 23:59:00:00, a day of labels at 24 a second less a minute; the cut's first
+        // frame (plate 1001) is 20 frames on. It was written as 00:00:28:00, the day taken as 86,400 s of 23.976 frames.
+        std::map<std::string, ExrAttribute> h;
+        std::string err = pullFirst("numbered-23976", Rational{24000, 1001}, (23 * 3600 + 59 * 60) * 24.0, false, 1001, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 23:59:00:20"));
+        // The frame's number in the source is the file's own number (1021), not its place from the first file (20).
+        QCOMPARE(text(h, "imageCounter"), std::string("int 1021"));
+        // The first handle frame (plate 993) is file 1013.
+        h.clear();
+        err = pullFirst("numbered-23976-head", Rational{24000, 1001}, (23 * 3600 + 59 * 60) * 24.0, false, 993, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "imageCounter"), std::string("int 1013"));
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 23:59:00:12"));
+        // 59.94 without drop frame, the same way (a day of 60 labels a second).
+        h.clear();
+        err = pullFirst("numbered-5994", Rational{60000, 1001}, (23 * 3600 + 59 * 60) * 60.0, false, 1001, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 23:59:00:20"));
+        // 29.97 drop frame: a day is 2,589,408 frames. The first file is 20 frames before midnight, so the cut's first
+        // frame (file 1021) is midnight itself, which was written as 24:00:00;00.
+        h.clear();
+        err = pullFirst("numbered-2997df", Rational{30000, 1001}, 2589408.0 - 20, true, 1001, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 00:00:00;00"));
+        h.clear();
+        err = pullFirst("numbered-2997df-before", Rational{30000, 1001}, 2589408.0 - 20, true, 1000, h);
+        QVERIFY2(err.empty(), err.c_str());
+        QCOMPARE(text(h, "timeCode"), std::string("timecode 23:59:59;29"));
     }
 
     void vfxPullsCarryWhatThePlateKnows() {
@@ -19401,6 +19577,276 @@ private slots:
         QVERIFY2(laneSpeed < 0.01, qPrintable(QString::number(laneSpeed)));
     }
 
+    void aafLongGainLanesStayBounded() {
+        // A mono sound 6 s long, and a 137-frame clip of it at 25 fps on one track: the clip's gain eased from -20 dB to
+        // -3 dB and the track's volume riding from -40 dB to 0 dB, both written as amplitude points along the curve.
+        const int rate = 48000;
+        const std::string sound = path("long-lane.wav");
+        {
+            QFile f(QString::fromStdString(sound));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int frames = rate * 6;
+            QByteArray data;
+            QDataStream out(&data, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + frames * 2);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << quint32(frames * 2);
+            for (int i = 0; i < frames; ++i) out << qint16(8000);
+            f.write(data);
+        }
+        constexpr int64_t kLength = 137;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.audioTracks.resize(1);
+        const MediaItem m = probeOrFail(p, sound);
+        p.media.push_back(m);
+        Clip c;
+        c.id = p.newId();
+        c.mediaId = m.id;
+        c.name = m.name;
+        c.start = 0;
+        c.duration = kLength;
+        c.audio = makeEffect(p, "volume");
+        Param gain;
+        gain.addKey(0, -20.0, Interp::SineInOut);
+        gain.addKey(kLength - 1, -3.0);
+        c.audio.params["gain_db"] = gain;
+        s.audioTracks[0].clips = {c};
+        s.audioTracks[0].volumeAuto.addKey(0, -40.0);
+        s.audioTracks[0].volumeAuto.addKey(kLength - 1, 0.0);
+        const std::string aaf = path("long-lane.aaf");
+        std::string err;
+        AafExportResult r;
+        QVERIFY2(exportAaf(p, s, aaf, &r, {}, nullptr, &err), err.c_str());
+        QCOMPARE(r.trackLanes, 1);
+        QByteArray bytes;
+        {
+            QFile f(QString::fromStdString(aaf));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            bytes = f.readAll();
+        }
+        // Each length of 137 frames (the track's sequence, its clip and the gain operations over both) made 2^40 frames,
+        // and then 2^60, in a file of the same size: its points, which are fractions of their operation's length, as far
+        // apart. Reading it once added a key for every frame between the first point and the last, and past 2^53 frames
+        // never got to the end.
+        const auto int64Bytes = [](int64_t v) {
+            QByteArray b(8, '\0');
+            for (int i = 0; i < 8; ++i) b[i] = char((uint64_t(v) >> (8 * i)) & 0xff);
+            return b;
+        };
+        QVERIFY2(bytes.count(int64Bytes(kLength)) >= 4, qPrintable(QString::number(bytes.count(int64Bytes(kLength)))));
+        for (const int shift : {40, 60}) {
+            const int64_t length = int64_t(1) << shift;
+            const std::string crafted = path(("long-lane-" + std::to_string(shift) + ".aaf").c_str());
+            {
+                QByteArray b = bytes;
+                b.replace(int64Bytes(kLength), int64Bytes(length));
+                QFile f(QString::fromStdString(crafted));
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(b);
+            }
+            Project in = makeDefaultProject();
+            const ImportResult ir = importAaf(in, crafted, [](const std::string& f, MediaItem& mi) { return probeMedia(f, mi); });
+            QVERIFY2(ir.ok, ir.error.c_str());
+            const Sequence* rs = in.findSequence(ir.sequence);
+            QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
+            const Track& t = rs->audioTracks[0];
+            const Clip& rc = t.clips[0];
+            QCOMPARE(rc.duration, FrameTime(length));
+            QVERIFY(rc.audio.params.count("gain_db"));
+            const Param& rg = rc.audio.params.at("gain_db");
+            // A few keys each, in order, however far apart the points.
+            QVERIFY2(t.volumeAuto.keys.size() > 1 && t.volumeAuto.keys.size() < 1000, qPrintable(QString::number(t.volumeAuto.keys.size())));
+            QVERIFY2(rg.keys.size() > 1 && rg.keys.size() < 1000, qPrintable(QString::number(rg.keys.size())));
+            for (const Param* lane : {&t.volumeAuto, &rg})
+                for (size_t i = 1; i < lane->keys.size(); ++i) QVERIFY(lane->keys[i - 1].t < lane->keys[i].t);
+            if (shift == 60) continue;  // (past 2^52 frames, keys are taken as that far)
+            // At 2^40 the levels are where the lanes, stretched as far, put them: within 0.01 dB at 2,000 places.
+            const double stretch = double(length) / double(kLength);
+            double worstTrack = 0, worstClip = 0;
+            for (int i = 0; i <= 2000; ++i) {
+                const double at = double(length) * i / 2000;
+                worstTrack = std::max(worstTrack, std::fabs(trackVolumeAt(t, at) - s.audioTracks[0].volumeAuto.atTime(at / stretch)));
+                worstClip = std::max(worstClip, std::fabs(rg.atTime(at) - gain.atTime(at / stretch)));
+            }
+            QVERIFY2(worstTrack < 0.01 && worstClip < 0.01, qPrintable(QString("track %1 dB, clip %2 dB").arg(worstTrack).arg(worstClip)));
+        }
+    }
+
+    void aafOperationsAroundOneClip() {
+        // A mono sound and a movie, 6 s each at 25 fps. On the sound's track, one 100-frame clip whose gain and pan both
+        // move; on the picture's, 50 frames of the movie at 200 %. Written to AAF, each clip's gain and pan are
+        // operations over it, in a sequence for each track, and the picture's speed a Motion Control over it.
+        const int rate = 48000;
+        const std::string sound = path("around-mono.wav");
+        {
+            QFile f(QString::fromStdString(sound));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int frames = rate * 6;
+            QByteArray data;
+            QDataStream out(&data, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + frames * 2);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << quint32(frames * 2);
+            for (int i = 0; i < frames; ++i) out << qint16(8000);
+            f.write(data);
+        }
+        std::string err;
+        const std::string movieFile = path("around-movie.mp4");
+        {
+            Project src = makeDefaultProject();
+            Sequence& ss = *src.active();
+            ss.fps = {25, 1};
+            ss.width = 160, ss.height = 120;
+            edit::overwrite(src, ss, {TrackKind::Video, 0}, makeGeneratorClip(src, "color", 150));
+            ExportSettings st = findExportPreset("H.264 - High Quality")->settings;
+            st.path = movieFile;
+            st.preset = "ultrafast";
+            QVERIFY2(exportSequence(src, ss, st, nullptr, nullptr, &err), err.c_str());
+        }
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.width = 160, s.height = 120;
+        const MediaItem snd = probeOrFail(p, sound), movie = probeOrFail(p, movieFile);
+        p.media.push_back(snd);
+        p.media.push_back(movie);
+        s.audioTracks.resize(1);
+        Clip a;
+        a.id = p.newId();
+        a.mediaId = snd.id;
+        a.name = snd.name;
+        a.duration = 100;
+        a.audio = makeEffect(p, "volume");
+        Param gain, pan;
+        gain.addKey(0, -20.0);
+        gain.addKey(99, -2.0);
+        pan.addKey(0, -0.6);
+        pan.addKey(99, 0.6);
+        a.audio.params["gain_db"] = gain;
+        a.audio.params["pan"] = pan;
+        s.audioTracks[0].clips = {a};
+        Clip v = makeClip(p, movie, TrackKind::Video, s);
+        v.duration = 50;
+        v.speed = 2;
+        s.videoTracks.resize(1);
+        s.videoTracks[0].clips = {v};
+        const std::string aaf = path("around.aaf");
+        AafExportResult r;
+        QVERIFY2(exportAaf(p, s, aaf, &r, {}, nullptr, &err), err.c_str());
+        QCOMPARE(r.trackLanes, 0);
+        CfbEntry root;
+        QVERIFY2(readCompoundFile(aaf, root, &err), err.c_str());
+        // The two tracks' sequences (a timeline slot's segment with components), and the operation over each one's clip:
+        // the sound's pan over its gain, the picture's Motion Control over its source clip.
+        const auto starts = [](const std::string& n, const char* prefix) { return n.rfind(prefix, 0) == 0; };
+        const auto child = [&](CfbEntry& e, const char* prefix) -> CfbEntry* {
+            for (CfbEntry& c : e.children)
+                if (c.storage && starts(c.name, prefix) && c.name.size() > 3 && c.name.compare(c.name.size() - 3, 3, "{0}") == 0) return &c;
+            return nullptr;
+        };
+        std::vector<CfbEntry*> segments;
+        std::function<void(CfbEntry&)> walk = [&](CfbEntry& e) {
+            for (CfbEntry& c : e.children) {
+                if (c.storage && starts(c.name, "Segment-") && child(c, "Components-")) segments.push_back(&c);
+                if (c.storage) walk(c);
+            }
+        };
+        walk(root);
+        CfbEntry *soundSeq = nullptr, *pictureOp = nullptr;
+        for (CfbEntry* seg : segments) {
+            CfbEntry* comp = child(*seg, "Components-");
+            CfbEntry* in = child(*comp, "InputSegments-");
+            if (!in) continue;
+            if (child(*in, "InputSegments-")) soundSeq = seg;
+            else pictureOp = comp;
+        }
+        QVERIFY(soundSeq && pictureOp);
+        const CfbEntry soundOp = *child(*soundSeq, "Components-");
+        const auto import = [&](const CfbEntry& tree, const char* name, Project& in) -> const Sequence* {
+            const std::string file = path(name);
+            std::string e;
+            if (!writeCompoundFile(file, tree, &e)) return nullptr;
+            const ImportResult ir = importAaf(in, file, [](const std::string& f, MediaItem& mi) { return probeMedia(f, mi); });
+            return ir.ok ? in.findSequence(ir.sequence) : nullptr;
+        };
+        const auto followed = [](const Param& back, const Param& sent, double speed, int frames) {
+            double worst = 0;
+            for (int f = 0; f < frames; ++f) worst = std::max(worst, std::fabs(back.atTime(f) - sent.atTime(f * speed)));
+            return worst;
+        };
+        // The sound's operations straight in its slot, with no sequence around them: still the clip's gain and pan. The
+        // pan was read as the track's (its input was another operation), and the clip came in with no pan.
+        {
+            CfbEntry tree = root;
+            std::vector<CfbEntry*> found;
+            std::function<void(CfbEntry&)> find = [&](CfbEntry& e) {
+                for (CfbEntry& c : e.children) {
+                    if (c.storage && c.name == soundSeq->name && child(c, "Components-") && child(*child(c, "Components-"), "InputSegments-") &&
+                        child(*child(*child(c, "Components-"), "InputSegments-"), "InputSegments-"))
+                        found.push_back(&c);
+                    if (c.storage) find(c);
+                }
+            };
+            find(tree);
+            QCOMPARE(found.size(), size_t(1));
+            const std::string keep = found[0]->name;
+            *found[0] = soundOp;
+            found[0]->name = keep;
+            Project in = makeDefaultProject();
+            const Sequence* rs = import(tree, "around-bare.aaf", in);
+            QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
+            const Track& t = rs->audioTracks[0];
+            QVERIFY(!t.panAuto.animated() && !t.volumeAuto.animated());
+            QVERIFY2(std::fabs(t.pan) < 1e-6 && std::fabs(t.volumeDb) < 1e-6, qPrintable(QString("%1 %2").arg(t.pan).arg(t.volumeDb)));
+            const Clip& c = t.clips[0];
+            QVERIFY(c.audio.params.count("gain_db") && c.audio.params.count("pan"));
+            const double g = followed(c.audio.params.at("gain_db"), gain, 1, 100), pn = followed(c.audio.params.at("pan"), pan, 1, 100);
+            QVERIFY2(g < 0.02 && pn < 0.002, qPrintable(QString("%1 dB, pan %2").arg(g).arg(pn)));
+        }
+        // The sound's operations inside a Motion Control at 200 %: the clip takes 50 frames, and its gain and pan play
+        // over those 50 as they did over its 100 frames of source. They were placed in the source's time, twice as long.
+        {
+            CfbEntry tree = root;
+            std::vector<CfbEntry*> found;
+            std::function<void(CfbEntry&)> find = [&](CfbEntry& e) {
+                for (CfbEntry& c : e.children) {
+                    if (c.storage && c.name == soundSeq->name && child(c, "Components-") && child(*child(c, "Components-"), "InputSegments-") &&
+                        child(*child(*child(c, "Components-"), "InputSegments-"), "InputSegments-"))
+                        found.push_back(child(c, "Components-"));
+                    if (c.storage) find(c);
+                }
+            };
+            find(tree);
+            QCOMPARE(found.size(), size_t(1));
+            CfbEntry speed = *pictureOp;
+            CfbEntry* input = child(speed, "InputSegments-");
+            QVERIFY(input);
+            const std::string inputName = input->name, compName = found[0]->name;
+            *input = soundOp;
+            input->name = inputName;
+            *found[0] = speed;
+            found[0]->name = compName;
+            Project in = makeDefaultProject();
+            const Sequence* rs = import(tree, "around-fast.aaf", in);
+            QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
+            const Clip& c = rs->audioTracks[0].clips[0];
+            QVERIFY2(c.duration == 50 && std::fabs(c.speed - 2) < 1e-6, qPrintable(QString("%1 frames at %2").arg(c.duration).arg(c.speed)));
+            QVERIFY(c.audio.params.count("gain_db") && c.audio.params.count("pan"));
+            const double g = followed(c.audio.params.at("gain_db"), gain, 2, 50), pn = followed(c.audio.params.at("pan"), pan, 2, 50);
+            QVERIFY2(g < 0.02 && pn < 0.002, qPrintable(QString("%1 dB, pan %2").arg(g).arg(pn)));
+        }
+    }
+
     void sharedProjectsOverMcp() {
         McpServer server;
         auto call = [&](const char* tool, const QJsonObject& args) {
@@ -24415,6 +24861,165 @@ if __name__ == '__main__':
         QVERIFY2(err.contains("too large"), qPrintable(err));
     }
 
+    void luaShellCalls() {
+        // os.execute and io.popen in a script run the program without holding up the host: the host is kept alive
+        // (ticked) while it runs, Stop ends it and what it started, its output reaches the script's output, and the
+        // results are Lua's own (true or nil, "exit" and the code); a pipe reads lines, numbers and all of it as it
+        // comes, or writes to the program. A panel opening by itself still runs no program.
+        if (!scriptingAvailable()) QSKIP("built without Lua");
+        QTemporaryDir dir;
+        ScriptOptions o;
+        QStringList printed;
+        int ticks = 0;
+        bool stop = false;
+        o.print = [&](const QString& line) { printed << line; };
+        o.tick = [&] { ++ticks; };
+        o.stopped = [&] { return stop; };
+        o.noStdin = true;  // (as the app runs scripts)
+#ifdef Q_OS_WIN
+        // (cmd's echo keeps the space before a redirection after it: the redirection goes first)
+        const QString lines = "(echo a& echo b& echo 3 4)", slow = "ping -n 3 127.0.0.1 > nul", err = ">&2 echo err& echo out";
+        const QString writeTo = "findstr \"^\" > ", slowThen = "ping -n 4 127.0.0.1 > nul & echo late > ";
+#else
+        const QString lines = "printf 'a\\nb\\n3 4\\n'", slow = "sleep 2", err = "echo err 1>&2; echo out";
+        const QString writeTo = "cat > ", slowThen = "sleep 3; echo late > ";
+#endif
+        o.args = {lines, slow, err, writeTo + QDir::toNativeSeparators(dir.filePath("written.txt")),
+                  slowThen + QDir::toNativeSeparators(dir.filePath("late.txt"))};
+        QString e;
+        // os.execute: a shell there, a command's output shown, exit codes.
+        QVERIFY2(runScript("print(os.execute())\n"
+                           "print(os.execute('echo hello'))\n"
+                           "print(os.execute('exit 3'))", "x.lua", o, &e), qPrintable(e));
+        QCOMPARE(printed, (QStringList{"true", "hello", "true\texit\t0", "nil\texit\t3"}));
+        // A command that takes a while: the host ticked all along (a blocked host is ticked by nothing while it runs).
+        printed.clear();
+        ticks = 0;
+        QVERIFY2(runScript("local t = montage.now(); assert(os.execute(montage.args[2])); print(montage.now() - t)", "slow.lua", o, &e), qPrintable(e));
+        QVERIFY2(printed.value(0).toDouble() >= 1.5, qPrintable(printed.join('|')));
+        QVERIFY2(ticks >= 30, qPrintable(QString::number(ticks)));
+        // Stopped while a command runs: the script ends at once and the command with it (what it would have written
+        // later is never written).
+        QElapsedTimer t;
+        t.start();
+        o.stopped = [&] { return t.elapsed() > 300; };
+        QVERIFY(!runScript("os.execute(montage.args[5]); print('after')", "stop.lua", o, &e));
+        QCOMPARE(e, QStringLiteral("Stopped"));
+        QVERIFY2(t.elapsed() < 2500, qPrintable(QString::number(t.elapsed())));
+        o.stopped = [&] { return stop; };
+        while (t.elapsed() < 5000) QTest::qWait(100);  // (well past when the command would have written)
+        QVERIFY(!QFileInfo::exists(dir.filePath("late.txt")));
+        QVERIFY(!printed.contains("after"));
+        // io.popen: lines, a line with its end, numbers, the rest, the end; io.type; the exit status from close.
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[1])\n"
+                           "print(io.type(f), f:read('l'), (f:read('L'):gsub('\\n', '|')), f:read('n', 'n'))\n"
+                           "print(f:read('l') == '', f:read('l'), f:read('a') == '')\n"
+                           "print(f:close())\n"
+                           "print(io.type(f), io.type(io.stdout), io.type(42))\n"
+                           "local all = {}\n"
+                           "for l in io.popen(montage.args[1]):lines() do all[#all + 1] = l end\n"
+                           "print(table.concat(all, ','))\n"
+                           "print(io.popen('exit 5'):close())\n"
+                           "print(io.popen(montage.args[1]):read('a'):gsub('\\n', '|'))",
+                           "pipe.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0), QStringLiteral("file\ta\tb|\t3\t4"));
+        QCOMPARE(printed.value(1), QStringLiteral("true\tnil\ttrue"));
+        QCOMPARE(printed.value(2), QStringLiteral("true\texit\t0"));
+        QCOMPARE(printed.value(3), QStringLiteral("closed file\tfile\tnil"));
+        QCOMPARE(printed.value(4), QStringLiteral("a,b,3 4"));
+        QCOMPARE(printed.value(5), QStringLiteral("nil\texit\t5"));
+        QCOMPARE(printed.value(6), QStringLiteral("a|b|3 4|\t3"));
+        // A program's errors shown in the output while the script reads what it writes; a slow program read with the
+        // host ticked meanwhile.
+        printed.clear();
+        ticks = 0;
+        QVERIFY2(runScript("print(io.popen(montage.args[3]):read('l'))\n"
+                           "local f = io.popen(montage.args[2] .. ' && echo done')\n"
+                           "print(f:read('l')); f:close()", "err.lua", o, &e),
+                 qPrintable(e));
+        QVERIFY2(printed.contains("err") && printed.contains("out") && printed.contains("done"), qPrintable(printed.join('|')));
+        QVERIFY2(ticks >= 30, qPrintable(QString::number(ticks)));
+        // Written to: the program reads what the script writes.
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[4], 'w')\n"
+                           "print(f:write('x\\n', 42, '\\n') == f, f:read('l'))\n"
+                           "print(f:close())", "write.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0).section('\t', 0, 0), QStringLiteral("true"));
+        QCOMPARE(printed.value(1), QStringLiteral("true\texit\t0"));
+        QFile written(dir.filePath("written.txt"));
+        QVERIFY(written.open(QIODevice::ReadOnly));
+        QCOMPARE(written.readAll().replace("\r", ""), QByteArray("x\n42\n"));
+        written.close();
+        // A to-be-closed pipe is closed as it goes out of scope (its program waited for), then collected.
+        printed.clear();
+        QVERIFY2(runScript("local g\n"
+                           "do local f <close> = io.popen('echo x'); g = f; print(f:read('l')) end\n"
+                           "print(io.type(g)); g = nil; collectgarbage()",
+                           "tbc.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed, (QStringList{"x", "closed file"}));
+        // A closed pipe refuses more; a bad mode is an error.
+        QVERIFY(!runScript("local f = io.popen('echo x'); f:close(); f:read('l')", "closed.lua", o, &e) && e.contains("closed file"));
+        QVERIFY(!runScript("io.popen('echo x', 'rw')", "mode.lua", o, &e) && e.contains("invalid mode"));
+        // Quiet (a panel opening again at start-up): no program runs.
+        o.quiet = true;
+        QVERIFY(!runScript("os.execute('echo x')", "q.lua", o, &e) && e.contains("os.execute is not available"));
+        QVERIFY(!runScript("io.popen('echo x')", "q.lua", o, &e) && e.contains("io.popen is not available"));
+    }
+
+    void luaPathsBeyondAscii() {
+        // File names beyond ASCII reach Lua's file functions whole (on Windows through wide-character calls, which the
+        // C library's own would not do): io.open, io.lines, os.rename, os.remove, dofile, loadfile and require, with a
+        // folder named in an argument given to the script, which arrives unchanged.
+        if (!scriptingAvailable()) QSKIP("built without Lua");
+        QTemporaryDir base;
+        const QString dir = base.path() + QString::fromUtf8("/Scripts – Grüße 日本");
+        QVERIFY(QDir().mkpath(dir));
+        ScriptOptions o;
+        QStringList printed;
+        o.print = [&](const QString& line) { printed << line; };
+        o.args = {dir};
+        const QString code = QString::fromUtf8(R"lua(
+            local dir = montage.args[1]
+            local f = assert(io.open(dir .. "/données.txt", "w"))
+            f:write("ligne 1\nligne 2\n")
+            f:close()
+            local n = 0
+            for _ in io.lines(dir .. "/données.txt") do n = n + 1 end
+            assert(n == 2, "lines")
+            assert(os.rename(dir .. "/données.txt", dir .. "/renommé.txt"))
+            local g = assert(io.open(dir .. "/renommé.txt"))
+            assert(g:read("l") == "ligne 1")
+            g:close()
+            assert(os.remove(dir .. "/renommé.txt"))
+            assert(io.open(dir .. "/renommé.txt") == nil)
+            local m = assert(io.open(dir .. "/módulo.lua", "w"))
+            m:write("return {value = 42}")
+            m:close()
+            assert(dofile(dir .. "/módulo.lua").value == 42)
+            assert(loadfile(dir .. "/módulo.lua")().value == 42)
+            package.path = dir .. "/?.lua"
+            assert(require("módulo").value == 42)
+            local kept = assert(io.open(dir .. "/gardé ü.txt", "w"))
+            kept:write("ok")
+            kept:close()
+            print(dir)
+        )lua");
+        QString err;
+        QVERIFY2(runScript(code, "paths.lua", o, &err), qPrintable(err));
+        QCOMPARE(printed.value(0), dir);
+        // The names Lua wrote are the names the rest of Montage sees.
+        QStringList names = QDir(dir).entryList(QDir::Files);
+        names.sort();
+        QCOMPARE(names, (QStringList{QString::fromUtf8("gardé ü.txt"), QString::fromUtf8("módulo.lua")}));
+        QFile kept(dir + QString::fromUtf8("/gardé ü.txt"));
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), QByteArray("ok"));
+    }
+
     void pythonScripts() {
         if (!pythonAvailable()) QSKIP("no Python 3.8 or later here");
         QVERIFY(isPythonScript("a.py") && isPythonScript("A.PY") && !isPythonScript("a.lua") && !isPythonScript("py"));
@@ -24668,6 +25273,179 @@ if ui["pressed"] == "add":
         QVERIFY2(error.contains("Montage app"), qPrintable(error));
         QVERIFY(!runScript("montage.set_panel(a=1)", "none.py", o, &error));
         QVERIFY(error.contains("no panel"));
+    }
+
+    void embeddedPythonScripts() {
+        // Montage's own Python (montage-python, built where Python's embedding files were found) runs scripts when the
+        // computer has no Python, and when the setting names it ("builtin"): the same tools, errors and Stop as any
+        // other Python, the script's interpreter being Montage's program.
+#ifndef MONTAGE_TEST_EMBEDDED_PYTHON
+        QSKIP("built without Montage's own Python (MONTAGE_WITH_EMBEDDED_PYTHON)");
+#else
+        const QString own = QStringLiteral(MONTAGE_TEST_EMBEDDED_PYTHON);
+        const QByteArray oldPython = qgetenv("MONTAGE_PYTHON"), oldPath = qgetenv("PATH"), oldOwn = qgetenv("MONTAGE_EMBEDDED_PYTHON");
+        const auto restore = qScopeGuard([&] {
+            oldPython.isNull() ? void(qunsetenv("MONTAGE_PYTHON")) : void(qputenv("MONTAGE_PYTHON", oldPython));
+            qputenv("PATH", oldPath);
+            oldOwn.isNull() ? void(qunsetenv("MONTAGE_EMBEDDED_PYTHON")) : void(qputenv("MONTAGE_EMBEDDED_PYTHON", oldOwn));
+        });
+        qputenv("MONTAGE_EMBEDDED_PYTHON", own.toUtf8());
+        QTemporaryDir dir;
+        // No Python on the PATH (an empty folder): Montage's own is found.
+        qunsetenv("MONTAGE_PYTHON");
+        qputenv("PATH", QDir::toNativeSeparators(dir.path()).toUtf8());
+        QVERIFY(pythonAvailable());
+        QVERIFY(pythonIsBuiltin());
+        QCOMPARE(QFileInfo(pythonInterpreter()).canonicalFilePath(), QFileInfo(own).canonicalFilePath());
+        qputenv("PATH", oldPath);
+        // Named in the setting.
+        qputenv("MONTAGE_PYTHON", "builtin");
+        QVERIFY(pythonIsBuiltin());
+        // Its tools, results, errors with their lines, and Stop.
+        const QString project = dir.path() + "/own.montage";
+        McpServer server;
+        ScriptOptions o = toolScriptOptions(server, project);
+        QStringList printed;
+        o.print = [&](const QString& line) { printed << line; };
+        QString err;
+        const QString code = R"py(
+import sys, json
+import montage
+montage.create_project(width=640, height=360, fps=25)
+t = montage.add_title(text="Own", at=0)
+print(sys.executable)
+print(json.dumps({"id": isinstance(t["id"], (int, str))}))
+)py";
+        QVERIFY2(runScript(code, "own.py", o, &err), qPrintable(err + " | " + printed.join('|')));
+        QCOMPARE(QFileInfo(printed.value(0)).canonicalFilePath(), QFileInfo(own).canonicalFilePath());
+        QCOMPARE(printed.value(1), QStringLiteral("{\"id\": true}"));
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        QCOMPARE(back.active()->width, 640);
+        QVERIFY(!runScript("\n\nraise ValueError('mine')", "bad.py", o, &err));
+        QVERIFY2(err == "bad.py:3: ValueError: mine", qPrintable(err));
+        QElapsedTimer t;
+        t.start();
+        o.stopped = [&] { return t.elapsed() > 500; };
+        QVERIFY(!runScript("while True:\n    try:\n        pass\n    except BaseException:\n        pass\n", "busy.py", o, &err));
+        QCOMPARE(err, QStringLiteral("Stopped"));
+#endif
+    }
+
+    void pythonScriptEnvironments() {
+        // A script naming the packages it needs (its "# /// script" block) runs in an environment of its own, made
+        // with `python -m venv` on its first run. Nothing is installed until the host allows it: refused, the script
+        // does not run and no environment is made. Allowed, the package is installed there only (a wheel on disk, no
+        // network): the script imports it, another script and the computer's Python cannot. A second run asks
+        // nothing; a package named later is asked for alone. A script naming none runs as before.
+        if (!pythonAvailable()) QSKIP("no Python 3.8 or later here");
+        const QString python = pythonInterpreter();
+        {
+            QProcess p;
+            p.start(python, {"-I", "-c", "import venv, ensurepip"});
+            if (!p.waitForFinished(30000) || p.exitCode() != 0) QSKIP("this Python cannot make environments with pip (venv, ensurepip)");
+        }
+        // What the block says.
+        QCOMPARE(scriptRequirements("# /// script\n# requires-python = \">=3.8\"\n# dependencies = [\n#   \"a[x]>=1\",  # the first\n#   'b'\n# ]\n# ///\nprint(1)\n"),
+                 (QStringList{"a[x]>=1", "b"}));
+        QVERIFY(scriptRequirements("# dependencies = [\"a\"]\nprint(1)\n").isEmpty());  // (not in a block)
+        QVERIFY(scriptRequirements("print(1)").isEmpty());
+        QTemporaryDir dir;
+        // Two wheels, made here.
+        const QString wheels = dir.filePath("wheels");
+        QVERIFY(QDir().mkpath(wheels));
+        const char* makeWheel = R"py(
+import sys, zipfile, os
+out, name, value = sys.argv[1], sys.argv[2], sys.argv[3]
+dist = name.replace("-", "_")
+path = os.path.join(out, "%s-1.0-py3-none-any.whl" % dist)
+with zipfile.ZipFile(path, "w") as z:
+    z.writestr(dist + "/__init__.py", "VALUE = %s\n" % value)
+    info = "%s-1.0.dist-info/" % dist
+    z.writestr(info + "METADATA", "Metadata-Version: 2.1\nName: %s\nVersion: 1.0\n" % name)
+    z.writestr(info + "WHEEL", "Wheel-Version: 1.0\nGenerator: montage-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+    z.writestr(info + "RECORD", "%s/__init__.py,,\n%sMETADATA,,\n%sWHEEL,,\n%sRECORD,,\n" % (dist, info, info, info))
+print(path)
+)py";
+        auto wheel = [&](const QString& name, int value) {
+            QProcess p;
+            p.start(python, {"-I", "-c", makeWheel, wheels, name, QString::number(value)});
+            p.waitForFinished(30000);
+            return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+        };
+        const QString first = wheel("montage-test-first", 7), second = wheel("montage-test-second", 9);
+        QVERIFY(QFileInfo::exists(first) && QFileInfo::exists(second));
+        const QByteArray oldEnvs = qgetenv("MONTAGE_SCRIPT_ENVS"), oldIndex = qgetenv("PIP_NO_INDEX");
+        const auto restore = qScopeGuard([&] {
+            oldEnvs.isNull() ? void(qunsetenv("MONTAGE_SCRIPT_ENVS")) : void(qputenv("MONTAGE_SCRIPT_ENVS", oldEnvs));
+            oldIndex.isNull() ? void(qunsetenv("PIP_NO_INDEX")) : void(qputenv("PIP_NO_INDEX", oldIndex));
+        });
+        qputenv("MONTAGE_SCRIPT_ENVS", dir.filePath("envs").toUtf8());
+        qputenv("PIP_NO_INDEX", "1");  // (nothing from the network)
+        const QString req1 = "montage-test-first @ " + QUrl::fromLocalFile(first).toString();
+        const QString req2 = "montage-test-second @ " + QUrl::fromLocalFile(second).toString();
+        auto script = [](const QStringList& reqs, const QString& body) {
+            QString deps;
+            for (const QString& r : reqs) deps += "\"" + r + "\", ";
+            return "# /// script\n# dependencies = [" + deps + "]\n# ///\n" + body;
+        };
+        const QString file = dir.filePath("needs.py");
+        ScriptOptions o;
+        QStringList printed, asked;
+        bool allow = false;
+        int asks = 0;
+        o.print = [&](const QString& line) { printed << line; };
+        o.file = file;
+        o.allowInstall = [&](const QString& name, const QStringList& packages) {
+            ++asks;
+            asked = packages;
+            return name == "needs.py" && allow;
+        };
+        const QString body = "import sys, montage_test_first\nprint(montage_test_first.VALUE, sys.prefix != sys.base_prefix)\n";
+        QString err;
+        // Refused: not run, nothing made.
+        QVERIFY(!runScript(script({req1}, body), "needs.py", o, &err));
+        QVERIFY2(err.contains("montage-test-first") && err.contains("allow"), qPrintable(err));
+        QCOMPARE(asks, 1);
+        QCOMPARE(asked, QStringList{req1});
+        const QString env = scriptEnvironmentFolder("needs.py", file);
+        QVERIFY(env.startsWith(dir.filePath("envs")));
+        QVERIFY(!QFileInfo::exists(env));
+        // Allowed: made, installed, run in it.
+        allow = true;
+        printed.clear();
+        QVERIFY2(runScript(script({req1}, body), "needs.py", o, &err), qPrintable(err + " | " + printed.join('|')));
+        QCOMPARE(asks, 2);
+        QVERIFY2(printed.contains("7 True"), qPrintable(printed.join('|')));
+        QVERIFY(QFileInfo::exists(env));
+        // Again: nothing asked.
+        printed.clear();
+        QVERIFY2(runScript(script({req1}, body), "needs.py", o, &err), qPrintable(err));
+        QCOMPARE(asks, 2);
+        QCOMPARE(printed, QStringList{"7 True"});
+        // Another script (no packages named), and the computer's Python, do not have it.
+        o.file = dir.filePath("plain.py");
+        QVERIFY(!runScript("import montage_test_first\n", "plain.py", o, &err));
+        QVERIFY2(err.contains("ModuleNotFoundError"), qPrintable(err));
+        QCOMPARE(asks, 2);
+        {
+            QProcess p;
+            p.start(python, {"-I", "-c", "import montage_test_first"});
+            QVERIFY(p.waitForFinished(30000));
+            QVERIFY(p.exitCode() != 0);
+        }
+        // A second package named later: asked for alone, installed beside the first.
+        o.file = file;
+        printed.clear();
+        QVERIFY2(runScript(script({req1, req2}, "import montage_test_first as a, montage_test_second as b\nprint(a.VALUE + b.VALUE)\n"), "needs.py", o, &err),
+                 qPrintable(err + " | " + printed.join('|')));
+        QCOMPARE(asks, 3);
+        QCOMPARE(asked, QStringList{req2});
+        QVERIFY2(printed.contains("16"), qPrintable(printed.join('|')));
+        // With no host to ask (montage-cli without --install-packages): refused.
+        o.allowInstall = nullptr;
+        o.file = dir.filePath("other.py");
+        QVERIFY(!runScript(script({req1}, body), "other.py", o, &err) && err.contains("allow them"));
     }
 
     void consolidateKeepsGraphicPictures() {
@@ -25233,6 +26011,322 @@ if ui["pressed"] == "add":
         QCOMPARE(listing(o.folder), through);
         for (const char* d : {"pmf-frames", "pmf-trimmed", "pmf-trimmed-h264", "pmf-baked", "pmf-facility", "pmf-through", "pmf-resumed", "pmf-plate"})
             QDir(QString::fromStdString(path(d))).removeRecursively();
+    }
+
+    // Nightly 2 Dec: Consolidate with % in its folder's and its sources' names and {frame} twice in the pattern, the
+    // channels of poly and multichannel sound kept with each clip's picks, Content Credentials beside sources read
+    // through Interpret Footage and beside two sources of one name, and its handles and codec choices.
+    void consolidateNamesChannelsAndCredentials() {
+        std::string err;
+        const int W = 64, H = 36;
+        auto bytesOf = [](const std::string& f) {
+            QFile in(QString::fromStdString(f));
+            return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
+        };
+        // An image sequence named "50%_wipe.1001.png" to 1010 in a folder "src 50%": its pattern writes each % of the
+        // names as %%, and names its frames back.
+        const QString plates = QString::fromStdString(path("pmc-src 50%"));
+        QVERIFY(QDir().mkpath(plates));
+        for (int n = 1001; n <= 1010; ++n) {
+            QImage img(W, H, QImage::Format_RGB32);
+            img.fill(QColor(20 * (n - 1000), 80, 160));
+            QVERIFY(img.save(plates + QStringLiteral("/50%_wipe.%1.png").arg(n)));
+        }
+        ImageSequence wipe;
+        QVERIFY(detectImageSequence((plates + "/50%_wipe.1005.png").toStdString(), wipe));
+        QVERIFY2(QString::fromStdString(wipe.pattern).endsWith("pmc-src 50%%/50%%_wipe.%d.png"), wipe.pattern.c_str());
+        QCOMPARE(QString::fromStdString(imageSequenceFrame(wipe, 1003)), plates + "/50%_wipe.1003.png");
+        QCOMPARE(imageSequenceName(wipe), std::string("50%_wipe.[1001-1010].png"));
+        wipe.fps = Rational{25, 1};
+        // A pattern that is not FFmpeg's names no frame rather than reaching a printf format.
+        ImageSequence wrong;
+        wrong.pattern = "/x/%s_%04d_%04d.png";
+        QCOMPARE(imageSequenceFrame(wrong, 3), wrong.pattern);
+        // A movie "50%_take.mkv" (FFV1, 2 s) whose sound is four mono streams: the left and right of a stereo mix at
+        // different levels, then two silent ones.
+        writeWav(path("pmc-lr.wav"), 48000, 2.0, 0.1f, 0.3f);
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = W, gs.height = H, gs.fps = Rational{25, 1};
+            Clip ramp = makeGeneratorClip(gen, "color", 50);
+            ramp.generator.params["color.r"].addKey(0, 0.1);
+            ramp.generator.params["color.r"].addKey(49, 0.9);
+            edit::overwrite(gen, gs, {TrackKind::Video, 0}, ramp);
+            MediaItem lr = probeOrFail(gen, path("pmc-lr.wav"));
+            gen.media.push_back(lr);
+            Clip snd = makeClip(gen, lr, TrackKind::Audio, gs);
+            snd.duration = 50;
+            edit::overwrite(gen, gs, {TrackKind::Audio, 0}, snd);
+            ExportSettings st;
+            st.path = path("pmc-50%_take.mkv");
+            st.videoCodec = "ffv1";
+            st.audioCodec = "pcm_s24le";
+            st.monoAudioTracks = 4;
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+        }
+        // An eight-channel recording (16-bit, 2 s), each channel at its own level.
+        const std::string poly = path("pmc-poly.wav");
+        {
+            const int rate = 48000, channels = 8, frames = rate * 2;
+            QByteArray data;
+            for (int i = 0; i < frames; ++i)
+                for (int c = 0; c < channels; ++c) {
+                    const int16_t v = int16_t(std::lround(0.05 * (c + 1) * 32767));
+                    data.append(reinterpret_cast<const char*>(&v), 2);
+                }
+            auto u32 = [](uint32_t v) { return QByteArray(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [](uint16_t v) { return QByteArray(reinterpret_cast<const char*>(&v), 2); };
+            QByteArray wav = "RIFF" + u32(uint32_t(36 + data.size())) + "WAVEfmt " + u32(16) + u16(1) + u16(channels) + u32(rate) +
+                             u32(uint32_t(rate * channels * 2)) + u16(channels * 2) + u16(16) + "data" + u32(uint32_t(data.size())) + data;
+            QFile f(QString::fromStdString(poly));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(wav) == wav.size());
+        }
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{25, 1};
+        MediaItem seqItem = probeOrFail(p, imageSequencePath(wipe)), take = probeOrFail(p, path("pmc-50%_take.mkv")), eight = probeOrFail(p, poly);
+        QCOMPARE(take.audioStreams, (std::vector<int>{1, 1, 1, 1}));
+        QCOMPARE(eight.channels, 8);
+        for (const MediaItem* m : {&seqItem, &take, &eight}) p.media.push_back(*m);
+        auto place = [&](const MediaItem& m, TrackKind kind, int track, FrameTime start, double in, FrameTime duration, std::vector<int> channels = {}) {
+            Clip c = makeClip(p, m, kind, s);
+            c.start = start, c.sourceIn = in, c.duration = duration, c.channels = channels;
+            auto& tracks = kind == TrackKind::Video ? s.videoTracks : s.audioTracks;
+            while (int(tracks.size()) <= track) tracks.push_back(Track{});
+            edit::overwrite(p, s, {kind, track}, c);
+            return c.id;
+        };
+        place(seqItem, TrackKind::Video, 0, 0, 2, 4);  // frames 1003 to 1006
+        place(take, TrackKind::Video, 0, 4, 10, 20);
+        const Id right = place(take, TrackKind::Audio, 0, 4, 10, 20, {1});  // the louder of the stereo mix's sides
+        const Id left = place(take, TrackKind::Audio, 1, 4, 10, 20, {0});
+        const Id fourth = place(eight, TrackKind::Audio, 2, 0, 12.5, 25, {3});
+        const QString finalFolder = QString::fromStdString(path("pmc-100% Final"));
+        // What a clip's channels sound like, as their level on the left.
+        auto level = [&](const std::string& file, const std::vector<int>& channels) {
+            AudioBufferPtr b = decodeAudio(file, 48000, &err, nullptr, channels);
+            if (!b || b->frames() < 4800) return -1.0;
+            double sum = 0;
+            for (int64_t i = 2400; i < b->frames() - 2400; ++i) sum += b->samples[size_t(i) * 2];
+            return sum / double(b->frames() - 4800);
+        };
+        const double was[4] = {level(path("pmc-50%_take.mkv"), {0}), level(path("pmc-50%_take.mkv"), {1}), level(poly, {3}), level(poly, {7})};
+        QVERIFY2(was[1] > 2 * was[0] && was[0] > 0.02, qPrintable(QStringLiteral("%1 %2").arg(was[0]).arg(was[1])));
+
+        // Trimmed into "100% Final", named "{clip}_{frame}_{frame}" (one number), the sound files' used parts too.
+        ConsolidateOptions o;
+        o.folder = (finalFolder + "/trimmed").toStdString();
+        o.output = "trimmed";
+        o.handleUnit = "none";
+        o.namePattern = "{clip}_{frame}_{frame}";
+        o.trimSound = true;
+        ConsolidateResult res;
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        Project trimmed;
+        QVERIFY2(loadProject(res.projectPath, trimmed, &err), err.c_str());
+        {
+            ImageSequence got;
+            QVERIFY2(parseImageSequencePath(trimmed.findMedia(seqItem.id)->path, got), trimmed.findMedia(seqItem.id)->path.c_str());
+            QCOMPARE(got.first, 1003);
+            QCOMPARE(got.last, 1006);
+            size_t at = 0, length = 0;
+            const std::string name = QFileInfo(QString::fromStdString(got.pattern)).fileName().toStdString();
+            QVERIFY2(findFrameNumberSpec(name, at, length) && name.find('%', at + length) == std::string::npos, name.c_str());
+            for (int n = 1003; n <= 1006; ++n) {
+                const std::string frame = imageSequenceFrame(got, n);
+                QVERIFY2(QString::fromStdString(frame).startsWith(finalFolder + "/trimmed/Media/"), frame.c_str());
+                QCOMPARE(bytesOf(frame), bytesOf(imageSequenceFrame(wipe, n)));
+            }
+            QCOMPARE(QDir(QFileInfo(QString::fromStdString(imageSequenceFrame(got, 1003))).path()).entryList(QDir::Files).size(), 4);
+            // The eight-channel recording's used half second: still eight channels, its clip still on the fourth.
+            const MediaItem* m = trimmed.findMedia(eight.id);
+            MediaItem file;
+            QVERIFY(probeMedia(m->path, file));
+            QCOMPARE(file.channels, 8);
+            QCOMPARE(m->channels, 8);
+            QVERIFY2(std::fabs(file.duration - 1.0) < 0.05, qPrintable(QString::number(file.duration)));
+            const Clip* c = edit::clipById(*trimmed.active(), fourth);
+            QVERIFY(c && c->channels == std::vector<int>{3});
+            QVERIFY2(std::fabs(level(m->path, {3}) - was[2]) < 0.002, qPrintable(QString::number(level(m->path, {3}))));
+            QVERIFY(std::fabs(level(m->path, {7}) - was[3]) < 0.002);
+        }
+
+        // To TIFF frames in "100% Final": the movie of "50%_take" as frames named after it, its four streams beside them
+        // as one four-channel WAV, each sound clip still on the channel it picked.
+        o = ConsolidateOptions{};
+        o.folder = (finalFolder + "/frames").toStdString();
+        o.output = "frames";
+        o.frames = "tiff";
+        o.handleUnit = "none";
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        Project frames;
+        QVERIFY2(loadProject(res.projectPath, frames, &err), err.c_str());
+        {
+            ImageSequence got;
+            QVERIFY2(parseImageSequencePath(frames.findMedia(take.id)->path, got), frames.findMedia(take.id)->path.c_str());
+            QCOMPARE(got.last - got.first + 1, 20);
+            QVERIFY2(QFileInfo::exists(QString::fromStdString(imageSequenceFrame(got, got.first))), imageSequenceFrame(got, got.first).c_str());
+            QVERIFY(QString::fromStdString(imageSequenceFrame(got, got.first)).contains("/pmc-50%_take.0"));
+            for (const auto& [id, want] : {std::pair{right, was[1]}, std::pair{left, was[0]}}) {
+                const Clip* c = edit::clipById(*frames.active(), id);
+                QVERIFY(c && c->mediaId != take.id && c->channels.size() == 1);
+                const MediaItem* snd = frames.findMedia(c->mediaId);
+                QVERIFY(snd && snd->channels == 4);
+                QVERIFY2(std::fabs(level(snd->path, c->channels) - want) < 0.002, qPrintable(QString::number(level(snd->path, c->channels))));
+            }
+        }
+
+        // As movies (no codec: each one's own, here FFV1 in Matroska, with trim and no output alike): its four streams
+        // stay in the movie as they were, as PCM, each sound clip still on the movie and the channel it picked.
+        o = ConsolidateOptions{};
+        o.folder = (finalFolder + "/movie").toStdString();
+        o.trim = true;
+        o.codec = "";
+        o.handleUnit = "none";
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        QVERIFY(res.warnings.empty());
+        Project movies;
+        QVERIFY2(loadProject(res.projectPath, movies, &err), err.c_str());
+        {
+            const MediaItem* movie = movies.findMedia(take.id);
+            QVERIFY2(movie && QString::fromStdString(movie->path).endsWith(".mkv") && movie->hasAudio, movie ? movie->path.c_str() : "");
+            QCOMPARE(movie->audioStreams, (std::vector<int>{1, 1, 1, 1}));
+            MediaItem file;
+            QVERIFY(probeMedia(movie->path, file));
+            QCOMPARE(file.audioStreams, (std::vector<int>{1, 1, 1, 1}));
+            QVERIFY2(std::fabs(file.duration - 0.8) < 0.05, qPrintable(QString::number(file.duration)));
+            QCOMPARE(QDir(QFileInfo(QString::fromStdString(movie->path)).path()).entryList({"*take*.wav"}, QDir::Files).size(), 0);
+            for (const auto& [id, want] : {std::pair{right, was[1]}, std::pair{left, was[0]}}) {
+                const Clip* c = edit::clipById(*movies.active(), id);
+                QVERIFY(c && c->mediaId == take.id && c->channels.size() == 1);
+                QVERIFY2(std::fabs(level(movie->path, c->channels) - want) < 0.002, qPrintable(QString::number(level(movie->path, c->channels))));
+            }
+        }
+        // As ProRes in QuickTime, the same: the four streams in the movie.
+        o.folder = (finalFolder + "/mov").toStdString();
+        o.output = "movie";
+        o.codec = "prores_ks";
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        QVERIFY(res.warnings.empty());
+        {
+            Project mov;
+            QVERIFY2(loadProject(res.projectPath, mov, &err), err.c_str());
+            const MediaItem* movie = mov.findMedia(take.id);
+            QVERIFY(movie && QString::fromStdString(movie->path).endsWith(".mov") && movie->audioStreams == (std::vector<int>{1, 1, 1, 1}));
+            const Clip* c = edit::clipById(*mov.active(), right);
+            QVERIFY(c && c->mediaId == take.id && c->channels == std::vector<int>{1});
+            QVERIFY(std::fabs(level(movie->path, {1}) - was[1]) < 0.002);
+        }
+        // As H.264 in MP4, whose sound is AAC: the four streams cannot be in it as they were, so they go beside it as one
+        // four-channel WAV, the clips keeping their channels, and the job says so.
+        o.folder = (finalFolder + "/mp4").toStdString();
+        o.output = "movie";
+        o.codec = "libx264";
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        QCOMPARE(res.warnings.size(), size_t(1));
+        QVERIFY2(QString::fromStdString(res.warnings[0]).contains("4 channels in 4 streams") && QString::fromStdString(res.warnings[0]).contains(".mp4"),
+                 res.warnings[0].c_str());
+        Project mp4;
+        QVERIFY2(loadProject(res.projectPath, mp4, &err), err.c_str());
+        {
+            const MediaItem* movie = mp4.findMedia(take.id);
+            QVERIFY(movie && QString::fromStdString(movie->path).endsWith(".mp4") && !movie->hasAudio);
+            const Clip* c = edit::clipById(*mp4.active(), right);
+            QVERIFY(c && c->mediaId != take.id && c->channels == std::vector<int>{1});
+            const MediaItem* snd = mp4.findMedia(c->mediaId);
+            QVERIFY(snd && snd->channels == 4 && QString::fromStdString(snd->path).endsWith(".wav"));
+            QVERIFY(std::fabs(level(snd->path, {1}) - was[1]) < 0.002);
+        }
+
+        // Baked to OpenEXR frames in "100% Final": the movie named after "50%_take" too.
+        if (exrAvailable()) {
+            o = ConsolidateOptions{};
+            o.folder = (finalFolder + "/baked").toStdString();
+            o.output = "frames";
+            o.bake = true;
+            o.handleUnit = "none";
+            QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+            QVERIFY(res.baked >= 1);
+            Project baked;
+            QVERIFY2(loadProject(res.projectPath, baked, &err), err.c_str());
+            const Clip& shot = baked.active()->videoTracks[0].clips.at(1);
+            ImageSequence got;
+            QVERIFY2(parseImageSequencePath(baked.findMedia(shot.mediaId)->path, got), baked.findMedia(shot.mediaId)->path.c_str());
+            QCOMPARE(got.last - got.first + 1, 20);
+            QVERIFY2(QFileInfo::exists(QString::fromStdString(imageSequenceFrame(got, got.last))), imageSequenceFrame(got, got.last).c_str());
+        }
+
+        // Handles past an hour either side are refused, not rendered without end.
+        o = ConsolidateOptions{};
+        o.folder = (finalFolder + "/long").toStdString();
+        o.trim = true;
+        o.handles = 1e308;
+        QVERIFY(!consolidateProject(p, o, &res, {}, nullptr, &err));
+        QVERIFY2(err.find("an hour") != std::string::npos, err.c_str());
+        o.handleUnit = "frames", o.handleFrames = 1 << 30;
+        QVERIFY(!consolidateProject(p, o, &res, {}, nullptr, &err));
+
+        // Copied whole: a source read through Interpret Footage keeps its manifest beside its copy, and two sources of
+        // one name (A001.mxf and A001.mkv, each with its own A001.c2pa) keep theirs apart.
+        {
+            const QString a = QString::fromStdString(path("pmc-cam-a")), b = QString::fromStdString(path("pmc-cam-b"));
+            QVERIFY(QDir().mkpath(a) && QDir().mkpath(b));
+            auto write = [](const QString& f, const QByteArray& d) {
+                QFile out(f);
+                return out.open(QIODevice::WriteOnly) && out.write(d) == d.size();
+            };
+            QVERIFY(write(a + "/A001.mxf", "mxf") && write(a + "/A001.c2pa", "the mxf's manifest"));
+            QVERIFY(write(b + "/A001.mkv", "mkv") && write(b + "/A001.c2pa", "the mkv's manifest"));
+            Interpretation wide;
+            wide.par = 1.5;
+            const std::string interpreted = interpretedPath((a + "/A001.mxf").toStdString(), wide);
+            QCOMPARE(credentialSidecarPath(interpreted), (a + "/A001.c2pa").toStdString());
+            QVERIFY(hasCredentialSidecar(interpreted));
+            Project cams = makeDefaultProject();
+            Sequence& cs = *cams.active();
+            for (const std::string& file : {interpreted, (b + "/A001.mkv").toStdString()}) {
+                MediaItem m;
+                m.id = cams.newId();
+                m.kind = MediaKind::Video;
+                m.path = file;
+                m.name = QFileInfo(QString::fromStdString(uninterpretedPath(file))).fileName().toStdString();
+                m.hasVideo = true, m.width = W, m.height = H, m.fps = Rational{25, 1}, m.duration = 2;
+                cams.media.push_back(m);
+                Clip c = makeClip(cams, m, TrackKind::Video, cs);
+                c.start = cs.duration(), c.duration = 10;
+                edit::overwrite(cams, cs, {TrackKind::Video, 0}, c);
+            }
+            o = ConsolidateOptions{};
+            o.folder = path("pmc-whole");
+            QVERIFY2(consolidateProject(cams, o, &res, {}, nullptr, &err), err.c_str());
+            QCOMPARE(res.copied, 2);
+            Project whole;
+            QVERIFY(loadProject(res.projectPath, whole));
+            for (const auto& [i, manifest] : {std::pair{0, "the mxf's manifest"}, std::pair{1, "the mkv's manifest"}}) {
+                const std::string copy = uninterpretedPath(whole.media[size_t(i)].path);
+                QVERIFY2(hasCredentialSidecar(copy), copy.c_str());
+                QCOMPARE(bytesOf(credentialSidecarPath(copy)), QByteArray(manifest));
+            }
+            // Written beside one of two files of a name, a new manifest has the file's whole name.
+            QCOMPARE(credentialSidecarPath((a + "/A001.mxf").toStdString(), true), (a + "/A001.c2pa").toStdString());
+            QVERIFY(write(a + "/A001.mov", "mov"));
+            QCOMPARE(credentialSidecarPath((a + "/A001.mov").toStdString(), true), (a + "/A001.mov.c2pa").toStdString());
+            // A file whose name only looks like a pattern is that file.
+            QVERIFY(write(a + "/Interview%20day.mxf", "x"));
+            QCOMPARE(credentialSidecarPath((a + "/Interview%20day.mxf").toStdString()), (a + "/Interview%20day.c2pa").toStdString());
+            QCOMPARE(credentialBoundFiles((a + "/Interview%20day.mxf").toStdString()), std::vector<std::string>{(a + "/Interview%20day.mxf").toStdString()});
+            // A sequence in a folder with a % in its name: its frames and its manifest's place.
+            QCOMPARE(credentialBoundFiles(imageSequencePath(wipe)).size(), size_t(10));
+            QCOMPARE(credentialSidecarPath(imageSequencePath(wipe)), (plates + "/50%_wipe.c2pa").toStdString());
+            QCOMPARE(credentialBoundFiles(escapeFramePattern(plates.toStdString()) + "/50%%_wipe.%04d.png").size(), size_t(10));
+            QDir(a).removeRecursively();
+            QDir(b).removeRecursively();
+        }
+        QDir(finalFolder).removeRecursively();
+        QDir(plates).removeRecursively();
+        QDir(QString::fromStdString(path("pmc-whole"))).removeRecursively();
+        for (const char* f : {"pmc-lr.wav", "pmc-50%_take.mkv", "pmc-poly.wav"}) QFile::remove(QString::fromStdString(path(f)));
     }
 
     void smartRendering() {
@@ -44235,6 +45329,31 @@ private slots:
         s.videoTracks[1].clips[0].generator.params["camera_index"] = Param(1.0);
         s.videoTracks[0].clips[0].effects[0].params["camera"] = 0.0;
         QVERIFY(!title3dInScene(s, s.videoTracks[1].clips[0], 3));
+        // (nightly 2 Dec) Through a file of two cameras, the title stands in the scene with a card seen through the same
+        // one of them, and not with a card seen through the other (their depths, seen from two places, are not merged).
+        QTemporaryDir twoDir;
+        const QString two = twoDir.filePath("two-cameras.usda");
+        {
+            QFile out(two);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            out.write("#usda 1.0\n(\n    upAxis = \"Y\"\n)\n\n");
+            for (const char* cam : {"Cam", "Side"})
+                out.write(QByteArray("def Camera \"") + cam + "\"\n{\n    float focalLength = 50\n    float horizontalAperture = 36\n"
+                          "    float verticalAperture = 20.25\n    float2 clippingRange = (0.1, 1000)\n"
+                          "    double3 xformOp:translate = (" + (std::string(cam) == "Cam" ? "0" : "4") + ", 0, 8)\n"
+                          "    uniform token[] xformOpOrder = [\"xformOp:translate\"]\n}\n\n");
+        }
+        Effect& cardLayer = s.videoTracks[0].clips[0].effects[0];
+        cardLayer.params["camera"] = 2.0;
+        cardLayer.strings["camera_file"] = two.toStdString();
+        s.videoTracks[1].clips[0].generator.strings["camera_file"] = two.toStdString();
+        for (int cardCam : {1, 2})
+            for (int titleCam : {1, 2}) {
+                cardLayer.params["camera_index"] = Param(double(cardCam));
+                s.videoTracks[1].clips[0].generator.params["camera_index"] = Param(double(titleCam));
+                QVERIFY2(title3dInScene(s, s.videoTracks[1].clips[0], 3) == (cardCam == titleCam),
+                         qPrintable(QString("the card through camera %1, the title through camera %2").arg(cardCam).arg(titleCam)));
+            }
     }
 
     void titlesInTheSceneShadowEachOther() {
@@ -44457,8 +45576,9 @@ private slots:
         // front of the solved camera, the title in proportion (every distance between its corners the same multiple of
         // the one in its own space), and every corner, of its faces and its sides, where its own camera and its clip's
         // transform show it (within 1e-3 px), through the same lens and through another, mirrored or not, turning or
-        // with a letter rolling. Its front faces point toward the camera. Its colours corner by corner are its display
-        // colour, which its material reads; Montage's USD reader and tinyusdz read it back.
+        // with a letter rolling, flipped across halfway through, or with letters coming in one by one. Its front faces
+        // point toward the camera. Its colours corner by corner are its display colour, which its material reads;
+        // Montage's USD reader and tinyusdz read it back.
         const int W = 320, H = 180;
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
@@ -44881,6 +46001,280 @@ private slots:
                 QCOMPARE(frames, 4);
                 QVERIFY(off < 1e-3);
             }
+        }
+
+        // ---- Mirroring that changes during the clip, and letters that come and go.
+        // At sample f of an exported mesh, as USD reads it: each triangle's turn in the scene, the other way round where
+        // the transform's determinant is negative, against its corners' normals through the transform's inverse
+        // transpose (`with` and `against` count those that run round them and those that do not, slivers aside), and
+        // each front face (by `alone`, the title at that frame) toward the solved camera or away from it.
+        struct Facing {
+            int with = 0, against = 0, toward = 0, away = 0, normalsToward = 0, frontCorners = 0;
+        };
+        auto facingAt = [&](const SolvedSceneMesh& mesh, size_t f, const Title3DMesh& alone, const ModelCamera& cam) {
+            Facing r;
+            const std::vector<uint32_t>& ix = mesh.indexSamples.empty() ? mesh.indices : mesh.indexSamples.at(f).second;
+            const std::vector<float>& nrm = mesh.normalSamples.empty() ? mesh.normals : mesh.normalSamples.at(f).second;
+            const std::array<double, 16>& M = mesh.motion.at(f).second;
+            // (the transform's linear part, column vectors, and its inverse transpose)
+            const double L[9] = {M[0], M[4], M[8], M[1], M[5], M[9], M[2], M[6], M[10]};
+            const double cof[9] = {L[4] * L[8] - L[5] * L[7], L[5] * L[6] - L[3] * L[8], L[3] * L[7] - L[4] * L[6],
+                                   L[2] * L[7] - L[1] * L[8], L[0] * L[8] - L[2] * L[6], L[1] * L[6] - L[0] * L[7],
+                                   L[1] * L[5] - L[2] * L[4], L[2] * L[3] - L[0] * L[5], L[0] * L[4] - L[1] * L[3]};
+            const double det = L[0] * cof[0] + L[1] * cof[1] + L[2] * cof[2];
+            auto normal = [&](size_t v) {
+                const std::array<double, 3> n = at(nrm, v);
+                return std::array<double, 3>{(cof[0] * n[0] + cof[1] * n[1] + cof[2] * n[2]) / det, (cof[3] * n[0] + cof[4] * n[1] + cof[5] * n[2]) / det,
+                                             (cof[6] * n[0] + cof[7] * n[1] + cof[8] * n[2]) / det};
+            };
+            for (size_t t = 0; t + 2 < ix.size(); t += 3) {
+                const std::array<double, 3> A = sceneAt(mesh, f, ix[t]), B = sceneAt(mesh, f, ix[t + 1]), C = sceneAt(mesh, f, ix[t + 2]);
+                const double e1[3] = {B[0] - A[0], B[1] - A[1], B[2] - A[2]}, e2[3] = {C[0] - A[0], C[1] - A[1], C[2] - A[2]};
+                double g[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+                for (double& x : g) x *= det < 0 ? -1 : 1;
+                const bool front = t / 3 < alone.onFace.size() && alone.onFace[t / 3];
+                if (front)
+                    for (size_t k = 0; k < 3; ++k) {
+                        const std::array<double, 3> n = normal(ix[t + k]), X = sceneAt(mesh, f, ix[t + k]);
+                        ++r.frontCorners;
+                        r.normalsToward += n[0] * (cam.C[0] - X[0]) + n[1] * (cam.C[1] - X[1]) + n[2] * (cam.C[2] - X[2]) > 0;
+                    }
+                const double area = std::hypot(g[0], g[1], g[2]);
+                if (area <= 1e-4 * std::hypot(e1[0], e1[1], e1[2]) * std::hypot(e2[0], e2[1], e2[2])) continue;
+                double d = 0;
+                for (size_t k = 0; k < 3; ++k) {
+                    const std::array<double, 3> n = normal(ix[t + k]);
+                    d += g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
+                }
+                if (std::abs(d) > 1e-6 * area) (d > 0 ? r.with : r.against) += 1;
+                if (front) (g[0] * (cam.C[0] - A[0]) + g[1] * (cam.C[1] - A[1]) + g[2] * (cam.C[2] - A[2]) > 0 ? r.toward : r.away) += 1;
+            }
+            return r;
+        };
+        auto determinant = [](const std::array<double, 16>& M) {
+            return M[0] * (M[5] * M[10] - M[6] * M[9]) - M[1] * (M[4] * M[10] - M[6] * M[8]) + M[2] * (M[4] * M[9] - M[5] * M[8]);
+        };
+        // A title flipped across halfway through its clip (its flip from frame 5 on), through the solved camera's own
+        // lens: the mirror is a similarity there, so its transform's time samples carry it, mirrored exactly at the
+        // frames the picture is, its points and triangles the same throughout, every corner where the picture shows it
+        // and every front face toward the camera at every frame.
+        Clip flipping = title;
+        {
+            Param flip;
+            flip.addKey(0, 0.0);
+            flip.addKey(9, 1.0);
+            flipping.motion.params["flip_h"] = flip;
+        }
+        SolvedSceneMesh mf;
+        QVERIFY(placed(solve, flipping, mf));
+        QVERIFY(mf.pointSamples.empty() && mf.indexSamples.empty() && mf.colorSamples.empty() && mf.shownSamples.empty());
+        {
+            int turned = 0;
+            const QString wrong = turnedByNormals(mf, own, false, turned);
+            QVERIFY2(wrong.isEmpty(), qPrintable(wrong));
+            double faces = 0, sides = 0;
+            QVERIFY(offAtEveryFrame(solve, mf, flipping, faces, sides));
+            qInfo("flipped across at frame 5: its corners %.2g px off at worst over its ten frames", std::max(faces, sides));
+            QVERIFY(faces < 1e-3 && sides < 1e-3);
+            for (size_t f = 0; f < 10; ++f) {
+                QCOMPARE(determinant(mf.motion[f].second) < 0, f >= 5);
+                Title3DMesh here;
+                QVERIFY(title3dMesh(flipping.generator, double(f), W, H, 10, 25, here));
+                const Facing r = facingAt(mf, f, here, solvedCameraAt(solve, f));
+                QVERIFY2(r.with > 10 && r.against == 0 && r.toward > 10 && r.away == 0 && r.normalsToward == r.frontCorners,
+                         qPrintable(QString("frame %1: %2 with their normals, %3 against, %4 front faces toward the camera, %5 away, %6 of %7 front "
+                                            "corners' normals toward it")
+                                        .arg(f).arg(r.with).arg(r.against).arg(r.toward).arg(r.away).arg(r.normalsToward).arg(r.frontCorners)));
+            }
+        }
+        // Montage's USD reader reads it so: at a frame before the flip and one after, every triangle of the posed model
+        // (which turns a mirrored transform's triangles round) runs round its normals.
+        {
+            const std::string file = (dir.path() + "/flipping.usda").toStdString();
+            std::string err;
+            QVERIFY2(writeSolveUsda(solve, file, {mf}, &err), err.c_str());
+            Model model;
+            QVERIFY2(loadModel(file, model, &err), err.c_str());
+            QVERIFY(!model.animations.empty());
+            for (int f : {2, 7}) {
+                const PosedTriangles back = posedTriangles(model, poseModel(model, 0, f / 25.0));
+                QCOMPARE(back.indices.size(), mf.indices.size());
+                int with = 0, against = 0;
+                for (size_t t = 0; t + 2 < back.indices.size(); t += 3) {
+                    const std::array<double, 3> A = at(back.positions, back.indices[t]), B = at(back.positions, back.indices[t + 1]),
+                                                C = at(back.positions, back.indices[t + 2]);
+                    const double e1[3] = {B[0] - A[0], B[1] - A[1], B[2] - A[2]}, e2[3] = {C[0] - A[0], C[1] - A[1], C[2] - A[2]};
+                    const double g[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+                    const double area = std::hypot(g[0], g[1], g[2]);
+                    if (area <= 1e-4 * std::hypot(e1[0], e1[1], e1[2]) * std::hypot(e2[0], e2[1], e2[2])) continue;
+                    double d = 0;
+                    for (size_t k = 0; k < 3; ++k) {
+                        const std::array<double, 3> n = at(back.normals, back.indices[t + k]);
+                        d += g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
+                    }
+                    if (std::abs(d) > 1e-6 * area) (d > 0 ? with : against) += 1;
+                }
+                QVERIFY2(with > 10 && against == 0, qPrintable(QString("frame %1 read back: %2 with their normals, %3 against").arg(f).arg(with).arg(against)));
+            }
+        }
+        // Flipped across through the 50 % scale, a move and half the lens, where the mirror is no similarity: its points
+        // written at every frame, still where the picture shows them, its faces still outward and toward the camera.
+        {
+            Clip flipMoved = moved;
+            flipMoved.generator.params["rot_y"] = Param(20.0);
+            flipMoved.motion.params["flip_h"] = flipping.motion.params["flip_h"];
+            SolvedSceneMesh mm;
+            QVERIFY(placed(half, flipMoved, mm));
+            QCOMPARE(mm.pointSamples.size(), size_t(10));
+            double faces = 0, sides = 0;
+            QVERIFY(offAtEveryFrame(half, mm, flipMoved, faces, sides));
+            qInfo("flipped across through its transform and half the lens: its corners %.2g px off at worst", std::max(faces, sides));
+            QVERIFY(faces < 1e-3 && sides < 1e-3);
+            for (size_t f = 0; f < 10; ++f) {
+                Title3DMesh here;
+                QVERIFY(title3dMesh(flipMoved.generator, double(f), W, H, 10, 25, here));
+                const Facing r = facingAt(mm, f, here, solvedCameraAt(half, f));
+                QVERIFY2(r.with > 10 && r.against == 0 && r.toward > 10 && r.away == 0 && r.normalsToward == r.frontCorners,
+                         qPrintable(QString("frame %1: %2 with, %3 against, %4 toward, %5 away, %6 of %7 normals toward")
+                                        .arg(f).arg(r.with).arg(r.against).arg(r.toward).arg(r.away).arg(r.normalsToward).arg(r.frontCorners)));
+            }
+        }
+        // Letters that come in one by one (shrunk to nothing while selected, the selection's start moving across the
+        // text): nothing at frame 0, written as hidden there; then each frame with its own triangles, points, normals and
+        // colours, every corner where the picture shows it and every face outward, as Montage's USD reader reads it
+        // back frame by frame.
+        {
+            Clip typing = title;
+            typing.generator.strings["text"] = "HiH";
+            const int k = addTextAnimator(typing.generator);
+            const std::string pre = "ta" + std::to_string(k) + ".";
+            typing.generator.params[pre + "scale"] = Param(0.0);
+            typing.generator.params[pre + "end"] = Param(100.0);
+            Param start;
+            start.addKey(0, 0.0);
+            start.addKey(9, 100.0);
+            typing.generator.params[pre + "start"] = start;
+            Title3DMesh none;
+            QVERIFY(!title3dMesh(typing.generator, 0, W, H, 10, 25, none));
+            SolvedSceneMesh mt;
+            QVERIFY(placed(solve, typing, mt));
+            QCOMPARE(mt.motion.size(), size_t(9));
+            QCOMPARE(mt.pointSamples.size(), size_t(9));
+            QCOMPARE(mt.normalSamples.size(), size_t(9));
+            QCOMPARE(mt.indexSamples.size(), size_t(9));
+            QCOMPARE(mt.colorSamples.size(), size_t(9));
+            QCOMPARE(mt.shownSamples.size(), size_t(10));
+            QVERIFY(mt.shownSamples[0] == std::make_pair(0.0, false));
+            for (size_t f = 1; f < 10; ++f) QVERIFY(mt.shownSamples[f] == std::make_pair(double(f), true));
+            std::set<size_t> counts;
+            double off = 0;
+            for (size_t f = 0; f < mt.motion.size(); ++f) {
+                const double tc = mt.motion[f].first;
+                QCOMPARE(tc, double(f + 1));
+                Title3DMesh here;
+                QVERIFY(title3dMesh(typing.generator, tc, W, H, 10, 25, here));
+                const size_t n = here.triangles.indices.size();
+                QCOMPARE(mt.pointSamples[f].second.size(), n * 3);
+                QCOMPARE(mt.normalSamples[f].second.size(), n * 3);
+                QCOMPARE(mt.colorSamples[f].second.size(), n * 3);
+                QCOMPARE(mt.indexSamples[f].second.size(), n);
+                counts.insert(n);
+                const ModelCamera cam = solvedCameraAt(solve, size_t(tc));
+                for (size_t i = 0; i < n; ++i) {
+                    double u0, v0, z0, u1, v1, z1, x, y;
+                    picture(here.camera, at(here.triangles.positions, here.triangles.indices[i]), u0, v0, z0);
+                    QVERIFY(clipFrameToSequence(p, s, s.videoTracks[1].clips[0], FrameTime(tc), u0 / W, v0 / H, x, y));
+                    picture(cam, sceneAt(mt, f, i), u1, v1, z1);
+                    QVERIFY(z1 > 0);
+                    off = std::max(off, std::hypot(u1 - x, v1 - y));
+                    for (size_t a = 0; a < 3; ++a)
+                        QCOMPARE(mt.colorSamples[f].second[i * 3 + a], here.triangles.colors[here.triangles.indices[i] * 4 + a]);
+                }
+                const Facing r = facingAt(mt, f, here, cam);
+                QVERIFY2(r.with > 4 && r.against == 0 && r.toward > 4 && r.away == 0 && r.normalsToward == r.frontCorners,
+                         qPrintable(QString("frame %1: %2 with, %3 against, %4 toward, %5 away, %6 of %7 normals toward")
+                                        .arg(tc).arg(r.with).arg(r.against).arg(r.toward).arg(r.away).arg(r.normalsToward).arg(r.frontCorners)));
+            }
+            qInfo("letters coming in: %d different counts of corners over nine frames, the corners %.2g px off at worst", int(counts.size()), off);
+            QVERIFY(counts.size() >= 4);
+            QVERIFY(off < 1e-3);
+            // Read back from USD: at each frame its points, triangles and colours of that frame, through its transform
+            // there, where the picture shows them; hidden at frame 0 and shown after.
+            const std::string file = (dir.path() + "/typing.usda").toStdString();
+            std::string err;
+            QVERIFY2(writeSolveUsda(solve, file, {mt}, &err), err.c_str());
+            usd::Stage stage;
+            QVERIFY2(usd::openStage(file, stage, &err), err.c_str());
+            const auto* prim = stage.prim("/Solve/Models/Title_1");
+            QVERIFY(prim && prim->attribute("points") && prim->attribute("faceVertexIndices") && prim->attribute("faceVertexCounts") &&
+                    prim->attribute("primvars:displayColor") && prim->attribute("visibility") && prim->attribute("xformOp:transform"));
+            QCOMPARE(prim->attribute("visibility")->at(0).text(0), std::string("invisible"));
+            QCOMPARE(prim->attribute("visibility")->at(1).text(0), std::string("inherited"));
+            QCOMPARE(prim->attribute("visibility")->at(9).text(0), std::string("inherited"));
+            off = 0;
+            for (size_t f = 0; f < mt.motion.size(); ++f) {
+                const double tc = mt.motion[f].first;
+                const usd::Value M = prim->attribute("xformOp:transform")->at(tc), P = prim->attribute("points")->at(tc),
+                                 I = prim->attribute("faceVertexIndices")->at(tc), K = prim->attribute("faceVertexCounts")->at(tc),
+                                 C = prim->attribute("primvars:displayColor")->at(tc);
+                QCOMPARE(P.numbers.size(), mt.pointSamples[f].second.size());
+                QCOMPARE(I.numbers.size(), mt.indexSamples[f].second.size());
+                QCOMPARE(K.numbers.size() * 3, I.numbers.size());
+                QCOMPARE(C.numbers.size(), P.numbers.size());
+                for (size_t i = 0; i < I.numbers.size(); ++i) QCOMPARE(uint32_t(I.numbers[i]), mt.indexSamples[f].second[i]);
+                Title3DMesh here;
+                QVERIFY(title3dMesh(typing.generator, tc, W, H, 10, 25, here));
+                const ModelCamera cam = solvedCameraAt(solve, size_t(tc));
+                for (size_t i = 0; i + 2 < P.numbers.size(); i += 3) {
+                    std::array<double, 3> X;
+                    for (size_t c = 0; c < 3; ++c)
+                        X[c] = P.numbers[i] * M.number(c) + P.numbers[i + 1] * M.number(4 + c) + P.numbers[i + 2] * M.number(8 + c) + M.number(12 + c);
+                    double u0, v0, z0, u1, v1, z1, x, y;
+                    picture(here.camera, at(here.triangles.positions, here.triangles.indices[i / 3]), u0, v0, z0);
+                    QVERIFY(clipFrameToSequence(p, s, s.videoTracks[1].clips[0], FrameTime(tc), u0 / W, v0 / H, x, y));
+                    picture(cam, X, u1, v1, z1);
+                    off = std::max(off, std::hypot(u1 - x, v1 - y));
+                }
+            }
+            qInfo("letters coming in, read back by Montage: %.2g px off", off);
+            QVERIFY(off < 1e-3);
+            // (nightly 2 Dec) What it writes at its frames in its own space holds about kMostSampledCorners corners in
+            // all (here set to a third of what its nine frames hold): written at fewer frames, evenly spaced from the
+            // first, and at the last, each as it was when written at every frame; its transform still at all nine.
+            // (Every frame's corners were held at once, and written whatever their number.)
+            size_t all = 0, most = 0;
+            for (const auto& [tc, v] : mt.pointSamples) all += v.size() / 3, most = std::max(most, v.size() / 3);
+            setMostSampledCornersForTesting(long(all / 3));
+            SolvedSceneMesh few;
+            const bool fewPlaced = placed(solve, typing, few);
+            setMostSampledCornersForTesting(0);
+            QVERIFY(fewPlaced);
+            QVERIFY(few.motion == mt.motion);
+            QVERIFY(few.positions == mt.positions && few.normals == mt.normals && few.indices == mt.indices && few.colors == mt.colors);
+            QVERIFY(few.shownSamples == mt.shownSamples);
+            QVERIFY2(few.pointSamples.size() >= 2 && few.pointSamples.size() < mt.pointSamples.size(), qPrintable(QString::number(few.pointSamples.size())));
+            QCOMPARE(few.normalSamples.size(), few.pointSamples.size());
+            QCOMPARE(few.indexSamples.size(), few.pointSamples.size());
+            QCOMPARE(few.colorSamples.size(), few.pointSamples.size());
+            QCOMPARE(few.pointSamples.front().first, mt.pointSamples.front().first);
+            QCOMPARE(few.pointSamples.back().first, mt.pointSamples.back().first);
+            const double step = few.pointSamples[1].first - few.pointSamples[0].first;
+            QVERIFY(step >= 2);
+            size_t written = 0;
+            for (size_t k = 0; k < few.pointSamples.size(); ++k) {
+                const double tc = few.pointSamples[k].first;
+                if (k + 1 < few.pointSamples.size()) QCOMPARE(tc, few.pointSamples[0].first + step * double(k));
+                const size_t f = size_t(tc - mt.pointSamples[0].first);
+                QCOMPARE(mt.pointSamples[f].first, tc);
+                QVERIFY(few.pointSamples[k].second == mt.pointSamples[f].second);
+                QVERIFY(few.normalSamples[k] == mt.normalSamples[f]);
+                QVERIFY(few.indexSamples[k] == mt.indexSamples[f]);
+                QVERIFY(few.colorSamples[k] == mt.colorSamples[f]);
+                written += few.pointSamples[k].second.size() / 3;
+            }
+            qInfo("letters coming in, a third of their corners allowed: written at %d of its nine frames, %zu corners of %zu", int(few.pointSamples.size()),
+                  written, all);
+            QVERIFY2(written <= all / 3 + most, qPrintable(QString("%1 corners written of %2").arg(written).arg(all)));
         }
         for (Track& t : s.videoTracks) t.clips.clear();
     }
@@ -46102,6 +47496,25 @@ private slots:
             const long bent = svgBentPoints() - bentBefore;
             qInfo("four letters stretched a thousand times: %ld points bent", bent);
             QVERIFY2(bent > 0 && bent <= 8 * (kMostBentPoints + 64), qPrintable(QString::number(bent)));
+            // (nightly 2 Dec) The letters of a title share one limit between them: sixty-four letters as large, round a
+            // closed path (where every one is drawn), are bent from about kMostBentPointsPerTitle in all, each letter
+            // once, and every one of them is still drawn. (Each was held only to its own limit, and bent twice: some
+            // 3.5 million points here, and up to 650 million, 15 GB, for 5,000 letters.) Laid out, not painted: each
+            // letter wraps the ring two thousand times.
+            std::string many;
+            for (int i = 0; i < 16; ++i) many += "HEMN";
+            const std::vector<SvgText> crowd = textsOf(write(
+                "stretch-many.svg", std::string("<defs><path id=\"ring\" d=\"M 100 40 A 60 60 0 0 1 100 160 A 60 60 0 0 1 100 40 Z\"/></defs>"
+                                                "<text font-size=\"1000\" textLength=\"48000000\" lengthAdjust=\"spacingAndGlyphs\" ") + look +
+                                        "><textPath xlink:href=\"#ring\" method=\"stretch\">" + many + "</textPath></text>"));
+            QCOMPARE(int(crowd.size()), 1);
+            const long crowdBefore = svgBentPoints();
+            const std::vector<TitleGlyph> crowdGlyphs = titleGlyphs(svgTextTitle(crowd[0]), 0, 200, 200, 1.0, 30, 30);
+            const long crowdBent = svgBentPoints() - crowdBefore;
+            QCOMPARE(int(crowdGlyphs.size()), 64);
+            QVERIFY(std::none_of(crowdGlyphs.begin(), crowdGlyphs.end(), [](const TitleGlyph& g) { return g.path.isEmpty(); }));
+            qInfo("sixty-four letters stretched a thousand times: %ld points bent", crowdBent);
+            QVERIFY2(crowdBent > 64 && crowdBent <= kMostBentPointsPerTitle * 5 / 4, qPrintable(QString::number(crowdBent)));
         }
         // writing-mode vertical-rl: set top to bottom from y 20, x 100 the column's middle. Latin letters (mixed
         // orientation, the default) turned a quarter clockwise, each moving the pen down by its advance and its middle
@@ -48188,8 +49601,8 @@ private slots:
         QVERIFY(std::find(c.actions.begin(), c.actions.end(), "c2pa.opened") != c.actions.end());
         QVERIFY(c.json.find("parentOf") != std::string::npos && c.json.find("Camera original") != std::string::npos);
 
-        // A format that cannot hold them: signed beside it (cut.c2pa), the file untouched.
-        const std::string mkv = path("cut.mkv");
+        // A format that cannot hold them: signed beside it (signedBeside.c2pa, alone of its name here), the file untouched.
+        const std::string mkv = path("signedBeside.mkv");
         QVERIFY(QFile::copy(MONTAGE_TEST_DATA_DIR "/jfk.wav", QString::fromStdString(mkv)));
         QVERIFY2(signContentCredentials(mkv, {}, {certs, key, {}}, {}, &err), err.c_str());
         auto bytes = [](const std::string& f) {
@@ -48197,7 +49610,7 @@ private slots:
             return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
         };
         QCOMPARE(bytes(mkv), bytes(MONTAGE_TEST_DATA_DIR "/jfk.wav"));
-        QVERIFY(QFileInfo::exists(QString::fromStdString(path("cut.c2pa"))));
+        QVERIFY(QFileInfo::exists(QString::fromStdString(path("signedBeside.c2pa"))));
         QVERIFY2(readContentCredentials(mkv, c, &err) && c.present && c.beside && c.state == "Valid", c.state.c_str());
         // A refused signer: the file untouched, no copy left beside it.
         const QByteArray before = bytes(camera);
@@ -48462,6 +49875,29 @@ private slots:
         // Redacted, the export is still valid.
         QVERIFY2(render(after, *after.active(), path("beside/redacted.mp4"), "libx264", "", true), err.c_str());
         QVERIFY2(readContentCredentials(path("beside/redacted.mp4"), c, &err) && c.present && c.state == "Valid", c.state.c_str());
+        // Nightly 2 Dec: the camera file read through Interpret Footage still gives its copy its credentials.
+        {
+            Project wide = p;
+            Interpretation in;
+            in.par = 1.5;
+            wide.findMedia(m.id)->path = interpretedPath(cam, in);
+            o.folder = path("beside/interpreted");
+            QVERIFY2(consolidateProject(wide, o, &res, {}, nullptr, &err), err.c_str());
+            Project copied;
+            QVERIFY(loadProject(res.projectPath, copied));
+            QVERIFY2(readContentCredentials(copied.findMedia(m.id)->path, c, &err) && c.present, copied.findMedia(m.id)->path.c_str());
+            QCOMPARE(c.through, std::string("cam.mp4"));
+        }
+        // A copy made again by a job taken up after it was cut short (its earlier manifest still beside it) has its
+        // source as its parent, not its own earlier manifest.
+        {
+            const std::string again = path("beside/again.mkv");
+            QVERIFY(QFile::copy(MONTAGE_TEST_DATA_DIR "/jfk.wav", QString::fromStdString(again)));
+            for (int run = 0; run < 2; ++run)
+                QVERIFY2(keepCredentialsThroughCopy(cam, again, {certs, key, {}}, "The part used, cut by Montage", &err), err.c_str());
+            QVERIFY2(readContentCredentials(again, c, &err) && c.present && c.state == "Valid", c.state.c_str());
+            QCOMPARE(c.through, std::string("cam.mp4"));
+        }
         QDir(QString::fromStdString(path("beside"))).removeRecursively();
     }
 
@@ -52893,6 +54329,41 @@ private slots:
             qInfo("Wow and flutter cancelled at %.0f %%: stopped %.1f ms later", when * 100, took);
             QVERIFY2(took < 1000, qPrintable(QString::number(took)));
         }
+    }
+
+    void tapeRepairProgressInTheBackground() {
+        // Wow and flutter taken out in the background (as playback asks for a clip's cleaned sound) says how far it has
+        // come, rising while it runs, for the app's status bar; nothing is said once it is done.
+        constexpr int sr = 48000;
+        auto tauAt = [](double t) { return t + 0.003 / (2 * M_PI * 0.8) * (1 - std::cos(2 * M_PI * 0.8 * t)); };
+        const size_t n = size_t(20 * sr);
+        auto tape = std::make_shared<AudioBuffer>();
+        tape->sampleRate = sr, tape->channels = 2;
+        tape->samples.resize(n * 2);
+        for (size_t i = 0; i < n; ++i)
+            tape->samples[i * 2] = tape->samples[i * 2 + 1] = float(0.3 * std::sin(2 * M_PI * 1000 * tauAt(double(i) / sr)));
+        Effect wf = makeEffect("wow_flutter", 1);
+        Effect gain = makeEffect("declip", 2);  // (a chain of the other cleanups before it: two stages)
+        QCOMPARE(cleanupProgress().running, 0);
+        QCOMPARE(cleanupProgress().fraction, -1.0);
+        QVERIFY(!cleanedAudio("progress-tape", tape, {&gain, &wf}, false));
+        std::vector<double> seen;
+        QElapsedTimer t;
+        t.start();
+        AudioBufferPtr done;
+        while (!(done = cleanedAudio("progress-tape", tape, {&gain, &wf}, false)) && t.elapsed() < 60000) {
+            const CleanupProgress p = cleanupProgress();
+            if (p.running > 0) seen.push_back(p.fraction);
+            QThread::msleep(5);
+        }
+        QVERIFY(done);
+        QVERIFY2(seen.size() >= 5, qPrintable(QString::number(seen.size())));
+        for (size_t i = 1; i < seen.size(); ++i) QVERIFY2(seen[i] >= seen[i - 1], qPrintable(QString::number(seen[i])));
+        QVERIFY(seen.front() >= 0 && seen.back() <= 1);
+        QVERIFY2(seen.back() > seen.front() + 0.25, qPrintable(QStringLiteral("%1 to %2").arg(seen.front()).arg(seen.back())));
+        QVERIFY2(std::count_if(seen.begin(), seen.end(), [](double f) { return f > 0.5 && f < 1; }) > 0, "no progress within wow and flutter");
+        QTRY_COMPARE(cleanupProgress().running, 0);
+        QCOMPARE(cleanupProgress().fraction, -1.0);
     }
 
     // Phase 18 #12. The whole tape repair of the test tape (wow and flutter taken out, then the azimuth followed over

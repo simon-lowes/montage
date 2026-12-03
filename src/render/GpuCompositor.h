@@ -87,11 +87,12 @@ struct ColorOp {
     // (ChromaKey, LumaKey and ScreenKey change the alpha too: render/Processing's keyers, gpucolor.frag's 18 to 20;
     // a ScreenKey whose params[10] or [11] are set has its matte shrunk or grown and blurred by passes of its own, and
     // one with a clean plate, made on the CPU, reads it from `plate`.)
-    // (Shader runs `shader` on the picture, without a mask; Texture runs `textureStep` from the picture into the next.)
+    // (Shader runs `shader` on the picture, without a mask; Texture runs `textureStep` from the picture into the next.
+    // Cut keeps the picture only within its mask, the picture times the mask: a compositing graph's mask node.)
     // (Filter runs gpufilter.frag's `passes` in turn, each on the picture the one before made, with the picture the
     // filter began with beside it: the blurs, Sharpen, Glow and the other effects that read beyond their own pixel. A
     // filter with a mask is marked before and mixed after, as a grade node is.)
-    enum Kind { Lut, ColorCorrect, Curves, HueCurves, Cdl, Invert, BlackWhite, HueSat, Levels, Mark, Mix, Store, Load, Pass, ChromaKey, LumaKey, ScreenKey, Shader, Filter, Texture } kind = Lut;
+    enum Kind { Lut, ColorCorrect, Curves, HueCurves, Cdl, Invert, BlackWhite, HueSat, Levels, Mark, Mix, Store, Load, Pass, ChromaKey, LumaKey, ScreenKey, Shader, Filter, Texture, Cut } kind = Lut;
     struct FilterPass {
         int mode = 0;           // gpufilter.frag's
         float params[60] = {};  // its p[1..15]
@@ -151,7 +152,7 @@ struct SplatLayer {
 
 // Where a layer goes on the canvas (render/Compositor's Geometry, worked out on the CPU).
 struct Placement {
-    bool full = false;  // the picture is the canvas's size already, drawn as it is
+    bool full = false;  // the picture is the canvas's size already, drawn as it is (faded by `opacity` below 1)
     float scale = 1, opacity = 1;
     bool axis = true;
     float cx = 0, cy = 0, cosr = 1, sinr = 0;  // centre (sequence pixels), rotation
@@ -159,6 +160,8 @@ struct Placement {
     float u0 = 0, u1 = 0, v0 = 0, v1 = 0;      // crop (media pixels)
     float kx = 1, ky = 1, px = 1, py = 1;      // image pixels per media pixel; output pixels per media pixel
 };
+
+struct Item;
 
 struct Layer {
     bool canvas = false;                 // an adjustment layer's: the canvas as drawn so far, at the canvas's size ...
@@ -170,6 +173,9 @@ struct Layer {
     Image image;                         // or a picture made on the CPU (premultiplied, working space)
     std::shared_ptr<const ShapeRaster> shapes;  // or a Shape layer's paints, drawn here (gpufilter.frag's 56) at their size
     std::shared_ptr<const SplatLayer> splats;   // or a splat clip's capture, sorted and blended here at its size
+    // ... or a picture drawn here first from items of its own, blended in turn onto a transparent canvas the frame's
+    // size as the frame's items are (a compositing graph's node: render/Compositor's gpuGraphLayer)
+    std::shared_ptr<const std::vector<Item>> items;
     std::vector<ColorOp> ops;
     Placement place;
     // Its transform's motion blur: the picture placed at each of these (times through the shutter) and the mean
@@ -195,6 +201,7 @@ struct Item {
     // luma, or the reverse (render/Compositor's applyTrackMatte).
     std::optional<Layer> matte;
     bool matteLuma = false, matteReverse = false;
+    bool matteClamped = false;  // (its alpha taken within 0..1: a compositing graph's mask node, render/CompositeRender)
     // Displace by Layer (render/PaintFx's displaceByMap, before the track matte): the clip, placed on the canvas, moved
     // by the channels of a map, another track's picture (displaceMap, placed at the canvas's size) or its own
     // (displaceSelf), through displaceBlur's filters first; gpumix.frag's 31 with displaceParams. Through the effect's

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The .montage project file (JSON), so file managers show it with Montage's icon and open it in Montage. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-montage-project">
+    <comment>Montage project</comment>
+    <sub-class-of type="application/json"/>
+    <generic-icon name="video-x-generic"/>
+    <glob pattern="*.montage"/>
+  </mime-type>
+</mime-info>

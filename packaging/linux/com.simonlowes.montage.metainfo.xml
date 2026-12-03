@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Montage's AppStream description, for software centres and the Flatpak bundle. -->
+<component type="desktop-application">
+  <id>com.simonlowes.montage</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Montage</name>
+  <summary>Edit, grade, mix and deliver video</summary>
+  <developer id="com.simonlowes">
+    <name>The Montage authors</name>
+  </developer>
+  <description>
+    <p>
+      Montage is a free, open-source video editor for professional work. It covers editing, colour grading, sound
+      mixing, visual effects, captions and final delivery in one application.
+    </p>
+    <p>
+      Its AI tools run on your own computer, with no account, subscription or cloud. It also has a command-line
+      renderer, montage-cli, and an MCP server for AI agents.
+    </p>
+    <ul>
+      <li>A multi-track timeline with trimming, multicam, nested sequences and three-point editing</li>
+      <li>Colour grading with scopes, curves, grade nodes, LUTs, OpenColorIO and HDR</li>
+      <li>Sound mixing with buses, automation, loudness metering and audio plug-ins</li>
+      <li>Titles, effects, compositing and OpenFX plug-ins</li>
+      <li>Captions, transcripts and interchange with other editors (EDL, XML, FCPXML, AAF, OTIO)</li>
+      <li>Delivery to files, IMF and DCP masters and broadcast outputs</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">com.simonlowes.montage.desktop</launchable>
+  <url type="homepage">https://github.com/simon-lowes/montage</url>
+  <url type="bugtracker">https://github.com/simon-lowes/montage/issues</url>
+  <url type="vcs-browser">https://github.com/simon-lowes/montage</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>AudioVideoEditing</category>
+  </categories>
+  <provides>
+    <binary>montage</binary>
+    <binary>montage-cli</binary>
+    <mediatype>application/x-montage-project</mediatype>
+  </provides>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+</component>

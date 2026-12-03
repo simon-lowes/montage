@@ -22,6 +22,11 @@
 // table's slot) and bloom (srcTex) over the picture kept (p[1] which, and their gains, p[2] their amounts), 85 the
 // flicker, lift and vignette (p[1], p[2].xy the centre) and the grain (p[2].zw its amount and cell size, p[3].xy the
 // grid, the table its noise).
+// 86 Patch Fill and Paint (render/Restoration's PastePlan): within the area p[1] (x0, y0, w, h) each pixel moved towards
+// the picture p[2].xy pixels away (bilinear, the edges held) plus its offset (p[2].z: it has them), by its matte (at
+// most 1); the table one run of texels, the offsets first (a texel a pixel), then the matte (four pixels a texel). With
+// p[2].w the matte is shown (each pixel's colour its matte times its alpha, nothing outside the area); with p[3].x the
+// whole picture is moved (a matte of 1 everywhere, no table).
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform Params { vec4 p[16]; };
 layout(binding = 1) uniform sampler2D srcTex;  // RGBA32F, premultiplied: what the pass before made
@@ -355,6 +360,31 @@ void main() {
             }
         }
         fragColor = c;
+        return;
+    }
+    if (mode == 86) {
+        fragColor = px;
+        const int w = int(p[1].z), h = int(p[1].w);
+        const ivec2 l = xy - ivec2(int(p[1].x), int(p[1].y));
+        const bool whole = p[3].x > 0.5;
+        const bool inside = !whole && l.x >= 0 && l.y >= 0 && l.x < w && l.y < h;
+        const bool levelled = p[2].z > 0.5;
+        float m = whole ? 1.0 : 0.0;
+        vec4 v = vec4(0.0);
+        if (inside) {
+            const int i = l.y * w + l.x;
+            const vec4 q = tableTexel((levelled ? w * h : 0) + i / 4);
+            const int k = i - (i / 4) * 4;
+            m = k == 0 ? q.x : k == 1 ? q.y : k == 2 ? q.z : q.w;
+            if (levelled) v = tableTexel(i);
+        }
+        if (p[2].w > 0.5) {
+            fragColor = vec4(vec3(m * px.a), px.a);
+            return;
+        }
+        const float a = min(1.0, m);
+        if (a <= 0.0) return;
+        fragColor = px + (filmSample(size, float(xy.x) + p[2].x, float(xy.y) + p[2].y) + v - px) * a;
         return;
     }
     fragColor = px;

@@ -318,6 +318,7 @@ constexpr size_t kQueuedBytes = size_t(64) << 20;   // packets waiting to be rea
 constexpr double kReportsWait = 3.0;                // seconds the sender's reports are waited for before arrival lines the sound up
 constexpr int kFramesHeld = 8;                      // pictures seen before the feed begins (their rate is measured from them)
 constexpr double kTimingKept = 15.0;                // seconds of the sender's reports (and of its sound's packets) a stream's timing is taken from
+constexpr double kStallSlack = 5.0;                 // seconds a stall's RTP time may move on by past the time it took
 
 double secondsNow() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
 
@@ -451,15 +452,15 @@ struct Stream {
     bool reported = false;
     double reportNtp = 0;
     int64_t reportRtp = 0;
-    // Each of those reports, when it came: the sender's clock at RTP time 0 by it. And for sound, the same by this
-    // computer's clock from its packets as they came, the least of each fifth of a second.
-    std::deque<std::pair<double, double>> origins, came;
+    // Each of those reports, when it came: the sender's clock at RTP time 0 by it.
+    std::deque<std::pair<double, double>> origins;
     // RTP times unwrapped, and packets counted by their numbers.
     bool seen = false;
     uint32_t lastTs = 0;
     int64_t lastExt = 0;
     bool numbered = false;
     uint16_t lastSeq = 0;
+    double lastCame = 0;  // when its last packet came (secondsNow())
     struct Held {
         std::vector<uint8_t> data;
         int64_t ts = 0;
@@ -482,8 +483,6 @@ struct Feed {
     bool heldLost = false; // a picture's packet was lost since that keyframe (the pictures held do not all decode)
     double keyAt = 0;      // when that keyframe came
     bool byReports = false;
-    // Each report, when it came: how far this computer's clock was ahead of the sender's then (and the report's way here).
-    std::deque<std::pair<double, double>> gaps;
     std::string sdp;
     double fps = 0;
     std::deque<std::vector<uint8_t>> out;
@@ -495,7 +494,7 @@ struct Feed {
         mostOut = std::max(mostOut, outBytes);
         mostHeld = std::max(mostHeld, video.heldBytes);
         mostHeldSound = std::max(mostHeldSound, audio.held.size());
-        mostTiming = std::max(mostTiming, video.origins.size() + audio.origins.size() + audio.came.size() + gaps.size());
+        mostTiming = std::max(mostTiming, video.origins.size() + audio.origins.size());
     }
     std::atomic<int> keyframesAsked{0};
     double askedAt = 0;
@@ -527,10 +526,11 @@ struct Feed {
     // Where a stream's RTP times stand against the sender's clock: by the report, of the last kTimingKept seconds',
     // that puts them earliest. Not simply by the latest: a sender tells the time it sent its sound at, not the time
     // it was made at, so sound held up in a busy sender's encoder is reported as made that much later, and lining the
-    // pictures up by that would move them ahead of their sound for as long as it is held up. Sound is also placed by
-    // its packets as they came (this computer's clock put on the sender's by how soon the reports came): many more
-    // moments than the reports to find one where nothing held it up. (Within the time kept, a sender's clocks drift
-    // apart by a millisecond or so at most; a jump of a second or more starts that timing afresh.)
+    // pictures up by that would move them ahead of their sound for as long as it is held up. Only the reports place
+    // the sound, not its packets as they came: those would put this computer's clock on the sender's by how soon the
+    // reports came, two clocks and two ways here, and on a macOS runner that put the sound 85 ms before every report
+    // put it, before the page had even made it. (Within the time kept, a sender's clocks drift apart by a millisecond
+    // or so at most; a jump of a second or more starts that timing afresh.)
     static double least(std::deque<std::pair<double, double>>& q, double now, bool keepOne) {
         while (q.size() > (keepOne ? 1u : 0u) && q.front().first < now - kTimingKept) q.pop_front();
         double m = q.empty() ? 0 : q.back().second;
@@ -544,14 +544,7 @@ struct Feed {
         else
             q.emplace_back(now, value);
     }
-    void anchor(Stream& s, double now) {
-        double origin = least(s.origins, now, true);
-        if (&s == &audio && !gaps.empty()) {
-            const double gap = least(gaps, now, true);
-            if (const double soonest = least(s.came, now, false); !s.came.empty()) origin = std::min(origin, soonest - gap);
-        }
-        s.reportNtp = origin + double(s.reportRtp) / s.clock;
-    }
+    void anchor(Stream& s, double now) { s.reportNtp = least(s.origins, now, true) + double(s.reportRtp) / s.clock; }
 
     // The pictures' shift that puts a picture where the sound of the same moment is, by both streams' reports (in
     // the pictures' RTP units, added to their unwrapped times).
@@ -730,11 +723,13 @@ struct Feed {
         if (s.numbered) {
             const int16_t step = int16_t(r.seq - s.lastSeq);
             // A jump of a few seconds' packets is a loss. A longer one is a loss too where the RTP time moved on with
-            // it by more than a second under the same SSRC (a stall: Wi-Fi gone for seconds), and otherwise the
-            // sender starting its numbers afresh. Either way the pictures after it need a keyframe: a browser sends
-            // none unasked.
+            // it by more than a second under the same SSRC, and by no more than the time since the last packet and a
+            // few seconds (a stall: Wi-Fi gone for seconds), and otherwise the sender starting its numbers afresh
+            // (nightly 2 Dec: one that starts its RTP time afresh too, at random, is ahead by more than a second half
+            // the time). Either way the pictures after it need a keyframe: a browser sends none unasked.
             const bool jumped = step > 3000 || step < -3000;
-            const bool stalled = jumped && s.seen && r.ssrc == s.ssrc && ts - s.lastExt > int64_t(s.clock);
+            const double rtpGap = double(ts - s.lastExt) / s.clock;
+            const bool stalled = jumped && s.seen && r.ssrc == s.ssrc && rtpGap > 1 && rtpGap <= now - s.lastCame + kStallSlack;
             if ((step > 1 && step <= 3000) || stalled) {
                 lost += (stalled ? int64_t(uint16_t(r.seq - s.lastSeq)) : int64_t(step)) - 1;
                 if (isVideo && holding && !started) heldLost = true;
@@ -746,13 +741,9 @@ struct Feed {
             s.lastSeq = r.seq;
         }
         trace("packet %c ts %lld bytes %zu came %.6f", isVideo ? 'V' : 'A', (long long)ts, n, now);
-        if (!isVideo) {
-            note(s.came, now, now - double(ts) / s.clock, 0.2);
-            // (only the last kTimingKept seconds' are looked at: a sender that never reports does not grow the list)
-            while (s.came.size() > 1 && s.came.front().first < now - kTimingKept) s.came.pop_front();
-        }
         if (!s.seen || ts > s.lastExt) s.lastExt = ts, s.lastTs = r.ts;
         s.seen = true;
+        s.lastCame = now;
         s.ssrc = r.ssrc;
         std::vector<uint8_t> data(d, d + n);
         if (started) {
@@ -822,8 +813,6 @@ struct Feed {
                         // kTimingKept seconds' kept, in a feed with pictures alone too: as many as a sender sends,
                         // the lists stay short)
                         note(s.origins, now, sent - double(s.reportRtp) / s.clock, 0.1);
-                        note(gaps, now, now - sent, 0.1);
-                        least(gaps, now, true);
                         trace("report %c came %.6f ntp %.6f rtp %lld", isVideo ? 'V' : 'A', now, sent, (long long)s.reportRtp);
                         for (Stream* st : {&video, &audio})
                             if (st->reported) {

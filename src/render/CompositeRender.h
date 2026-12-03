@@ -54,6 +54,9 @@ struct CompositeHost {
     std::function<Image(const Image&)> shown;
 };
 
+// The clip an input node of `c`'s graph shows its media or generator as: placed as a new clip would be, over `c`'s span.
+Clip compositeInputClip(const Clip& c, const CompositeNode& n);
+
 // Clip `c`'s graph at sequence frame `t` (its picture as its layer; empty when the graph gives nothing).
 Image renderCompositeGraph(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o,
                            const CompositeHost& host, bool* displayReferred = nullptr);

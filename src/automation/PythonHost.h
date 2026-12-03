@@ -17,10 +17,24 @@ namespace montage {
 
 struct ScriptOptions;
 
-// The Python found: $MONTAGE_PYTHON when set (only it), else python3 or python on the PATH; cached; empty with none
-// of 3.8 or later.
+// The Python found: $MONTAGE_PYTHON when set (only it; "builtin" names Montage's own), else python3 or python on the
+// PATH, else Montage's own; looked for once for each setting and PATH; empty with none of 3.8 or later.
 QString pythonInterpreter();
 bool pythonAvailable();
+// Montage's own Python (montage-python beside the app, or $MONTAGE_EMBEDDED_PYTHON): an interpreter linked into a
+// program of Montage's, built where Python's embedding files were found (MONTAGE_WITH_EMBEDDED_PYTHON); empty when
+// there is none. Scripts run in it as in any other Python, in a process of their own.
+QString embeddedPython();
+bool pythonIsBuiltin();  // whether the Python found is Montage's own
+
+// The packages a script says it needs, from its metadata block (PEP 723: "# /// script" ... "# ///", its
+// "dependencies"); empty when it names none. Such a script runs in a virtual environment of its own, made with
+// `python -m venv` on its first run (in $MONTAGE_SCRIPT_ENVS, else "Script Environments" in Montage's data folder,
+// one for each script's file), with the packages installed there by pip once the host allows it
+// (ScriptOptions::allowInstall), so they are kept apart from the computer's Python and from other scripts'. It is
+// asked again only for packages the script names later.
+QStringList scriptRequirements(const QString& code);
+QString scriptEnvironmentFolder(const QString& name, const QString& file);
 // Whether a script's file name makes it Python (".py").
 bool isPythonScript(const QString& name);
 

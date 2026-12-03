@@ -15,6 +15,7 @@
 #include "render/DcpFacilities.h"
 #include "render/OGraf.h"
 #include "render/Ofx.h"
+#include "AnalysisTasks.h"
 #include "AssistantPanel.h"
 #include "ScriptConsole.h"
 #include "ScriptPanelWidget.h"
@@ -111,6 +112,7 @@ extern "C" {
 #include "AudioMeterWidget.h"
 #include "audio/PluginEffect.h"
 #include "audio/SpectralRepair.h"
+#include "audio/SpeechCleanup.h"
 #include "audio/TapeRepair.h"
 #include "core/Surround.h"
 #include "core/ColorGroups.h"
@@ -169,6 +171,7 @@ extern "C" {
 #include "core/ProjectLock.h"
 #include "core/ProjectIO.h"
 #include "ProjectManagerDialog.h"
+#include "ProposalBar.h"
 #include "LinkMediaDialog.h"
 #include "EffectPresetStore.h"
 #include "media/Inference.h"
@@ -217,6 +220,7 @@ extern "C" {
 #include "LensCalibrationDialog.h"
 #include "LensCorrectionDialog.h"
 #include "LicencesDialog.h"
+#include "SelfTestDialog.h"
 #include "ReferenceOutputPanel.h"
 #include "RemoteGradePanel.h"
 #include "RemoteReviewPanel.h"
@@ -283,6 +287,19 @@ extern "C" {
 
 namespace montage {
 
+namespace {
+// Whether a menu or dialog of the window may change a setting that it applies at once: not one that a facility's file
+// locks or the environment overrides (said in the status bar). What is in effect then is the setting's, prefs::get.
+bool mayChange(QMainWindow* window, const QString& key) {
+    const QString why = prefs::fixedBy(key);
+    if (why.isEmpty()) return true;
+    const prefs::Setting* s = prefs::find(key);
+    window->statusBar()->showMessage(QCoreApplication::translate("montage::MainWindow", "%1 is not changed: %2")
+                                         .arg(s ? QCoreApplication::translate("montage::Preferences", s->label) : key, why),
+                                     8000);
+    return false;
+}
+}  // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     access::install();
@@ -346,6 +363,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (!qualityRuns_.empty()) showQualityLane();
     });
     connect(program_, &PlaybackController::positionChanged, this, [this](FrameTime t) {
+        if (proposals_ && proposals_->previewing()) return;  // (a proposed cut playing: the editor's playhead stays)
         state_->setPlayhead(t);
         if (program_->isPlaying()) {
             timeline_->followPlayhead(t);
@@ -424,12 +442,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto* cacheTimer = new QTimer(this);
     connect(cacheTimer, &QTimer::timeout, this, [this] {
         const Sequence* s = state_->sequence();
+        const CleanupProgress cleaning = cleanupProgress();  // (a long recording's sound cleanup, as tape repair, in the background)
         statusInfo_->setText(tr("%1 · %2×%3 · %4 fps · cache %5 MB")
                                  .arg(QString::fromStdString(s ? s->name : ""))
                                  .arg(s ? s->width : 0)
                                  .arg(s ? s->height : 0)
                                  .arg(s ? s->fpsValue() : 0, 0, 'f', 3)
-                                 .arg(MediaPool::instance().frameCacheBytes() / (1024 * 1024)));
+                                 .arg(MediaPool::instance().frameCacheBytes() / (1024 * 1024)) +
+                             (cleaning.running > 0 ? tr(" · cleaning up sound %1 %").arg(int(std::lround(std::max(0.0, cleaning.fraction) * 100)))
+                                                   : QString()));
     });
     cacheTimer->start(1000);
 
@@ -466,6 +487,8 @@ void MainWindow::buildPanels() {
         auto* pluginFailures = new PluginFailureBar(centre);
         connect(pluginFailures, &PluginFailureBar::pluginsChanged, this, [this] { effects_->reload(); });
         v->addWidget(pluginFailures);
+        // A proposed edit waiting (from a script or an assistant): hidden until one is offered.
+        v->addWidget(makeProposalBar(centre));
         v->addWidget(sequenceTabs_);
         v->addWidget(timeline_, 1);
         setCentralWidget(centre);
@@ -1383,6 +1406,7 @@ void MainWindow::buildActions() {}
 
 void MainWindow::applyHdrViewer() {
     const bool on = hdrViewer_ && hdrViewer_->isChecked();
+    if (multiviewer_) multiviewer_->setHdrViewer(on);  // (its focused tile)
     for (MonitorPanel* m : {sourcePanel_, programPanel_}) {
         if (!m) continue;
         m->setHdrViewer(on);
@@ -1442,11 +1466,17 @@ void MainWindow::buildMenus() {
     // ---- File
     QMenu* file = menuIn(menuBar(), QT_TR_NOOP("&File"));
     add(file, QT_TR_NOOP("&New Project"), QKeySequence::New, [this] { newProject(); });
+    add(file, QT_TR_NOOP("New Project from &Template…"), QKeySequence(), [this] { newProjectFromTemplateDialog(); })
+        ->setObjectName(QStringLiteral("newProjectFromTemplate"));
     add(file, QT_TR_NOOP("&Open Project…"), QKeySequence::Open, [this] { openDialog(); });
     recentMenu_ = menuIn(file, QT_TR_NOOP("Open &Recent"));
     rebuildRecentMenu();
     add(file, QT_TR_NOOP("&Save"), QKeySequence::Save, [this] { save(); });
     add(file, QT_TR_NOOP("Save &As…"), QKeySequence("Ctrl+Shift+S"), [this] { saveAs(); });
+    add(file, QT_TR_NOOP("Save Project as Template…"), QKeySequence(), [this] { saveAsTemplateDialog(false); })
+        ->setObjectName(QStringLiteral("saveProjectAsTemplate"));
+    add(file, QT_TR_NOOP("Open the Sample Project"), QKeySequence(), [this] { openSampleProject(); })
+        ->setObjectName(QStringLiteral("openSampleProject"));
     add(file, QT_TR_NOOP("Open Auto-Save S&napshot…"), QKeySequence(), [this] { openSnapshot(); });
     file->addSeparator();
     add(file, QT_TR_NOOP("&Import Media…"), QKeySequence("Ctrl+I"), [this] { bin_->importDialog(); });
@@ -1741,7 +1771,11 @@ void MainWindow::buildMenus() {
             ->setObjectName(QStringLiteral("midiMap"));
     }
     editM->addSeparator();
-    QAction* preferences = add(editM, QT_TR_NOOP("Pre&ferences…"), QKeySequence::Preferences, [this] { PreferencesDialog::open(this); });
+    // (the platform's own key, less one Montage gives another command: KDE's Ctrl+Shift+comma is Swap with Previous Clip)
+    QList<QKeySequence> preferencesKeys = QKeySequence::keyBindings(QKeySequence::Preferences);
+    preferencesKeys.removeAll(QKeySequence(QStringLiteral("Ctrl+Shift+,")));
+    QAction* preferences = add(editM, QT_TR_NOOP("Pre&ferences…"), preferencesKeys.value(0), [this] { PreferencesDialog::open(this); });
+    if (preferencesKeys.size() > 1) preferences->setShortcuts(preferencesKeys);
     preferences->setObjectName(QStringLiteral("preferences"));
     preferences->setMenuRole(QAction::PreferencesRole);  // (the application menu's on macOS)
 
@@ -2310,6 +2344,10 @@ void MainWindow::buildMenus() {
         // Premiere's "insert and overwrite sequences as nests or individual clips".
         state_->setSequencesAsClips(prefs::toggle(QStringLiteral("editing/sequencesAsClips")));
         QAction* a = add(clipM, QT_TR_NOOP("Insert Sequences as Clips"), QKeySequence(), [this](bool on) {
+            if (!mayChange(this, QStringLiteral("editing/sequencesAsClips"))) {
+                if (auto* self = findChild<QAction*>(QStringLiteral("sequencesAsClips"))) self->setChecked(state_->sequencesAsClips());
+                return;
+            }
             state_->setSequencesAsClips(on);
             prefs::set(QStringLiteral("editing/sequencesAsClips"), on);
         });
@@ -2390,6 +2428,10 @@ void MainWindow::buildMenus() {
     QMenu* seqM = menuIn(menuBar(), QT_TR_NOOP("&Sequence"));
     add(seqM, QT_TR_NOOP("Sequence &Settings…"), QKeySequence(), [this] { SequenceSettingsDialog::editActive(state_, this); });
     add(seqM, QT_TR_NOOP("&New Sequence…"), QKeySequence("Ctrl+Alt+N"), [this] { newSequence(); });
+    add(seqM, QT_TR_NOOP("New Sequence from Template…"), QKeySequence(), [this] { newSequenceFromTemplateDialog(); })
+        ->setObjectName(QStringLiteral("newSequenceFromTemplate"));
+    add(seqM, QT_TR_NOOP("Save Sequence as Template…"), QKeySequence(), withSeq([this] { saveAsTemplateDialog(true); }))
+        ->setObjectName(QStringLiteral("saveSequenceAsTemplate"));
     add(seqM, QT_TR_NOOP("Save as Graphics Template…"), QKeySequence(), withSeq([this] { saveSequenceAsGraphicsTemplate(state_, this); }))
         ->setObjectName(QStringLiteral("saveGraphicsTemplate"));
     add(seqM, QT_TR_NOOP("Graphic Fields…"), QKeySequence(), withSeq([this] {
@@ -2780,6 +2822,10 @@ void MainWindow::buildMenus() {
         const bool hw = prefs::toggle(QStringLiteral("playback/hardwareDecoding"));
         setHwDecodeMode(hw ? HwDecodeMode::Auto : HwDecodeMode::Off);
         QAction* a = add(play, QT_TR_NOOP("&Hardware Decoding"), QKeySequence(), [this](bool on) {
+            if (!mayChange(this, QStringLiteral("playback/hardwareDecoding"))) {
+                if (auto* self = findChild<QAction*>(QStringLiteral("hardwareDecoding"))) self->setChecked(hwDecodeMode() != HwDecodeMode::Off);
+                return;
+            }
             setHwDecodeMode(on ? HwDecodeMode::Auto : HwDecodeMode::Off);
             prefs::set(QStringLiteral("playback/hardwareDecoding"), on);
             MediaPool::instance().clear();  // reopen decoders with the new setting
@@ -2789,6 +2835,7 @@ void MainWindow::buildMenus() {
                                         : tr("Hardware decoding off: all video decodes on the CPU"),
                                      5000);
         });
+        a->setObjectName(QStringLiteral("hardwareDecoding"));
         a->setCheckable(true);
         a->setChecked(hw);
         a->setToolTip(tr("Decode H.264, HEVC, VP9, AV1 and ProRes on the GPU or media engine "
@@ -2822,6 +2869,10 @@ void MainWindow::buildMenus() {
         };
         describe(why);
         connect(g, &QAction::triggered, this, [this, g, describe](bool on) {
+            if (!mayChange(this, QStringLiteral("playback/gpuRendering"))) {
+                g->setChecked(!on);
+                return;
+            }
             std::string problem;
             if (on && !startGpuGuarded(&problem)) {
                 g->setChecked(false);
@@ -2893,6 +2944,10 @@ void MainWindow::buildMenus() {
         });
     // HDR sequences as HDR on an HDR or EDR display (app/HdrSurface.h); elsewhere, and in builds without it, tone mapped.
     hdrViewer_ = add(play, QT_TR_NOOP("HDR Viewer"), QKeySequence(), [this](bool on) {
+        if (!mayChange(this, QStringLiteral("playback/hdrViewer"))) {
+            hdrViewer_->setChecked(!on);
+            return;
+        }
         prefs::set(QStringLiteral("playback/hdrViewer"), on);
         hdrMessageShown_ = false;
         applyHdrViewer();
@@ -3299,6 +3354,7 @@ void MainWindow::buildMenus() {
         for (const auto& [mode, label] : choices) {
             const InferenceMode m = mode;
             QAction* a = runOn->addAction(label, this, [this, m] {
+                if (!mayChange(this, QStringLiteral("ai/inference"))) return;
                 setInferenceMode(m);
                 prefs::set(QStringLiteral("ai/inference"), QString::fromLatin1(inferenceModeName(m)));
                 statusBar()->showMessage(tr("AI models opened from now on run %1").arg(m == InferenceMode::Cpu ? tr("on the processor")
@@ -3311,10 +3367,12 @@ void MainWindow::buildMenus() {
             a->setChecked(m == saved);
             modes->addAction(a);
         }
-        // While MONTAGE_INFERENCE says where models run, the choices are fixed (and say why).
+        // While MONTAGE_INFERENCE says where models run, the choices are fixed (and say why); the one checked is the one
+        // in effect (set in the Preferences window too, or kept by a facility's lock).
         auto fixChoices = [this, modes] {
             const bool fixed = inferenceModeOverridden();
             for (QAction* a : modes->actions()) {
+                a->setChecked(a->objectName() == QStringLiteral("aiRunOn_") + QString::fromLatin1(inferenceModeName(inferenceMode())));
                 a->setEnabled(!fixed);
                 a->setToolTip(fixed ? tr("MONTAGE_INFERENCE=%1 is set: models run as it says").arg(QString::fromLatin1(inferenceModeName(inferenceMode())))
                                     : QString());
@@ -3429,6 +3487,15 @@ void MainWindow::buildMenus() {
         connect(finder, &CommandFinder::applyRequested, this, &MainWindow::applyFromBrowser);
         finder->open();
     })->setObjectName(QStringLiteral("findCommand"));
+    add(help, QT_TR_NOOP("Hardware &Self-Test…"), QKeySequence(), [this] {
+        // (one at a time: shown again, with its last report, when asked again)
+        SelfTestDialog* d = findChild<SelfTestDialog*>();
+        if (!d) d = new SelfTestDialog(this);
+        d->show();
+        d->raise();
+        d->activateWindow();
+    })->setObjectName("hardwareSelfTest");
+    add(help, QT_TR_NOOP("Start &Window…"), QKeySequence(), [this] { showStartWindow(); })->setObjectName(QStringLiteral("showStartWindow"));
     add(help, QT_TR_NOOP("&Licences…"), QKeySequence(), [this] { LicencesDialog(this).exec(); })->setObjectName("showLicences");
     add(help, QT_TR_NOOP("About &Qt"), QKeySequence(), [] { QApplication::aboutQt(); });
     add(help, QT_TR_NOOP("&About Montage"), QKeySequence(), [this] { about(); });
@@ -3497,6 +3564,7 @@ Multiviewer* MainWindow::multiviewer() {
     if (!multiviewer_) {
         multiviewer_ = new Multiviewer(state_, this);
         connect(multiviewer_, &Multiviewer::showOnSource, this, &MainWindow::showLive);
+        multiviewer_->setHdrViewer(hdrViewer_ && hdrViewer_->isChecked());
     }
     return multiviewer_;
 }
@@ -5959,6 +6027,11 @@ void MainWindow::setCompareWithReference(bool on) {
 }
 
 bool MainWindow::setAgentLink(bool on) {
+    // (not turned on or off against a facility's lock: it stays as the lock has it)
+    if (on != prefs::toggle(QStringLiteral("agentLink/enabled")) && !mayChange(this, QStringLiteral("agentLink/enabled"))) {
+        if (agentLinkAction_) agentLinkAction_->setChecked(liveLink_->running());
+        return false;
+    }
     QString err;
     const bool ok = on ? liveLink_->start(0, &err) : (liveLink_->stop(), true);
     if (!ok) statusBar()->showMessage(tr("The agent link could not start: %1").arg(err), 8000);
@@ -6638,14 +6711,16 @@ bool MainWindow::runProjectManager(const ConsolidateOptions& o) {
     if (res.baked) text += tr(", %n clip(s) baked", nullptr, res.baked);
     if (!res.leftOut.empty()) text += tr(", %n clip(s) nothing shows left out", nullptr, int(res.leftOut.size()));
     if (!res.missing.empty()) text += tr(", %n missing", nullptr, int(res.missing.size()));
+    if (!res.warnings.empty()) text += tr(", %n note(s)", nullptr, int(res.warnings.size()));
     statusBar()->showMessage(text, 10000);
-    // The clips left out, each with why, where someone can read them through.
-    if (!res.leftOut.empty() && isVisible()) {
+    // The clips left out, each with why, and what was not kept as it was, where someone can read them through.
+    if ((!res.leftOut.empty() || !res.warnings.empty()) && isVisible()) {
         QStringList lines;
         for (const std::string& l : res.leftOut) lines << QString::fromStdString(l);
-        auto* box = new QMessageBox(QMessageBox::Information, tr("Project Manager"),
-                                    tr("%n clip(s) nothing shows were left out of the new project.", nullptr, int(res.leftOut.size())),
-                                    QMessageBox::Ok, this);
+        for (const std::string& w : res.warnings) lines << QString::fromStdString(w);
+        const QString said = res.leftOut.empty() ? tr("%n thing(s) in the new project are not as they were.", nullptr, int(res.warnings.size()))
+                                                 : tr("%n clip(s) nothing shows were left out of the new project.", nullptr, int(res.leftOut.size()));
+        auto* box = new QMessageBox(QMessageBox::Information, tr("Project Manager"), said, QMessageBox::Ok, this);
         box->setDetailedText(lines.join(QLatin1Char('\n')));
         box->setAttribute(Qt::WA_DeleteOnClose);
         box->setObjectName(QStringLiteral("projectManagerLeftOut"));
@@ -7064,22 +7139,18 @@ int MainWindow::addBeatMarkers(bool everyBeat) {
         state_->message(tr("Select a music clip"));
         return 0;
     }
-    const Id clip = c->id, media = c->mediaId;
-    auto project = std::make_shared<const Project>(state_->project());
-    BeatGrid grid;
-    if (!runWithProgress(this, state_, tr("Finding the beat..."), [&, project](const auto&, const auto* cancel, std::string* err) {
-            return mediaBeats(*project, media, grid, cancel, err);
-        }))
-        return 0;
-    int n = 0;
-    state_->edit(everyBeat ? tr("Add Beat Markers") : tr("Add Bar Markers"), [&](Project&, Sequence& s) {
-        const Clip* k = edit::clipById(s, clip);
-        if (!k) return false;
-        n = montage::addBeatMarkers(s, *k, grid, everyBeat);
-        return n > 0;
-    });
-    state_->message(tr("%n marker(s) at %1 BPM", "", n).arg(grid.tempo, 0, 'f', 1), 5000);
-    return n;
+    // A background job (app/AnalysisTasks.h): the file's beat grid, kept on disk once found (render/MusicEdit.h); the
+    // markers go on the clip as one undo step when it ends, unless the clip has moved meanwhile.
+    QJsonObject input = mediaAnalysisInput(QStringLiteral("beats"), {c->mediaId});
+    input["sequence"] = QString::number(state_->sequence()->id);
+    input["clips"] = QJsonArray{QString::number(c->id)};
+    input["clip"] = QString::number(c->id);
+    input["everyBeat"] = everyBeat;
+    const TaskOutcome r = runMediaAnalysis(state_, input, tr("Finding the beat..."), this);
+    if (r.how == TaskOutcome::Failed && !r.error.isEmpty()) state_->message(r.error, 6000);
+    if (!r.done()) return 0;
+    if (r.applied.contains("message")) state_->message(r.applied.value("message").toString(), 5000);
+    return r.applied.value("markers").toInt();
 }
 
 Id MainWindow::makeHighlights(double seconds, const QString& lookFor) {
@@ -9799,7 +9870,7 @@ QDialog* MainWindow::controlSurfaceDialog() {
     connect(atStart, &QCheckBox::toggled, this, [](bool on) { appSettings().setValue(QStringLiteral("controlSurface/connect"), on); });
     connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::close);
     // OSC: Stream Deck, Loupedeck and X-keys through Bitfocus Companion's generic OSC connection, TouchOSC, QLab...
-    auto* oscBox = new QGroupBox(tr("OSC (Stream Deck, Loupedeck, X-keys through Bitfocus Companion; TouchOSC; QLab)"), dlg);
+    auto* oscBox = new QGroupBox(tr("OSC (button panels, control-surface apps, show-control software and lighting desks)"), dlg);
     auto* oscForm = new QFormLayout(oscBox);
     auto* oscOn = new QCheckBox(tr("Listen for OSC messages"), oscBox);
     oscOn->setObjectName(QStringLiteral("oscEnabled"));
@@ -9841,7 +9912,30 @@ QDialog* MainWindow::controlSurfaceDialog() {
         oscStatus->setText(osc_->isRunning() ? tr("Listening on port %1.").arg(osc_->port()) : tr("Not listening."));
     };
     showOsc();
-    auto applyOsc = [this, oscOn, oscPort, oscNetwork, oscStatus, oscFeedback, showOsc] {
+    // A setting here that a facility's file locks, or the environment overrides, cannot be changed: its box is off
+    // (saying why), and a change that reaches it anyway is put back to what is in effect.
+    for (const auto& [key, box] : {std::pair<const char*, QWidget*>{"osc/enabled", oscOn}, {"osc/port", oscPort}, {"osc/feedbackPort", oscFeedback},
+                                   {"osc/network", oscNetwork}, {"osc/tools", oscTools}})
+        if (const QString why = prefs::fixedBy(QString::fromLatin1(key)); !why.isEmpty()) {
+            box->setEnabled(false);
+            box->setToolTip(why);
+        }
+    auto keepFixed = [this, oscOn, oscPort, oscNetwork] {
+        if (oscOn->isChecked() != prefs::toggle(QStringLiteral("osc/enabled")) && !mayChange(this, QStringLiteral("osc/enabled"))) {
+            const QSignalBlocker block(oscOn);
+            oscOn->setChecked(osc_->isRunning());
+        }
+        if (oscPort->value() != prefs::whole(QStringLiteral("osc/port")) && !mayChange(this, QStringLiteral("osc/port"))) {
+            const QSignalBlocker block(oscPort);
+            oscPort->setValue(prefs::whole(QStringLiteral("osc/port")));
+        }
+        if (oscNetwork->isChecked() != prefs::toggle(QStringLiteral("osc/network")) && !mayChange(this, QStringLiteral("osc/network"))) {
+            const QSignalBlocker block(oscNetwork);
+            oscNetwork->setChecked(prefs::toggle(QStringLiteral("osc/network")));
+        }
+    };
+    auto applyOsc = [this, oscOn, oscPort, oscNetwork, oscStatus, oscFeedback, showOsc, keepFixed] {
+        keepFixed();
         prefs::set(QStringLiteral("osc/port"), oscPort->value());
         prefs::set(QStringLiteral("osc/network"), oscNetwork->isChecked());
         QString err;
@@ -9865,13 +9959,23 @@ QDialog* MainWindow::controlSurfaceDialog() {
     connect(oscPort, &QSpinBox::editingFinished, dlg, [oscOn, applyOsc] {
         if (oscOn->isChecked()) applyOsc();
     });
-    connect(oscFeedback, &QSpinBox::valueChanged, dlg, [this, oscPort, oscStatus, showOsc](int port) {
+    connect(oscFeedback, &QSpinBox::valueChanged, dlg, [this, oscPort, oscStatus, oscFeedback, showOsc](int port) {
+        if (port != prefs::whole(QStringLiteral("osc/feedbackPort")) && !mayChange(this, QStringLiteral("osc/feedbackPort"))) {
+            const QSignalBlocker block(oscFeedback);
+            oscFeedback->setValue(osc_->feedbackPort());
+            return;
+        }
         if (port != 0 && port == oscPort->value()) return oscStatus->setText(tr("The feedback port must differ from the port listened on."));
         osc_->setFeedbackPort(quint16(port));
         prefs::set(QStringLiteral("osc/feedbackPort"), port);
         showOsc();
     });
-    connect(oscTools, &QCheckBox::toggled, dlg, [this](bool on) {
+    connect(oscTools, &QCheckBox::toggled, dlg, [this, oscTools](bool on) {
+        if (on != prefs::toggle(QStringLiteral("osc/tools")) && !mayChange(this, QStringLiteral("osc/tools"))) {
+            const QSignalBlocker block(oscTools);
+            oscTools->setChecked(osc_->toolsAllowed());
+            return;
+        }
         osc_->setToolsAllowed(on);
         prefs::set(QStringLiteral("osc/tools"), on);
     });

@@ -2,6 +2,8 @@
 // fitting a music clip to a length (media/Beats.h does the listening).
 #pragma once
 
+#include <QJsonObject>
+#include <QString>
 #include <atomic>
 #include <functional>
 #include <string>
@@ -12,9 +14,15 @@
 
 namespace montage {
 
-// The beat grid of a clip's media file (kept for the session, by file).
+// The beat grid of a clip's media file: listened to once for each file as it is (its path, size and time), and kept
+// for the session and on disk (beatsCacheFolder), so a file reopened in a later session is not listened to again.
 bool mediaBeats(const Project& p, Id mediaId, BeatGrid& out, const std::atomic<bool>* cancel = nullptr,
                 std::string* error = nullptr);
+// Where beat grids are kept: $MONTAGE_BEATS_CACHE, else "beats" in Montage's cache folder.
+QString beatsCacheFolder();
+QJsonObject beatGridToJson(const BeatGrid& g);
+BeatGrid beatGridFromJson(const QJsonObject& o);
+void forgetSessionBeats();  // the session's grids let go (as a restart would: those on disk stay)
 
 // Sequence markers where the clip plays its bars ("Bar 12"), or every beat
 // ("12.3": bar 12, beat 3). Replaces the markers this put there before.

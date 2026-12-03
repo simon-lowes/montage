@@ -239,6 +239,8 @@ public:
     enum class Access { Auto, Edit, ReadOnly };
     bool open(const QString& path, QString* error = nullptr, Access access = Access::Auto);
     void newProject();
+    // A new, unsaved project that starts as `start` (a template's: core/ProjectTemplates.h), with no undo history.
+    void newProject(Project start);
     // A project opened read-only: nothing can change it (edits are refused with a message saying who is editing it),
     // it reloads by itself when its editor saves, and once they let it go it can be taken to edit.
     bool readOnly() const { return readOnly_; }
@@ -280,7 +282,8 @@ public:
     // is a fact about the file, not an edit: undo keeps it, and the project is marked changed.
     bool isMediaGrowing(Id media) const;
     QStringList growingFiles() const;  // the files followed as growing now
-    int growingRefreshMs() const { return growingRefreshMs_; }
+    // (the setting "media/growingRefreshMs" as it is now: set here, in the Preferences window, or by a facility's lock)
+    int growingRefreshMs() const;
     void setGrowingRefreshMs(int ms);
     // Lengths read again now: of the growing files, or with none seen growing, of every media file (one written on a
     // network share from another computer is not noticed by itself). Done when growingRefreshed is emitted.

@@ -40,6 +40,9 @@ struct Setting {
     const char* unit = nullptr;         // shown after a number ("MB", "s")
     std::vector<Choice> choices;        // a choice's values (none: given by the window, as languages are)
     bool restart = false;               // read when Montage starts: a change is used from then
+    // It names a program Montage runs, an address it fetches from or connects to, or it lets other programs and
+    // computers drive Montage: a settings file read in sets it only when that is confirmed (changesIn).
+    bool risky = false;
 };
 
 // Every setting, in the order the window shows them, and the pages, in theirs.
@@ -63,6 +66,9 @@ bool isSet(const QString& key);
 QString overriddenBy(const QString& key);
 // The facility file that locks it ("" when none does).
 QString lockedBy(const QString& key);
+// Why it cannot be changed now, from the window or from a menu or dialog that applies it at once: a facility file
+// locks it, or an environment variable overrides it ("" when it can be). What is in effect is get()'s.
+QString fixedBy(const QString& key);
 
 // Sets the user's own value (made the setting's kind, a number kept in its range). False, with why, when the key is
 // no setting or a facility file locks it.
@@ -81,6 +87,15 @@ QString facilityProblem();
 // it set (one locked, one whose value it cannot take, or a key that is no setting passed over and listed in `passed`).
 bool saveTo(const QString& path, QString* error = nullptr);
 bool loadFrom(const QString& path, QStringList* passed = nullptr, QString* error = nullptr);
+
+// What reading a settings file would change, changing nothing: each setting whose own value (the user's, else its
+// default) the file sets to another, with both made the setting's kind, in the order all() has them; what loadFrom
+// passes over listed in `passed`. A file is someone else's word: the window shows this before anything is set.
+struct FileChange {
+    QString key;
+    QVariant now, value;
+};
+bool changesIn(const QString& path, std::vector<FileChange>* changes, QStringList* passed = nullptr, QString* error = nullptr);
 
 // Keys the code reads that are remembered choices, not settings: whole keys, and groups ending in "/*".
 const QStringList& remembered();

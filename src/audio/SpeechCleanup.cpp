@@ -492,7 +492,9 @@ struct Job {
     bool done = false;
     bool needed = false;  // an export (or other blocking caller) is waiting for it: never cancelled
     bool modelMissing = false;  // an effect was left out for want of its model (dropped once one is downloaded)
+    bool background = false;    // running on a thread of its own (cleanupProgress counts it)
     std::atomic<bool> cancel{false};
+    std::atomic<double> progress{0};  // 0..1
 };
 
 std::mutex gCacheMutex;
@@ -714,6 +716,19 @@ AudioBufferPtr processField(const AudioBufferPtr& source, const std::vector<Effe
 
 int cleanupsRunning() { return gRunning.load(); }
 
+CleanupProgress cleanupProgress() {
+    CleanupProgress p;
+    double sum = 0;
+    std::lock_guard lock(gCacheMutex);
+    for (const auto& kv : gCache)
+        if (kv.second->background && !kv.second->done) {
+            ++p.running;
+            sum += kv.second->progress.load();
+        }
+    if (p.running > 0) p.fraction = sum / p.running;
+    return p;
+}
+
 void retryCleanupsMissingModels() {
     std::lock_guard lock(gCacheMutex);
     std::erase_if(gCache, [](const auto& kv) { return kv.second->done && kv.second->modelMissing; });
@@ -733,6 +748,7 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
             gCache.splice(gCache.begin(), gCache, it);
         } else {
             job = std::make_shared<Job>();
+            job->background = !blocking;
             gCache.emplace_front(key, job);
             start = true;
         }
@@ -753,58 +769,75 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
         AudioBufferPtr r = source;
         std::vector<Effect> chain;
         bool missing = false;
+        auto ownStage = [](const Effect& e) {
+            return e.type == "dialogue_align" || e.type == "ara" || e.type == "elastic_audio" || e.type == "pitch_contour" || e.type == "wow_flutter";
+        };
+        // (how far it has come, for cleanupProgress: the chains and the effects run on their own, each a stage)
+        int stages = 0, stage = 0;
+        bool inChain = false;
+        for (const Effect& e : copies) {
+            if (ownStage(e)) ++stages, inChain = false;
+            else if (!inChain) ++stages, inChain = true;
+        }
+        auto advance = [&] { job->progress = std::min(1.0, double(++stage) / std::max(1, stages)); };
         auto flush = [&] {
-            if (!chain.empty())
+            if (!chain.empty()) {
                 r = r->channels >= 4 ? processField(r, chain, &job->cancel) : process(r, chain, &job->cancel, &missing);
+                advance();
+            }
             chain.clear();
         };
         for (const Effect& e : copies) {
-            if (e.type != "dialogue_align" && e.type != "ara" && e.type != "elastic_audio" && e.type != "pitch_contour" && e.type != "wow_flutter") {
+            if (!ownStage(e)) {
                 chain.push_back(e);
                 continue;
             }
             flush();
             if (job->cancel.load()) break;
-            if (e.type == "ara") {
-                // An ARA plug-in renders the whole source itself (audio/AraHost.h); one that fails leaves it as it was.
-                auto out = std::make_shared<AudioBuffer>();
-                std::string err;
-                if (ara::renderEffect(e, r, *out, &job->cancel, &err)) r = out;
-                else if (!err.empty()) std::fprintf(stderr, "ARA plug-in effect left out: %s\n", err.c_str());
-                continue;
-            }
-            if (e.type == "wow_flutter") {
-                // The transfer's speed put back on every channel alike (audio/TapeRepair.h), so a field keeps its directions.
-                // (a sound with nothing to correct kept as it is, not copied)
-                auto out = std::make_shared<AudioBuffer>();
-                bool corrected = false;
-                try {
-                    if (removeWowFlutter(*r, *out, e.p("wow", 0, 100) / 100, e.p("flutter", 0, 100) / 100, e.p("pilot_hz", 0, 0), &job->cancel, nullptr,
-                                         &corrected) &&
-                        corrected)
-                        r = out;
-                } catch (const std::bad_alloc&) {
-                    // (too long a sound for the memory there is: it plays as it was)
+            [&] {
+                if (e.type == "ara") {
+                    // An ARA plug-in renders the whole source itself (audio/AraHost.h); one that fails leaves it as it was.
+                    auto out = std::make_shared<AudioBuffer>();
+                    std::string err;
+                    if (ara::renderEffect(e, r, *out, &job->cancel, &err)) r = out;
+                    else if (!err.empty()) std::fprintf(stderr, "ARA plug-in effect left out: %s\n", err.c_str());
+                    return;
                 }
-                continue;
-            }
-            if (e.type == "elastic_audio" || e.type == "pitch_contour") {
-                // Warp markers and pitch edits (audio/ElasticAudio.h), on the whole sound.
+                if (e.type == "wow_flutter") {
+                    // The transfer's speed put back on every channel alike (audio/TapeRepair.h), so a field keeps its directions.
+                    // (a sound with nothing to correct kept as it is, not copied)
+                    auto out = std::make_shared<AudioBuffer>();
+                    bool corrected = false;
+                    try {
+                        const auto part = [&](double f) { job->progress = std::min(1.0, (stage + std::clamp(f, 0.0, 1.0)) / std::max(1, stages)); };
+                        if (removeWowFlutter(*r, *out, e.p("wow", 0, 100) / 100, e.p("flutter", 0, 100) / 100, e.p("pilot_hz", 0, 0), &job->cancel, nullptr,
+                                             &corrected, part) &&
+                            corrected)
+                            r = out;
+                    } catch (const std::bad_alloc&) {
+                        // (too long a sound for the memory there is: it plays as it was)
+                    }
+                    return;
+                }
+                if (e.type == "elastic_audio" || e.type == "pitch_contour") {
+                    // Warp markers and pitch edits (audio/ElasticAudio.h), on the whole sound.
+                    try {
+                        auto out = std::make_shared<AudioBuffer>();
+                        playElasticEffect(e, *r, *out, &job->cancel);
+                        r = out;
+                    } catch (const std::exception&) {
+                    }
+                    return;
+                }
                 try {
                     auto out = std::make_shared<AudioBuffer>();
-                    playElasticEffect(e, *r, *out, &job->cancel);
+                    applyDialogueWarp(*r, dialogueWarpFromString(e.s("warp")), e.p("invert", 0) > 0.5, *out, &job->cancel);
                     r = out;
                 } catch (const std::exception&) {
+                    // Out of memory (a warp edited by hand): the sound plays as it was.
                 }
-                continue;
-            }
-            try {
-                auto out = std::make_shared<AudioBuffer>();
-                applyDialogueWarp(*r, dialogueWarpFromString(e.s("warp")), e.p("invert", 0) > 0.5, *out, &job->cancel);
-                r = out;
-            } catch (const std::exception&) {
-                // Out of memory (a warp edited by hand): the sound plays as it was.
-            }
+            }();
+            advance();
         }
         flush();
         if (job->cancel.load()) r = source;

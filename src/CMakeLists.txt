@@ -80,6 +80,8 @@ add_library(montage_engine STATIC
   core/GraphicsTemplate.h core/GraphicsTemplate.cpp
   core/MidiMaps.h core/MidiMaps.cpp
   core/Preferences.h core/Preferences.cpp
+  core/ProposedEdit.h core/ProposedEdit.cpp
+  core/ProjectTemplates.h core/ProjectTemplates.cpp
   core/Storyboard.h core/Storyboard.cpp
   automation/ScriptHost.h automation/ScriptHost.cpp
   automation/PythonHost.h automation/PythonHost.cpp
@@ -208,6 +210,7 @@ add_library(montage_engine STATIC
   render/AafExport.h render/AafExport.cpp
   render/AvidMedia.h render/AvidMedia.cpp
   render/ClipAnalysis.h render/ClipAnalysis.cpp
+  render/SampleProject.h render/SampleProject.cpp
   render/FootageWords.h render/FootageWords.cpp
   render/MusicEdit.h render/MusicEdit.cpp
   render/Highlights.h render/Highlights.cpp
@@ -240,6 +243,7 @@ add_library(montage_engine STATIC
   render/VfxPull.h render/VfxPull.cpp
   render/VfxShots.h render/VfxShots.cpp
   render/Spherical.h render/Spherical.cpp
+  render/SelfTest.h render/SelfTest.cpp
   render/Stereo.h render/Stereo.cpp
   render/SpatialVideo.h render/SpatialVideo.cpp
   render/ClipPlacement.h render/ClipPlacement.cpp
@@ -909,3 +913,38 @@ montage_copy_runtime(montage-pluginhost)
 set_target_properties(montage-pluginhost PROPERTIES AUTOMOC OFF
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/app)
 install(TARGETS montage-pluginhost RUNTIME DESTINATION bin)
+
+# Montage's own Python (automation/PythonHost.h, src/tools/montage_python.cpp), beside the editor as the probe is. Not
+# installed yet: a package would need Python's standard library beside it.
+if(MONTAGE_WITH_EMBEDDED_PYTHON)
+  add_executable(montage-python tools/montage_python.cpp)
+  target_link_libraries(montage-python PRIVATE Python3::Python)
+  target_compile_definitions(montage-python PRIVATE MONTAGE_PYTHON_HOME="${MONTAGE_PYTHON_HOME}")
+  set_target_properties(montage-python PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/app)
+endif()
+
+# Linux: the desktop entry, AppStream description, icons and project file type that menus and software centres read,
+# and Montage's own licences, all under share; the programs find libraries a package puts in lib beside bin, and those
+# they were linked with elsewhere (as ONNX Runtime in /opt). scripts/package-linux.sh starts its bundle from this.
+if(UNIX AND NOT APPLE)
+  set(MONTAGE_PROGRAMS montage-cli montage-plugin-probe montage-pluginhost)
+  if(TARGET montage)
+    list(APPEND MONTAGE_PROGRAMS montage)
+  endif()
+  set_target_properties(${MONTAGE_PROGRAMS} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib" INSTALL_RPATH_USE_LINK_PATH ON)
+  if(TARGET montage)
+    set(MONTAGE_LINUX_DIR ${PROJECT_SOURCE_DIR}/packaging/linux)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.desktop DESTINATION share/applications)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.metainfo.xml DESTINATION share/metainfo)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.mime.xml DESTINATION share/mime/packages
+      RENAME com.simonlowes.montage.xml)
+    foreach(size 16 24 32 48 64 128 256 512)
+      install(FILES ${MONTAGE_LINUX_DIR}/icons/montage-${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps
+        RENAME com.simonlowes.montage.png)
+    endforeach()
+  endif()
+  install(FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/LICENSE-EXCEPTION ${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
+    DESTINATION share/montage/licenses/montage)
+  install(DIRECTORY ${PROJECT_SOURCE_DIR}/LICENSES DESTINATION share/montage/licenses/montage)
+endif()

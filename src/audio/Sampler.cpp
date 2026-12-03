@@ -119,6 +119,19 @@ std::FILE* openToRead(const std::string& path) {
 #endif
 }
 
+// A cache file opened to be written, closed in every program Montage starts as well (nightly 27 Nov: a plug-in host
+// started while a long sound was written kept the file, which could then be neither renamed into place nor tidied).
+std::FILE* openToWrite(const std::string& path) {
+#ifndef _WIN32
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    std::FILE* f = fd >= 0 ? ::fdopen(fd, "wb") : nullptr;
+    if (!f && fd >= 0) ::close(fd);
+    return f;
+#else
+    return std::fopen(path.c_str(), "wb");  // (Montage starts its programs inheriting no handles)
+#endif
+}
+
 // The file at `path` opened and held (as above); nullptr when it is not there, or was removed while it was opened.
 std::FILE* holdFile(const std::string& path) {
     std::FILE* f = openToRead(path);
@@ -247,7 +260,7 @@ std::shared_ptr<const DiskSound> decodeToDisk(const std::string& path, int rate,
             return d;
         }
     const std::string part = d->file + ".part" + std::to_string(gCacheSerial++);
-    std::FILE* f = std::fopen(part.c_str(), "wb");
+    std::FILE* f = openToWrite(part);
     if (!f) {
         if (why) *why = "cannot write " + part;
         return nullptr;
@@ -283,7 +296,7 @@ std::shared_ptr<const DiskSound> writeToDisk(const AudioBuffer& stereo, const St
     d->file = (cacheFolder(o) / ("kit-" + std::to_string(uint64_t(std::chrono::steady_clock::now().time_since_epoch().count())) + "-" +
                                  std::to_string(gCacheSerial++) + ".f32"))
                   .string();
-    std::FILE* f = std::fopen(d->file.c_str(), "wb");
+    std::FILE* f = openToWrite(d->file);
     if (!f) return nullptr;
     d->owned = true;  // (from here on removed with the kit, or now if it cannot be held)
     const bool ok = writeFloats(f, stereo.samples.data(), stereo.samples.size());

@@ -3,9 +3,14 @@
 ;
 ;   ISCC.exe /DVersion=0.1.0 packaging\windows\montage.iss
 ;   -> dist\Montage-<version>-windows-x64-setup.exe
+;   ISCC.exe /DVersion=0.1.0 /DArch=arm64 packaging\windows\montage.iss   (Windows on Arm)
+;   -> dist\Montage-<version>-windows-arm64-setup.exe
 
 #ifndef Version
   #define Version "0.0.0"
+#endif
+#ifndef Arch
+  #define Arch "x64"
 #endif
 
 [Setup]
@@ -17,7 +22,7 @@ AppPublisher=Montage
 DefaultDirName={autopf}\Montage
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist
-OutputBaseFilename=Montage-{#Version}-windows-x64-setup
+OutputBaseFilename=Montage-{#Version}-windows-{#Arch}-setup
 SetupIconFile=montage.ico
 ; The GNU GPL, shown before installing; the bundled libraries' licences are in {app}\licenses.
 LicenseFile=..\..\LICENSE
@@ -25,8 +30,13 @@ UninstallDisplayIcon={app}\montage.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 ; Installs for everyone (admin) or just the current user, the user's choice.
 PrivilegesRequiredOverridesAllowed=dialog
 ChangesAssociations=yes

@@ -389,6 +389,9 @@ bool JxsDecoder::decode(const uint8_t* data, size_t size, JxsPicture& out, std::
     if (!readJxsHeader(data, size, h)) return fail(error, "Not a JPEG XS codestream");
     // (a header may name 65,535 x 65,535: checked before the library or any plane is set up for it)
     if (!jxsPictureFits(h, error)) return false;
+    // (the codestream's length, Lcod, within the data given and past its header: checked for every picture, as a
+    // decoder set up for an earlier header takes this one's length from it without being set up again)
+    if (h.lcod && (h.lcod > size || h.lcod < h.headerBytes + 2)) return fail(error, "The JPEG XS codestream's length (Lcod) does not fit the data given");
     // (the decoder is set up for one header: another one, even of another rate alone, starts it again. A header that
     // differs only in the codestream's length, Lcod, as each lossless picture's does, is the same to the library,
     // which reads each picture's length and fractional bits from that picture)

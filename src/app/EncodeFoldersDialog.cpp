@@ -75,7 +75,9 @@ void EncodeFolderJobs::setSettleMs(qint64 ms) {
 void EncodeFolderJobs::reloadFolders() {
     folders_ = savedEncodeFolders();
     scans_.clear();
-    for (const EncodeFolder& f : folders_) scans_.push_back(std::make_unique<EncodeFolderScan>(f, settleMs_));
+    // (a folder kept twice, the same input, preset and output, is one: two scans would take the same files)
+    for (const EncodeFolder& f : folders_)
+        if (!scanFor(f)) scans_.push_back(std::make_unique<EncodeFolderScan>(f, settleMs_));
     if (folders_.empty()) timer_->stop();
     else timer_->start();
 }

@@ -25,6 +25,19 @@ option(MONTAGE_WITH_RNNOISE "Voice isolation with RNNoise (BSD, fetched with its
 option(MONTAGE_WITH_THORVG "Lottie animations and SVG graphics with ThorVG (MIT, fetched at configure time)" ON)
 option(MONTAGE_WITH_FDL "ASC Framing Decision Lists (the ASC's libfdl_core, Apache-2.0, with jsoncons, BSL-1.0, fetched at configure time)" ON)
 option(MONTAGE_WITH_LUA "Lua scripting (Lua 5.4, MIT, fetched at configure time)" ON)
+# Montage's own Python for scripts on computers that have none (montage-python, automation/PythonHost.h): built where
+# Python 3's embedding files are found. On by default on Linux only: elsewhere a package would have to ship Python's
+# standard library beside it, which no package does yet.
+if(NOT DEFINED MONTAGE_WITH_EMBEDDED_PYTHON)
+  set(montage_embedded_python_default OFF)
+  if(UNIX AND NOT APPLE)
+    find_package(Python3 3.8 QUIET COMPONENTS Interpreter Development.Embed)
+    if(Python3_Development.Embed_FOUND)
+      set(montage_embedded_python_default ON)
+    endif()
+  endif()
+endif()
+option(MONTAGE_WITH_EMBEDDED_PYTHON "Montage's own Python interpreter for scripts (montage-python), when Python 3's embedding files are found" ${montage_embedded_python_default})
 option(MONTAGE_WITH_PORTAUDIO "ALSA, Core Audio and WASAPI devices for playback and recording (PortAudio, MIT, fetched at configure time); off, Qt Multimedia and JACK remain" ON)
 option(MONTAGE_WITH_LV2 "Host LV2 audio plugins, when lilv is installed" ON)
 option(MONTAGE_WITH_LIBRAW "Camera raw stills (CR3, NEF, ARW, DNG...), when LibRaw 0.20+ is installed" ON)
@@ -295,6 +308,25 @@ if(MONTAGE_WITH_LUA)
     target_compile_definitions(montage_lua PRIVATE LUA_USE_LINUX)
     target_link_libraries(montage_lua PRIVATE m ${CMAKE_DL_LIBS})
   endif()
+  if(WIN32)
+    # File names given to Lua are UTF-8 on Windows too: its fopen, remove, rename and getenv go through wide-character
+    # calls (src/automation/LuaUtf8.h, included first in each of its files).
+    set(MONTAGE_LUA_UTF8 ${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.h)
+    target_sources(montage_lua PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.cpp)
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.cpp PROPERTIES COMPILE_DEFINITIONS MONTAGE_LUA_UTF8_IMPL)
+    if(MSVC)
+      target_compile_options(montage_lua PRIVATE /FI${MONTAGE_LUA_UTF8})
+    else()
+      target_compile_options(montage_lua PRIVATE "SHELL:-include ${MONTAGE_LUA_UTF8}")
+    endif()
+  endif()
+endif()
+
+if(MONTAGE_WITH_EMBEDDED_PYTHON)
+  find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter Development.Embed)
+  # (Where its standard library is: the interpreter found knows, a library's own built-in idea may not.)
+  execute_process(COMMAND ${Python3_EXECUTABLE} -c "import sys; print(sys.base_prefix)"
+                  OUTPUT_VARIABLE MONTAGE_PYTHON_HOME OUTPUT_STRIP_TRAILING_WHITESPACE)
 endif()
 
 if(MONTAGE_WITH_PORTAUDIO)

@@ -91,6 +91,9 @@ const char* browserReviewScript() {
     stage: 'idle', error: '', author: '', fps: [25, 1], sequence: 0, color: '#ff3b30', codec: '',
     frame: -1, tc: '', shownSequence: 0, rtp: null, presented: 0, timing: '', hdr: false, rung: null,
     tags: new Map(), tagOrder: [], notes: new Map(), strokes: [], onFrame: [],
+    // Pictures shown before their frame's tag came (it travels on the data channel, which can be later than the
+    // picture): waited for a second, by RTP timestamp; `pending` the one on screen.
+    waiting: new Map(), pending: null,
     pc: null, dc: null, session: null, pass: '',
   };
   window.__montage = state;
@@ -187,9 +190,21 @@ const char* browserReviewScript() {
   function message(m) {
     if (m.t === 'f') {
       const r = m.r >>> 0;
-      state.tags.set(r, { f: m.f, tc: m.tc, seq: m.seq, at: performance.now() });
+      const tag = { f: m.f, tc: m.tc, seq: m.seq, at: performance.now() };
+      state.tags.set(r, tag);
       state.tagOrder.push(r);
       while (state.tagOrder.length > 600) state.tags.delete(state.tagOrder.shift());
+      // (a picture already shown that waited for it: told now, and the frame on screen named)
+      if (state.pending === r) {
+        state.pending = null;
+        state.frame = tag.f; state.tc = tag.tc; state.shownSequence = tag.seq;
+        $('tc').textContent = tag.tc;
+      }
+      const w = state.waiting.get(r);
+      if (w) {
+        state.waiting.delete(r);
+        for (const cb of w.cbs) { try { cb(tag); } catch (e) { /* a check's own */ } }
+      }
     } else if (m.t === 'rung') {
       state.rung = { i: m.i, of: m.of, w: m.w, h: m.h, hdr: !!m.hdr };
       status();
@@ -232,11 +247,24 @@ const char* browserReviewScript() {
     const step = (now, meta) => {
       state.presented++;
       const t = shown(meta);
+      const rtp = meta && meta.rtpTimestamp !== undefined ? meta.rtpTimestamp >>> 0 : null;
+      state.pending = null;
       if (t) {
         state.frame = t.f; state.tc = t.tc; state.shownSequence = t.seq; state.rtp = meta ? meta.rtpTimestamp : null;
         $('tc').textContent = t.tc;
+      } else if (rtp !== null) {
+        state.pending = rtp;  // (its tag not here yet: the frame shown is named when it comes)
       }
-      for (const f of state.onFrame) { try { f(now, meta, v, t); } catch (e) { /* a check's own */ } }
+      for (const [r, w] of state.waiting) if (now - w.at > 1000) state.waiting.delete(r);
+      // A check given a picture whose tag has not come yet can wait for it: later(cb) calls cb with the tag when it
+      // comes (within a second; never, if it does not).
+      const later = (cb) => {
+        if (t || rtp === null) return;
+        const w = state.waiting.get(rtp) || { at: now, cbs: [] };
+        w.cbs.push(cb);
+        state.waiting.set(rtp, w);
+      };
+      for (const f of state.onFrame) { try { f(now, meta, v, t, later); } catch (e) { /* a check's own */ } }
       if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(step);
     };
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(step);

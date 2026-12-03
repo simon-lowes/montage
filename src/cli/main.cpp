@@ -2,11 +2,13 @@
 #include <clocale>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QGuiApplication>
 #include <QImage>
+#include <QSettings>
 #include <QTimer>
 #include <algorithm>
 #include <atomic>
@@ -23,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -89,6 +92,7 @@
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
 #include "render/SegmentedExport.h"
+#include "render/SelfTest.h"
 
 using namespace montage;
 
@@ -164,6 +168,12 @@ int usage() {
                  "  montage-cli fcpxml <project.montage> [-o out.fcpxml] [--version 1.15|1.10]\n"
                  "  montage-cli import <timeline.xml|.fcpxml|.otio|.edl> -o <project.montage> [--fps N]\n"
                  "  montage-cli bench <project.montage> [--scale 0.5] [--frames 120] [--gpu]\n"
+                 "  montage-cli selftest [-o report.txt] [--size 3840x2160] [--fps 25] [--seconds 3] [--codecs h264,hevc10,prores,dnxhr,av1]\n"
+                 "                     [--gpu] [--no-playback] [--no-audio] [--audio-host ID] [--audio-device ID] [--buffer N]\n"
+                 "                     [--click [--loop OUT:IN]] [--no-controls] [--deck PORT]... [--tangent-port N]   (the hardware\n"
+                 "                     self-test: 4K playback for each codec, the audio round trip and control surfaces, written to one\n"
+                 "                     report to attach to an issue; --click sends a click out of output OUT (1) to measure the round\n"
+                 "                     trip where a cable brings it back on input IN (1))\n"
                  "  montage-cli transcribe <media> [--model base.en|PATH] [--language auto|en|...] [--translate] [--speakers [N]]\n"
                  "                     [--srt out.srt] [--vtt out.vtt] [--json out.json] [--txt out.txt]\n"
                  "  montage-cli models\n"
@@ -183,10 +193,12 @@ int usage() {
                  "              (Content Credentials: made in Montage, with the project's AI use and its sources' credentials)\n"
                  "  montage-cli convert-voice <speech> --voice sample.wav -o out.wav --consent [--from S] [--to S]\n"
                  "              [--voice-from S] [--voice-to S]   (the speech said again in the sample's voice, as long as it was)\n"
-                 "  montage-cli script [--project <project.montage>] [--press <button> [--set id=value]...] <file.lua|.py> [arg...]\n"
+                 "  montage-cli script [--project <project.montage>] [--press <button> [--set id=value]...] [--install-packages] <file.lua|.py> [arg...]\n"
                  "                                       (a Lua or Python script driving Montage's tools; montage.add_title{text =\n"
                  "                                        \"Hi\"} (Python: montage.add_title(text=\"Hi\")) calls montage_add_title.\n"
-                 "                                        Python is the computer's ($MONTAGE_PYTHON, else python3; 3.8 or later).\n"
+                 "                                        Python is the computer's ($MONTAGE_PYTHON, else python3; 3.8 or later),\n"
+                 "                                        else Montage's own. Packages a Python script names (# /// script)\n"
+                 "                                        go into its own environment with --install-packages.\n"
                  "                                        A script with a panel prints it, or with\n"
                  "                                        --press runs as if that button were pressed, --set filling its controls)\n"
                  "  montage-cli mcp [--live]              (Model Context Protocol server on stdio, for AI agents;\n"
@@ -1364,6 +1376,75 @@ int cmdBench(const std::vector<std::string>& args) {
     return 0;
 }
 
+// The hardware self-test (render/SelfTest.h): the report printed and written to a file.
+int cmdSelftest(const std::vector<std::string>& args) {
+    selftest::Options o;
+    o.click = false;  // (a click is heard on whatever the output is: sent only when asked)
+    std::string out = "montage-selftest.txt";
+    // The audio device chosen in the app's Monitoring panel, unless one is named here.
+    {
+        const QSettings st(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Montage"), QStringLiteral("Montage"));
+        const QJsonObject saved = QJsonDocument::fromJson(st.value("monitoring/device").toString().toUtf8()).object();
+        if (!saved.isEmpty()) o.device = audiodev::DeviceSettings::fromJson(saved);
+    }
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        auto next = [&]() -> std::string { return i + 1 < args.size() ? args[++i] : std::string(); };
+        if (a == "-o") out = next();
+        else if (a == "--size") {
+            if (std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height) != 2 || o.width < 16 || o.height < 16) return usage();
+            o.width &= ~1, o.height &= ~1;
+        } else if (a == "--fps") {
+            if (!parseFps(next(), o.fps)) return usage();
+        } else if (a == "--seconds") o.seconds = std::clamp(std::atof(next().c_str()), 0.2, 60.0);
+        else if (a == "--codecs") {
+            o.codecs.clear();
+            std::stringstream list(next());
+            for (std::string c; std::getline(list, c, ',');)
+                if (!c.empty()) o.codecs.push_back(c);
+        } else if (a == "--gpu") o.gpu = true;
+        else if (a == "--no-playback") o.playback = false;
+        else if (a == "--no-audio") o.audio = false;
+        else if (a == "--click") o.click = true;
+        else if (a == "--loop") {
+            if (std::sscanf(next().c_str(), "%d:%d", &o.loopOutput, &o.loopInput) != 2 || o.loopOutput < 1 || o.loopInput < 1) return usage();
+            --o.loopOutput, --o.loopInput;
+        }
+        else if (a == "--no-controls") o.controls = false;
+        else if (a == "--audio-host") {
+            const auto h = audiodev::hostFromId(next());
+            if (!h) return usage();
+            o.device = audiodev::DeviceSettings{};
+            o.device.host = *h;
+        } else if (a == "--audio-device") o.device.output = o.device.input = next();
+        else if (a == "--buffer") o.device.bufferFrames = audiodev::clampBuffer(std::atoi(next().c_str()));
+        else if (a == "--deck") o.decks.push_back(next());
+        else if (a == "--tangent-port") o.tangentPort = std::atoi(next().c_str());
+        else return usage();
+    }
+    std::string why;
+    if (o.gpu && !gpu::initialize(&why)) {
+        std::fprintf(stderr, "No GPU rendering: %s\n", why.c_str());
+        return 1;
+    }
+    std::signal(SIGINT, [](int) { gCancel = true; });
+    const selftest::Report r = selftest::run(
+        o,
+        [](const std::string& step, double f) {
+            std::fprintf(stderr, "\r%-60.60s %3.0f%%", step.c_str(), f * 100);
+            std::fflush(stderr);
+        },
+        &gCancel);
+    std::fprintf(stderr, "\n");
+    std::printf("%s", r.text().c_str());
+    if (!r.write(out, &why)) {
+        std::fprintf(stderr, "error: %s\n", why.c_str());
+        return 1;
+    }
+    std::printf("\nReport written to %s\n", out.c_str());
+    return r.cancelled ? 130 : 0;
+}
+
 #ifdef MONTAGE_WITH_WHISPER
 int cmdModels() {
     std::printf("Speech models (folder: %s)\n", whisperModelsDirectory().c_str());
@@ -2180,9 +2261,11 @@ int cmdScript(const std::vector<std::string>& args) {
     QString press;
     std::vector<std::pair<QString, QString>> sets;
     QStringList rest;
+    bool install = false;
     for (size_t i = 0; i < args.size(); ++i) {
         if (!file.empty()) rest << QString::fromStdString(args[i]);
         else if ((args[i] == "--project" || args[i] == "-p") && i + 1 < args.size()) project = args[++i];
+        else if (args[i] == "--install-packages") install = true;
         else if (args[i] == "--press" && i + 1 < args.size()) press = QString::fromStdString(args[++i]);
         else if (args[i] == "--set" && i + 1 < args.size()) {
             const QString kv = QString::fromStdString(args[++i]);
@@ -2206,12 +2289,13 @@ int cmdScript(const std::vector<std::string>& args) {
                                  : "error: this build of Montage has no Lua\n");
         return 1;
     }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    // (Read through Qt: a name beyond ASCII opens on Windows too.)
+    QFile in(QString::fromStdString(file));
+    if (!in.open(QIODevice::ReadOnly)) {
         std::fprintf(stderr, "error: cannot read %s\n", file.c_str());
         return 1;
     }
-    const std::string code((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string code = in.readAll().toStdString();
     McpServer server;
     ScriptOptions o = toolScriptOptions(server, project.empty() ? QString() : QFileInfo(QString::fromStdString(project)).absoluteFilePath());
     o.args = rest;
@@ -2226,6 +2310,13 @@ int cmdScript(const std::vector<std::string>& args) {
         gCancel = true;
     });
     o.stopped = [] { return gCancel.load(); };
+    // A Python script's packages (its own environment) are installed only when --install-packages says so.
+    o.allowInstall = [install](const QString& name, const QStringList& packages) {
+        if (!install)
+            std::fprintf(stderr, "%s needs packages installed in its own environment: run it again with --install-packages to allow %s\n",
+                         name.toUtf8().constData(), packages.join(QStringLiteral(", ")).toUtf8().constData());
+        return install;
+    };
     // A panel: printed (and the script ends there), or answered as if --press's button were pressed.
     std::optional<PanelSpec> panel;
     bool pressed = false;
@@ -2306,7 +2397,14 @@ int main(int argc, char** argv) {
     // (Qt takes the C library's locale from the environment; numbers in files must not follow it, as in the app.)
     std::setlocale(LC_NUMERIC, "C");
     initInference();  // (the provider libraries and Tools › AI Models Run On, as the app has them)
+#ifdef Q_OS_WIN
+    // (argv is in the ANSI code page on Windows: the command line's own UTF-16, as the UTF-8 Montage's strings are,
+    // keeps names and arguments beyond it)
+    std::vector<std::string> args;
+    for (const QString& a : QCoreApplication::arguments().mid(1)) args.push_back(a.toStdString());
+#else
     std::vector<std::string> args(argv + 1, argv + argc);
+#endif
     if (args.empty()) return usage();
     std::string cmd = args[0];
     args.erase(args.begin());
@@ -2345,6 +2443,7 @@ int main(int argc, char** argv) {
     if (cmd == "loudness") return cmdLoudness(args);
     if (cmd == "upscale") return cmdUpscale(args);
     if (cmd == "bench") return cmdBench(args);
+    if (cmd == "selftest") return cmdSelftest(args);
     if (cmd == "captions") return cmdCaptions(args);
     if (cmd == "translate") return cmdTranslate(args);
     if (cmd == "draft-interface") return cmdDraftInterface(args);

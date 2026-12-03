@@ -1,0 +1,369 @@
+#include "ProposedEdit.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSettings>
+#include <QStringList>
+#include <algorithm>
+#include <cmath>
+
+#include "EditOps.h"
+#include "History.h"
+
+namespace montage::proposal {
+
+namespace {
+
+// A moment's media file as the fingerprint names it: its path (cleaned), or its name when it has none.
+QString mediaKey(const Project& p, Id id) {
+    const MediaItem* m = p.findMedia(id);
+    if (!m) return QStringLiteral("#%1").arg(qulonglong(id));
+    if (!m->path.empty()) return QDir::cleanPath(QString::fromStdString(m->path));
+    return QString::fromStdString(m->name);
+}
+
+qint64 ms(double seconds) { return qint64(std::llround(seconds * 1000.0)); }
+
+// The source range of a moment in frames of `s`, as placeMedia takes it.
+FrameTime momentFrames(const Moment& m, const Sequence& s) {
+    const double fps = s.fpsValue();
+    return std::max<FrameTime>(1, FrameTime(std::llround(m.out * fps - m.in * fps)));
+}
+
+// The plan's cut placed into `s` (cleared first): each moment's picture and its own sound, linked, one after another
+// on the first video and audio tracks; the title on the track above, the music on the audio track below.
+std::string build(Project& p, Sequence& s, const EditPlan& plan) {
+    // (its whole cut is replaced, so a locked track refuses it)
+    for (auto* list : {&s.videoTracks, &s.audioTracks})
+        for (const Track& t : *list)
+            if (t.locked) return "A track of " + s.name + " is locked";
+    for (auto* list : {&s.videoTracks, &s.audioTracks})
+        for (Track& t : *list) {
+            t.clips.clear();
+            t.transitions.clear();
+        }
+    if (s.videoTracks.empty()) edit::addTrack(p, s, TrackKind::Video);
+    if (s.audioTracks.empty()) edit::addTrack(p, s, TrackKind::Audio);
+    const TrackRef v{TrackKind::Video, 0}, a{TrackKind::Audio, 0};
+    const double fps = s.fpsValue();
+    FrameTime at = 0;
+    for (const Moment& m : plan.moments) {
+        const MediaItem* mi = p.findMedia(m.media);
+        const edit::Result r = edit::placeMedia(p, s, m.media, at, m.in * fps, m.out * fps, v, a, false, mi->hasVideo || mi->kind == MediaKind::Image,
+                                                mi->hasAudio);
+        if (!r.ok || r.created.empty()) return r.error.empty() ? std::string("A moment could not be placed (its track is locked)") : r.error;
+        at += momentFrames(m, s);
+    }
+    if (!plan.polish.title.empty()) {
+        if (s.videoTracks.size() < 2) edit::addTrack(p, s, TrackKind::Video);
+        Clip c = makeGeneratorClip(p, "title", std::clamp<FrameTime>(FrameTime(std::llround(plan.polish.titleSeconds * fps)), 1, at));
+        c.generator.strings["text"] = plan.polish.title;
+        c.start = 0;
+        const edit::Result r = edit::overwrite(p, s, {TrackKind::Video, 1}, c);
+        if (!r.ok) return r.error;
+    }
+    if (plan.polish.music) {
+        if (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+        const edit::Result r = edit::placeMedia(p, s, plan.polish.music, 0, 0, double(at), v, {TrackKind::Audio, 1}, false, false, true);
+        if (!r.ok) return r.error;
+    }
+    return {};
+}
+
+// The sequence `target` as a new version would start: its settings, tracks, buses and effects, nothing of its cut.
+Sequence emptied(const Sequence& target) {
+    Sequence s = target;
+    for (auto* list : {&s.videoTracks, &s.audioTracks})
+        for (Track& t : *list) {
+            t.clips.clear();
+            t.transitions.clear();
+            t.lanes.clear();
+            t.versions.clear();
+            t.version = 0;
+            t.sampler.passes.clear();
+            t.locked = false;
+            for (Param* lane : {&t.volumeAuto, &t.panAuto, &t.volumeTrim, &t.surroundXAuto, &t.surroundYAuto, &t.surroundZAuto, &t.muteAuto})
+                lane->keys.clear();
+        }
+    for (CaptionTrack& c : s.captionTracks) c.captions.clear();
+    s.markers.clear();
+    s.adrCues.clear();
+    s.vfxShots.clear();
+    s.hdr10Plus.clear();
+    s.adaptiveHdr.clear();
+    s.hdrMaxCll = s.hdrMaxFall = 0;
+    s.inPoint = s.outPoint = -1;
+    s.playhead = 0;
+    return s;
+}
+
+// "<name> v2", "v3"... the first not taken (an earlier version's own number left off its name first).
+std::string versionName(const Project& p, const std::string& name) {
+    std::string base = name;
+    if (const size_t sp = base.rfind(" v"); sp != std::string::npos && sp + 2 < base.size() &&
+                                             std::all_of(base.begin() + long(sp) + 2, base.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        base = base.substr(0, sp);
+    for (int n = 2;; ++n) {
+        const std::string candidate = base + " v" + std::to_string(n);
+        if (std::none_of(p.sequences.begin(), p.sequences.end(), [&](const Sequence& s) { return s.name == candidate; })) return candidate;
+    }
+}
+
+// A new version of `target` holding the plan's cut; its id, or 0 with `error`.
+Id newVersion(Project& p, Id target, const EditPlan& plan, std::string* error) {
+    Sequence s = emptied(*p.findSequence(target));
+    const std::string name = versionName(p, s.name);
+    // In under a temporary id, then copied with new ids for its tracks, buses and effects.
+    s.id = p.newId();
+    const Id temp = s.id;
+    p.sequences.push_back(std::move(s));
+    const Id made = edit::duplicateSequence(p, temp, name);
+    std::erase_if(p.sequences, [&](const Sequence& q) { return q.id == temp; });
+    Sequence* out = p.findSequence(made);
+    if (!out) return 0;
+    if (const std::string why = build(p, *out, plan); !why.empty()) {
+        if (error) *error = why;
+        return 0;
+    }
+    return made;
+}
+
+const char* const kStoreKey = "proposals/dismissed";
+
+QSettings store() {
+    return QSettings(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Montage"), QStringLiteral("Montage"));
+}
+
+std::vector<Dismissed> readStore() {
+    std::vector<Dismissed> out;
+    for (const QString& line : store().value(QString::fromLatin1(kStoreKey)).toStringList()) {
+        const QJsonObject o = QJsonDocument::fromJson(line.toUtf8()).object();
+        Dismissed d;
+        d.fingerprint = o.value(QStringLiteral("fingerprint")).toString().toStdString();
+        if (d.fingerprint.empty()) continue;
+        d.title = o.value(QStringLiteral("title")).toString().toStdString();
+        d.when = QDateTime::fromString(o.value(QStringLiteral("when")).toString(), Qt::ISODate);
+        out.push_back(std::move(d));
+    }
+    return out;
+}
+
+void writeStore(const std::vector<Dismissed>& list) {
+    QStringList lines;
+    for (const Dismissed& d : list)
+        lines << QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("fingerprint"), QString::fromStdString(d.fingerprint)},
+                                                             {QStringLiteral("title"), QString::fromStdString(d.title)},
+                                                             {QStringLiteral("when"), d.when.toUTC().toString(Qt::ISODate)}})
+                                       .toJson(QJsonDocument::Compact));
+    QSettings s = store();
+    if (lines.isEmpty()) s.remove(QString::fromLatin1(kStoreKey));
+    else s.setValue(QString::fromLatin1(kStoreKey), lines);
+}
+
+// A media item named by a tool or script: its id, a file's path, or an item's name.
+const MediaItem* mediaNamed(const Project& p, const QJsonValue& v) {
+    if (v.isDouble()) return p.findMedia(Id(v.toDouble()));
+    const QString text = v.toString();
+    if (text.isEmpty()) return nullptr;
+    const QString clean = QDir::cleanPath(text);
+    for (const MediaItem& m : p.media)
+        if (!m.path.empty() && QDir::cleanPath(QString::fromStdString(m.path)) == clean) return &m;
+    for (const MediaItem& m : p.media)
+        if (QString::fromStdString(m.name) == text) return &m;
+    return nullptr;
+}
+
+// Seconds, or timecode at the sequence's rate; false when it is neither.
+bool secondsFrom(const QJsonValue& v, const Sequence& s, double& out) {
+    if (v.isDouble()) {
+        out = v.toDouble();
+        return std::isfinite(out);
+    }
+    FrameTime f = 0;
+    if (v.isString() && parseTimecode(v.toString().toStdString(), s.fps, f)) {
+        out = double(f) / s.fpsValue();
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+std::string fingerprint(const Project& p, const EditPlan& plan) {
+    QByteArray text = "montage-plan 1\n";
+    for (const Moment& m : plan.moments)
+        text += (mediaKey(p, m.media) + QStringLiteral("\t%1\t%2\n").arg(ms(m.in)).arg(ms(m.out))).toUtf8();
+    return "sha256:" + QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex().toStdString();
+}
+
+Id targetOf(const Project& p, const EditPlan& plan) {
+    const Id id = plan.sequence ? plan.sequence : p.activeSequence;
+    return p.findSequence(id) ? id : 0;
+}
+
+std::string check(const Project& p, const EditPlan& plan) {
+    const Id target = targetOf(p, plan);
+    if (!target) return "The plan's sequence is not in the project";
+    if (plan.moments.empty()) return "The plan has no moments";
+    const Sequence& s = *p.findSequence(target);
+    for (size_t i = 0; i < plan.moments.size(); ++i) {
+        const Moment& m = plan.moments[i];
+        const std::string which = "Moment " + std::to_string(i + 1);
+        const MediaItem* mi = p.findMedia(m.media);
+        if (!mi) return which + ": the project has no such media";
+        if (mi->kind == MediaKind::Sequence) return which + ": a sequence is not a source moment";
+        if (!mi->hasVideo && !mi->hasAudio && mi->kind != MediaKind::Image) return which + ": the media has neither picture nor sound";
+        if (!std::isfinite(m.in) || !std::isfinite(m.out) || m.in < 0 || m.out <= m.in) return which + ": its out is not after its in";
+        if (mi->duration > 0 && m.out > mi->duration + 1.0 / std::max(1.0, s.fpsValue()) + 1e-6)
+            return which + ": its out is past the end of the media";
+        if (momentFrames(m, s) < 1) return which + ": it is shorter than a frame";
+    }
+    if (!plan.polish.title.empty() && !(plan.polish.titleSeconds > 0)) return "The title's length is not positive";
+    if (plan.polish.music) {
+        const MediaItem* mi = p.findMedia(plan.polish.music);
+        if (!mi || !mi->hasAudio || mi->kind == MediaKind::Sequence) return "The music is not a sound in the project";
+    }
+    return {};
+}
+
+bool preview(const Project& p, const EditPlan& plan, Project& out, Id* sequence, std::string* error) {
+    if (const std::string why = check(p, plan); !why.empty()) {
+        if (error) *error = why;
+        return false;
+    }
+    out = p;
+    const Id made = newVersion(out, targetOf(p, plan), plan, error);
+    if (!made) return false;
+    std::erase_if(out.media, [&](const MediaItem& m) { return m.kind == MediaKind::Sequence && m.sequenceId == made; });
+    if (sequence) *sequence = made;
+    return true;
+}
+
+Id apply(Project& p, const EditPlan& plan, std::string* error) {
+    if (const std::string why = check(p, plan); !why.empty()) {
+        if (error) *error = why;
+        return 0;
+    }
+    Project work = p;  // (so a plan that fails part-way leaves the project as it was)
+    const Id target = targetOf(work, plan);
+    Id made = 0;
+    if (plan.applyAs == ApplyAs::Current) {
+        if (const std::string why = build(work, *work.findSequence(target), plan); !why.empty()) {
+            if (error) *error = why;
+            return 0;
+        }
+        made = target;
+    } else {
+        made = newVersion(work, target, plan, error);
+        if (!made) return 0;
+        work.activeSequence = made;
+    }
+    p = std::move(work);
+    return made;
+}
+
+bool planFromJson(const QJsonObject& o, const Project& p, EditPlan& out, QString* error) {
+    auto fail = [&](const QString& why) {
+        if (error) *error = why;
+        return false;
+    };
+    EditPlan plan;
+    plan.title = o.value(QStringLiteral("title")).toString().toStdString();
+    plan.proposer = o.value(QStringLiteral("proposer")).toString().toStdString();
+    const QJsonValue seq = o.value(QStringLiteral("sequence"));
+    if (seq.isDouble()) {
+        plan.sequence = Id(seq.toDouble());
+        if (!p.findSequence(plan.sequence)) return fail(QStringLiteral("No sequence %1").arg(qulonglong(plan.sequence)));
+    } else if (seq.isString() && !seq.toString().isEmpty()) {
+        for (const Sequence& s : p.sequences)
+            if (QString::fromStdString(s.name) == seq.toString()) plan.sequence = s.id;
+        if (!plan.sequence) return fail(QStringLiteral("No sequence named \"%1\"").arg(seq.toString()));
+    }
+    const QString as = o.value(QStringLiteral("apply_as")).toString(QStringLiteral("new_version"));
+    if (as == QLatin1String("current")) plan.applyAs = ApplyAs::Current;
+    else if (as != QLatin1String("new_version")) return fail(QStringLiteral("apply_as is \"new_version\" or \"current\""));
+    const Sequence* target = p.findSequence(targetOf(p, plan));
+    if (!target) return fail(QStringLiteral("The project has no sequence"));
+    const QJsonArray moments = o.value(QStringLiteral("moments")).toArray();
+    if (moments.isEmpty()) return fail(QStringLiteral("\"moments\" lists the source moments, each {media, in, out}"));
+    if (moments.size() > 10000) return fail(QStringLiteral("A plan has at most 10000 moments"));
+    for (int i = 0; i < moments.size(); ++i) {
+        const QJsonObject m = moments[i].toObject();
+        const MediaItem* mi = mediaNamed(p, m.value(QStringLiteral("media")));
+        if (!mi) return fail(QStringLiteral("Moment %1: no such media in the project").arg(i + 1));
+        Moment mo;
+        mo.media = mi->id;
+        if (!secondsFrom(m.value(QStringLiteral("in")), *target, mo.in) || !secondsFrom(m.value(QStringLiteral("out")), *target, mo.out))
+            return fail(QStringLiteral("Moment %1: in and out are seconds or timecode").arg(i + 1));
+        plan.moments.push_back(mo);
+    }
+    plan.polish.title = o.value(QStringLiteral("title_text")).toString().toStdString();
+    plan.polish.titleSeconds = o.value(QStringLiteral("title_seconds")).toDouble(3);
+    if (o.contains(QStringLiteral("music"))) {
+        const MediaItem* mi = mediaNamed(p, o.value(QStringLiteral("music")));
+        if (!mi) return fail(QStringLiteral("The music is not in the project"));
+        plan.polish.music = mi->id;
+    }
+    if (const std::string why = check(p, plan); !why.empty()) return fail(QString::fromStdString(why));
+    out = std::move(plan);
+    return true;
+}
+
+QJsonObject planToJson(const Project& p, const EditPlan& plan) {
+    QJsonArray moments;
+    for (const Moment& m : plan.moments) moments.append(QJsonObject{{"media", double(m.media)}, {"in", m.in}, {"out", m.out}});
+    QJsonObject o{{"moments", moments}, {"apply_as", plan.applyAs == ApplyAs::Current ? "current" : "new_version"}};
+    if (!plan.title.empty()) o["title"] = QString::fromStdString(plan.title);
+    if (!plan.proposer.empty()) o["proposer"] = QString::fromStdString(plan.proposer);
+    if (const Id t = targetOf(p, plan)) o["sequence"] = double(t);
+    if (!plan.polish.title.empty()) {
+        o["title_text"] = QString::fromStdString(plan.polish.title);
+        o["title_seconds"] = plan.polish.titleSeconds;
+    }
+    if (plan.polish.music) o["music"] = double(plan.polish.music);
+    return o;
+}
+
+QJsonObject cutSummary(const Project& p, const EditPlan& plan) {
+    const Sequence* s = p.findSequence(targetOf(p, plan));
+    if (!s) return {};
+    QJsonArray shots;
+    FrameTime at = 0;
+    for (const Moment& m : plan.moments) {
+        const MediaItem* mi = p.findMedia(m.media);
+        const FrameTime len = momentFrames(m, *s);
+        shots.append(QJsonObject{{"media", mi ? QString::fromStdString(mi->name) : QString()},
+                                 {"in", m.in},
+                                 {"out", m.out},
+                                 {"start_seconds", double(at) / s->fpsValue()},
+                                 {"duration_seconds", double(len) / s->fpsValue()}});
+        at += len;
+    }
+    return QJsonObject{{"shots", shots}, {"duration_seconds", double(at) / s->fpsValue()}, {"sequence", QString::fromStdString(s->name)}};
+}
+
+bool isDismissed(const std::string& fp) {
+    const std::vector<Dismissed> list = readStore();
+    return std::any_of(list.begin(), list.end(), [&](const Dismissed& d) { return d.fingerprint == fp; });
+}
+
+void dismiss(const std::string& fp, const std::string& title) {
+    std::vector<Dismissed> list = readStore();
+    std::erase_if(list, [&](const Dismissed& d) { return d.fingerprint == fp; });
+    list.insert(list.begin(), Dismissed{fp, title, QDateTime::currentDateTimeUtc()});
+    writeStore(list);
+}
+
+std::vector<Dismissed> dismissed() { return readStore(); }
+
+void forget(const std::string& fp) {
+    std::vector<Dismissed> list = readStore();
+    std::erase_if(list, [&](const Dismissed& d) { return d.fingerprint == fp; });
+    writeStore(list);
+}
+
+void clearDismissed() { writeStore({}); }
+
+}  // namespace montage::proposal

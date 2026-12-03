@@ -404,6 +404,13 @@ MonitoringPanel::MonitoringPanel(EditorState* state, PlaybackController* program
     connect(state_, &EditorState::projectChanged, this, &MonitoringPanel::refresh);
     for (QComboBox* c : {driver_, deviceOut_, deviceIn_, deviceRate_, deviceBuffer_, deviceClock_})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, &MonitoringPanel::deviceEdited);
+    // The device chosen again while the system's own stands in for it (it went away): asked for again now, rather than
+    // at the next retry (nightly 27 Nov: choosing it again did nothing).
+    for (QComboBox* c : {deviceOut_, deviceIn_})
+        connect(c, qOverload<int>(&QComboBox::activated), this, [this] {
+            if (refreshing_ || !audiodev::Engine::shared().status().standIn) return;
+            applyDevice(audiodev::Engine::shared().settings());
+        });
     connect(deviceInputs_, qOverload<int>(&QSpinBox::valueChanged), this, &MonitoringPanel::deviceEdited);
     connect(inputNames_, &QLineEdit::editingFinished, this, &MonitoringPanel::deviceEdited);
     connect(measure_, &QPushButton::clicked, this, [this] {

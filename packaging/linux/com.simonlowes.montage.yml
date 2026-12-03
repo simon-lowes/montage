@@ -1,0 +1,33 @@
+# Montage's Flatpak, built by scripts/package-flatpak.sh from the self-contained folder scripts/package-linux.sh makes
+# (dist/Montage): its programs, libraries and Qt plug-ins go into /app as they are, run on the Freedesktop runtime,
+# which gives what the folder takes from the system (the C library and C++ runtime, GL and Vulkan with the drivers'
+# extension, X11 and Wayland, fonts, ALSA and PulseAudio, D-Bus). /app/lib is on the runtime's library path and
+# /app/bin/qt.conf points Qt at /app/plugins.
+id: com.simonlowes.montage
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: montage
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  # GPUs (GL, Vulkan, VA-API), cameras and capture cards, and the editing keyboards and control surfaces (hidraw)
+  - --device=all
+  # live review in a browser, video over IP (NMOS, ST 2110, Open Media Transport), render farms, AI model downloads
+  - --share=network
+  # projects name their media by where it is, on any disk
+  - --filesystem=host
+modules:
+  - name: montage
+    buildsystem: simple
+    # (the folder's files are stripped already, and their run paths set: nothing is to be rewritten)
+    build-options:
+      strip: false
+      no-debuginfo: true
+    sources:
+      - type: dir
+        path: ../../dist/Montage
+    build-commands:
+      - cp -a usr/. /app/

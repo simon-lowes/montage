@@ -1668,8 +1668,9 @@ void Recorder::run() {
         }
         AVDictionary* mopts = nullptr;
         if (mov) {
-            // Fragments half a second long: the file opens while it grows, and a crash keeps what was written.
-            av_dict_set(&mopts, "movflags", "+empty_moov+default_base_moof", 0);
+            // Fragments half a second long: the file opens while it grows, and a crash keeps what was written. Its
+            // moov is written as the first fragment is cut, so HDR metadata that begins in that half second is in it.
+            av_dict_set(&mopts, "movflags", "+empty_moov+delay_moov+default_base_moof", 0);
             av_dict_set(&mopts, "frag_duration", "500000", 0);
         }
         err = avformat_write_header(oc, &mopts);
@@ -1848,10 +1849,27 @@ void Recorder::run() {
             }
             ccCarried.clear();
         }
-        // (its HDR metadata, which a live view takes its peak from)
-        for (const AVFrameSideDataType t : {AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL})
-            if (const AVFrameSideData* from = av_frame_get_side_data(f, t))
+        // (its HDR metadata, which a live view takes its peak from; and, in QuickTime, the file header's, where the
+        // first picture had none: a feed's ST 2108-1 packets can begin after it, and the moov is written as the first
+        // fragment is cut, half a second in. Not MXF's: FFmpeg's muxer fixes its descriptor's tags as the file begins,
+        // and aborts on one added later. Nightly 2 Dec)
+        for (const auto& [t, inHeader] : {std::pair{AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, AV_PKT_DATA_MASTERING_DISPLAY_METADATA},
+                                          std::pair{AV_FRAME_DATA_CONTENT_LIGHT_LEVEL, AV_PKT_DATA_CONTENT_LIGHT_LEVEL}})
+            if (const AVFrameSideData* from = av_frame_get_side_data(f, t)) {
                 if (AVFrameSideData* d = av_frame_new_side_data(pic, t, from->size)) std::memcpy(d->data, from->data, from->size);
+                if (mov && vst && !av_packet_side_data_get(vst->codecpar->coded_side_data, vst->codecpar->nb_coded_side_data, inHeader)) {
+                    if (AVPacketSideData* d = av_packet_side_data_new(&vst->codecpar->coded_side_data, &vst->codecpar->nb_coded_side_data, inHeader, from->size, 0))
+                        std::memcpy(d->data, from->data, from->size);
+#if FF_API_AVSTREAM_SIDE_DATA
+                    // (FFmpeg 6's muxer reads the stream's own side data, copied from the parameters' once, at the header)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+                    if (!av_stream_get_side_data(vst, inHeader, nullptr))
+                        if (uint8_t* d = av_stream_new_side_data(vst, inHeader, from->size)) std::memcpy(d, from->data, from->size);
+#pragma GCC diagnostic pop
+#endif
+                }
+            }
         if (interlaced) {
 #ifdef AV_FRAME_FLAG_INTERLACED
             pic->flags |= AV_FRAME_FLAG_INTERLACED | (topFirst ? AV_FRAME_FLAG_TOP_FIELD_FIRST : 0);

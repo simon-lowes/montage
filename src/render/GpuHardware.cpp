@@ -47,7 +47,20 @@ void montageMetalCacheFlush(void* cache, CVOptionFlags) __asm__("_CVMetalTexture
 #include <d3d11.h>
 extern "C" {
 #include <libavutil/hwcontext_d3d11va.h>
+#include <libavutil/version.h>
 }
+// D3D12VA's frames, opened on the compositor's Direct3D 11 device through shared handles: where FFmpeg makes its
+// frames' heaps shareable (libavutil 60.13, FFmpeg 8.1, and later: AVD3D12VADeviceContext::heap_flags) and keeps a
+// frame's slice of a texture array (60.12).
+#if __has_include(<libavutil/hwcontext_d3d12va.h>) && __has_include(<d3d11_1.h>) && LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(60, 13, 100)
+#define MONTAGE_GPU_HW_D3D12 1
+#include <d3d11_1.h>
+#include <chrono>
+#include <thread>
+extern "C" {
+#include <libavutil/hwcontext_d3d12va.h>
+}
+#endif
 #endif
 
 namespace montage::gpu::hw {
@@ -908,9 +921,18 @@ public:
         keeper_.clear();
         av_buffer_unref(&device_);
     }
-    std::vector<AVHWDeviceType> types() const override { return {AV_HWDEVICE_TYPE_D3D11VA}; }
+    std::vector<AVHWDeviceType> types() const override {
+#ifdef MONTAGE_GPU_HW_D3D12
+        return {AV_HWDEVICE_TYPE_D3D11VA, AV_HWDEVICE_TYPE_D3D12VA};
+#else
+        return {AV_HWDEVICE_TYPE_D3D11VA};
+#endif
+    }
 
     bool map(const YcbcrPlanes& yc, QRhiCommandBuffer*, Planes& out, std::string* why) override {
+#ifdef MONTAGE_GPU_HW_D3D12
+        if (yc.hw->format == AV_PIX_FMT_D3D12 && yc.interleaved) return mapD3D12(yc, out, why);
+#endif
         if (yc.hw->format != AV_PIX_FMT_D3D11 || !yc.interleaved) {
             *why = std::string("frames of ") + yc.hwType + " are not mapped into Direct3D 11";
             return false;
@@ -928,6 +950,98 @@ public:
         }
         auto* src = reinterpret_cast<ID3D11Texture2D*>(yc.hw->data[0]);
         const UINT index = UINT(reinterpret_cast<intptr_t>(yc.hw->data[1]));
+        return copySlice(yc, src, index, out, why, "copied on the GPU from d3d11va's texture array, a view a plane",
+                         "drawn from the copy made on the GPU of d3d11va's texture when it was first drawn");
+    }
+
+    void endFrame() override {
+        for (QRhiTexture* t : tex_) delete t;
+        tex_.clear();
+        for (ID3D11Texture2D* t : owned_) t->Release();
+        owned_.clear();
+        keeper_.prune();
+    }
+
+private:
+#ifdef MONTAGE_GPU_HW_D3D12
+    // A D3D12VA frame (FFmpeg's decoder on a Direct3D 12 device of its own): waited for on this thread until its
+    // decoder's fence has passed it, its texture opened on this device through a shared handle (its heap made shareable
+    // by media/HwAccel where the compositor mapped D3D12VA frames when the device was made), and its slice copied on
+    // the GPU as a D3D11VA frame's is. The copy is waited for before the frame can go back to the decoder. A frame on
+    // another adapter, or whose heap is not shareable, is copied back by the caller.
+    bool mapD3D12(const YcbcrPlanes& yc, Planes& out, std::string* why) {
+        const auto* fc = reinterpret_cast<const AVHWFramesContext*>(yc.hw->hw_frames_ctx->data);
+        const auto* d12 = static_cast<const AVD3D12VADeviceContext*>(fc->device_ctx->hwctx);
+        const auto* frame = reinterpret_cast<const AVD3D12VAFrame*>(yc.hw->data[0]);
+        if (!frame || !frame->texture || !d12 || !d12->device) {
+            *why = "a Direct3D 12 frame with no texture";
+            return false;
+        }
+        if (const Keeper::Found kept = keeper_.find(yc); kept.textures) {
+            std::copy(kept.textures->tex, kept.textures->tex + 3, out.tex);
+            out.how = kept.textures->how;
+            return true;
+        }
+        if (!(d12->heap_flags & D3D12_HEAP_FLAG_SHARED)) {
+            *why = "d3d12va's frames are not shareable (its device was made before the GPU compositor took its frames)";
+            return false;
+        }
+        // (the decoder's work on it finished: its fence waited for here, at most 5 s)
+        if (ID3D12Fence* fence = frame->sync_ctx.fence; fence && fence->GetCompletedValue() < frame->sync_ctx.fence_value) {
+            HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+            const bool reached = done && SUCCEEDED(fence->SetEventOnCompletion(frame->sync_ctx.fence_value, done)) &&
+                                 WaitForSingleObject(done, 5000) == WAIT_OBJECT_0;
+            if (done) CloseHandle(done);
+            if (!reached) {
+                *why = "d3d12va's decoder did not finish the frame within 5 s";
+                return false;
+            }
+        }
+        HANDLE shared = nullptr;
+        if (FAILED(d12->device->CreateSharedHandle(frame->texture, nullptr, GENERIC_ALL, nullptr, &shared)) || !shared) {
+            *why = "d3d12va's texture could not be shared";
+            return false;
+        }
+        ID3D11Device1* dev1 = nullptr;
+        ID3D11Texture2D* src = nullptr;
+        HRESULT hr = d3d_->device->QueryInterface(__uuidof(ID3D11Device1), reinterpret_cast<void**>(&dev1));
+        if (SUCCEEDED(hr) && dev1) hr = dev1->OpenSharedResource1(shared, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&src));
+        CloseHandle(shared);
+        if (dev1) dev1->Release();
+        if (FAILED(hr) || !src) {
+            if (src) src->Release();
+            *why = "d3d12va's texture could not be opened on the compositor's Direct3D 11 device (another adapter?)";
+            return false;
+        }
+        const UINT index = UINT(frame->flags & AV_D3D12VA_FRAME_FLAG_TEXTURE_ARRAY ? frame->subresource_index : 0);
+        const bool ok = copySlice(yc, src, index, out, why, "opened from d3d12va's shared texture and copied on the GPU, a view a plane",
+                                  "drawn from the copy made on the GPU of d3d12va's shared texture when it was first drawn");
+        // (the copy finished before the frame can go back to its decoder, which knows nothing of this device's work)
+        if (ok) {
+            D3D11_QUERY_DESC qd;
+            qd.Query = D3D11_QUERY_EVENT, qd.MiscFlags = 0;
+            ID3D11Query* query = nullptr;
+            if (SUCCEEDED(d3d_->device->CreateQuery(&qd, &query)) && query) {
+                d3d_->device_context->End(query);
+                d3d_->device_context->Flush();
+                BOOL finished = FALSE;
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                while (d3d_->device_context->GetData(query, &finished, sizeof finished, 0) == S_FALSE && std::chrono::steady_clock::now() < until)
+                    std::this_thread::yield();
+                query->Release();
+            } else {
+                d3d_->device_context->Flush();
+            }
+        }
+        src->Release();
+        return ok;
+    }
+#endif
+
+    // Slice `index` (its first mip) of `src`, a texture of this device, copied into a texture of its own that shaders can
+    // read, a view a plane; kept with the frame. `how` and `keptHow` are what MONTAGE_GPU_LOG says of this draw and of
+    // later ones.
+    bool copySlice(const YcbcrPlanes& yc, ID3D11Texture2D* src, UINT index, Planes& out, std::string* why, const char* how, const char* keptHow) {
         D3D11_TEXTURE2D_DESC desc;
         src->GetDesc(&desc);
         const UINT mips = desc.MipLevels;
@@ -953,11 +1067,11 @@ public:
         }
         out.copied = true;
         out.imported = true;
-        out.how = "copied on the GPU from d3d11va's texture array, a view a plane";
+        out.how = how;
         // The copy kept with the frame (a frame with no place for it has it for this draw only).
         KeptTextures made;
         std::copy(out.tex, out.tex + 3, made.tex);
-        made.how = "drawn from the copy made on the GPU of d3d11va's texture when it was first drawn";
+        made.how = keptHow;
         made.release = [own] { own->Release(); };
         if (keeper_.keep(yc, nullptr, &made)) {
             tex_.resize(tex_.size() - 2);
@@ -966,15 +1080,6 @@ public:
         return true;
     }
 
-    void endFrame() override {
-        for (QRhiTexture* t : tex_) delete t;
-        tex_.clear();
-        for (ID3D11Texture2D* t : owned_) t->Release();
-        owned_.clear();
-        keeper_.prune();
-    }
-
-private:
     QRhi* rhi_;
     AVBufferRef* device_;
     AVD3D11VADeviceContext* d3d_ = nullptr;

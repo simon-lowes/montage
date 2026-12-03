@@ -11,6 +11,7 @@
 
 #include "core/ColorGroups.h"
 #include "core/FilmCount.h"
+#include "core/CompositeGraph.h"
 #include "core/Expression.h"
 #include "core/GradeGraph.h"
 #include "GradeGraph.h"
@@ -3041,6 +3042,22 @@ namespace {
 // How a clip's layer is drawn on the GPU (render/GpuCompositor.h).
 enum class GpuLayerResult { Drawn, Nothing, Unsupported };
 
+// A picture w by h placed as transformLayer places it (worked out here in double); false for a transparent placement.
+bool gpuPlacement(const Geometry& g, int w, int h, int SW, int SH, double scale, gpu::Placement& pl) {
+    const double u0 = g.mw * g.cl, u1 = g.mw * (1 - g.cr), v0 = g.mh * g.ct, v1 = g.mh * (1 - g.cb);
+    if (g.sx == 0 || g.sy == 0 || g.opacity <= 0 || u1 <= u0 || v1 <= v0) return false;
+    const double cosr = std::cos(g.rot), sinr = std::sin(g.rot);
+    pl.scale = float(scale);
+    pl.opacity = float(g.opacity);
+    pl.axis = std::fabs(sinr) < 1e-9 && cosr > 0 && g.sx > 0 && g.sy > 0;
+    pl.cx = float(SW / 2.0 + g.px), pl.cy = float(SH / 2.0 + g.py), pl.cosr = float(cosr), pl.sinr = float(sinr);
+    pl.sx = float(g.sx), pl.sy = float(g.sy), pl.au = float(g.mw / 2 + g.ax), pl.av = float(g.mh / 2 + g.ay);
+    pl.u0 = float(u0), pl.u1 = float(u1), pl.v0 = float(v0), pl.v1 = float(v1);
+    pl.kx = float(w / g.mw), pl.ky = float(h / g.mh);
+    pl.px = float(std::fabs(g.sx) * scale), pl.py = float(std::fabs(g.sy) * scale);
+    return true;
+}
+
 // Any grade graph's steps on the GPU, as applyGradeGraph takes them: each node's picture and key kept in slots (slot 0
 // the picture coming in; a key of -1 is everywhere), correctors through their keys, mixers pass by pass.
 bool gpuGraphOps(const Sequence& seq, const Clip& c, FrameTime lt, const std::function<bool(const Effect&)>& ranAlready,
@@ -3280,6 +3297,9 @@ std::string cpuEffectReason(const Clip& c, FrameTime lt) {
     return !c.grade.empty() ? "its grade" : "its effects";
 }
 
+GpuLayerResult gpuGraphLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, gpu::Layer& out,
+                             std::string* why);  // (below)
+
 GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, gpu::Layer& out,
                             std::string* why) {
     ExpressionScope expressions(&p, &seq, &c, o.cancel);  // (core/Expression.h)
@@ -3288,7 +3308,7 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
         out = {};
         return GpuLayerResult::Unsupported;
     };
-    if (compositeShown(c)) return cpu("a compositing graph");
+    if (compositeShown(c)) return gpuGraphLayer(p, seq, c, t, o, out, why);
     // An adjustment layer: the canvas beneath it, as drawn on the GPU so far, through its effects.
     const bool adjustment = c.isGenerator() && c.generator.type == "adjustment";
     // Its colour steps, each one the GPU draws (the ones on the source, such as noise reduction, are not). Those the
@@ -3416,25 +3436,11 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
         else if (cs.splats) *why = std::to_string(cs.splats->depths.size()) + " splats, sorted and blended there";
         else *why = "a picture made on the CPU before its effects";
     }
-    // Placed as transformLayer places it (worked out here in double); false for a transparent placement.
-    auto placement = [&](const Geometry& g, gpu::Placement& pl) {
-        const double u0 = g.mw * g.cl, u1 = g.mw * (1 - g.cr), v0 = g.mh * g.ct, v1 = g.mh * (1 - g.cb);
-        if (g.sx == 0 || g.sy == 0 || g.opacity <= 0 || u1 <= u0 || v1 <= v0) return false;
-        const double cosr = std::cos(g.rot), sinr = std::sin(g.rot);
-        pl.scale = float(o.scale);
-        pl.opacity = float(g.opacity);
-        pl.axis = std::fabs(sinr) < 1e-9 && cosr > 0 && g.sx > 0 && g.sy > 0;
-        pl.cx = float(SW / 2.0 + g.px), pl.cy = float(SH / 2.0 + g.py), pl.cosr = float(cosr), pl.sinr = float(sinr);
-        pl.sx = float(g.sx), pl.sy = float(g.sy), pl.au = float(g.mw / 2 + g.ax), pl.av = float(g.mh / 2 + g.ay);
-        pl.u0 = float(u0), pl.u1 = float(u1), pl.v0 = float(v0), pl.v1 = float(v1);
-        pl.kx = float(w / g.mw), pl.ky = float(h / g.mh);
-        pl.px = float(std::fabs(g.sx) * o.scale), pl.py = float(std::fabs(g.sy) * o.scale);
-        return true;
-    };
+    auto placement = [&](const Geometry& g, gpu::Placement& pl) { return gpuPlacement(g, w, h, SW, SH, o.scale, pl); };
     // A transform moving through its shutter: the picture placed at each time and the mean kept there (a time at
-    // which it is transparent placed at nothing: it adds nothing to the mean).
+    // which it is transparent placed at nothing: it adds nothing to the mean). An adjustment layer's picture is the
+    // canvas beneath it through its effects, placed so too.
     if (const std::vector<Geometry> through = shutterGeometries(seq, c, cs.lt, cs.g, cs.mw, cs.mh, o.scale); !through.empty()) {
-        if (out.canvas) return cpu("an adjustment layer's transform's motion blur");
         out.through.clear();
         for (const Geometry& gs : through) {
             gpu::Placement pl;
@@ -3463,6 +3469,308 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
     return GpuLayerResult::Drawn;
 }
 
+// A layer made on the CPU, the canvas's size, for the GPU to blend.
+gpu::Layer cpuLayer(Image&& img) {
+    gpu::Layer l;
+    l.image = std::move(img);
+    l.place.full = true;
+    return l;
+}
+
+// A clip's compositing graph (core/CompositeGraph.h) drawn on the GPU, each node as renderCompositeGraph draws it
+// (render/CompositeRender): a node's picture is a layer the frame's size, its inputs' pictures blended as items of its
+// own (a merge's layers, a mask's matte), placed (a transform, a track) and through its effects as colour steps. An
+// input the GPU cannot draw is made on the CPU and uploaded (counted so); a merge by depth, a deep or 3D input, and a
+// node's effect or mask that finds depth, people or faces in the node's picture keep the whole graph on the CPU.
+struct GpuGraph {
+    const Project& p;
+    const Sequence& seq;
+    const Clip& c;
+    FrameTime t, lt;
+    const RenderOptions& o;
+    int SW, SH, W, H;
+    std::string why;  // (why the graph is the CPU's)
+    std::map<int, std::optional<gpu::Layer>> done;
+    std::set<int> rendering;
+    int nodes = 0, inputsOnCpu = 0;
+
+    bool refuse(const std::string& reason) {
+        if (why.empty()) why = reason;
+        return false;
+    }
+    // A transparent picture the frame's size (the CPU's blank()).
+    static gpu::Layer blank() {
+        gpu::Layer l;
+        l.items = std::make_shared<const std::vector<gpu::Item>>();
+        l.place.full = true;
+        return l;
+    }
+    static bool isBlank(const gpu::Layer& l) { return l.items && l.items->empty() && l.ops.empty(); }
+    // A layer as a picture the frame's size, drawn as it is (its own items around it where it is placed otherwise).
+    static gpu::Layer whole(gpu::Layer l) {
+        if (l.place.full && l.place.opacity >= 1 && l.through.empty()) return l;
+        gpu::Item it;
+        it.a = std::move(l);
+        gpu::Layer w;
+        w.items = std::make_shared<const std::vector<gpu::Item>>(std::vector<gpu::Item>{std::move(it)});
+        w.place.full = true;
+        return w;
+    }
+    // Colour steps run on a picture the frame's size.
+    static gpu::Layer withOps(gpu::Layer l, std::vector<gpu::ColorOp>&& ops) {
+        if (ops.empty()) return l;
+        l = whole(std::move(l));
+        for (gpu::ColorOp& op : ops) l.ops.push_back(std::move(op));
+        return l;
+    }
+    // A picture the frame's size moved as transformLayer moves it by `g` (its media the frame).
+    gpu::Layer moved(gpu::Layer l, const Geometry& g) const {
+        Image probe;  // (identityLayer reads the size alone)
+        probe.width = W, probe.height = H;
+        if (identityLayer(probe, g, SW, SH, o.scale)) return l;
+        gpu::Placement pl;
+        if (!gpuPlacement(g, W, H, SW, SH, o.scale, pl)) return blank();
+        l = whole(std::move(l));
+        l.place = pl;
+        return whole(std::move(l));
+    }
+    // The node's effects (from `from`) as colour steps, as runEffects runs them on its picture.
+    bool effects(const std::vector<Effect>& fx, size_t from, std::vector<gpu::ColorOp>& ops) {
+        for (size_t i = from; i < fx.size(); ++i) {
+            const Effect& e = fx[i];
+            if (!e.enabled) continue;
+            if (needsDepth(e, lt) || needsPersonMatte(e, lt) || needsFaces(e)) return refuse("a node's effect that finds depth, people or faces in its picture");
+            if (!gpuColorOps(e, lt, ops, W, H, o.scale)) {
+                const EffectInfo* info = findEffectInfo(e.type);
+                return refuse("a node's effect " + (info ? info->displayName : e.type));
+            }
+        }
+        return true;
+    }
+    // An input node's picture.
+    bool input(const CompositeNode& n, gpu::Layer& out) {
+        out = blank();
+        const MediaItem* media = n.source == "media" ? p.findMedia(n.media) : nullptr;
+        if (n.source == "track") {
+            if (n.track < 0 || n.track >= int(seq.videoTracks.size())) return true;
+            const Track& track = seq.videoTracks[size_t(n.track)];
+            FrameTime from = 0, to = 0;
+            if (activeTransition(track, t, from, to)) {
+                // (a transition's mix on that track: made on the CPU, as the track shows it)
+                Image img = trackPicture(p, seq, size_t(n.track), t, o, W, H, nullptr);
+                if (img.width == W && img.height == H) {
+                    out = cpuLayer(std::move(img));
+                    ++inputsOnCpu;
+                    gpu::countLayer(false, "a compositing graph's input: a transition on track " + std::to_string(n.track + 1));
+                }
+                return true;
+            }
+            const Clip* shown = clipAt(track, t);
+            if (!shown) return true;
+            return clip(*shown, out);
+        }
+        if (n.source == "media" && n.offset < 0 && double(lt) < -n.offset && media && media->kind != MediaKind::Image) return true;
+        const Clip tc = n.source == "clip" ? Clip() : compositeInputClip(c, n);
+        if (!clip(n.source == "clip" ? c : tc, out)) return false;
+        std::vector<gpu::ColorOp> ops;
+        if (!effects(n.effects, 0, ops)) return false;
+        if (!ops.empty()) out = withOps(std::move(out), std::move(ops));
+        return true;
+    }
+    // A clip's layer as its track would draw it, the frame's size.
+    bool clip(const Clip& shown, gpu::Layer& out) {
+        out = blank();
+        const bool model = shown.isGenerator() && shown.generator.type == "model3d";
+        if (model || isDeepClip(p, seq, shown, t)) return refuse("a deep or 3D input");
+        if (shown.isGenerator() && shown.generator.type == "adjustment") return true;  // (nothing beneath it here)
+        gpu::Layer l;
+        std::string how;
+        const GpuLayerResult r = gpuClipLayer(p, seq, shown, t, o, l, &how);
+        if (r == GpuLayerResult::Nothing) return true;
+        if (r == GpuLayerResult::Drawn) {
+            gpu::countLayer(true, "\"" + shown.name + "\" in a compositing graph: " + how);
+            out = whole(std::move(l));
+            return true;
+        }
+        Image img = clipLayer(p, seq, shown, t, o, nullptr);
+        if (img.width == W && img.height == H) {
+            out = cpuLayer(std::move(img));
+            ++inputsOnCpu;
+            gpu::countLayer(false, "\"" + shown.name + "\" in a compositing graph: " + how);
+        }
+        return true;
+    }
+    bool render(int key, std::optional<gpu::Layer>& out) {
+        out.reset();
+        if (auto it = done.find(key); it != done.end()) {
+            out = it->second;
+            return true;
+        }
+        const CompositeNode* n = findCompositeNode(c.composite, key);
+        if (!n || rendering.count(key)) return true;  // (no picture: the CPU's missing input)
+        ++nodes;
+        std::vector<std::pair<int, std::optional<gpu::Layer>>> in;
+        rendering.insert(key);
+        std::vector<const CompositeLink*> links;
+        for (const CompositeLink& l : c.composite.links)
+            if (l.to == key) links.push_back(&l);
+        std::sort(links.begin(), links.end(), [](const CompositeLink* a, const CompositeLink* b) { return a->input < b->input; });
+        for (const CompositeLink* l : links) {
+            std::optional<gpu::Layer> x;
+            if (!render(l->from, x)) return false;
+            in.emplace_back(l->input, std::move(x));
+        }
+        rendering.erase(key);
+        auto inputAt = [&](int input) -> const gpu::Layer* {
+            for (const auto& [i, x] : in)
+                if (i == input) return x ? &*x : nullptr;
+            return nullptr;
+        };
+        gpu::Layer made;
+        const gpu::Layer* first = inputAt(0);
+        const Effect* settings = compositeSettings(*n);
+        if (!n->enabled) {
+            made = first ? *first : blank();
+        } else if (n->kind == "input") {
+            if (!input(*n, made)) return false;
+        } else if (n->kind == "merge") {
+            if (n->blend == "depth") return refuse("a merge by depth");
+            const float opacity = float(std::clamp((settings ? settings->p("opacity", lt, 100) : 100) / 100.0, 0.0, 1.0));
+            std::vector<gpu::Item> items;
+            const bool background = !in.empty() && in.front().first == 0 && in.front().second;
+            if (background && !isBlank(*in.front().second)) {
+                gpu::Item it;
+                it.a = whole(*in.front().second);
+                items.push_back(std::move(it));
+            }
+            for (const auto& [input, x] : in) {
+                if (input <= 0 || !x || opacity <= 0 || isBlank(*x)) continue;
+                gpu::Item it;
+                it.a = whole(*x);
+                it.a.place.opacity = opacity;
+                it.blendMode = blendModeIndex(n->blend);
+                items.push_back(std::move(it));
+            }
+            made.items = std::make_shared<const std::vector<gpu::Item>>(std::move(items));
+            made.place.full = true;
+        } else if (n->kind == "mask") {
+            made = first ? *first : blank();
+            const gpu::Layer* matte = inputAt(1);
+            if (settings && settings->enabled && hasMask(*settings, lt)) {
+                if (needsDepth(*settings, lt) || needsPersonMatte(*settings, lt)) return refuse("a mask node's depth or people, found in its picture");
+                gpu::ColorOp cut;
+                cut.kind = gpu::ColorOp::Cut;
+                if (!gpuMask(*settings, lt, cut, W, H, o.scale, true, true)) return refuse("a mask node's mask");
+                std::vector<gpu::ColorOp> ops;
+                ops.push_back(std::move(cut));
+                made = withOps(std::move(made), std::move(ops));
+            }
+            if (matte) {
+                const int how = settings ? int(std::lround(settings->p("matte", lt, 0))) : 0;
+                gpu::Item it;
+                it.a = whole(std::move(made));
+                it.matte = whole(*matte);
+                it.matteLuma = how == 1 || how == 3, it.matteReverse = how >= 2, it.matteClamped = true;
+                made = gpu::Layer();
+                made.items = std::make_shared<const std::vector<gpu::Item>>(std::vector<gpu::Item>{std::move(it)});
+                made.place.full = true;
+            }
+        } else if (n->kind == "track") {
+            made = first ? *first : blank();
+            const Clip* f = edit::clipById(seq, n->follow);
+            if (f && settings) {
+                const int follow = int(std::lround(settings->p("follow", lt, 2)));
+                if (follow == 3) {
+                    // (through the followed clip's Corner Pin, at that clip's own time)
+                    for (const Effect& cp : f->effects)
+                        if (cp.enabled && cp.type == "corner_pin") {
+                            std::vector<gpu::ColorOp> ops;
+                            if (!gpuColorOps(cp, t - f->start, ops, W, H, o.scale)) return refuse("a track node's Corner Pin");
+                            made = withOps(std::move(made), std::move(ops));
+                            break;
+                        }
+                } else {
+                    Geometry now, then;
+                    const FrameTime ref = c.start + FrameTime(std::lround(settings->p("reference", lt, 0)));
+                    if (clipGeometry(p, seq, *f, t, now) && clipGeometry(p, seq, *f, ref, then)) {
+                        // (where the followed anchor was lands where it is now, turned and scaled about it as the clip has been since)
+                        Geometry g;
+                        g.mw = SW, g.mh = SH;
+                        g.ax = then.px, g.ay = then.py, g.px = now.px, g.py = now.py;
+                        if (follow >= 1) g.sx = then.sx != 0 ? now.sx / then.sx : 1, g.sy = then.sy != 0 ? now.sy / then.sy : 1;
+                        if (follow >= 2) g.rot = now.rot - then.rot;
+                        made = moved(std::move(made), g);
+                    }
+                }
+            }
+        } else if (n->kind == "grade" && !n->grade.empty()) {
+            made = first ? *first : blank();
+            // As a clip's grade with colour nodes runs: its effects outside the nodes in order, the nodes where the first of
+            // theirs is.
+            Clip graded;
+            graded.id = n->id;
+            graded.start = c.start;
+            graded.duration = c.duration;
+            graded.effects = n->effects;
+            graded.grade = n->grade;
+            for (const Effect* e : gradeChain(seq, graded))
+                if (needsDepth(*e, lt) || needsPersonMatte(*e, lt) || needsFaces(*e)) return refuse("a node's effect that finds depth, people or faces in its picture");
+            std::vector<gpu::ColorOp> ops;
+            bool ran = false, ok = true;
+            auto runGraph = [&] {
+                if (!ran) ok = ok && gpuGradeOps(seq, graded, lt, [](const Effect&) { return false; }, ops, W, H, o.scale);
+                ran = true;
+            };
+            for (const Effect& e : graded.effects) {
+                if (e.node) runGraph();
+                else if (e.enabled && !effects(std::vector<Effect>{e}, 0, ops)) return false;
+            }
+            runGraph();
+            if (!ok) return refuse("a grade node's colour nodes");
+            made = withOps(std::move(made), std::move(ops));
+        } else {
+            made = first ? *first : blank();
+            size_t from = 0;
+            if (n->kind == "transform") {
+                if (settings) made = moved(std::move(made), geometryFor(*settings, lt, SW, SH, SW, SH));
+                from = 1;
+            }
+            std::vector<gpu::ColorOp> ops;  // (a key's keyers, an effect node's effects, a grade's without colour nodes)
+            if (!effects(n->effects, from, ops)) return false;
+            made = withOps(std::move(made), std::move(ops));
+        }
+        done[key] = made;
+        out = std::move(made);
+        return true;
+    }
+};
+
+GpuLayerResult gpuGraphLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, gpu::Layer& out,
+                             std::string* why) {
+    ExpressionScope expressions(&p, &seq, &c, o.cancel);  // (core/Expression.h)
+    out = {};
+    const CompositeLink* last = compositeLinkInto(c.composite, 0, 0);
+    if (!last) return GpuLayerResult::Nothing;
+    struct Inside {  // (inside it the clip is drawn as it comes, as compositeLayer has it)
+        explicit Inside(Id id) { tCompositing.push_back(id); }
+        ~Inside() { tCompositing.pop_back(); }
+    } inside(c.id);
+    const SourceSecondsScope noMedia(-1);  // (a node's object mask has no media time, as on the CPU)
+    const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
+    GpuGraph g{p, seq, c, t, t - c.start, o, seq.width, seq.height, W, H, {}, {}, {}};
+    std::optional<gpu::Layer> made;
+    if (!g.render(last->from, made)) {
+        if (why) *why = "a compositing graph with " + g.why;
+        return GpuLayerResult::Unsupported;
+    }
+    if (!made) return GpuLayerResult::Nothing;
+    out = GpuGraph::whole(std::move(*made));
+    if (why)
+        *why = "a compositing graph of " + std::to_string(g.nodes) + " nodes, drawn there" +
+               (g.inputsOnCpu ? " (" + std::to_string(g.inputsOnCpu) + " of its inputs made on the CPU)" : std::string());
+    return GpuLayerResult::Drawn;
+}
+
 // Whether the GPU mixes a transition itself: an OpenFX one only where its plug-in draws from and into the compositor's
 // textures (render/Ofx.h's applyTransitionTexture) and neither side is an adjustment layer; not one with a clip turned
 // as a 3D Layer as it mixes, nor a Smooth Cut from or to an adjustment layer (those are the CPU's).
@@ -3474,14 +3782,6 @@ bool gpuMixesTransition(const Sequence& seq, const Track& track, const Transitio
         if (c && tr.type == "smooth_cut" && c->isGenerator() && c->generator.type == "adjustment") return false;
     }
     return true;
-}
-
-// A layer made on the CPU, the canvas's size, for the GPU to blend.
-gpu::Layer cpuLayer(Image&& img) {
-    gpu::Layer l;
-    l.image = std::move(img);
-    l.place.full = true;
-    return l;
 }
 
 // The program frame drawn on the GPU where it can be, its layers that it cannot draw made on the CPU: false (counted,

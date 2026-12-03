@@ -46,7 +46,9 @@ void PluginManagerDialog::applySavedFolders() {
     }
 }
 
-void PluginManagerDialog::applySavedHosting() {
+namespace {
+// The hosting the settings give (core/Preferences.h).
+HostingSettings savedHosting() {
     HostingSettings h;
     if (const auto i = isolationFromName(prefs::text(QStringLiteral("plugins/hosting/isolation")).toStdString())) h.isolation = *i;
     h.missedBlocks = std::clamp(prefs::whole(QStringLiteral("plugins/hosting/missedBlocks")), 1, 1000);
@@ -54,7 +56,12 @@ void PluginManagerDialog::applySavedHosting() {
     h.exportTimeoutMs = std::max(1000, prefs::whole(QStringLiteral("plugins/hosting/exportTimeoutMs")));
     h.memoryLimitMb = std::max(0, prefs::whole(QStringLiteral("plugins/hosting/memoryLimitMb")));
     h.autoRestarts = std::clamp(prefs::whole(QStringLiteral("plugins/hosting/autoRestarts")), 0, 100);
-    setHosting(h);
+    return h;
+}
+}  // namespace
+
+void PluginManagerDialog::applySavedHosting() {
+    setHosting(savedHosting());
     onHostingChanged([](const HostingSettings& n) {
         prefs::set(QStringLiteral("plugins/hosting/isolation"), QString::fromLatin1(isolationName(n.isolation)));
         prefs::set(QStringLiteral("plugins/hosting/missedBlocks"), n.missedBlocks);
@@ -128,6 +135,16 @@ void PluginManagerDialog::editHosting(QWidget* parent) {
                             "bypassed until you choose Restart."));
     form->addRow(tr("Start a failed plug-in again:"), restarts);
     lay->addLayout(form);
+    // (a setting a facility's file locks cannot be changed here: its box is off, saying why, and what it has is kept)
+    const std::pair<const char*, QWidget*> keys[] = {{"plugins/hosting/isolation", isolation},     {"plugins/hosting/missedBlocks", missed},
+                                                     {"plugins/hosting/bypassWithSilence", bypass}, {"plugins/hosting/memoryLimitMb", memory},
+                                                     {"plugins/hosting/exportTimeoutMs", wait},     {"plugins/hosting/autoRestarts", restarts}};
+    auto fixed = [](const char* key) { return !prefs::fixedBy(QString::fromLatin1(key)).isEmpty(); };
+    for (const auto& [key, box] : keys)
+        if (fixed(key)) {
+            box->setEnabled(false);
+            box->setToolTip(prefs::fixedBy(QString::fromLatin1(key)));
+        }
     if (!hostAvailable()) {
         auto* missing = new QLabel(tr("The plug-in host program is missing from this installation: plug-ins run in "
                                       "Montage's own process."),
@@ -150,6 +167,13 @@ void PluginManagerDialog::editHosting(QWidget* parent) {
     n.memoryLimitMb = memory->value();
     n.exportTimeoutMs = wait->value() * 1000;
     n.autoRestarts = restarts->value();
+    const HostingSettings saved = savedHosting();
+    if (fixed("plugins/hosting/isolation")) n.isolation = saved.isolation;
+    if (fixed("plugins/hosting/missedBlocks")) n.missedBlocks = saved.missedBlocks;
+    if (fixed("plugins/hosting/bypassWithSilence")) n.bypassWithSilence = saved.bypassWithSilence;
+    if (fixed("plugins/hosting/memoryLimitMb")) n.memoryLimitMb = saved.memoryLimitMb;
+    if (fixed("plugins/hosting/exportTimeoutMs")) n.exportTimeoutMs = saved.exportTimeoutMs;
+    if (fixed("plugins/hosting/autoRestarts")) n.autoRestarts = saved.autoRestarts;
     setHostingAndSave(n);
 }
 

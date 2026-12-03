@@ -1,5 +1,6 @@
 #include "ContentCredentials.h"
 #include "ImageSequence.h"
+#include "core/Interpretation.h"
 
 #include <QBuffer>
 #include <QDir>
@@ -48,15 +49,18 @@ bool sequenceFrames(const std::string& path, std::vector<std::string>& files, st
         for (int n = seq.first; n <= seq.last; ++n) files.push_back(imageSequenceFrame(seq, n));
         return true;
     }
+    // (a file that is there is that file, whatever its name: "Interview%20day.mxf" is not a pattern)
     const QString p = QString::fromStdString(path);
-    const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("%0?(\\d*)d")).match(QFileInfo(p).fileName());
-    if (!m.hasMatch()) return false;
+    if (QFileInfo::exists(p)) return false;
+    const std::string name = QFileInfo(p).fileName().toStdString();
+    size_t at = 0, length = 0;
+    if (!findFrameNumberSpec(name, at, length)) return false;
     pattern = path;
-    const QString name = QFileInfo(p).fileName();
-    const QRegularExpression frame(QStringLiteral("^") + QRegularExpression::escape(name.left(m.capturedStart())) + QStringLiteral("(\\d+)") +
-                                   QRegularExpression::escape(name.mid(m.capturedEnd())) + QStringLiteral("$"));
+    const QRegularExpression frame(QStringLiteral("^") + QRegularExpression::escape(QString::fromStdString(unescapeFramePattern(name.substr(0, at)))) +
+                                   QStringLiteral("(\\d+)") + QRegularExpression::escape(QString::fromStdString(unescapeFramePattern(name.substr(at + length)))) +
+                                   QStringLiteral("$"));
     std::map<long long, std::string> numbered;
-    for (const QFileInfo& f : QDir(QFileInfo(p).path()).entryInfoList(QDir::Files)) {
+    for (const QFileInfo& f : QDir(QString::fromStdString(unescapeFramePattern(QFileInfo(p).path().toStdString()))).entryInfoList(QDir::Files)) {
         const QRegularExpressionMatch got = frame.match(f.fileName());
         if (got.hasMatch()) numbered[got.captured(1).toLongLong()] = f.filePath().toStdString();
     }
@@ -82,8 +86,9 @@ std::string besideFormat(const std::string& path) {
 
 bool contentCredentialsFormat(const std::string& path) { return !credentialFormat(path).empty(); }
 
-std::string credentialSidecarPath(const std::string& path) {
-    if (path.empty()) return {};
+std::string credentialSidecarPath(const std::string& decorated, bool writing) {
+    if (decorated.empty()) return {};
+    const std::string path = uninterpretedPath(decorated);  // (how a file is read does not change where it is)
     const QFileInfo info(QString::fromStdString(path));
     if (info.isDir()) {
         const QString dir = QDir::cleanPath(info.absoluteFilePath());
@@ -93,16 +98,27 @@ std::string credentialSidecarPath(const std::string& path) {
     std::string pattern;
     if (sequenceFrames(path, frames, pattern)) {
         // (the name before the number, without the separators round it)
-        const QString name = QFileInfo(QString::fromStdString(pattern)).fileName();
-        QString base = name.left(int(name.indexOf('%')));
+        const std::string name = QFileInfo(QString::fromStdString(pattern)).fileName().toStdString();
+        size_t at = 0, length = 0;
+        QString base = findFrameNumberSpec(name, at, length) ? QString::fromStdString(unescapeFramePattern(name.substr(0, at))) : QString();
         while (!base.isEmpty() && QStringLiteral(" ._-").contains(base.back())) base.chop(1);
         if (base.isEmpty()) base = QStringLiteral("frames");
-        return (QFileInfo(QString::fromStdString(pattern)).path() + '/' + base + QStringLiteral(".c2pa")).toStdString();
+        return unescapeFramePattern((QFileInfo(QString::fromStdString(pattern)).path() + '/' + base + QStringLiteral(".c2pa")).toStdString());
     }
-    return (info.path() + '/' + info.completeBaseName() + QStringLiteral(".c2pa")).toStdString();
+    // "name.c2pa", as other tools name it; "name.ext.c2pa" when another file of the name is beside it (A001.mxf and
+    // A001.mkv), so neither's manifest is the other's. Read: the full name's if there is one.
+    const QString full = info.path() + '/' + info.fileName() + QStringLiteral(".c2pa"), plain = info.path() + '/' + info.completeBaseName() + QStringLiteral(".c2pa");
+    if (QFileInfo::exists(full) || !writing) return (QFileInfo::exists(full) ? full : plain).toStdString();
+    QDir dir(info.path());
+    for (const QString& other : dir.entryList({QStringLiteral("*")}, QDir::Files | QDir::Hidden))
+        if (other != info.fileName() && QFileInfo(other).completeBaseName() == info.completeBaseName() &&
+            QFileInfo(other).suffix().compare(QStringLiteral("c2pa"), Qt::CaseInsensitive) != 0)
+            return full.toStdString();
+    return plain.toStdString();
 }
 
-std::vector<std::string> credentialBoundFiles(const std::string& path) {
+std::vector<std::string> credentialBoundFiles(const std::string& decorated) {
+    const std::string path = uninterpretedPath(decorated);
     std::vector<std::string> out;
     const QFileInfo info(QString::fromStdString(path));
     std::string pattern;
@@ -212,13 +228,16 @@ std::string credentialManifestJson(const std::string& path, const Provenance& pr
     return QJsonDocument(definition).toJson(QJsonDocument::Compact).toStdString();
 }
 
-bool keepCredentialsThroughCopy(const std::string& source, const std::string& copy, const CredentialSigner& signer,
+bool keepCredentialsThroughCopy(const std::string& decorated, const std::string& copy, const CredentialSigner& signer,
                                 const std::string& description, std::string* error) {
     if (signer.certificatePath.empty() || !contentCredentialsAvailable()) return true;
+    // (a source read through Interpret Footage is the file itself)
+    const std::string source = uninterpretedPath(decorated);
     CredentialSummary has;
     if (!readContentCredentials(source, has) || !has.present) return true;
     CredentialOptions o;
     o.parent = source;
+    o.freshCopy = true;
     o.parentAction = "c2pa.transcoded";
     o.parentDescription = description;
     o.allowAiTraining = true;  // (what the source's own credentials say about training stands)
@@ -474,7 +493,8 @@ bool unreadable(const std::string& path, CredentialSummary& out, std::string* er
 struct IngredientSource {
     std::string file, format;
 };
-bool ingredientSource(const std::string& listed, IngredientSource& out) {
+bool ingredientSource(const std::string& decorated, IngredientSource& out) {
+    const std::string listed = uninterpretedPath(decorated);
     const std::string own = mediaFileOnDisk(listed);  // (a layer's file, an image sequence's first frame)
     if (!credentialFormat(own).empty()) {
         out = {own, credentialFormat(own)};
@@ -512,8 +532,9 @@ bool checkCredentialSigner(const CredentialSigner& signer, std::string* error) {
     return why.empty();
 }
 
-bool readContentCredentials(const std::string& path, CredentialSummary& out, std::string* error) {
+bool readContentCredentials(const std::string& decorated, CredentialSummary& out, std::string* error) {
     out = {};
+    const std::string path = uninterpretedPath(decorated);
     const std::string format = credentialFormat(path);
     if (format.empty()) {
         // A manifest beside it, binding its bytes (or its frames', or its package's files').
@@ -583,7 +604,9 @@ bool signContentCredentials(const std::string& path, const Provenance& provenanc
     std::vector<std::string> redactions;
     CredentialSummary own;
     // (beside it, a manifest left from an earlier file of the name that no longer binds is not kept)
-    const bool reSigned = readContentCredentials(path, own) && own.present && !(beside && own.state == "Invalid");
+    // (nor is one left beside a copy made again by the same job taken up after it was cut short: a copy's parent is
+    // its source)
+    const bool reSigned = !options.freshCopy && readContentCredentials(path, own) && own.present && !(beside && own.state == "Invalid");
     IngredientSource src;
     if (reSigned && ingredientSource(path, src)) {
         ingredients.push_back({src, QFileInfo(QString::fromStdString(path)).fileName(), "parentOf", "parent"});
@@ -652,7 +675,7 @@ bool signContentCredentials(const std::string& path, const Provenance& provenanc
             if (bytes) c2pa_free(bytes);
             return fail("Signing failed: " + err);
         }
-        QSaveFile out(QString::fromStdString(credentialSidecarPath(path)));
+        QSaveFile out(QString::fromStdString(credentialSidecarPath(path, true)));
         const bool wrote = out.open(QIODevice::WriteOnly) && out.write(reinterpret_cast<const char*>(bytes), qint64(len)) == qint64(len) && out.commit();
         c2pa_free(bytes);
         return wrote ? true : fail("Cannot write " + out.fileName().toStdString());

@@ -37,9 +37,12 @@ QTextBrowser* plainPage(const QString& name, const QString& text) {
 
 }  // namespace
 
-QString packagedLicencesFolder() {
-    const QDir dir(QCoreApplication::applicationDirPath());
-    for (const QString& rel : {QStringLiteral("licenses"), QStringLiteral("../Resources/licenses")}) {
+QString packagedLicencesFolder() { return packagedLicencesFolder(QCoreApplication::applicationDirPath()); }
+
+QString packagedLicencesFolder(const QString& programDir) {
+    const QDir dir(programDir);
+    for (const QString& rel :
+         {QStringLiteral("licenses"), QStringLiteral("../Resources/licenses"), QStringLiteral("../share/montage/licenses")}) {
         const QString path = dir.absoluteFilePath(rel);
         if (QFileInfo::exists(path + "/BUNDLED.txt")) return QDir::cleanPath(path);
     }

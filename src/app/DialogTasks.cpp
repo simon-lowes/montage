@@ -272,9 +272,9 @@ QJsonObject applyMixPlan(EditorState* state, const QJsonObject&, const QJsonObje
     const QPointer<EditorState> alive(state);
     const QPointer<AutoMixDialog> dlg = new AutoMixDialog(state, std::move(plan), QApplication::activeWindow());
     const bool accepted = dlg->exec() == QDialog::Accepted;
-    if (!dlg || !alive) return {{"changed", -1}, {"failed", true}};
+    // (deleted here whether or not it has a window: with none, nothing else would; gone with its window, null)
     const std::unique_ptr<AutoMixDialog> done(dlg.data());
-    if (!accepted) return {{"changed", -1}, {"failed", true}};
+    if (!done || !alive || !accepted) return {{"changed", -1}, {"failed", true}};
     const int n = AutoMixDialog::apply(state, done->plan(), done->options());
     return {{"changed", n}, {"message", QCoreApplication::translate("montage::AutoMixDialog", "Mixed %n clip(s)", "", n)}};
 }
@@ -1077,11 +1077,13 @@ std::vector<ConformShot> conformShotsFromJson(const QJsonValue& v) {
 }
 
 void registerEncodeFolderTaskKind();  // (EncodeFoldersDialog.cpp)
+void registerMediaAnalysisTaskKind();  // (AnalysisTasks.cpp)
 
 void registerDialogTaskKinds() {
     static std::once_flag once;
     std::call_once(once, [] {
         registerEncodeFolderTaskKind();
+        registerMediaAnalysisTaskKind();
         DialogJobs::registerKind(QStringLiteral("auto-duck"), {runDuck, applyDuck, false, nullptr});
         DialogJobs::registerKind(QStringLiteral("scene-detect"), {runSceneCuts, applySceneCuts, false, nullptr});
         DialogJobs::registerKind(QStringLiteral("auto-mix"), {runMix, applyMixPlan, true, nullptr});

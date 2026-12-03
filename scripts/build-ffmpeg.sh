@@ -40,7 +40,10 @@ FLAGS=(
   --disable-encoder=ac3,ac3_fixed,ac3_mf,eac3,dca,truehd,mlp
 )
 case "$(uname -s)" in
-  MINGW* | MSYS*) FLAGS+=(--enable-amf --enable-nvenc --enable-libvpl) ;;
+  MINGW* | MSYS*)
+    # (AMD's, NVIDIA's and Intel's encoders on x64 only: Windows on Arm has none of their hardware)
+    if [ "${MSYSTEM_CARCH:-x86_64}" = x86_64 ]; then FLAGS+=(--enable-amf --enable-nvenc --enable-libvpl); fi
+    ;;
   Darwin)
     FLAGS+=(--enable-videotoolbox --enable-audiotoolbox)
     # LAME has no pkg-config file, and Homebrew's prefix is not on the compiler's own paths.

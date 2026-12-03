@@ -34,6 +34,7 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/cpu.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/opt.h>
@@ -933,6 +934,9 @@ bool exportStreamingPackage(const Project& p, const Sequence& seq, const Streami
     if (!s.regions.empty()) {
         std::string why;
         if (!checkCodingRegions(s.regions, &why)) return fail(why);
+        // (refused, not dropped without a word, where a rung's encoder would skip them at the package's preset)
+        for (const StreamingRung& r : rungs)
+            if (const std::string skipped = presetSkipsRegions(r.codec, s.preset.empty() ? "fast" : s.preset); !skipped.empty()) return fail(skipped);
         if (std::any_of(s.regions.begin(), s.regions.end(), [](const CodingRegion& r) { return r.kind == "faces"; }))
             res.warnings.push_back("Faces are coded finer in an export, not yet in a streaming package's rungs");
         if (std::none_of(rungs.begin(), rungs.end(), [](const StreamingRung& r) { return encoderTakesRegions(r.codec); }))
@@ -1228,8 +1232,13 @@ bool exportStreamingPackage(const Project& p, const Sequence& seq, const Streami
         if (r.codec == "libx264") {
             av_dict_set(&opts, "forced-idr", "1", 0);
             // (set per shot, each shot has an encoder of its own: stitchable keeps their parameter sets the same, whatever
-            // the CRF)
-            av_dict_set(&opts, "x264-params", perShot ? "scenecut=0:open-gop=0:stitchable=1" : "scenecut=0:open-gop=0", 0);
+            // the CRF. And to a budget a shot is encoded again at the setting its trial chose, so the same frames at the
+            // same CRF must make the same encode, which x264's AVX-512 code does not: there each encoder's output also
+            // depends on what the process had allocated before it, by a percent or two of a shot's bits, and a flat card's
+            // VMAF moves with it. Set per shot, x264 keeps to its AVX2 code.)
+            std::string params = perShot ? "scenecut=0:open-gop=0:stitchable=1" : "scenecut=0:open-gop=0";
+            if (perShot && (av_get_cpu_flags() & AV_CPU_FLAG_AVX512)) params += ":asm=avx2";
+            av_dict_set(&opts, "x264-params", params.c_str(), 0);
         } else if (r.codec == "libx265") {
             av_dict_set(&opts, "forced-idr", "1", 0);
             std::string params = "log-level=error:scenecut=0:open-gop=0";
@@ -1405,7 +1414,7 @@ bool exportStreamingPackage(const Project& p, const Sequence& seq, const Streami
                 Av1FilmGrain g;
                 auto it = std::upper_bound(v.grainShots.begin(), v.grainShots.end(), FrameTime(frame),
                                            [](FrameTime f, const Av1GrainShot& sh) { return f < sh.end; });
-                if (frame < 0 || it == v.grainShots.end() || !it->grain.apply) return g;
+                if (frame < 0 || it == v.grainShots.end() || frame < it->first || !it->grain.apply) return g;
                 g = it->grain;
                 g.seed = av1GrainSeed(frame);
                 return g;
@@ -1831,6 +1840,7 @@ bool exportStreamingPackage(const Project& p, const Sequence& seq, const Streami
                         res.warnings.push_back(v.name + ": the shot at frame " + std::to_string(shots[shot]) + " is past its cap at the coarsest setting");
                     if (!deliver(v, shot, fr, tried[pick], pts[pick].vmaf, stoppedAt(v, pts, pts[pick], cap), int(pts.size()))) return false;
                     v.shots.back().capEncodes = overCap;
+                    v.shots.back().trialBits = pts[pick].bits;
                     done(double(r + 1) / double(video.size()));
                 }
                 return true;
@@ -1868,6 +1878,7 @@ bool exportStreamingPackage(const Project& p, const Sequence& seq, const Streami
                             res.warnings.push_back(v.name + ": the shot at frame " + std::to_string(shots[shot]) + " is past its cap at the coarsest setting");
                         if (!deliver(v, shot, fr, made.back(), chosen.vmaf, stoppedAt(v, v.points[shot], got, cap), trials)) return false;
                         v.shots.back().capEncodes = overCap;
+                        v.shots.back().trialBits = chosen.bits;
                         done(double(r + 1) / double(video.size()));
                     }
                     return true;

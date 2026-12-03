@@ -1203,41 +1203,6 @@ TitleScene buildTitle(const Effect& g, double t, int w, int h, double scale, Fra
                     if (right) ang += M_PI;
                     return textTo.map(pt + a.y() * QPointF(-std::sin(ang), std::cos(ang)));
                 };
-                // A letter's outline bent: flattened finely (to 1/512 of a frame pixel), its edges cut to half a frame
-                // pixel or less, and each point bent; a letter that long in the path's terms (drawn huge, or through
-                // a tiny transform) is cut more coarsely, to kMostBentPoints in all.
-                const double fine = 256 * k;
-                svgBend = [fine, k, bendPoint = svgBendPoint](const QTransform& toPath, const QPainterPath& glyph) {
-                    QPainterPath out;
-                    out.setFillRule(Qt::WindingFill);
-                    const QList<QPolygonF> polys = glyph.toSubpathPolygons(toPath * QTransform::fromScale(fine, fine));
-                    double length = 0;
-                    qsizetype corners = 0;
-                    for (const QPolygonF& poly : polys)
-                        for (qsizetype i = 1; i < poly.size(); ++i) length += QLineF(poly[i - 1], poly[i]).length() / fine, ++corners;
-                    if (corners >= kMostBentPoints) return out;  // (a letter of more corners than that is not drawn)
-                    // the longest edge bent as a line, in the path's terms
-                    const double most = std::max(0.5 / k, length / double(kMostBentPoints - corners));
-                    long made = 0;
-                    for (const QPolygonF& poly : polys) {
-                        if (poly.size() < 2) continue;
-                        QPolygonF bent;
-                        QPointF prev = poly[0] / fine;
-                        bent << bendPoint(prev);
-                        for (int i = 1; i < poly.size(); ++i) {
-                            const QPointF cur = poly[i] / fine;
-                            const double over = QLineF(prev, cur).length() / most;
-                            const int cuts = over >= 1 ? (over < 4096 ? int(std::ceil(over)) : 4096) : 1;
-                            for (int c = 1; c <= cuts; ++c) bent << bendPoint(prev + (cur - prev) * (double(c) / cuts));
-                            prev = cur;
-                        }
-                        made += bent.size();
-                        out.addPolygon(bent);
-                        out.closeSubpath();
-                    }
-                    gSvgBent += made;
-                    return out;
-                };
             }
             for (size_t i = 0, gi = 0; i < rich.size(); ++i)
                 for (const Cluster& cl : rich[i].clusters) {
@@ -1290,6 +1255,62 @@ TitleScene buildTitle(const Effect& g, double t, int w, int h, double scale, Fra
                         svgPlace[q] = own * QTransform::fromTranslate(pos[q].x(), y) * textTo;
                     }
                 }
+            if (bend) {
+                // A letter's outline bent: flattened finely (to 1/512 of a frame pixel), its edges cut to half a frame
+                // pixel or less, and each point bent. The title's letters share kMostBentPointsPerTitle between them
+                // (each at most kMostBentPoints): a letter that long in the path's terms (drawn huge, or through a tiny
+                // transform) is cut more coarsely, and one of more corners than its share keeps every so many of them.
+                long letters = 0;
+                for (size_t i = 0, gi = 0; i < rich.size(); ++i)
+                    for (const Cluster& cl : rich[i].clusters)
+                        if (svgShown[gi++] && !cl.space) ++letters;
+                const qsizetype share = qsizetype(std::clamp<long>(kMostBentPointsPerTitle / std::max(1L, letters), 64, kMostBentPoints));
+                const double fine = 256 * k;
+                svgBend = [fine, k, share, bendPoint = svgBendPoint](const QTransform& toPath, const QPainterPath& glyph) {
+                    QPainterPath out;
+                    out.setFillRule(Qt::WindingFill);
+                    QList<QPolygonF> polys = glyph.toSubpathPolygons(toPath * QTransform::fromScale(fine, fine));
+                    if (qsizetype(polys.size()) * 2 > share) return out;  // (a letter of more pieces than half that is not drawn)
+                    qsizetype corners = 0;
+                    for (const QPolygonF& poly : polys) corners += std::max<qsizetype>(0, poly.size() - 1);
+                    if (corners >= share) {
+                        // (every so many corners kept, and each piece's last: half the share at most)
+                        const qsizetype every = corners / (share / 2) + 1;
+                        for (QPolygonF& poly : polys) {
+                            QPolygonF kept;
+                            for (qsizetype i = 0; i < poly.size(); i += every) kept << poly[i];
+                            if (poly.size() > 1 && (poly.size() - 1) % every != 0) kept << poly.back();
+                            poly = std::move(kept);
+                        }
+                        corners = 0;
+                        for (const QPolygonF& poly : polys) corners += std::max<qsizetype>(0, poly.size() - 1);
+                    }
+                    double length = 0;
+                    for (const QPolygonF& poly : polys)
+                        for (qsizetype i = 1; i < poly.size(); ++i) length += QLineF(poly[i - 1], poly[i]).length() / fine;
+                    // the longest edge bent as a line, in the path's terms
+                    const double most = std::max(0.5 / k, length / double(std::max<qsizetype>(1, share - corners)));
+                    long made = 0;
+                    for (const QPolygonF& poly : polys) {
+                        if (poly.size() < 2) continue;
+                        QPolygonF bent;
+                        QPointF prev = poly[0] / fine;
+                        bent << bendPoint(prev);
+                        for (int i = 1; i < poly.size(); ++i) {
+                            const QPointF cur = poly[i] / fine;
+                            const double over = QLineF(prev, cur).length() / most;
+                            const int cuts = over >= 1 ? (over < 4096 ? int(std::ceil(over)) : 4096) : 1;
+                            for (int c = 1; c <= cuts; ++c) bent << bendPoint(prev + (cur - prev) * (double(c) / cuts));
+                            prev = cur;
+                        }
+                        made += bent.size();
+                        out.addPolygon(bent);
+                        out.closeSubpath();
+                    }
+                    gSvgBent += made;
+                    return out;
+                };
+            }
         }
         const double pathLen = onPath ? path.length() : 0;
         const bool upright = g.pAt("path_upright", t) > 0.5;
@@ -1390,9 +1411,6 @@ TitleScene buildTitle(const Effect& g, double t, int w, int h, double scale, Fra
                     if (const int u = legacyUnit(int(i), cl.from); u >= 0) unitMotion(textAnim, unitProgress(u), sec, u, heights[i], dyU, scU, opU);
                 opac = std::min(1.0, opac * opU);
                 scl *= scU;
-                QRectF placedBox = svgBend ? svgBend(place, cl.path.translated(shift[size_t(c)], 0)).boundingRect()
-                                           : place.mapRect(cl.path.boundingRect().translated(shift[size_t(c)], 0));
-                if (!cl.space) placedBounds = placedBounds.isNull() ? placedBox : placedBounds.united(placedBox);
                 const QPointF pivot(mid, -L.ascent * 0.35);
                 QTransform anim;
                 anim.translate(pivot.x() + ox, pivot.y() + oy + dyU);
@@ -1403,7 +1421,17 @@ TitleScene buildTitle(const Effect& g, double t, int w, int h, double scale, Fra
                 shiftTr.translate(shift[size_t(c)], 0);
                 const QTransform m = shiftTr * anim * place;
                 Piece pc;
+                const bool drawnBent = svgBend && opac > 0 && scl > 0;
                 if (opac > 0 && scl > 0) pc.path = svgBend ? svgBend(m, cl.path) : m.map(cl.path);
+                if (!cl.space) {
+                    // Its box where it is placed, before the animations move it (bent: the outline just bent, when they
+                    // leave it where it is).
+                    const bool still = ox == 0 && oy == 0 && dyU == 0 && rot == 0 && scl == 1;
+                    const QRectF placedBox = !svgBend ? place.mapRect(cl.path.boundingRect().translated(shift[size_t(c)], 0))
+                                             : drawnBent && still ? pc.path.boundingRect()
+                                                                  : svgBend(place, cl.path.translated(shift[size_t(c)], 0)).boundingRect();
+                    placedBounds = placedBounds.isNull() ? placedBox : placedBounds.united(placedBox);
+                }
                 pc.opacity = opac;
                 pc.styled = true;
                 pc.fill = QColor::fromRgbF(float(fill[0]), float(fill[1]), float(fill[2]));

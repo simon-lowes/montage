@@ -1346,6 +1346,29 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
             };
             samples("point3f[] points", mesh.pointSamples);
             if (!mesh.normals.empty() && mesh.normals.size() == mesh.positions.size()) samples("normal3f[] normals", mesh.normalSamples);
+            // (its triangles where they change: held from one time code to the next, as whole numbers are)
+            if (!mesh.indexSamples.empty()) {
+                o << "            int[] faceVertexCounts.timeSamples = {\n";
+                for (const auto& [tc, ix] : mesh.indexSamples) {
+                    o << "                " << formatNumber(tc) << ": [";
+                    for (size_t t = 0; t < ix.size() / 3; ++t) o << (t ? ", 3" : "3");
+                    o << "],\n";
+                }
+                o << "            }\n            int[] faceVertexIndices.timeSamples = {\n";
+                for (const auto& [tc, ix] : mesh.indexSamples) {
+                    o << "                " << formatNumber(tc) << ": [";
+                    for (size_t i = 0; i < ix.size() / 3 * 3; ++i) o << (i ? ", " : "") << ix[i];
+                    o << "],\n";
+                }
+                o << "            }\n";
+            }
+            // (shown or not, where that changes)
+            if (!mesh.shownSamples.empty()) {
+                o << "            token visibility.timeSamples = {\n";
+                for (const auto& [tc, shown] : mesh.shownSamples)
+                    o << "                " << formatNumber(tc) << ": \"" << (shown ? "inherited" : "invisible") << "\",\n";
+                o << "            }\n";
+            }
             if (!mesh.motion.empty()) {
                 o << "            matrix4d xformOp:transform.timeSamples = {\n";
                 for (const auto& [tc, m] : mesh.motion) {
@@ -1373,6 +1396,15 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
                 for (size_t i = 0; i + 2 < mesh.colors.size(); i += 3)
                     o << (i ? ", " : "") << f3(mesh.colors[i], mesh.colors[i + 1], mesh.colors[i + 2], true);
                 o << "] (\n                interpolation = \"vertex\"\n            )\n";
+                if (!mesh.colorSamples.empty()) {
+                    o << "            color3f[] primvars:displayColor.timeSamples = {\n";
+                    for (const auto& [tc, v] : mesh.colorSamples) {
+                        o << "                " << formatNumber(tc) << ": [";
+                        for (size_t i = 0; i + 2 < v.size(); i += 3) o << (i ? ", " : "") << f3(v[i], v[i + 1], v[i + 2], true);
+                        o << "],\n";
+                    }
+                    o << "            }\n";
+                }
             }
             o << "            uniform token subdivisionScheme = \"none\"\n";
             o << "            rel material:binding = </Solve/Looks/" << name << ">\n        }\n";

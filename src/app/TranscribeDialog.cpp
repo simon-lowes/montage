@@ -12,6 +12,7 @@
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLocale>
 #include <QMessageBox>
@@ -29,6 +30,7 @@
 #include <atomic>
 #include <memory>
 
+#include "AnalysisTasks.h"
 #include "EditorState.h"
 #include "ModelPacks.h"
 #include "media/Diarizer.h"
@@ -245,79 +247,28 @@ struct TranscribeJob {
     QString name;
 };
 
-struct TranscribeResults {
-    std::vector<std::pair<Id, std::shared_ptr<const Transcript>>> done;
-    QStringList errors;
-    bool cancelled = false;
-};
-
+// A background job (app/AnalysisTasks.h): each file's transcript kept as it is made, so a run cut short is taken up
+// where it stopped; watched or left to run, the transcripts go into the project as one undo step when it ends.
 void runTranscription(EditorState* state, const std::vector<TranscribeJob>& jobs, const TranscribeOptions& options,
                       QWidget* parent) {
-    auto* dlg = new QProgressDialog(QObject::tr("Transcribing…"), QObject::tr("Cancel"), 0, 1000, parent);
-    dlg->setWindowTitle(QObject::tr("Transcribe"));
-    dlg->setWindowModality(Qt::WindowModal);
-    dlg->setMinimumDuration(300);
-    dlg->setAutoClose(false);
-    dlg->setAutoReset(false);
-    auto cancel = std::make_shared<std::atomic<bool>>(false);
-    auto permille = std::make_shared<std::atomic<int>>(0);
-    auto current = std::make_shared<std::atomic<int>>(0);
-    QObject::connect(dlg, &QProgressDialog::canceled, dlg, [cancel] { *cancel = true; });
-    if (parent) QObject::connect(parent, &QObject::destroyed, dlg, [cancel] { *cancel = true; });
-    auto* tick = new QTimer(dlg);
-    QObject::connect(tick, &QTimer::timeout, dlg, [dlg, permille, current, jobs] {
-        dlg->setValue(*permille);
-        const int i = std::min(int(jobs.size()) - 1, current->load());
-        dlg->setLabelText(jobs.size() == 1 ? QObject::tr("Transcribing %1…").arg(jobs[0].name)
-                                           : QObject::tr("Transcribing %1 (%2 of %3)…")
-                                                 .arg(jobs[size_t(i)].name)
-                                                 .arg(i + 1)
-                                                 .arg(jobs.size()));
-    });
-    tick->start(100);
-    auto* watcher = new QFutureWatcher<TranscribeResults>(dlg);
-    QPointer<EditorState> st(state);
-    QObject::connect(watcher, &QFutureWatcher<TranscribeResults>::finished, dlg, [st, watcher, dlg, parent] {
-        const TranscribeResults r = watcher->result();
-        closeProgress(dlg, parent);
-        if (!st) return;
-        size_t words = 0;
-        for (const auto& [id, t] : r.done) words += t->wordCount();
-        if (!r.done.empty()) {
-            auto done = r.done;
-            st->edit(QObject::tr("Transcribe"), [done](Project& p, Sequence&) {
-                bool any = false;
-                for (const auto& [id, t] : done)
-                    if (MediaItem* m = p.findMedia(id)) {
-                        m->transcript = t;
-                        any = true;
-                    }
-                return any;
-            });
-            st->message(QObject::tr("Transcribed %n clip(s): %1 words", "", int(r.done.size())).arg(words));
-        } else if (r.cancelled) {
-            st->message(QObject::tr("Transcription cancelled"));
-        }
-        if (!r.errors.isEmpty())
-            QMessageBox::warning(parent, QObject::tr("Transcribe"),
-                                 QObject::tr("Some clips could not be transcribed:\n\n%1").arg(r.errors.join('\n')));
-    });
-    watcher->setFuture(QtConcurrent::run([jobs, options, cancel, permille, current]() {
-        TranscribeResults r;
-        const double n = double(jobs.size());
-        for (size_t i = 0; i < jobs.size() && !*cancel; ++i) {
-            *current = int(i);
-            auto t = std::make_shared<Transcript>();
-            std::string err;
-            const bool ok = transcribeMedia(
-                jobs[i].path, options, *t, [&](double f) { *permille = int(1000.0 * (double(i) + f) / n); },
-                cancel.get(), &err);
-            if (ok) r.done.emplace_back(jobs[i].id, std::move(t));
-            else if (!*cancel) r.errors << QStringLiteral("%1: %2").arg(jobs[i].name, QString::fromStdString(err));
-        }
-        r.cancelled = *cancel;
-        return r;
-    }));
+    QJsonArray vocabulary;
+    for (const std::string& w : options.vocabulary) vocabulary.append(QString::fromStdString(w));
+    const QJsonObject o{{"model", QString::fromStdString(options.model)}, {"language", QString::fromStdString(options.language)},
+                        {"translate", options.translate},                 {"speakers", options.speakers},
+                        {"speakerCount", options.speakerCount},           {"vocabulary", vocabulary}};
+    std::vector<Id> ids;
+    for (const TranscribeJob& j : jobs) ids.push_back(j.id);
+    const QString title = jobs.size() == 1 ? QObject::tr("Transcribing %1…").arg(jobs[0].name) : QObject::tr("Transcribing…");
+    const TaskOutcome r = runMediaAnalysis(state, mediaAnalysisInput(QStringLiteral("transcript"), ids, o), title, parent);
+    if (r.how == TaskOutcome::Cancelled) state->message(QObject::tr("Transcription cancelled"));
+    QStringList errors;
+    if (r.how == TaskOutcome::Failed && !r.error.isEmpty()) errors << r.error;
+    if (r.done()) {
+        if (r.applied.contains("message")) state->message(r.applied.value("message").toString());
+        for (const QJsonValue& e : r.applied.value("errors").toArray()) errors << e.toString();
+    }
+    if (!errors.isEmpty())
+        QMessageBox::warning(parent, QObject::tr("Transcribe"), QObject::tr("Some clips could not be transcribed:\n\n%1").arg(errors.join('\n')));
 }
 
 }  // namespace

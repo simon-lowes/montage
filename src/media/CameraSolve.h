@@ -141,13 +141,22 @@ struct SolvedSceneMesh {
     // Its points and normals in its own space by time code, where they change over the range (written as their time
     // samples, `positions` and `normals` their defaults; empty: those throughout).
     std::vector<std::pair<double, std::vector<float>>> pointSamples, normalSamples;
+    // Its triangles and colours by time code, where they change over the range (letters that come and go, or a
+    // triangle turned another way): written as the faces' and the display colour's time samples, held from one to
+    // the next; `indices` and `colors` their defaults. Each sample's indices index that time code's points.
+    std::vector<std::pair<double, std::vector<uint32_t>>> indexSamples;
+    std::vector<std::pair<double, std::vector<float>>> colorSamples;
+    // Whether it is shown, by time code, where that changes over the range (a frame where it shows nothing): written
+    // as its visibility's time samples (empty: shown throughout).
+    std::vector<std::pair<double, bool>> shownSamples;
 };
 // The camera, its points and the models placed in its scene as a USD scene (USDA): a camera moving through time codes
 // 0, 1, 2... (one a frame, at the footage's frame rate; a 36 mm wide film back), the points as a point cloud and each
 // model, 3D layer's card and 3D title as a mesh with a plain material (a card with its uvs as primvars:st), a card's
 // picture as its UsdPreviewSurface's texture, a title's colours as its display colour (primvars:displayColor, read by
 // its material through a UsdPrimvarReader_float3), a card's or a title's motion as its transform's time samples and a
-// title's changing shape as its points' and normals' time samples. Turned as writeNukeChan turns a scene
+// title's changing shape as its points' and normals' time samples (its triangles' and colours' too where they change,
+// and its visibility's where it is not always shown). Turned as writeNukeChan turns a scene
 // with no ground. To a .usdz path, a USDZ package: the layer first, then the pictures (each aligned to 64 bytes;
 // false if that is more than a package holds: 4 GiB); to a .usda path, the pictures beside it as <name>_Card_N.png.
 bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::vector<SolvedSceneMesh>& models = {},

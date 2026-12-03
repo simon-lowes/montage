@@ -133,6 +133,27 @@ jobs:
           grep -q "AVFoundation read 2 frames" "$RUNNER_TEMP/avfoundation.txt" || { echo "::error::AVFoundation did not read the file"; status=1; }
           if grep -h "^SKIP" "$RUNNER_TEMP/audio-units.txt" "$RUNNER_TEMP/avfoundation.txt"; then status=1; fi
           exit "$status"
+      # The sound timing tests run again with every line printed: where the takes landed, how their blocks were placed
+      # and the priority a child of the feed thread was given, measured on this machine, are in the log (an ADR take
+      # one buffer early was seen only here). The step fails unless each passed (not skipped) and said what it measured.
+      - name: The sound timing tests, seen to run
+        if: ${{ !cancelled() }}  # (measured and printed even when another test failed)
+        working-directory: build/tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          status=0
+          ./test_plugins -v1 takesLandWherePlayedOnABusyDevice childStartedFromTheFeedThreadAtNormalPriority 2>&1 | tee "$RUNNER_TEMP/sound-timing.txt" || status=1
+          ./test_app -v1 recordingThroughTheAudioDevice 2>&1 | tee "$RUNNER_TEMP/adr-timing.txt" || status=1
+          for t in takesLandWherePlayedOnABusyDevice childStartedFromTheFeedThreadAtNormalPriority; do
+            grep -q "^PASS   : .*::$t()" "$RUNNER_TEMP/sound-timing.txt" || { echo "::error::$t did not pass"; status=1; }
+          done
+          grep -q "^PASS   : .*::recordingThroughTheAudioDevice()" "$RUNNER_TEMP/adr-timing.txt" || { echo "::error::recordingThroughTheAudioDevice did not pass"; status=1; }
+          grep -q "Sound timing: 100 takes" "$RUNNER_TEMP/sound-timing.txt" || { echo "::error::the takes' timing was not logged"; status=1; }
+          grep -q "Child priority: started from the feed thread" "$RUNNER_TEMP/sound-timing.txt" || { echo "::error::the child's priority was not logged"; status=1; }
+          grep -q "ADR timing: the take's click" "$RUNNER_TEMP/adr-timing.txt" || { echo "::error::the ADR take's timing was not logged"; status=1; }
+          if grep -h "^SKIP" "$RUNNER_TEMP/sound-timing.txt" "$RUNNER_TEMP/adr-timing.txt"; then status=1; fi
+          exit "$status"
       - name: Package
         run: scripts/package-macos.sh build
       - uses: actions/upload-artifact@v4
@@ -276,6 +297,29 @@ jobs:
             done
             exit 1
           }
+      # The sound timing tests run again, their results written to files and printed (Qt Test's console output does
+      # not reach this log on Windows): what each measured on this machine is in the log. The step fails unless each
+      # passed (not skipped) and said what it measured.
+      - name: The sound timing tests, seen to run
+        if: ${{ !cancelled() }}  # (measured and printed even when another test failed)
+        working-directory: build/tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          status=0
+          ./test_plugins.exe -v1 -o sound-timing.txt,txt takesLandWherePlayedOnABusyDevice childStartedFromTheFeedThreadAtNormalPriority || status=1
+          ./test_app.exe -v1 -o adr-timing.txt,txt recordingThroughTheAudioDevice || status=1
+          tr -d '\r' < sound-timing.txt 2>/dev/null || echo "no results were written"
+          tr -d '\r' < adr-timing.txt 2>/dev/null || echo "no results were written"
+          for t in takesLandWherePlayedOnABusyDevice childStartedFromTheFeedThreadAtNormalPriority; do
+            grep -q "^PASS   : .*::$t()" sound-timing.txt || { echo "::error::$t did not pass"; status=1; }
+          done
+          grep -q "^PASS   : .*::recordingThroughTheAudioDevice()" adr-timing.txt || { echo "::error::recordingThroughTheAudioDevice did not pass"; status=1; }
+          grep -q "Sound timing: 100 takes" sound-timing.txt || { echo "::error::the takes' timing was not logged"; status=1; }
+          grep -q "Child priority: started from the feed thread" sound-timing.txt || { echo "::error::the child's priority was not logged"; status=1; }
+          grep -q "ADR timing: the take's click" adr-timing.txt || { echo "::error::the ADR take's timing was not logged"; status=1; }
+          if grep -h "^SKIP" sound-timing.txt adr-timing.txt; then status=1; fi
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

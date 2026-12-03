@@ -1,6 +1,15 @@
 #include "MusicEdit.h"
 
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QString>
 #include <algorithm>
 #include <cmath>
@@ -16,7 +25,38 @@ namespace {
 constexpr int kAnalysisRate = 22050;
 
 std::mutex gBeatsMutex;
-std::map<std::string, BeatGrid> gBeats;  // by file
+std::map<std::string, BeatGrid> gBeats;  // by file, its size and time (fileKey)
+
+// A file as it is now: its path, size and last change. Empty when it cannot be read.
+std::string fileKey(const std::string& path) {
+    const QFileInfo f(QString::fromStdString(path));
+    if (!f.exists()) return {};
+    return path + '\n' + std::to_string(f.size()) + '\n' + std::to_string(f.lastModified().toMSecsSinceEpoch());
+}
+
+QString beatsFile(const std::string& key) {
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(QByteArray::fromStdString(key), QCryptographicHash::Sha1).toHex());
+    return beatsCacheFolder() + QLatin1Char('/') + hash + QStringLiteral(".json");
+}
+
+// The grid kept on disk for the file as it is now (its path, size and time inside, checked: a hash's chance meeting
+// is not taken for it).
+bool keptBeats(const std::string& key, BeatGrid& out) {
+    QFile f(beatsFile(key));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    if (o.value("file").toString().toStdString() != key) return false;
+    out = beatGridFromJson(o.value("grid").toObject());
+    return !out.empty();
+}
+
+void keepBeats(const std::string& key, const BeatGrid& g) {
+    if (!QDir().mkpath(beatsCacheFolder())) return;
+    QSaveFile f(beatsFile(key));
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(QJsonObject{{"file", QString::fromStdString(key)}, {"grid", beatGridToJson(g)}}).toJson(QJsonDocument::Compact));
+    f.commit();
+}
 
 const char* const kBarPrefix = "Bar ";
 
@@ -77,27 +117,61 @@ edit::Result cutToBeat(Project& p, Sequence& s, const Clip& music, const BeatGri
     return all;
 }
 
+QString beatsCacheFolder() {
+    const QString env = qEnvironmentVariable("MONTAGE_BEATS_CACHE");
+    if (!env.isEmpty()) return env;
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/beats");
+}
+
+QJsonObject beatGridToJson(const BeatGrid& g) {
+    QJsonArray beats, downbeats;
+    for (double b : g.beats) beats.append(b);
+    for (double b : g.downbeats) downbeats.append(b);
+    return QJsonObject{{"tempo", g.tempo}, {"beats", beats}, {"downbeats", downbeats}, {"beatsPerBar", g.beatsPerBar}, {"duration", g.duration}};
+}
+
+BeatGrid beatGridFromJson(const QJsonObject& o) {
+    BeatGrid g;
+    g.tempo = o.value("tempo").toDouble();
+    for (const QJsonValue& v : o.value("beats").toArray()) g.beats.push_back(v.toDouble());
+    for (const QJsonValue& v : o.value("downbeats").toArray()) g.downbeats.push_back(v.toDouble());
+    g.beatsPerBar = o.value("beatsPerBar").toInt(4);
+    g.duration = o.value("duration").toDouble();
+    return g;
+}
+
+void forgetSessionBeats() {
+    std::lock_guard lock(gBeatsMutex);
+    gBeats.clear();
+}
+
 bool mediaBeats(const Project& p, Id mediaId, BeatGrid& out, const std::atomic<bool>* cancel, std::string* error) {
     const MediaItem* m = p.findMedia(mediaId);
     if (!m || !m->hasAudio || m->path.empty()) {
         if (error) *error = "The clip has no sound to find a beat in";
         return false;
     }
+    // (Listened to once for each file as it is: kept for the session, and on disk for the next.)
+    const std::string key = fileKey(m->path);
     {
         std::lock_guard lock(gBeatsMutex);
-        if (auto it = gBeats.find(m->path); it != gBeats.end()) {
+        if (auto it = gBeats.find(key); !key.empty() && it != gBeats.end()) {
             out = it->second;
             return true;
         }
     }
-    std::string err;
-    BeatGrid g = detectBeatsInFile(m->path, cancel, &err);
-    if (g.empty()) {
-        if (error) *error = err.empty() ? "No beat was found" : err;
-        return false;
+    BeatGrid g;
+    if (key.empty() || !keptBeats(key, g)) {
+        std::string err;
+        g = detectBeatsInFile(m->path, cancel, &err);
+        if (g.empty()) {
+            if (error) *error = err.empty() ? "No beat was found" : err;
+            return false;
+        }
+        if (!key.empty()) keepBeats(key, g);
     }
     std::lock_guard lock(gBeatsMutex);
-    gBeats[m->path] = g;
+    if (!key.empty()) gBeats[key] = g;
     out = g;
     return true;
 }

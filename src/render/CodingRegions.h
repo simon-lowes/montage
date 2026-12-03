@@ -2,9 +2,11 @@
 // clip's masks as they are tracked, or a box), each frame's given to the encoder as FFmpeg's regions of interest
 // (AV_FRAME_DATA_REGIONS_OF_INTEREST side data: rectangles in the coded picture, each with a quantiser offset). In
 // FFmpeg 6.1 three software encoders read them: x264 and x265 (an offset a 16 by 16 block, x265's 8 by 8 when its
-// quantisation groups are; adaptive quantisation must be on, as it is by default) and libvpx (VP9's and VP8's
-// segments, at most seven offsets besides none; VP9's only in its real-time mode at speed 5 or more with its own
-// adaptive quantisation off, which an export with regions then uses). Where regions overlap, the stronger wins.
+// quantisation groups are; adaptive quantisation must be on, as it is by default but not at x264's ultrafast preset
+// or x265's ultrafast and superfast, where the encoder skips the regions, so those are refused) and libvpx (VP9's
+// and VP8's segments, at most seven offsets besides none; VP9's only in its real-time mode at speed 5 or more with
+// its own adaptive quantisation off, which an export with regions then uses). Where regions overlap, the stronger
+// wins.
 #pragma once
 
 #include <atomic>
@@ -14,6 +16,7 @@
 #include <vector>
 
 #include "core/Model.h"
+#include "render/Stereo.h"
 
 namespace montage {
 
@@ -25,7 +28,7 @@ struct CodingRegion {
     // picture (YuNet), a little larger than the face.
     std::string kind = "box";
     // How much finer than the rest, 0 to 1: a quantiser offset of a fifth of the encoder's range at 1 (x264's and
-    // x265's 10 steps of QP, VP9's 13 of its quantiser index).
+    // x265's 10.2 steps of QP at 8 bits; VP9's 12 of its 63 quantiser steps, as libvpx truncates 12.6).
     double strength = 0.5;
     double x = 0, y = 0, w = 1, h = 1;  // a box's top left and size, as fractions of the frame
     Id clip = 0;    // a mask's clip (0: every clip with masks)
@@ -43,16 +46,25 @@ struct CodedRegion {
 
 // The video encoders (ExportSettings::videoCodec) that read regions: libx264, libx265 and libvpx-vp9.
 bool encoderTakesRegions(const std::string& videoCodec);
-// Each region well formed: its kind known, its strength 0 to 1, a box within the frame and not empty.
+// Whether an encoder that reads regions still does at a preset: x264's ultrafast and x265's ultrafast and superfast
+// turn adaptive quantisation off, and the encoder then skips them. Empty when it does, else why not.
+std::string presetSkipsRegions(const std::string& videoCodec, const std::string& preset);
+// At most this many regions in an export.
+constexpr size_t kMostCodingRegions = 64;
+// Each region well formed: its kind known, its strength 0 to 1, a box within the frame and not empty; at most
+// kMostCodingRegions of them.
 bool checkCodingRegions(const std::vector<CodingRegion>& regions, std::string* error = nullptr);
 // The quantiser offset of a strength.
 double codingRegionOffset(double strength);
 
 // The regions at sequence frame `f` in a picture coded `width` by `height` (the sequence's frame scaled to it), the
 // strongest first. `picture` (the frame as rendered, any size) is where faces are found; without it, or without the
-// face model, faces give none.
+// face model, faces give none. A stereoscopic sequence's picture shows its eyes as `view` packs them: boxes and masks
+// are placed in each eye shown (side by side or top and bottom, full or squeezed: in both halves; one eye: in it;
+// an anaglyph: both eyes' over each other), a mask where its clip's depth moves it in that eye; faces are found in
+// the picture as it is.
 std::vector<CodedRegion> codedRegionsAt(const Project& p, const Sequence& seq, const std::vector<CodingRegion>& regions, FrameTime f, int width,
-                                        int height, const Image* picture = nullptr);
+                                        int height, const Image* picture = nullptr, StereoView view = StereoView::Left);
 
 // As MCP and saved export settings write them: [{"kind": "box", "strength": 0.5, "x": 0, "y": 0, "w": 0.5, "h": 1},
 // {"kind": "mask", "clip": 12}, {"kind": "faces"}].
