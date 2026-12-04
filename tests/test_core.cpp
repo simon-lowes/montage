@@ -8617,6 +8617,28 @@ private slots:
         QVERIFY(widened);
         QVERIFY(themeCalls > 0);
         QVERIFY(ended);
+
+        // The recipes Montage offers, over every fixture: dismissed one after another, every idea new and valid, and
+        // each new one made quickly (Not this swaps the card at once).
+        for (const QString& name : ideatest::fixtureNames()) {
+            ideatest::Fixture fx;
+            QVERIFY2(ideatest::loadFixture(name, fx, &err), qPrintable(err));
+            IdeaGenerator real(builtinRecipes(), 21);
+            std::set<std::string> keys;
+            qint64 slowest = 0;
+            for (int n = 0; n < 40; ++n) {
+                QElapsedTimer t;
+                t.start();
+                const std::optional<Idea> idea = real.next(fx.material);
+                slowest = std::max(slowest, t.elapsed());
+                if (!idea) break;
+                QVERIFY2(keys.insert(idea->key).second, qPrintable(name));
+                QVERIFY2(proposal::check(fx.material.p(), idea->plan).empty(), qPrintable(name + " " + QString::fromStdString(idea->recipe)));
+                real.dismiss(fx.material, *idea);
+                guard.keys.push_back(idea->key);
+            }
+            qDebug("ideas: %d from the recipes on %s, the slowest in %lld ms", int(keys.size()), qPrintable(name), slowest);
+        }
     }
 
     void ideasPreferencesLearned() {
