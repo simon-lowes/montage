@@ -11265,13 +11265,20 @@ QDockWidget* MainWindow::nextPanelTab() {
 }
 
 void MainWindow::setHighContrast(bool on) {
-    theme::setHighContrast(on);
-    theme::saveSettings();
-    theme::apply(*qApp);
-    if (auto* a = findChild<QAction*>(QStringLiteral("highContrast"))) a->setChecked(on);
+    // (one a facility's file locks, or the environment sets, stays as it is: the menu's tick says so)
+    if (on != theme::highContrast() && mayChange(this, QStringLiteral("ui/highContrast"))) {
+        theme::setHighContrast(on);
+        theme::saveSettings();
+        theme::apply(*qApp);
+    }
+    if (auto* a = findChild<QAction*>(QStringLiteral("highContrast"))) a->setChecked(theme::highContrast());
 }
 
 void MainWindow::setTextScale(double scale) {
+    if (!mayChange(this, QStringLiteral("ui/textScale"))) {
+        if (auto* a = findChild<QAction*>(QStringLiteral("textSize%1").arg(std::lround(theme::textScale() * 100)))) a->setChecked(true);
+        return;
+    }
     theme::setTextScale(scale);
     theme::saveSettings();
     theme::apply(*qApp);

@@ -31357,6 +31357,79 @@ print("added " + ui["name"])
         QCOMPARE(int(plugins::hosting().isolation), int(plugins::Isolation::Shared));
     }
 
+    // A facility's lock also holds against the agent's montage_plugins (which applied plug-in hosting for the session
+    // and reported success), View > High Contrast and Text Size, and the Render Queue's "at once": each is refused or
+    // put back, and what is in effect stays as the lock has it.
+    void facilityLocksHoldAgainstToolsAndViewMenus() {
+        const QString file = dir_.filePath(QStringLiteral("facility-tools.json"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"montage-settings": 1, "settings": {"plugins/hosting/isolation": "shared", "ui/highContrast": false, "ui/textScale": 1.0, )"
+                    R"("jobs/at_once": 3, "mixer/latchPrime": false}, "locked": ["plugins/hosting/isolation", "ui/highContrast", "ui/textScale", )"
+                    R"("jobs/at_once", "mixer/latchPrime"]})");
+        }
+        const plugins::HostingSettings hostingWas = plugins::hosting();
+        const bool contrastWas = theme::highContrast();
+        const double scaleWas = theme::textScale();
+        qputenv("MONTAGE_FACILITY_SETTINGS", file.toUtf8());
+        prefs::reloadFacility();
+        auto back = qScopeGuard([&] {
+            qunsetenv("MONTAGE_FACILITY_SETTINGS");
+            prefs::reloadFacility();
+            plugins::setHosting(hostingWas);
+            theme::setHighContrast(contrastWas);
+            theme::setTextScale(scaleWas);
+            theme::apply(*qApp);
+        });
+        plugins::HostingSettings shared = hostingWas;
+        shared.isolation = plugins::Isolation::Shared;
+        plugins::setHosting(shared);
+        // The agent's tool: refused, naming the lock; hosting unchanged. An unlocked one still changes.
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", QJsonObject{{"name", "montage_plugins"}, {"arguments", args}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QJsonObject r = call({{"isolation", "off"}});
+        QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("Locked by the facility"), QJsonDocument(r).toJson().constData());
+        QCOMPARE(int(plugins::hosting().isolation), int(plugins::Isolation::Shared));
+        r = call({{"missed_blocks", 20}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(plugins::hosting().missedBlocks, 20);
+        // View > High Contrast and Text Size: the menus leave what is in effect, their ticks saying so.
+        theme::setHighContrast(false);
+        theme::setTextScale(1.0);
+        auto* contrast = win_->findChild<QAction*>(QStringLiteral("highContrast"));
+        QVERIFY(contrast);
+        contrast->trigger();
+        QVERIFY(!theme::highContrast() && !contrast->isChecked());
+        auto* bigger = win_->findChild<QAction*>(QStringLiteral("textSize150"));
+        QVERIFY(bigger);
+        bigger->trigger();
+        QCOMPARE(theme::textScale(), 1.0);
+        QVERIFY(!bigger->isChecked() && win_->findChild<QAction*>(QStringLiteral("textSize100"))->isChecked());
+        // The Render Queue's "at once": its box is off, and a value that reaches it anyway is put back.
+        RenderQueue queue(nullptr, dir_.filePath(QStringLiteral("locked-queue")));
+        RenderQueuePanel panel(&queue);  // (made under the lock)
+        auto* atOnce = panel.findChild<QSpinBox*>(QStringLiteral("queueAtOnce"));
+        QVERIFY(atOnce && !atOnce->isEnabled() && atOnce->toolTip().contains(file));
+        QCOMPARE(atOnce->value(), 3);
+        atOnce->setValue(7);
+        QCOMPARE(atOnce->value(), 3);
+        QCOMPARE(queue.atOnce(), 3);
+        QCOMPARE(jobs::atOnce(), 3);
+        // The Mixer's Prime Latch While Stopped: left off, its tick saying so and why.
+        auto* mixer = win_->findChild<MixerPanel*>();
+        QVERIFY(mixer && mixer->automationAction("latchPrime"));
+        QAction* prime = mixer->automationAction("latchPrime");
+        prime->setChecked(false);
+        prime->trigger();
+        QVERIFY(!prime->isChecked() && !prefs::toggle(QStringLiteral("mixer/latchPrime")));
+        QVERIFY(prime->toolTip().contains(file));
+    }
+
     // Nightly 2 Dec: a settings file read in the Preferences window is someone else's word, so what it would change is
     // shown first and nothing is set until Apply. Ordinary settings start ticked; those naming a program Montage runs,
     // an address it uses, or letting the agent link or OSC drive Montage start unticked and are set only when ticked.
