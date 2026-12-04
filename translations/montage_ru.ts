@@ -7629,6 +7629,10 @@ Download it now?</source>
         <source>SMPTE ST 2110 streams (from their SDP files)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Cannot add %1</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>TangentControl</name>
@@ -26461,6 +26465,73 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
+    <name>montage::ModelOfferDialog</name>
+    <message>
+        <source>Get more ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ideas that need nothing more work now. These optional models add more ideas. They run on this computer, and nothing you make is uploaded.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;%1&lt;/b&gt; (%2, %3 licence): %4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 is not offered: its licence (%2) is not one Montage accepts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>not stated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In all: a one-time download of %1. Each file is checked before it is used.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download progress</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">Стой</translation>
+    </message>
+    <message>
+        <source>The %1&apos;s licence is not one Montage accepts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1…</source>
+        <translation type="unfinished">Загрузка %1…</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">Закрыть</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Done: the new ideas appear as your media is looked through.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopped. What was downloaded is kept.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::ModelPackDownload</name>
     <message>
         <source>Cannot write to %1</source>
@@ -33097,6 +33168,37 @@ of a frame (180° is open for half of it)</source>
     </message>
 </context>
 <context>
+    <name>montage::SimpleAnalysis</name>
+    <message>
+        <source>%1 GB</source>
+        <translation type="unfinished">%1 GB</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation type="unfinished">%1 MB</translation>
+    </message>
+    <message>
+        <source>Looking through media for ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns what is said into words, for ideas that tell the story.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Describes each shot in a sentence, for themes and titles.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Finds shots by what they show, for ideas on one theme.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Names ideas and suggests themes in words.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::SimpleExportButton</name>
     <message>
         <source>Export</source>
@@ -33863,6 +33965,29 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Show this window when Montage starts</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::StarterPackMenu</name>
+    <message>
+        <source>Starter pack</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Music</source>
+        <translation type="unfinished">Музыка</translation>
+    </message>
+    <message>
+        <source>Sounds</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Titles</source>
+        <translation type="unfinished">Название</translation>
+    </message>
+    <message>
+        <source>By %1 (public domain, CC0)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
