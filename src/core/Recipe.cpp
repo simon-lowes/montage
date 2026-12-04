@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "render/PolishRecipes.h"
+
 namespace montage::ideas {
 
 // ---- Rng -----------------------------------------------------------------------------------------------------------
@@ -237,6 +239,7 @@ const RecipeList& builtinRecipes() {
     // Each recipe is added here, one line each, as it is built.
     static const RecipeList list = [] {
         RecipeList l;
+        for (const auto& r : polish::recipes()) l.push_back(r);  // render/PolishRecipes.h
         return l;
     }();
     return list;

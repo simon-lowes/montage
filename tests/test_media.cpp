@@ -147,6 +147,7 @@
 #include "media/LensDatabase.h"
 #include "render/ReviewExport.h"
 #include "render/Versions.h"
+#include "render/PolishRecipes.h"
 #include "render/SimpleExport.h"
 #include "render/RateConversion.h"
 #include "media/Pulldown.h"
@@ -37727,6 +37728,421 @@ private slots:
         QCOMPARE(back.active()->name, std::string("Sequence 1 1:1"));
         QCOMPARE(back.active()->height, 360);
         QVERIFY(back.active()->videoTracks[0].clips.at(0).motion.params.at("pos_x").animated());
+    }
+
+    // Textured ground, 640 x 360 at 25 fps for `frames` frames, its brightness scaled by `light`, moved each frame by up
+    // to `shake` pixels each way (a fixed pseudo-random wobble); no sound. Written once per name.
+    std::string writeGroundVideo(const char* name, int frames, double light, double shake) {
+        const std::string file = path(name);
+        if (QFileInfo::exists(QString::fromStdString(file))) return file;
+        QImage bg(640, 360, QImage::Format_RGB32);
+        std::mt19937 rng(5);
+        std::normal_distribution<double> noise(0, 12);
+        for (int y = 0; y < 360; ++y)
+            for (int x = 0; x < 640; ++x) {
+                const double r = 90 + 60 * std::sin(x / 17.0) + 30 * std::cos(y / 11.0) + noise(rng);
+                const double g = 120 + 50 * std::sin((x + y) / 19.0) + noise(rng);
+                const double b = 128 + 60 * std::cos(x / 23.0) * std::sin(y / 13.0) + noise(rng);
+                bg.setPixel(x, y, qRgb(std::clamp(int(r * light), 0, 255), std::clamp(int(g * light), 0, 255), std::clamp(int(b * light), 0, 255)));
+            }
+        const QString png = QString::fromStdString(file + ".png");
+        bg.save(png);
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 640;
+        s.height = 360;
+        s.fps = {25, 1};
+        MediaItem m = probeOrFail(p, png.toStdString());
+        p.media.push_back(m);
+        Clip c = makeClip(p, m, TrackKind::Video, s);
+        c.duration = frames;
+        c.motion.params["scale"] = Param(shake > 0 ? 115 : 100);
+        uint32_t state = 12345;
+        auto next = [&] {
+            state = state * 1664525u + 1013904223u;
+            return double(state >> 8) / double(1u << 24) * 2 - 1;
+        };
+        if (shake > 0)
+            for (int i = 0; i < frames; ++i) {
+                c.motion.params["pos_x"].addKey(i, shake * next(), Interp::Hold);
+                c.motion.params["pos_y"].addKey(i, shake * next(), Interp::Hold);
+            }
+        edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+        ExportSettings st;
+        st.path = file;
+        st.audioCodec = "none";
+        st.crf = 12;
+        st.preset = "ultrafast";
+        std::string err;
+        if (!exportSequence(p, s, st, nullptr, nullptr, &err)) qWarning("export failed: %s", err.c_str());
+        return file;
+    }
+
+    // The polish fixture, 8 seconds at 25 fps: two shots of the ground on V1, each with its own sound on A1 (a voice
+    // with a transcript: "So, um, today we film [a pause of 1.7 seconds] the beach, uh, and the sea"), linked; music
+    // (clicks at 120 beats a minute, from a 20 second file) on A2 under the whole cut.
+    Project polishProject(bool music = true) {
+        struct PolishWords {
+            const char* text;
+            double start, end;
+        };
+        static const PolishWords words[] = {{"So,", 0.2, 0.5},  {"um,", 0.6, 0.9},    {"today", 1.0, 1.5}, {"we", 1.6, 1.8},
+                                            {"film", 1.9, 2.3}, {"the", 4.0, 4.2},    {"beach,", 4.3, 4.8}, {"uh,", 5.0, 5.3},
+                                            {"and", 5.4, 5.7},  {"the", 5.8, 6.0},    {"sea.", 6.1, 6.6}};
+        const std::string video = writeGroundVideo("polish-ground.mp4", 200, 1.0, 0);
+        const std::string voice = path("polish-voice.wav"), clicks = path("polish-music.wav");
+        if (!QFileInfo::exists(QString::fromStdString(voice)))
+            writeVoiceWav(voice, 8, 180, [&](double t) {
+                return std::any_of(std::begin(words), std::end(words), [&](const PolishWords& w) { return t >= w.start && t < w.end; });
+            }, [](double) { return false; });
+        if (!QFileInfo::exists(QString::fromStdString(clicks))) {
+            std::vector<float> x(size_t(44100 * 20), 0.0f);
+            for (int beat = 0; beat < 40; ++beat)
+                for (int i = 0; i < 2000; ++i) {
+                    const size_t at = size_t(beat * 22050 + i);
+                    if (at < x.size()) x[at] = float((beat % 4 == 0 ? 0.6 : 0.35) * std::exp(-i / 300.0) * std::sin(i * 0.25));
+                }
+            for (size_t i = 0; i < x.size(); ++i) x[i] += float(0.05 * std::sin(2 * M_PI * 220 * double(i) / 44100));  // a held note
+            writeMonoWav(clicks, x, 44100);
+        }
+        Project p = makeDefaultProject();
+        p.name = "Beach day";
+        Sequence& s = *p.active();
+        s.width = 640;
+        s.height = 360;
+        s.fps = {25, 1};
+        MediaItem v = probeOrFail(p, video), a = probeOrFail(p, voice), m = probeOrFail(p, clicks);
+        auto t = std::make_shared<Transcript>();
+        t->language = "en";
+        TranscriptSegment seg;
+        seg.start = 0.2, seg.end = 6.6;
+        for (const PolishWords& w : words) seg.words.push_back(TranscriptWord{w.start, w.end, w.text});
+        t->segments.push_back(seg);
+        a.transcript = t;
+        p.media.push_back(v);
+        p.media.push_back(a);
+        p.media.push_back(m);
+        while (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+        for (int shot = 0; shot < 2; ++shot) {
+            Clip pic = makeClip(p, v, TrackKind::Video, s), snd = makeClip(p, a, TrackKind::Audio, s);
+            pic.start = snd.start = shot * 100;
+            pic.duration = snd.duration = 100;
+            pic.sourceIn = snd.sourceIn = shot * 100;
+            pic.linkGroup = snd.linkGroup = p.newId();
+            edit::overwrite(p, s, {TrackKind::Video, 0}, pic);
+            edit::overwrite(p, s, {TrackKind::Audio, 0}, snd);
+        }
+        if (music) {
+            Clip bed = makeClip(p, m, TrackKind::Audio, s);
+            bed.start = 0;
+            bed.duration = 200;
+            bed.role = "Music";
+            edit::overwrite(p, s, {TrackKind::Audio, 1}, bed);
+        }
+        return p;
+    }
+
+    // Runs polish idea `id` on the fixture's cut and uses it: false (with why) unless the plan is the same from the same
+    // seed, has its card line, and once used the project differs from before only by the new version (made active), in
+    // one undo step. `was` and `now`: the cut and the new version.
+    bool polishUsed(Project& p, const std::string& id, const ideas::Settings& settings, Sequence& was, Sequence& now) {
+        const ideas::Recipe* recipe = nullptr;
+        for (const auto& r : ideas::builtinRecipes())
+            if (r->id() == id) recipe = r.get();
+        auto fail = [&](const std::string& why) {
+            qWarning("%s: %s", id.c_str(), why.c_str());
+            return false;
+        };
+        if (!recipe) return fail("no such recipe");
+        ideas::Material m;
+        m.project = &p;
+        const ideas::Outcome o = ideas::run(*recipe, m, settings, 7);
+        if (!o.ok()) return fail(o.cannot);
+        if (!o.plan.polished || o.why.empty() || o.plan.proposer != "ideas/" + id) return fail("not a polished plan with its why");
+        const ideas::Outcome again = ideas::run(*recipe, m, settings, 7);
+        if (!again.ok() || proposal::fingerprint(p, again.plan) != proposal::fingerprint(p, o.plan) ||
+            proposal::stateOf(again.plan.polished->cut) != proposal::stateOf(o.plan.polished->cut))
+            return fail("another plan from the same seed");
+        const std::string before = projectToJson(p);
+        was = *p.active();
+        History h;
+        h.push("Use idea", p);
+        std::string err;
+        const Id made = proposal::apply(p, o.plan, &err);
+        if (!made) return fail(err);
+        if (p.activeSequence != made) return fail("the new version is not active");
+        now = *p.findSequence(made);
+        Project undone = p;
+        if (!h.undo(undone) || projectToJson(undone) != before) return fail("undo did not give the project back");
+        Project rest = p;
+        std::erase_if(rest.sequences, [&](const Sequence& s) { return s.id == made; });
+        std::erase_if(rest.media, [&](const MediaItem& mi) { return mi.kind == MediaKind::Sequence && mi.sequenceId == made; });
+        rest.activeSequence = was.id;
+        rest.nextId = undone.nextId;
+        if (projectToJson(rest) != before) return fail("more changed than the new version");
+        return true;
+    }
+
+    void polishIdeas() {
+        // Each polish idea makes a new version of the cut that differs from it only in what the idea says it changes,
+        // in one undo step; everything else in the project is as it was. The same seed gives the same plan.
+        using Changes = std::set<QString>;
+        // A clip's saved fields with every "id" and its link left out (a new version's ids are its own), and the names
+        // of the fields that differ between two clips.
+        std::function<QJsonObject(QJsonObject)> withoutIds = [&](QJsonObject o) {
+            o.remove("id");
+            o.remove("link");
+            for (auto it = o.begin(); it != o.end(); ++it) {
+                if (it->isObject()) *it = withoutIds(it->toObject());
+                else if (it->isArray()) {
+                    QJsonArray arr = it->toArray();
+                    for (auto e = arr.begin(); e != arr.end(); ++e)
+                        if (e->isObject()) *e = withoutIds(e->toObject());
+                    *it = arr;
+                }
+            }
+            return o;
+        };
+        auto clipChanges = [&](const Clip& a, const Clip& b) {
+            const QJsonObject x = withoutIds(QJsonDocument::fromJson(QByteArray::fromStdString(clipToJsonString(a))).object());
+            const QJsonObject y = withoutIds(QJsonDocument::fromJson(QByteArray::fromStdString(clipToJsonString(b))).object());
+            std::set<QString> out;
+            for (const QString& k : x.keys() + y.keys())
+                if (x.value(k) != y.value(k)) out.insert(k);
+            return out;
+        };
+        auto sameTracks = [&](const Track& a, const Track& b, const Changes& allowed, Changes* seen = nullptr) {
+            if (a.clips.size() != b.clips.size()) return false;
+            for (size_t i = 0; i < a.clips.size(); ++i)
+                for (const QString& k : clipChanges(a.clips[i], b.clips[i])) {
+                    if (!allowed.count(k)) {
+                        qWarning("clip %d changed %s", int(i), qPrintable(k));
+                        return false;
+                    }
+                    if (seen) seen->insert(k);
+                }
+            return true;
+        };
+        auto allTracks = [&](const Sequence& a, const Sequence& b, const Changes& video, const Changes& audio, Changes* seen = nullptr) {
+            if (a.videoTracks.size() != b.videoTracks.size() || a.audioTracks.size() != b.audioTracks.size()) return false;
+            for (size_t i = 0; i < a.videoTracks.size(); ++i)
+                if (!sameTracks(a.videoTracks[i], b.videoTracks[i], video, seen) || a.videoTracks[i].transitions.size() != b.videoTracks[i].transitions.size())
+                    return false;
+            for (size_t i = 0; i < a.audioTracks.size(); ++i)
+                if (!sameTracks(a.audioTracks[i], b.audioTracks[i], audio, seen) || a.audioTracks[i].transitions.size() != b.audioTracks[i].transitions.size())
+                    return false;
+            return a.captionTracks.size() == b.captionTracks.size() && a.width == b.width && a.height == b.height && a.fps == b.fps;
+        };
+        const double fps = 25;
+
+        // Level the sound: only sound clips' volume (and the role each was levelled as).
+        {
+            Project p = polishProject();
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "level-sound", {}, was, now));
+            Changes seen;
+            QVERIFY(allTracks(was, now, {}, {"audio", "role"}, &seen));
+            QVERIFY(seen.count("audio"));
+        }
+        // Lower music under speech: only the music's volume, its duck kept up to date.
+        {
+            Project p = polishProject();
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "lower-music", {}, was, now));
+            QVERIFY(allTracks(was, now, {}, {"audio", "duck"}));
+            QVERIFY(sameTracks(was.audioTracks[0], now.audioTracks[0], {}));
+            const Clip& bed = now.audioTracks[1].clips.at(0);
+            QVERIFY(bed.duck.has_value());
+            QVERIFY(bed.audio.params.at("gain_db").animated());
+            // Dipped while someone speaks (2 seconds in), back up in the pause (3 seconds in).
+            QVERIFY(bed.audio.p("gain_db", FrameTime(2.0 * fps)) < bed.audio.p("gain_db", FrameTime(3.2 * fps)) - 6);
+            // Without music there is nothing to lower.
+            Project none = polishProject(false);
+            ideas::Material m;
+            m.project = &none;
+            const ideas::Outcome o = polish::recipes()[2]->make(m, {}, 1);
+            QCOMPARE(o.cannot, std::string("There is no music in the cut"));
+        }
+        // Fades: a fade at the very start and end of the picture and the sound, nothing else.
+        {
+            Project p = polishProject();
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "fades", {}, was, now));
+            for (size_t i = 0; i < was.videoTracks.size(); ++i) QVERIFY(sameTracks(was.videoTracks[i], now.videoTracks[i], {}));
+            for (size_t i = 0; i < was.audioTracks.size(); ++i) QVERIFY(sameTracks(was.audioTracks[i], now.audioTracks[i], {}));
+            const Track& v1 = now.videoTracks[0];
+            QCOMPARE(v1.transitions.size(), size_t(2));
+            for (const Transition& x : v1.transitions) {
+                QCOMPARE(x.duration, FrameTime(25));
+                QVERIFY((x.clipA == 0 && x.clipB == v1.clips.front().id) || (x.clipB == 0 && x.clipA == v1.clips.back().id));
+            }
+            QCOMPARE(now.audioTracks[0].transitions.size(), size_t(2));
+            QCOMPARE(now.audioTracks[1].transitions.size(), size_t(2));  // the music fades out with the picture
+            // Done once, there is nothing left to fade.
+            Project again = p;
+            ideas::Material m;
+            m.project = &again;
+            QCOMPARE(ideas::run(*polish::recipes()[6], m, {}, 1).cannot, std::string("The cut already fades in and out"));
+        }
+        // A title: one title clip over the start on the track above the cut, reading the project's name; refused when
+        // the cut already starts with one.
+        {
+            Project p = polishProject();
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "add-title", {}, was, now));
+            QCOMPARE(now.videoTracks.size(), was.videoTracks.size());  // (V2 was free over the start)
+            QVERIFY(was.videoTracks[1].clips.empty());
+            QCOMPARE(now.videoTracks[1].clips.size(), size_t(1));
+            QVERIFY(sameTracks(was.videoTracks[0], now.videoTracks[0], {}));
+            QVERIFY(sameTracks(was.videoTracks[2], now.videoTracks[2], {}));
+            for (size_t i = 0; i < was.audioTracks.size(); ++i) QVERIFY(sameTracks(was.audioTracks[i], now.audioTracks[i], {}));
+            const Clip& title = now.videoTracks[1].clips.at(0);
+            QCOMPARE(title.generator.s("text"), std::string("Beach day"));
+            QCOMPARE(title.start, FrameTime(0));
+            QCOMPARE(title.duration, FrameTime(75));
+            ideas::Material m;
+            m.project = &p;
+            ideas::Settings themed;
+            themed.subject = "The sea";
+            QCOMPARE(ideas::run(*polish::recipes()[5], m, themed, 1).cannot, std::string("The cut already starts with a title"));
+        }
+        // Trim pauses: the 1.7 second pause shortened to 0.3 and the two filler words taken out, on every track but
+        // the music's, which is fitted to the new end rather than cut where the pauses were.
+        {
+            Project p = polishProject();
+            const Sequence before = *p.active();
+            const std::vector<TranscriptWord> words = sequenceTranscriptWords(p, before);
+            FillerOptions fo;
+            fo.language = "en";
+            std::vector<FrameRange> expect = fillerWordRanges(words, fps, fo);
+            const std::vector<FrameRange> pauses = pauseRanges(words, fps, 0.8, 0.3);
+            QCOMPARE(pauses.size(), size_t(1));
+            expect.insert(expect.end(), pauses.begin(), pauses.end());
+            expect = mergeRanges(expect);
+            FrameTime removed = 0;
+            for (const FrameRange& r : expect) removed += r.second - r.first;
+            QVERIFY(removed > FrameTime(1.5 * fps));
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "trim-pauses", {}, was, now));
+            QCOMPARE(polish::cutEnd(p, now), FrameTime(200) - removed);
+            // The words left are the ones that are not fillers, in order, and no pause between them is over 0.8 s.
+            const std::vector<TranscriptWord> left = sequenceTranscriptWords(p, now);
+            QStringList said;
+            for (const TranscriptWord& w : left) said << QString::fromStdString(w.text);
+            QCOMPARE(said.join(' '), QString("So, today we film the beach, and the sea."));
+            for (size_t i = 1; i < left.size(); ++i) QVERIFY(left[i].start - left[i - 1].end < 0.8 + 1e-6);
+            // Each piece of picture and sound is the media it was, at the same speed, only shorter or later.
+            for (const auto* tracks : {&now.videoTracks[0], &now.audioTracks[0]})
+                for (const Clip& c : tracks->clips) {
+                    QCOMPARE(c.speed, 1.0);
+                    QVERIFY(c.mediaId == was.videoTracks[0].clips[0].mediaId || c.mediaId == was.audioTracks[0].clips[0].mediaId);
+                    QVERIFY(c.linkGroup != 0);
+                }
+            // The music: from the start to the new end, never cut where the pauses were taken out.
+            const Track& bed = now.audioTracks[1];
+            QVERIFY(!bed.clips.empty());
+            QCOMPARE(bed.clips.front().start, FrameTime(0));
+            QCOMPARE(bed.clips.front().sourceIn, 0.0);
+            QCOMPARE(bed.clips.back().end(), polish::cutEnd(p, now));
+            for (const Clip& c : bed.clips) QCOMPARE(c.role, std::string("Music"));
+            // Without a transcript it says so.
+            Project silent = polishProject();
+            for (MediaItem& mi : silent.media) mi.transcript.reset();
+            ideas::Material m;
+            m.project = &silent;
+            QCOMPARE(ideas::run(*polish::recipes()[0], m, {}, 1).cannot, std::string("Nothing in the cut has been transcribed yet"));
+        }
+        // Shorten: to 5 seconds, each shot's end taken off in proportion (not in the middle of a word), shots in order,
+        // the music fitted to the new end.
+        {
+            Project p = polishProject();
+            ideas::Settings five;
+            five.seconds = 5;
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "shorten", five, was, now));
+            QVERIFY(polish::cutEnd(p, now) <= FrameTime(5 * fps));
+            QVERIFY(polish::cutEnd(p, now) >= FrameTime(4 * fps));
+            const std::vector<proposal::Moment> a = proposal::momentsOf(p, was), b = proposal::momentsOf(p, now);
+            QCOMPARE(b.size(), a.size());
+            for (size_t i = 0; i < a.size(); ++i) {
+                QCOMPARE(b[i].media, a[i].media);
+                QCOMPARE(b[i].in, a[i].in);
+                QVERIFY(b[i].out < a[i].out && b[i].out - b[i].in >= 1.0 - 1e-6);
+            }
+            for (const TranscriptWord& w : sequenceTranscriptWords(p, now))
+                QVERIFY2(w.end - w.start > 0.15, w.text.c_str());  // (no word cut short)
+            QCOMPARE(now.audioTracks[1].clips.front().start, FrameTime(0));
+            QCOMPARE(now.audioTracks[1].clips.back().end(), polish::cutEnd(p, now));
+            // Already that short: it says so.
+            ideas::Material m;
+            m.project = &p;
+            ideas::Settings long_;
+            long_.seconds = 30;
+            QCOMPARE(ideas::run(*polish::recipes()[7], m, long_, 1).cannot, std::string("The cut is already 30 seconds or shorter"));
+            // The lengths offered for the 8 second cut: only shorter ones.
+            m.sequence = was.id;
+            const std::vector<double> lengths = polish::recipes()[7]->choices(m).seconds;
+            QVERIFY(!lengths.empty() && *std::max_element(lengths.begin(), lengths.end()) < 8);
+        }
+        // Steady and brighten: only a shaky shot gets a Stabilize, only a dark shot a Color Correct that raises its
+        // exposure; nothing else changes.
+        {
+            Project p = polishProject(false);
+            const std::string shaky = writeGroundVideo("polish-shaky.mp4", 50, 1.0, 9);
+            const std::string dark = writeGroundVideo("polish-dark.mp4", 50, 0.18, 0);
+            MediaItem ms = probeOrFail(p, shaky), md = probeOrFail(p, dark);
+            p.media.push_back(ms);
+            p.media.push_back(md);
+            Sequence& s = *p.active();
+            for (const MediaItem* mi : {&ms, &md}) {
+                Clip c = makeClip(p, *mi, TrackKind::Video, s);
+                c.start = s.videoTracks[0].clips.back().end();
+                c.duration = 50;
+                edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+            }
+            QVERIFY(polish::shotBrightness(p, s, s.videoTracks[0].clips[3]) < polish::kDarkShot);
+            QVERIFY(polish::shotBrightness(p, s, s.videoTracks[0].clips[0]) > 0.3);
+            QVERIFY(polish::shotShake(p, s, s.videoTracks[0].clips[2]) > polish::kShakyShot);
+            QVERIFY(polish::shotShake(p, s, s.videoTracks[0].clips[0]) < polish::kShakyShot);
+            {
+                Project q = p;
+                Sequence was, now;
+                QVERIFY(polishUsed(q, "steady-shots", {}, was, now));
+                QVERIFY(allTracks(was, now, {"effects"}, {}));
+                for (size_t i = 0; i < 4; ++i) QCOMPARE(now.videoTracks[0].clips[i].effects.size(), size_t(i == 2 ? 1 : 0));
+                const Effect& e = now.videoTracks[0].clips[2].effects[0];
+                QCOMPARE(e.type, std::string("stabilize"));
+                QVERIFY(!e.s("motion").empty());
+            }
+            {
+                Project q = p;
+                Sequence was, now;
+                QVERIFY(polishUsed(q, "brighten-shots", {}, was, now));
+                QVERIFY(allTracks(was, now, {"effects"}, {}));
+                for (size_t i = 0; i < 4; ++i) QCOMPARE(now.videoTracks[0].clips[i].effects.size(), size_t(i == 3 ? 1 : 0));
+                const Effect& e = now.videoTracks[0].clips[3].effects[0];
+                QCOMPARE(e.type, std::string("color_correct"));
+                QVERIFY(e.p("exposure", 0) >= 1.0 && e.p("exposure", 0) <= 2.0);
+            }
+            // A cut with nothing shaky or dark says so.
+            Project plain = polishProject(false);
+            ideas::Material m;
+            m.project = &plain;
+            QCOMPARE(ideas::run(*polish::recipes()[3], m, {}, 1).cannot, std::string("No shot in the cut is shaky"));
+            QCOMPARE(ideas::run(*polish::recipes()[4], m, {}, 1).cannot, std::string("No shot in the cut is dark"));
+        }
+        // A plan for a cut that has changed since is refused when used.
+        {
+            Project p = polishProject();
+            ideas::Material m;
+            m.project = &p;
+            const ideas::Outcome o = ideas::run(*polish::recipes()[6], m, {}, 1);
+            QVERIFY(o.ok());
+            p.active()->videoTracks[0].clips[1].duration = 50;
+            std::string err;
+            QCOMPARE(proposal::apply(p, o.plan, &err), Id(0));
+            QVERIFY(err.find("changed since") != std::string::npos);
+        }
     }
 
     void simpleExportFiles() {
