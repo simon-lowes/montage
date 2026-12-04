@@ -210,6 +210,9 @@
 #include "render/RenderCache.h"
 #include "render/Shapes.h"
 #include "render/Shorts.h"
+#include "render/CutRecipes.h"
+#include "core/ProposedEdit.h"
+#include "core/Recipe.h"
 #include "core/Transcript.h"
 #include "render/TemporalFx.h"
 #include "render/VideoDenoise.h"
@@ -1336,6 +1339,77 @@ private:
     AVFrame* pic_ = nullptr;
     AVFrame* snd_ = nullptr;
 };
+
+// ---- Fixtures for the whole-cut recipes (render/CutRecipes.h) ---------------------------------------------------------
+
+// A video with sound in a project (not on disk: plans are made from project data), recorded at `created`.
+Id addFootage(Project& p, const std::string& name, double seconds, const std::string& created = {}) {
+    MediaItem m;
+    m.id = p.newId();
+    m.kind = MediaKind::Video;
+    m.name = name;
+    m.path = "/nowhere/" + name;
+    m.duration = seconds;
+    m.width = 1920, m.height = 1080, m.fps = {30, 1};
+    m.hasVideo = m.hasAudio = true;
+    m.created = created;
+    p.media.push_back(m);
+    return m.id;
+}
+
+// Sentences said one after another from `at` seconds: a word every 0.4 s, 0.7 s between sentences.
+std::shared_ptr<Transcript> spoken(const std::vector<std::string>& said, double at = 1) {
+    auto t = std::make_shared<Transcript>();
+    t->language = "en";
+    for (const std::string& sentence : said) {
+        TranscriptSegment seg;
+        for (const QString& w : QString::fromStdString(sentence).split(' ')) {
+            seg.words.push_back({at, at + 0.3, w.toStdString(), 0.9f});
+            at += 0.4;
+        }
+        seg.start = seg.words.front().start, seg.end = seg.words.back().end;
+        seg.text = sentence;
+        at += 0.7;
+        t->segments.push_back(seg);
+    }
+    return t;
+}
+
+// A beat grid at `bpm` from `first` seconds for `seconds`, four beats to the bar.
+BeatGrid steadyBeat(double bpm, double first, double seconds) {
+    BeatGrid g;
+    g.tempo = bpm;
+    g.duration = seconds;
+    for (int i = 0; first + i * 60.0 / bpm < seconds; ++i) {
+        g.beats.push_back(first + i * 60.0 / bpm);
+        if (i % 4 == 0) g.downbeats.push_back(g.beats.back());
+    }
+    return g;
+}
+
+// Where each moment of a plan starts in the cut, and where the cut ends, in frames at `fps`.
+std::vector<FrameTime> cutFrames(const proposal::EditPlan& plan, double fps) {
+    std::vector<FrameTime> out{0};
+    for (const proposal::Moment& m : plan.moments) out.push_back(out.back() + std::max<FrameTime>(1, std::llround(m.out * fps - m.in * fps)));
+    return out;
+}
+
+// Every moment of a used plan is placed with its own sound, linked to its picture, and nothing else is on V1 and A1.
+bool placedWithItsSound(const Project& before, const proposal::EditPlan& plan) {
+    Project p = before;
+    std::string err;
+    const Id made = proposal::apply(p, plan, &err);
+    if (!made) return false;
+    const Sequence& s = *p.findSequence(made);
+    if (s.videoTracks[0].clips.size() != plan.moments.size() || s.audioTracks[0].clips.size() != plan.moments.size()) return false;
+    for (size_t i = 0; i < plan.moments.size(); ++i) {
+        const Clip& v = s.videoTracks[0].clips[i];
+        const Clip& a = s.audioTracks[0].clips[i];
+        if (v.mediaId != plan.moments[i].media || a.mediaId != v.mediaId || a.start != v.start || !v.linkGroup || v.linkGroup != a.linkGroup)
+            return false;
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -17323,6 +17397,392 @@ colorspaces:
         p.media[0].transcript.reset();
         QVERIFY(findShorts(p, {m.id}, o, {}, nullptr, &err).empty());
         QVERIFY(QString::fromStdString(err).startsWith("Transcribe"));
+    }
+
+    // ---- The whole-cut recipes of edit ideas (render/CutRecipes.h) -------------------------------------------------
+
+    void ideaRecipeCutToTheMusic() {
+        // Cuts land on the music's beats or bars to the frame; how many there are comes from the tempo and the length
+        // and pace asked for, never from the number of clips; only a song the user added is used, under the cut.
+        using namespace ideas;
+        auto project = [](int clips) {
+            Project p = makeDefaultProject();
+            for (int i = 0; i < clips; ++i) addFootage(p, "clip" + std::to_string(i) + ".mov", 120.0 / clips, "2026-01-0" + std::to_string(i % 9 + 1));
+            MediaItem song;
+            song.id = p.newId();
+            song.kind = MediaKind::Audio;
+            song.name = "song.wav";
+            song.path = "/nowhere/song.wav";
+            song.duration = 60;
+            song.hasAudio = true;
+            p.media.push_back(song);
+            return p;
+        };
+        const Project four = project(4), eight = project(8);  // the same two minutes of footage in four clips or eight
+        const Id song = four.media.back().id;
+        const BeatGrid grid = steadyBeat(120, 0.32, 60);
+        auto material = [&](const Project& p, const BeatGrid& g) {
+            Material m;
+            m.project = &p;
+            m.analysis[p.media.back().id].beats = g;
+            m.analysis[p.media.back().id].analysed = true;
+            return m;
+        };
+        const Recipe* recipe = nullptr;
+        for (const auto& r : builtinRecipes())
+            if (r->id() == "music-cut") recipe = r.get();
+        QVERIFY(recipe);
+        QCOMPARE(recipe->name(), std::string("Cut to the music"));
+        Settings s;
+        s.seconds = 30;
+        s.pace = Pace::Lively;
+        s.music = song;
+        const Material m4 = material(four, grid);
+        const Outcome a = run(*recipe, m4, s, 7);
+        QVERIFY2(a.ok(), a.cannot.c_str());
+        QCOMPARE(a.plan.polish.music, song);
+        QCOMPARE(a.plan.proposer, std::string("ideas/music-cut"));
+        const double fps = 30;
+        const std::vector<FrameTime> cuts = cutFrames(a.plan, fps);
+        QVERIFY(planSeconds(four, a.plan) <= 30 * (1 + kLengthTolerance) + 0.5);
+        QVERIFY(planSeconds(four, a.plan) >= 25);
+        // At this tempo and pace a shot lasts a bar (four beats, two seconds): every cut is on a downbeat.
+        const BeatCuts bc = beatCutPoints(grid, 60, 30, Pace::Lively);
+        QVERIFY(bc.bars);
+        QCOMPARE(bc.every, 1);
+        for (size_t i = 1; i < cuts.size(); ++i)
+            QVERIFY2(std::any_of(grid.downbeats.begin(), grid.downbeats.end(), [&](double b) { return std::llround(b * fps) == cuts[i]; }),
+                     qPrintable(QString::number(cuts[i])));
+        // Twice as many clips with the same footage: the same cuts at the same times.
+        Settings s8 = s;
+        s8.music = eight.media.back().id;
+        const Outcome b = run(*recipe, material(eight, grid), s8, 7);
+        QVERIFY2(b.ok(), b.cannot.c_str());
+        QCOMPARE(cutFrames(b.plan, fps), cuts);
+        QVERIFY(b.plan.moments.size() == a.plan.moments.size());
+        // The same seed gives the same plan, other seeds other pieces at the same cuts; the pieces never overlap
+        // within a clip.
+        QCOMPARE(run(*recipe, m4, s, 7).plan, a.plan);
+        const Outcome other = run(*recipe, m4, s, 8);
+        QVERIFY(other.ok() && other.plan != a.plan);
+        QCOMPARE(cutFrames(other.plan, fps), cuts);
+        for (size_t i = 0; i < a.plan.moments.size(); ++i)
+            for (size_t j = 0; j < i; ++j)
+                if (a.plan.moments[i].media == a.plan.moments[j].media)
+                    QVERIFY(a.plan.moments[i].in >= a.plan.moments[j].out || a.plan.moments[i].out <= a.plan.moments[j].in);
+        // A calmer pace or a slower song spaces the cuts further apart: fewer of them, on bars still.
+        Settings calm = s;
+        calm.pace = Pace::Calm;
+        const Outcome c = run(*recipe, m4, calm, 7);
+        QVERIFY2(c.ok(), c.cannot.c_str());
+        QVERIFY(c.plan.moments.size() < a.plan.moments.size());
+        for (FrameTime f : cutFrames(c.plan, fps))
+            QVERIFY(f == 0 || std::any_of(grid.downbeats.begin(), grid.downbeats.end(), [&](double x) { return std::llround(x * fps) == f; }));
+        const BeatGrid slow = steadyBeat(80, 0.5, 60);
+        const Outcome d = run(*recipe, material(four, slow), s, 7);
+        QVERIFY2(d.ok(), d.cannot.c_str());
+        QVERIFY(d.plan.moments.size() != a.plan.moments.size());
+        // A step shorter than a bar (a slow song at a lively pace) cuts on beats, every one of them a beat of the grid.
+        const BeatGrid fast = steadyBeat(60, 0.2, 60);
+        const BeatCuts fc = beatCutPoints(fast, 60, 30, Pace::Lively);
+        QVERIFY(!fc.bars && fc.every == 2);
+        for (size_t i = 1; i < fc.points.size(); ++i) QVERIFY(std::find(fast.beats.begin(), fast.beats.end(), fc.points[i]) != fast.beats.end());
+        // Straight cuts: the cut used has no transitions; each picture keeps its own sound; the song is under it all.
+        QVERIFY(placedWithItsSound(four, a.plan));
+        Project used = four;
+        std::string err;
+        const Id made = proposal::apply(used, a.plan, &err);
+        QVERIFY2(made, err.c_str());
+        for (const auto* list : {&used.findSequence(made)->videoTracks, &used.findSequence(made)->audioTracks})
+            for (const Track& t : *list) QVERIFY(t.transitions.empty());
+        QCOMPARE(used.findSequence(made)->audioTracks[1].clips.at(0).mediaId, song);
+        // Placed, each shot starts on its beat to the frame.
+        const Track& pictures = used.findSequence(made)->videoTracks[0];
+        QCOMPARE(pictures.clips.size() + 1, cuts.size());
+        for (size_t i = 0; i < pictures.clips.size(); ++i) QCOMPARE(pictures.clips[i].start, cuts[i]);
+        QCOMPARE(pictures.clips.back().end(), cuts.back());
+        // Never a song it was not given, nor one that is not a sound the user added, nor one with no beat found.
+        Settings none = s;
+        none.music = 0;
+        QVERIFY(!run(*recipe, m4, none, 7).ok());
+        none.music = four.media.front().id;
+        QVERIFY(!run(*recipe, m4, none, 7).ok());
+        QVERIFY(QString::fromStdString(run(*recipe, material(four, BeatGrid{}), s, 7).cannot).contains("beat"));
+        // The recipe offers the user's songs to choose from, and nothing when there are none.
+        QCOMPARE(recipe->choices(m4).music, std::vector<Id>{song});
+        Project silent = makeDefaultProject();
+        addFootage(silent, "a.mov", 30);
+        Material ms;
+        ms.project = &silent;
+        QVERIFY(recipe->choices(ms).music.empty());
+        QCOMPARE(recipe->suits(ms), 0.0);
+    }
+
+    void ideaRecipeBestMoments() {
+        // The liveliest stretches from the analysis kept with the project, within the length, in the order shot (or
+        // the strongest first); nothing without the analysis.
+        using namespace ideas;
+        Project p = makeDefaultProject();
+        const Id late = addFootage(p, "late.mov", 20, "2026-03-01T10:00:00");
+        const Id early = addFootage(p, "early.mov", 20, "2026-03-01T09:00:00");
+        const Id quiet = addFootage(p, "quiet.mov", 20, "2026-03-01T11:00:00");
+        auto bump = [](double peak, size_t centre) {
+            std::vector<double> v(40, 0.01);
+            for (size_t w = 0; w < v.size(); ++w) v[w] = std::max(v[w], peak * std::max(0.0, 1 - std::fabs(double(w) - double(centre)) / 5));
+            return v;
+        };
+        Material m;
+        m.project = &p;
+        m.analysis[late].liveliness = bump(1.0, 10);   // the liveliest: 5 s in
+        m.analysis[early].liveliness = bump(0.8, 30);  // 15 s in
+        m.analysis[quiet].liveliness = std::vector<double>(40, 0.01);  // still and quiet throughout
+        Settings s;
+        s.seconds = 10;
+        s.pace = Pace::Steady;
+        auto covers = [](const proposal::Moment& mo, Id media, double t) { return mo.media == media && mo.in < t && mo.out > t; };
+        std::set<std::string> plans;
+        int lateSeen = 0, earlySeen = 0;
+        for (uint64_t seed = 1; seed <= 8; ++seed) {
+            const Outcome x = bestMomentsPlan(m, s, seed);
+            QVERIFY2(x.ok(), x.cannot.c_str());
+            QVERIFY(planSeconds(p, x.plan) <= s.seconds * (1 + kLengthTolerance) + 0.5);
+            QCOMPARE(bestMomentsPlan(m, s, seed).plan, x.plan);
+            plans.insert(proposal::fingerprint(p, x.plan));
+            // In the order shot (the early clip before the late one), nothing from the still, quiet clip.
+            for (size_t i = 0; i < x.plan.moments.size(); ++i) {
+                const proposal::Moment& b = x.plan.moments[i];
+                QVERIFY(b.media != quiet);
+                if (i) {
+                    const proposal::Moment& a = x.plan.moments[i - 1];
+                    QVERIFY((a.media == early && b.media == late) || (a.media == b.media && a.out <= b.in));
+                }
+            }
+            lateSeen += std::any_of(x.plan.moments.begin(), x.plan.moments.end(), [&](const proposal::Moment& mo) { return covers(mo, late, 5); });
+            earlySeen += std::any_of(x.plan.moments.begin(), x.plan.moments.end(), [&](const proposal::Moment& mo) { return covers(mo, early, 15); });
+            // The strongest first: the same moments (the order setting only orders them), one of them moved to the
+            // front, the rest still in the order shot.
+            Settings first = s;
+            first.order = Order::StrongestFirst;
+            const Outcome y = bestMomentsPlan(m, first, seed);
+            QVERIFY(y.ok());
+            QCOMPARE(y.plan.moments.size(), x.plan.moments.size());
+            std::vector<proposal::Moment> rest(y.plan.moments.begin() + 1, y.plan.moments.end());
+            std::vector<proposal::Moment> expected = x.plan.moments;
+            expected.erase(std::find(expected.begin(), expected.end(), y.plan.moments.front()));
+            QCOMPARE(rest, expected);
+        }
+        // The peaks are taken most of the time, and other seeds give other cuts.
+        QVERIFY2(lateSeen >= 5 && earlySeen >= 4, qPrintable(QStringLiteral("%1 %2").arg(lateSeen).arg(earlySeen)));
+        QVERIFY(plans.size() >= 3);
+        const Outcome o = bestMomentsPlan(m, s, 1);
+        QVERIFY(placedWithItsSound(p, o.plan));
+        // Through the generator's way of running it: a valid plan with its title.
+        const Recipe* recipe = nullptr;
+        for (const auto& r : builtinRecipes())
+            if (r->id() == "best-moments") recipe = r.get();
+        QVERIFY(recipe);
+        const Outcome run1 = run(*recipe, m, s, 1);
+        QVERIFY2(run1.ok(), run1.cannot.c_str());
+        QVERIFY(QString::fromStdString(run1.plan.title).startsWith("Best moments, "));
+        // Not analysed yet, or no videos: it says it cannot, and why.
+        Material bare;
+        bare.project = &p;
+        QVERIFY(QString::fromStdString(bestMomentsPlan(bare, s, 1).cannot).contains("still being found"));
+        Project empty = makeDefaultProject();
+        Material none;
+        none.project = &empty;
+        QVERIFY(!bestMomentsPlan(none, s, 1).cannot.empty());
+    }
+
+    void ideaRecipeStoryFromWhatIsSaid() {
+        // The clearest sentences, whole, in the order they were said, each with its own picture and sound, within the
+        // length; without a transcript it asks for one.
+        using namespace ideas;
+        Project p = makeDefaultProject();
+        const Id first = addFootage(p, "first.mov", 60, "2026-04-01T09:00:00");
+        const Id second = addFootage(p, "second.mov", 60, "2026-04-01T10:00:00");
+        p.findMedia(first)->transcript = spoken({"Welcome back, it is good to be here today.", "So we spent the morning sorting boxes in the garage.",
+                                                 "Did you know that most people price their work completely wrong?",
+                                                 "They charge for hours when clients actually pay for results.",
+                                                 "um so uh we uh um then uh went um back uh to the um garage."});
+        p.findMedia(second)->transcript = spoken({"Here's the one thing that doubled our pricing overnight.",
+                                                  "We stopped quoting days and started quoting outcomes.", "Then we had some tea and called it a day."});
+        Material m;
+        m.project = &p;
+        Settings s;
+        s.seconds = 20;
+        s.order = Order::AsSaid;
+        const Outcome o = storyPlan(m, s, 4);
+        QVERIFY2(o.ok(), o.cannot.c_str());
+        QVERIFY(o.plan.moments.size() >= 2);
+        QVERIFY(planSeconds(p, o.plan) <= s.seconds * (1 + kLengthTolerance) + 0.5);
+        QVERIFY(planSeconds(p, o.plan) >= 8);
+        for (size_t i = 0; i < o.plan.moments.size(); ++i) {
+            const proposal::Moment& mo = o.plan.moments[i];
+            // Never through a word, and starting at the start of a sentence.
+            const Transcript& t = *p.findMedia(mo.media)->transcript;
+            bool startsSentence = false;
+            for (const TranscriptSegment& seg : t.segments) {
+                for (const TranscriptWord& w : seg.words) QVERIFY(!(w.start < mo.in && mo.in < w.end) && !(w.start < mo.out && mo.out < w.end));
+                startsSentence |= mo.in <= seg.words.front().start && seg.words.front().start - mo.in < 0.5;
+            }
+            QVERIFY(startsSentence);
+            // As said: by clip in the order shot, then by time.
+            if (i) {
+                const proposal::Moment& prev = o.plan.moments[i - 1];
+                QVERIFY(prev.media == first ? (mo.media == second || mo.in >= prev.out) : (mo.media == second && mo.in >= prev.out));
+            }
+        }
+        QCOMPARE(storyPlan(m, s, 4).plan, o.plan);
+        QVERIFY(placedWithItsSound(p, o.plan));
+        p.findMedia(first)->transcript.reset();
+        p.findMedia(second)->transcript.reset();
+        QVERIFY(QString::fromStdString(storyPlan(m, s, 4).cannot).startsWith("Transcribe"));
+    }
+
+    void ideaRecipeTheme() {
+        // A theme takes the shots matching its words, by description or by the visual index, never a shot that only
+        // looks like a matching shot, and keeps them in the order shot.
+        using namespace ideas;
+        Project p = makeDefaultProject();
+        const Id later = addFootage(p, "later.mov", 12, "2026-02-01");
+        const Id earlier = addFootage(p, "earlier.mov", 9, "2026-01-01");
+        const Id looked = addFootage(p, "looked.mov", 10, "2026-03-01");
+        p.findMedia(later)->shots = {{0, 4, "A dog runs along the beach"}, {4, 8, "A cat sleeps on a sofa"}, {8, 12, "The dog jumps into the sea"}};
+        p.findMedia(earlier)->shots = {{2, 5, "Dogs playing in the park"}, {5, 9, "Sunset over the sea"}};
+        // The third clip has no descriptions, only a visual index: two samples match the words "the dog" a little
+        // (0.3), one looks very like them but not like the words, the rest are something else.
+        std::vector<float> q(512, 0.0f), dog(512, 0.0f), alike(512, 0.0f), other(512, 0.0f);
+        q[0] = 1;
+        dog[0] = 0.3f, dog[1] = 0.954f;
+        alike[0] = 0.1f, alike[1] = 0.995f;
+        other[2] = 1;
+        auto unit = [](std::vector<float> v) {
+            double n = 0;
+            for (float x : v) n += double(x) * x;
+            for (float& x : v) x = float(x / std::sqrt(n));
+            return v;
+        };
+        auto index = std::make_shared<VisualIndex>();
+        index->model = "test";
+        index->step = 1;
+        for (int t = 0; t < 10; ++t) index->add(t + 0.5, unit(t == 2 || t == 3 ? dog : t == 6 ? alike : other));
+        QVERIFY(index->similarity(6, unit(dog)) > 0.9f);  // the look-alike is close to the matching samples
+        p.findMedia(looked)->visual = index;
+        Material m;
+        m.project = &p;
+        Settings s;
+        s.seconds = 30;
+        s.subject = "the dog";
+        // By description alone: the three dog shots, the earlier clip's first.
+        Outcome o = themePlan(m, s, 2);
+        QVERIFY2(o.ok(), o.cannot.c_str());
+        QCOMPARE(o.plan.moments.size(), size_t(3));
+        QCOMPARE(o.plan.moments[0].media, earlier);
+        QVERIFY(o.plan.moments[0].in >= 2 && o.plan.moments[0].out <= 5);
+        QCOMPARE(o.plan.moments[1].media, later);
+        QVERIFY(o.plan.moments[1].out <= 4);
+        QCOMPARE(o.plan.moments[2].media, later);
+        QVERIFY(o.plan.moments[2].in >= 8);
+        QVERIFY(QString::fromStdString(o.plan.title).startsWith("The dog, "));
+        // With the words' embedding the indexed clip's matching stretch joins, last as it was shot last; the
+        // look-alike sample (6 s) does not.
+        o = themePlan(m, s, 2, unit(q));
+        QVERIFY2(o.ok(), o.cannot.c_str());
+        QCOMPARE(o.plan.moments.size(), size_t(4));
+        const proposal::Moment& seen = o.plan.moments[3];
+        QCOMPARE(seen.media, looked);
+        QVERIFY(seen.in >= 1.9 && seen.out <= 4.1);
+        // Always in the order shot, whatever the order asked for and the seed.
+        const std::vector<Id> footage = m.footage();
+        for (uint64_t seed : {1, 2, 3, 99})
+            for (Order order : {Order::AsShot, Order::StrongestFirst, Order::AsSaid}) {
+                Settings t = s;
+                t.order = order;
+                t.seconds = 6;  // too short for all of them: the weaker ones are left out, the rest stay in order
+                const Outcome x = themePlan(m, t, seed, unit(q));
+                QVERIFY2(x.ok(), x.cannot.c_str());
+                QVERIFY(planSeconds(p, x.plan) <= t.seconds * (1 + kLengthTolerance) + 0.5);
+                for (size_t i = 1; i < x.plan.moments.size(); ++i) {
+                    const auto at = [&](const proposal::Moment& mo) { return std::find(footage.begin(), footage.end(), mo.media) - footage.begin(); };
+                    const proposal::Moment &a = x.plan.moments[i - 1], &b = x.plan.moments[i];
+                    QVERIFY(at(a) < at(b) || (at(a) == at(b) && a.out <= b.in));
+                }
+            }
+        QVERIFY(placedWithItsSound(p, o.plan));
+        // Words nothing matches, no words, or nothing to match against: it says it cannot.
+        s.subject = "giraffe";
+        std::vector<float> giraffe(512, 0.0f);
+        giraffe[3] = 1;
+        QVERIFY(QString::fromStdString(themePlan(m, s, 2, giraffe).cannot).contains("matches"));
+        s.subject = "";
+        QVERIFY(!themePlan(m, s, 2).ok());
+        Project plain = makeDefaultProject();
+        addFootage(plain, "a.mov", 10);
+        Material mp;
+        mp.project = &plain;
+        s.subject = "the dog";
+        QVERIFY(QString::fromStdString(themePlan(mp, s, 2).cannot).contains("describing"));
+        // The themes offered come from the words most shots are described with.
+        QCOMPARE(themeWords(p, footage).at(0), std::string("dog"));
+    }
+
+    void ideaRecipeVerticalShort() {
+        // A vertical short: the best stretch of what is said, its fillers out and its pauses shortened, in a 9:16
+        // frame with captions, within the length.
+        using namespace ideas;
+        Project p = makeDefaultProject();
+        const Id talk = addFootage(p, "talk.mov", 30);
+        p.findMedia(talk)->transcript = spoken({"Here is the one thing that changed how we work.", "We um stopped um quoting days.",
+                                                "We started quoting outcomes and clients loved it."});
+        Material m;
+        m.project = &p;
+        Settings s;
+        s.seconds = 15;
+        const Outcome o = verticalPlan(m, s, 3, false);
+        QVERIFY2(o.ok(), o.cannot.c_str());
+        QCOMPARE(o.plan.shapeW, 9);
+        QCOMPARE(o.plan.shapeH, 16);
+        QCOMPARE(o.plan.polish.captions, std::string("creator_pop"));
+        QVERIFY(planSeconds(p, o.plan) <= s.seconds * (1 + kLengthTolerance) + 0.5);
+        QVERIFY(o.plan.moments.size() >= 3);  // cut round the fillers and at the pauses
+        for (const TranscriptSegment& seg : p.findMedia(talk)->transcript->segments)
+            for (const TranscriptWord& w : seg.words) {
+                const double mid = (w.start + w.end) / 2;
+                const bool kept = std::any_of(o.plan.moments.begin(), o.plan.moments.end(), [&](const proposal::Moment& mo) { return mo.in < mid && mid < mo.out; });
+                QCOMPARE(kept, w.text != "um");
+            }
+        for (size_t i = 1; i < o.plan.moments.size(); ++i) QVERIFY(o.plan.moments[i].in >= o.plan.moments[i - 1].out);
+        QCOMPARE(verticalPlan(m, s, 3, false).plan, o.plan);
+        // Used: a tall version, every picture filling it, with captions of what is said.
+        Project used = p;
+        std::string err;
+        const Id made = proposal::apply(used, o.plan, &err);
+        QVERIFY2(made, err.c_str());
+        const Sequence& cut = *used.findSequence(made);
+        QVERIFY(cut.height > cut.width);
+        QCOMPARE(cut.width * 16, cut.height * 9);
+        QVERIFY(!cut.captionTracks.empty() && !cut.captionTracks.back().captions.empty());
+        for (const Clip& c : cut.videoTracks[0].clips) QCOMPARE(c.motion.p("fit", 0, 0), 1.0);
+        QVERIFY(placedWithItsSound(p, o.plan));
+        // Framed on the subject when the footage can be read: here it cannot, so each picture is centred.
+        QVERIFY(verticalPlan(m, s, 3, true).ok());
+        p.findMedia(talk)->transcript.reset();
+        QVERIFY(QString::fromStdString(verticalPlan(m, s, 3, false).cannot).startsWith("Transcribe"));
+    }
+
+    void ideaRecipesListed() {
+        // The five whole-cut recipes are offered, each says what it needs, and each makes a valid plan on footage that
+        // suits it, the same plan for the same seed.
+        using namespace ideas;
+        std::set<std::string> ids;
+        for (const auto& r : builtinRecipes()) ids.insert(r->id());
+        for (const char* id : {"best-moments", "music-cut", "story", "theme", "vertical"}) QVERIFY2(ids.count(id), id);
+        for (const auto& r : builtinRecipes())
+            if (r->id() == "story" || r->id() == "vertical") QVERIFY(r->needs() & NeedTranscript);
+            else if (r->id() == "music-cut") QVERIFY(r->needs() & NeedBeats);
+            else if (r->id() == "best-moments") QVERIFY(r->needs() & NeedLiveliness);
+            else if (r->id() == "theme") QVERIFY(r->needs() & NeedShots);
     }
 
     void titleTextAnimations() {

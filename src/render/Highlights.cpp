@@ -120,12 +120,7 @@ std::vector<double> highlightCurve(const Project& p, const MediaItem& m, const H
 std::vector<HighlightMoment> findHighlights(const Project& p, const std::vector<Id>& media, const HighlightOptions& o,
                                             const std::function<void(double)>& progress, const std::atomic<bool>* cancel,
                                             std::string* error) {
-    struct Scored {
-        Id media;
-        std::vector<double> score;
-        double duration;
-    };
-    std::vector<Scored> all;
+    std::vector<HighlightCurve> all;
     for (size_t i = 0; i < media.size(); ++i) {
         if (cancelled(cancel)) return {};
         const MediaItem* m = p.findMedia(media[i]);
@@ -139,6 +134,13 @@ std::vector<HighlightMoment> findHighlights(const Project& p, const std::vector<
         if (error) *error = "None of the clips is a video long enough for a highlight";
         return {};
     }
+    std::vector<HighlightMoment> picked = pickHighlights(p, all, o);
+    if (picked.empty() && error) *error = "Nothing stood out: the footage is quiet and still throughout";
+    return picked;
+}
+
+std::vector<HighlightMoment> pickHighlights(const Project& p, const std::vector<HighlightCurve>& all, const HighlightOptions& o) {
+    using Scored = HighlightCurve;
     // Peaks, best first, each a few seconds round its window (longer for a stronger, wider peak).
     std::vector<HighlightMoment> picked;
     double total = 0;
@@ -181,11 +183,12 @@ std::vector<HighlightMoment> findHighlights(const Project& p, const std::vector<
         total += m.out - m.in;
     }
     // In the order they happened.
-    auto order = [&](Id id) { return size_t(std::find(media.begin(), media.end(), id) - media.begin()); };
+    auto order = [&](Id id) {
+        return size_t(std::find_if(all.begin(), all.end(), [&](const HighlightCurve& c) { return c.media == id; }) - all.begin());
+    };
     std::sort(picked.begin(), picked.end(), [&](const HighlightMoment& a, const HighlightMoment& b) {
         return order(a.media) != order(b.media) ? order(a.media) < order(b.media) : a.in < b.in;
     });
-    if (picked.empty() && error) *error = "Nothing stood out: the footage is quiet and still throughout";
     return picked;
 }
 

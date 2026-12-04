@@ -49,6 +49,17 @@ std::vector<HighlightMoment> findHighlights(const Project& p, const std::vector<
                                             const std::function<void(double)>& progress = {},
                                             const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
 
+// One video's highlightCurve, for pickHighlights.
+struct HighlightCurve {
+    Id media = 0;
+    std::vector<double> score;  // each kHighlightStep
+    double duration = 0;        // of the media, seconds
+};
+// The moments findHighlights picks from curves already worked out (the media in the order given): the best peaks, a
+// few seconds round each, never overlapping, until there is enough, in the order they happened, cuts moved off words.
+// Empty when nothing stands out.
+std::vector<HighlightMoment> pickHighlights(const Project& p, const std::vector<HighlightCurve>& curves, const HighlightOptions& o);
+
 // Lays the moments back to back (picture and sound) from `at` on the given tracks.
 edit::Result layoutHighlights(Project& p, Sequence& s, const std::vector<HighlightMoment>& moments, FrameTime at = 0,
                               int videoTrack = 0, int audioTrack = 0);
