@@ -272,13 +272,18 @@ add_dependencies(test_render montage_fake_ndi)
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_NDI_DIR="${CMAKE_CURRENT_BINARY_DIR}/ndi"
   MONTAGE_TEST_NDI_LIBRARY="$<TARGET_FILE:montage_fake_ndi>")
 
-# The three largest test programs are each one source of 30,000 to 57,000 lines, and compiling one with debug information
-# takes up to 6.4 GB (test_media, December 2026). Built at once, with the other jobs Ninja runs beside them, they used up
-# the 16 GB of a CI runner, which then lost contact mid-build. With Ninja they are compiled one at a time; everything else
-# still builds beside them. (Other generators ignore job pools.)
-set_property(GLOBAL APPEND PROPERTY JOB_POOLS montage_large_tests=1)
+# The three largest test programs are each one source of 30,000 to 57,000 lines, and compiling one with full debug
+# information takes up to 6.4 GB (test_media, December 2026). Built at once, with the other jobs Ninja runs beside them,
+# they used up the 16 GB of a CI runner, which then lost contact mid-build. Their debug information is line tables only
+# (a failure's backtrace still names file and line), which takes test_media to 4.0 GB and each about 40% less time, and
+# with Ninja two of them are compiled at a time; everything else still builds beside them. (Other generators ignore job
+# pools.)
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS montage_large_tests=2)
 foreach(large test_media test_render test_app)
   if(TARGET ${large})
     set_property(TARGET ${large} PROPERTY JOB_POOL_COMPILE montage_large_tests)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(${large} PRIVATE $<$<CONFIG:RelWithDebInfo>:-g1>)
+    endif()
   endif()
 endforeach()
