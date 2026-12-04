@@ -28695,6 +28695,50 @@ colorspaces:
         QCOMPARE(relay.loginsRefused.load(), 0);
     }
 
+    // Nightly 4 Dec: more made-up challenges than the bridge tries at once do not end the address either. Twelve 438s
+    // with nonces of their own come ahead of each of the relay's answers, and the relay's nonce is renewed twice. The
+    // relay names its own nonce in answer to every sending and each made-up one is named once, so the relay's is
+    // tried next once a sending under a made-up nonce has been answered, and the address is kept with no login
+    // refused.
+    void reviewRelayMoreInjectedChallengesThanTried() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        // (the bridges' protocol clock ten times as fast: an address for two seconds, a Refresh every second)
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        FakeRelay::Config config;
+        config.udp = true;
+        config.user = "reviewer";
+        config.password = "relay-password-03";
+        config.lifetime = 20;
+        const TurnLogin login{"reviewer", "relay-password-03"};
+        FakeRelay relay(config);
+        std::string why;
+        QVERIFY2(relay.start(&why), why.c_str());
+        RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+        QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+        relay.madeUpRealm = false;
+        relay.madeUpNonce = true;
+        relay.madeUpEach = 12;
+        relay.madeUpChallenge = 438;
+        for (int renewal = 1; renewal <= 2; ++renewal) {
+            const int refreshesBefore = relay.refreshes, staleBefore = relay.staleNonces, madeBefore = relay.challengesMadeUp;
+            relay.nonceAge = renewal;
+            QElapsedTimer run;
+            run.start();
+            while (run.elapsed() < 10000 && !bridge.ended() && bridge.lastError().empty()) QThread::msleep(20);
+            const QString row = QStringLiteral("renewal %1").arg(renewal);
+            QVERIFY2(!bridge.ended(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(bridge.lastError().empty(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(relay.refreshes >= refreshesBefore + 4, qPrintable(row + "; " + relay.told()));
+            QVERIFY2(relay.staleNonces > staleBefore, qPrintable(row));
+            QVERIFY2(relay.challengesMadeUp >= madeBefore + 48, qPrintable(row));
+            QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+        }
+        relay.madeUpChallenge = 0;
+        QCOMPARE(relay.loginsRefused.load(), 0);
+    }
+
     // Phase 16: a review only through a relay that is reached over TCP, over TLS, or on ::1 alone, played in Chrome
     // (and Firefox where there is one and the relay's certificate does not stand in its way). The "fake" rows use the
     // test's own relay, which counts what it carries: every picture Montage sends goes to it over that transport,

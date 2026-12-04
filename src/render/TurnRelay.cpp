@@ -85,7 +85,9 @@ const int kPermissionAgainMs = 1000;     // a CreatePermission unanswered is ask
 const int kRefusedAgainMs = 5000;        // and a Refresh or CreatePermission refused this soon after
 const int kOtherPorts = 3;               // the first Allocate asked again from another port at most this often after a 437
 const int kResendMs[] = {300, 600, 1200, 2400, 1500};  // the waits after each sending of a request: six seconds in all
-const int kNoncesTried = 8;  // nonces from unsigned challenges tried beside one asking, at most
+const int kNoncesTried = 8;   // sendings under nonces from unsigned challenges waiting beside one asking at once, at most
+const int kNoncesKept = 64;   // nonces from unsigned challenges one asking keeps in mind, at most
+const int kNoncesEver = 64;   // and tries in all
 const int kLookupMs = 5000;   // how long the relay's name is looked up for
 const int kReleaseMs = 250;   // how long the address given back waits for the relay's answer, each time
 const qint64 kStreamBacklog = 1 << 20;  // bytes waiting for a relay reached over TCP or TLS, past which packets are dropped
@@ -617,7 +619,15 @@ struct RelayBridge::Impl {
         // An unsigned 401 or 438 not taken as a challenge: the asking's answer if nothing signed has come by the time
         // its six seconds of sending are up (the relay's own refusal, as of a login whose time is up, is often unsigned).
         std::shared_ptr<const Message> held;
-        std::vector<QByteArray> nonces;  // taken from unsigned challenges and tried beside the asking, kNoncesTried at most
+        // A nonce named by unsigned challenges, and the sendings whose answers named it (each counts once).
+        struct Named {
+            QByteArray nonce;
+            std::set<QByteArray> by;
+            bool tried = false;
+        };
+        std::vector<Named> named;  // in the order first named, kNoncesKept at most
+        int waiting = 0;           // sendings under a tried nonce not yet answered by a challenge, kNoncesTried at most
+        int tried = 0;             // nonces tried in all, kNoncesEver at most
     };
     struct Request {
         quint16 method = 0;
@@ -631,6 +641,7 @@ struct RelayBridge::Impl {
         std::function<void(const Message* answer)> done;  // (null: no answer in time)
         QByteArray nonce;    // the nonce it is sent with (the bridge's as it was sent, or one tried beside it)
         bool tried = false;  // a sending under a nonce from an unsigned challenge
+        bool spent = false;  // (tried) answered by a challenge: its nonce is not the relay's, or not any more
         std::shared_ptr<Unsigned> unsure = std::make_shared<Unsigned>();
     };
     struct Alias {
@@ -915,7 +926,10 @@ struct RelayBridge::Impl {
     // under it with another transaction id, and the sending under the old nonce goes on waiting, so the relay's own
     // answer to it still counts. Whichever sending is answered signed is the asking's answer, and its nonce is the
     // bridge's from then on. The sendings keep the first one's times (six seconds in all over UDP, however many
-    // nonces come), and an asking tries kNoncesTried nonces at most. A challenge that names another realm, has no
+    // nonces come). At most kNoncesTried sendings under tried nonces wait at once (one a challenge answers no longer
+    // waits), and the nonce tried next is the one named in answer to the most sendings: the relay names its own in
+    // answer to every sending, so challenges made up on the way, however many come first, fill the places only for as
+    // long as each one made up is named as often as the relay's. A challenge that names another realm, has no
     // nonce, or is a 401 to a sending that already carried the login, is counted as unsigned too, and held: it is the
     // asking's answer only if nothing signed comes by the time its six seconds are up (an answer from anyone on the
     // way does not win the race with the relay's). Over TLS nothing on the way can send one, so a challenge held
@@ -928,39 +942,74 @@ struct RelayBridge::Impl {
         if (!key.isEmpty() && !signedRight(raw)) {
             const QByteArray* n = challenge ? m.find(kNonce) : nullptr;
             const QByteArray* rl = m.find(kRealm);
+            const QByteArray id = m.id;
             Request& waiting = it->second;
-            Unsigned& unsure = *waiting.unsure;
-            const bool fresh = n && !n->isEmpty() && std::find(unsure.nonces.begin(), unsure.nonces.end(), *n) == unsure.nonces.end() &&
-                               std::none_of(requests.begin(), requests.end(), [&](const auto& e) { return e.second.unsure == waiting.unsure && e.second.nonce == *n; });
-            const bool tryIt = fresh && int(unsure.nonces.size()) < kNoncesTried && (answerCode == 438 || waiting.logins == 0) && (!rl || *rl == realm);
-            if (!tryIt) {
+            const std::shared_ptr<Unsigned> unsureOf = waiting.unsure;
+            Unsigned& unsure = *unsureOf;
+            // (a sending under a tried nonce that a challenge answers no longer counts against kNoncesTried)
+            if (challenge && waiting.tried && !waiting.spent) {
+                waiting.spent = true;
+                --unsure.waiting;
+            }
+            const bool inUse = n && std::any_of(requests.begin(), requests.end(), [&](const auto& e) { return e.second.unsure == unsureOf && e.second.nonce == *n; });
+            const bool usable = n && !n->isEmpty() && !inUse && (answerCode == 438 || waiting.logins == 0) && (!rl || *rl == realm);
+            if (usable) {
+                auto named = std::find_if(unsure.named.begin(), unsure.named.end(), [&](const Unsigned::Named& e) { return e.nonce == *n; });
+                if (named == unsure.named.end()) {
+                    if (int(unsure.named.size()) >= kNoncesKept) {
+                        // (full: the untried nonce named by the fewest sendings, the first named of those, makes way)
+                        auto least = unsure.named.end();
+                        for (auto e = unsure.named.begin(); e != unsure.named.end(); ++e)
+                            if (!e->tried && (least == unsure.named.end() || e->by.size() < least->by.size())) least = e;
+                        if (least != unsure.named.end()) unsure.named.erase(least);
+                    }
+                    named = unsure.named.end();  // (the end as it is now)
+                    if (int(unsure.named.size()) < kNoncesKept) {
+                        unsure.named.push_back({*n, {}, false});
+                        named = std::prev(unsure.named.end());
+                    }
+                }
+                if (named != unsure.named.end()) named->by.insert(id);
+            }
+            // The nonces named by the most sendings' answers (the first named of those) are tried, while fewer than
+            // kNoncesTried sendings under tried nonces wait unanswered. The relay names its own in answer to each
+            // sending, so one made up on the way is ahead of it only if it is named in answer to as many.
+            const Request model = waiting;
+            while (unsure.waiting < kNoncesTried && unsure.tried < kNoncesEver) {
+                auto best = unsure.named.end();
+                for (auto e = unsure.named.begin(); e != unsure.named.end(); ++e)
+                    if (!e->tried && (best == unsure.named.end() || e->by.size() > best->by.size())) best = e;
+                if (best == unsure.named.end()) break;
+                best->tried = true;
+                ++unsure.waiting;
+                ++unsure.tried;
+                Request beside = model;
+                beside.nonce = best->nonce;
+                beside.logins = model.tried ? model.logins : model.logins + 1;
+                beside.tried = true;
+                beside.spent = false;
+                const QByteArray besideId = send(std::move(beside));
+                if (auto b = requests.find(besideId); b != requests.end()) {
+                    b->second.sends = model.sends;
+                    b->second.resendAt = model.resendAt;
+                }
+            }
+            const bool triedBeside = n && *n != model.nonce &&
+                                     std::any_of(requests.begin(), requests.end(), [&](const auto& e) { return e.second.unsure == unsureOf && e.second.nonce == *n; });
+            if (!triedBeside) {
                 ++refused;
                 ++unsure.count;
                 // (not held where its nonce is tried in another sending, whose own answer then counts)
-                const bool triedBeside = n && !fresh && *n != waiting.nonce;
-                if (challenge && !unsure.held && !triedBeside) {
+                if (challenge && !unsure.held) {
                     unsure.held = std::make_shared<const Message>(m);
                     // (over TLS it can only be the relay's: the asking ends soon, as if answered)
                     if (secure)
-                        for (auto& [id, e] : requests)
-                            if (e.unsure == waiting.unsure) {
+                        for (auto& [rid, e] : requests)
+                            if (e.unsure == unsureOf) {
                                 e.sends = int(std::size(kResendMs));
                                 e.resendAt = std::min(e.resendAt, now() + kResendMs[0]);
                             }
                 }
-                return;
-            }
-            unsure.nonces.push_back(*n);
-            Request beside = waiting;
-            beside.nonce = *n;
-            beside.tried = true;
-            ++beside.logins;
-            const int sends = waiting.sends;
-            const qint64 resendAt = waiting.resendAt;
-            const QByteArray id = send(std::move(beside));
-            if (auto b = requests.find(id); b != requests.end()) {
-                b->second.sends = sends;
-                b->second.resendAt = resendAt;
             }
             return;
         }
