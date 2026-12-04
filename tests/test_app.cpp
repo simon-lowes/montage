@@ -26291,8 +26291,10 @@ print("added " .. ui.name)
         appSettings().remove("simple");
         SimpleMode* mode = win_->simpleMode();
         QVERIFY(mode && !mode->isSimple());
+        mode->analyseMedia = false;  // (the switch alone: no analysis lands in the project or the panels meanwhile)
         auto back = qScopeGuard([&] {
             mode->setSimple(false);
+            mode->analyseMedia = true;
             appSettings().remove("simple");
         });
         state()->newProject();
@@ -26499,6 +26501,39 @@ print("added " .. ui.name)
         QCOMPARE(keymap::find(win_.get(), "Edit/Undo")->shortcut(), QKeySequence(QKeySequence::Undo));
         QCOMPARE(v->playAction()->shortcut(), QKeySequence(Qt::Key_Space));
         QCOMPARE(v->addMediaAction()->shortcut(), QKeySequence("Ctrl+I"));
+        // In the menus too: the starter pack (File), forgetting the ideas' learned preferences (Edit), the licences (Help).
+        QVERIFY(mode->fileMenu()->actions().contains(v->starterMenu()->menuAction()));
+        QVERIFY(mode->editMenu()->actions().contains(v->forgetPreferencesAction()));
+        QVERIFY(mode->helpMenu()->actions().contains(keymap::find(win_.get(), "Help/Licences")));
+        const QList<QAction*> help = mode->helpMenu()->actions();
+        QVERIFY(std::any_of(help.begin(), help.end(), [](QAction* a) { return a->objectName() == QLatin1String("simpleGettingStarted"); }));
+        v->forgetPreferencesAction()->trigger();
+        QVERIFY(v->generator()->preferences().empty() && ideas::IdeaPreferences::load().empty());
+        // The media is looked through in the background while Simple is shown.
+        QVERIFY(mode->analysis() && mode->analysis()->active());
+        // "Get more ideas" while optional models are missing: their one prompt, then the ideas asked for again.
+        QCOMPARE(v->moreIdeasButton()->isVisible(), simpleModelsMissing());
+        if (simpleModelsMissing()) {
+            int offered = 0;
+            v->offerModelsHook = [&] { return ++offered, false; };
+            v->moreIdeasButton()->click();
+            QCOMPARE(offered, 1);
+            v->offerModelsHook = nullptr;
+        }
+        // A starter pack title: on the titles row at the playhead in its style, one undo step.
+        {
+            QVERIFY(!starter::pack().titles.empty());
+            const starter::TitleStyle& style = starter::pack().titles.front();
+            const int before = int(state()->history().undoCount());
+            QVERIFY(v->addStarterTitle(style));
+            QCOMPARE(int(state()->history().undoCount()), before + 1);
+            int styled = 0;
+            for (TrackRef r : allTracks(*state()->sequence()))
+                for (const Clip& c : trackAt(*state()->sequence(), r)->clips)
+                    styled += c.generator.type == "title" && c.generator.strings == starter::titleEffect(style, c.generator.id).strings;
+            QCOMPARE(styled, 1);
+            state()->undo();
+        }
 
         // The tiles show every picture, video and sound (the demo has none): Add adds the files chosen (the dialog
         // stood in for) as one undo step, and files dropped on the tiles are added too.
@@ -26562,6 +26597,8 @@ print("added " .. ui.name)
         QCOMPARE(lift->shortcuts(), liftKeys);
         for (const auto& [s, keys] : windowShortcuts) QCOMPARE(s->keys(), keys);
         QVERIFY(win_->statusBar()->isVisible());
+        QVERIFY(!mode->analysis()->active());
+        QTRY_COMPARE_WITH_TIMEOUT(mode->analysis()->pending(), 0, 60000);  // (what was running finishes)
         state()->undo();
         state()->undo();
     }
@@ -26572,8 +26609,10 @@ print("added " .. ui.name)
         appSettings().remove("simple");
         proposal::clearDismissed();
         SimpleMode* mode = win_->simpleMode();
+        mode->analyseMedia = false;  // (the ideas come from the source below; nothing lands in the project meanwhile)
         auto back = qScopeGuard([&] {
             mode->setSimple(false);
+            mode->analyseMedia = true;
             appSettings().remove("simple");
             proposal::clearDismissed();
         });

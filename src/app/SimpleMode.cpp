@@ -12,6 +12,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
+#include <QLocale>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -35,14 +36,20 @@
 
 #include "Accessibility.h"
 #include "EditorState.h"
+#include "GettingStarted.h"
 #include "IdeasPanel.h"
 #include "Keymap.h"
 #include "MediaBinModel.h"
 #include "MonitorPanel.h"
 #include "PlaybackController.h"
 #include "Settings.h"
+#include "SimpleAnalysis.h"
 #include "SimpleExportButton.h"
 #include "StartWindow.h"
+#include "StarterPackMenu.h"
+#include "core/EditOps.h"
+#include "core/SimpleStory.h"
+#include "core/StarterPack.h"
 
 namespace montage {
 
@@ -164,6 +171,18 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     add_->setToolTip(tr("Choose files to add (Ctrl+I); you can also drag them onto your media"));
     connect(add_, &QPushButton::clicked, this, [this] { addDialog(); });
     buttons->addWidget(add_);
+    starter_ = new StarterPackMenu(state_, this);
+    auto* starter = new QPushButton(tr("Starter pack"), media);
+    starter->setObjectName(QStringLiteral("simpleStarter"));
+    starter->setAccessibleName(tr("Starter pack"));
+    starter->setToolTip(tr("Free music, sounds and title styles to use in your video"));
+    starter->setMenu(starter_);
+    buttons->addWidget(starter);
+    connect(starter_, &StarterPackMenu::titleChosen, this, [this](const starter::TitleStyle& t) { addStarterTitle(t); });
+    connect(starter_, &StarterPackMenu::mediaAdded, this, [this](Id m, bool music) {
+        // (music under the whole video, on the music row; a sound waits in your media to be dragged where it goes)
+        if (music) state_->apply(tr("Add Music"), [m](Project& p, Sequence& s) { return simple::addMusic(p, s, m, 0); });
+    });
     export_ = new QWidget(media);
     export_->setObjectName(QStringLiteral("simpleExportPlace"));
     auto* exportRow = new QHBoxLayout(export_);
@@ -223,6 +242,16 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     iv->setContentsMargins(0, 0, 0, 0);
     ideas_ = new IdeasPanel(state_, program_, std::move(restoreProgram), ideasPlace_);
     iv->addWidget(ideas_);
+    moreIdeas_ = new QPushButton(ideasPlace_);
+    moreIdeas_->setObjectName(QStringLiteral("simpleMoreIdeas"));
+    moreIdeas_->setToolTip(tr("Download the optional models (what is said, what each shot shows, titles in words) for more ideas"));
+    connect(moreIdeas_, &QPushButton::clicked, this, [this] {
+        if (offerModelsHook) offerModelsHook();
+        else offerSimpleModels(window());
+        refreshModelsOffer();
+        ideas_->refresh(true);
+    });
+    iv->addWidget(moreIdeas_, 0, Qt::AlignLeft);
     row->addWidget(ideasPlace_, 3);
 
     // The story row's place (and the selected clip's settings beside it).
@@ -298,6 +327,36 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     };
     source.used = [this](const ideas::Idea& idea) { generator_->used(ideas::materialOf(state_->project()), idea); };
     ideas_->setSource(std::move(source));
+    forget_ = new QAction(tr("Forget My Idea Preferences"), this);
+    forget_->setObjectName(QStringLiteral("forgetIdeaPreferences"));
+    forget_->setProperty(kOwn, true);
+    connect(forget_, &QAction::triggered, this, [this] {
+        ideas::IdeaPreferences::forget();
+        generator_->setPreferences({}, true);
+        access::announce(this, tr("What Montage learned from your choices of ideas is forgotten"));
+    });
+    refreshModelsOffer();
+}
+
+void SimpleView::refreshModelsOffer() {
+    const bool missing = simpleModelsMissing();
+    if (missing) {
+        const QString size = QLocale().formattedDataSize(missingSimpleModelBytes(), 0);
+        moreIdeas_->setText(tr("Get more ideas (%1)").arg(size));
+        moreIdeas_->setAccessibleName(tr("Get more ideas: download %1 of models").arg(size));
+    }
+    moreIdeas_->setVisible(missing);
+}
+
+bool SimpleView::addStarterTitle(const starter::TitleStyle& style) {
+    const FrameTime at = state_->playhead();
+    return state_->apply(tr("Add Title"), [&](Project& p, Sequence& s) {
+        edit::Result r = simple::addTitle(p, s, at, {});
+        if (!r.ok) return r;
+        for (Id id : r.created)
+            if (Clip* c = edit::clipById(s, id); c && c->generator.type == "title") c->generator = starter::titleEffect(style, c->generator.id);
+        return r;
+    });
 }
 
 SimpleView::~SimpleView() = default;
@@ -515,6 +574,7 @@ void SimpleMode::build() {
     put(file_, "File/Save As");
     file_->addSeparator();
     file_->addAction(view_->addMediaAction());
+    file_->addMenu(view_->starterMenu());
     file_->addSeparator();
     file_->addAction(action_);
     file_->addSeparator();
@@ -522,10 +582,17 @@ void SimpleMode::build() {
     edit_ = menu(tr("&Edit"), "simpleEditMenu");
     put(edit_, "Edit/Undo");
     put(edit_, "Edit/Redo");
+    edit_->addSeparator();
+    edit_->addAction(view_->forgetPreferencesAction());
     help_ = menu(tr("&Help"), "simpleHelpMenu");
+    help_->addAction(tr("&Getting Started"), window_, [w = window_] { showGettingStarted(w); })->setObjectName("simpleGettingStarted");
     put(help_, "Help/Start Window");
     help_->addSeparator();
+    put(help_, "Help/Licences");
     put(help_, "Help/About Montage");
+    // The project's media looked through in the background while Simple is shown; new results may make ideas.
+    analysis_ = new SimpleAnalysis(state_, window_);
+    connect(analysis_, &SimpleAnalysis::analysed, view_, [this] { view_->ideas()->refresh(true); });
 }
 
 void SimpleMode::enter() {
@@ -577,11 +644,14 @@ void SimpleMode::enter() {
         s->setKeys({});
     }
     program_->requestFrame();
+    analysis_->setActive(analyseMedia);
+    view_->refreshModelsOffer();
     view_->mediaTiles()->setFocus();
 }
 
 void SimpleMode::leave() {
     view_->ideas()->stopPreview();
+    analysis_->setActive(false);
     // Keys, menus, the Full view and the panels, each put back as it was.
     for (auto& [a, keys] : keys_)
         if (a) a->setShortcuts(keys);

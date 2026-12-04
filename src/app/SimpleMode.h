@@ -44,8 +44,13 @@ class IdeaGenerator;
 }
 class MediaBinModel;
 class PlaybackController;
+class SimpleAnalysis;
 class StartWindow;
+class StarterPackMenu;
 class ViewerWidget;
+namespace starter {
+struct TitleStyle;
+}
 
 // The Simple window's central widget: media tiles, the player, the story row's place and the Ideas panel's place.
 class SimpleView : public QWidget {
@@ -77,6 +82,17 @@ public:
     // Simple's own Play / Pause (Space while the media, the player or the story row has the focus) and Add (Ctrl+I).
     QAction* playAction() const { return playAction_; }
     QAction* addMediaAction() const { return addAction_; }
+    // The starter pack (its music, sounds and titles), from the button beside Add and from Simple's File menu.
+    StarterPackMenu* starterMenu() const { return starter_; }
+    // A title of the starter pack's style on the titles row at the playhead, one undo step (false when none could be put).
+    bool addStarterTitle(const starter::TitleStyle& style);
+    // "Get more ideas (size)" under the ideas, while optional models are missing: the one prompt for them
+    // (offerSimpleModels, or offerModelsHook for tests), and the ideas asked for again afterwards.
+    QPushButton* moreIdeasButton() const { return moreIdeas_; }
+    void refreshModelsOffer();
+    std::function<bool()> offerModelsHook;
+    // Edit › Forget My Idea Preferences: what was learned from Not this and Use this is cleared for this user.
+    QAction* forgetPreferencesAction() const { return forget_; }
 
     // Imports files as the Add button and a drop of files do (the ids made).
     std::vector<Id> addFiles(const QStringList& paths);
@@ -115,6 +131,9 @@ private:
     std::unique_ptr<ideas::IdeaGenerator> generator_;
     QAction* playAction_ = nullptr;
     QAction* addAction_ = nullptr;
+    StarterPackMenu* starter_ = nullptr;
+    QPushButton* moreIdeas_ = nullptr;
+    QAction* forget_ = nullptr;
     QTimer refresh_;
     bool scrubbing_ = false;
 };
@@ -151,6 +170,11 @@ public:
     QMenu* fileMenu() const { return file_; }
     QMenu* editMenu() const { return edit_; }
     QMenu* helpMenu() const { return help_; }
+    // The background analysis of the project's media, on while Simple mode is shown (made with the Simple view).
+    SimpleAnalysis* analysis() const { return analysis_; }
+    // Off: Simple mode leaves the media alone (for tests of the switch itself, whose project and layout must not change
+    // under them while an analysis lands).
+    bool analyseMedia = true;
 
     // The ids of the window's commands that keep their keys in Simple mode.
     static const QStringList& basicCommands();
@@ -173,6 +197,7 @@ private:
     QWidget* switch_ = nullptr;
     QButtonGroup* buttons_ = nullptr;
     SimpleView* view_ = nullptr;
+    SimpleAnalysis* analysis_ = nullptr;
     QMenu* file_ = nullptr;
     QMenu* edit_ = nullptr;
     QMenu* help_ = nullptr;
