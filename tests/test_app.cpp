@@ -21824,7 +21824,16 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(b.ready(now += 1000).empty());
         // A third folder watching Y through a link to it knows A's encode there.
         const QString link = root + "/y-link";
+#ifdef Q_OS_WIN
+        // (QFile::link makes a shortcut file on Windows, which no folder is watched through; a junction is Windows'
+        // link to a folder, made without an administrator)
+        QProcess junction;
+        junction.start(QStringLiteral("cmd"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), QDir::toNativeSeparators(link),
+                                                QDir::toNativeSeparators(y)});
+        QVERIFY(junction.waitForFinished(30000) && junction.exitCode() == 0);
+#else
         QVERIFY(QFile::link(y, link));
+#endif
         EncodeFolderScan c({link, "Audio - AAC (M4A)", root + "/z"}, 0);
         QCOMPARE(c.ready(now += 1000), std::vector<QString>{"g.m4a"});
         QDir(root).removeRecursively();
