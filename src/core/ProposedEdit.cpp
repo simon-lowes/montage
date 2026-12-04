@@ -28,6 +28,8 @@ QString mediaKey(const Project& p, Id id) {
 }
 
 qint64 ms(double seconds) { return qint64(std::llround(seconds * 1000.0)); }
+// How far into its media a moment may lie, in seconds: about 115 days.
+constexpr double kFarthestMomentSeconds = 1e7;
 
 // The source range of a moment in frames of `s`, as placeMedia takes it.
 FrameTime momentFrames(const Moment& m, const Sequence& s) { return FrameTime(proposal::momentFrames(m, s.fpsValue())); }
@@ -230,9 +232,13 @@ void writeStore(const std::vector<Dismissed>& list) {
     else s.setValue(QString::fromLatin1(kStoreKey), lines);
 }
 
+// An id given as a JSON number: 0 unless it is whole and from 1 to 2^53 (a double past that, negative or not whole
+// has no id's value, and turning it into one is undefined).
+Id idOfNumber(double d) { return d >= 1 && d <= 9007199254740992.0 && d == std::floor(d) ? Id(d) : 0; }
+
 // A media item named by a tool or script: its id, a file's path, or an item's name.
 const MediaItem* mediaNamed(const Project& p, const QJsonValue& v) {
-    if (v.isDouble()) return p.findMedia(Id(v.toDouble()));
+    if (v.isDouble()) return p.findMedia(idOfNumber(v.toDouble()));
     const QString text = v.toString();
     if (text.isEmpty()) return nullptr;
     const QString clean = QDir::cleanPath(text);
@@ -365,7 +371,7 @@ bool planFromJson(const QJsonObject& o, const Project& p, EditPlan& out, QString
     plan.proposer = o.value(QStringLiteral("proposer")).toString().toStdString();
     const QJsonValue seq = o.value(QStringLiteral("sequence"));
     if (seq.isDouble()) {
-        plan.sequence = Id(seq.toDouble());
+        plan.sequence = idOfNumber(seq.toDouble());
         if (!p.findSequence(plan.sequence)) return fail(QStringLiteral("No sequence %1").arg(qulonglong(plan.sequence)));
     } else if (seq.isString() && !seq.toString().isEmpty()) {
         for (const Sequence& s : p.sequences)
@@ -388,6 +394,12 @@ bool planFromJson(const QJsonObject& o, const Project& p, EditPlan& out, QString
         mo.media = mi->id;
         if (!secondsFrom(m.value(QStringLiteral("in")), *target, mo.in) || !secondsFrom(m.value(QStringLiteral("out")), *target, mo.out))
             return fail(QStringLiteral("Moment %1: in and out are seconds or timecode").arg(i + 1));
+        // (a still has no end of its own: in and out are kept to a span any length in frames can hold)
+        if (std::fabs(mo.in) > kFarthestMomentSeconds || std::fabs(mo.out) > kFarthestMomentSeconds)
+            return fail(QStringLiteral("Moment %1: in and out are at most %2 seconds").arg(i + 1).arg(qint64(kFarthestMomentSeconds)));
+        // (an out up to a frame past the media's end, as rounding gives, is its end: placed, the clip ends there too)
+        if (mi->duration > 0 && mo.out > mi->duration && mo.out <= mi->duration + 1.0 / std::max(1.0, target->fpsValue()) + 1e-6)
+            mo.out = mi->duration;
         for (const QJsonValue& k : m.value(QStringLiteral("subject")).toArray()) {
             const QJsonArray f = k.toArray();
             if (f.size() != 3 || !f[0].isDouble() || !f[1].isDouble() || !f[2].isDouble())

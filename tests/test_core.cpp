@@ -7850,6 +7850,22 @@ private slots:
         QCOMPARE(proposal::fingerprint(p, again), fp);
         QVERIFY(!proposal::planFromJson(QJsonObject{{"moments", QJsonArray{QJsonObject{{"media", "none.mov"}, {"in", 0}, {"out", 1}}}}}, p, read, &why));
         QVERIFY(why.contains("no such media"));
+        // Nightly 4 Dec: ids given as numbers no id has (negative, not whole, past 2^53) name nothing; in and out past
+        // about 115 days are refused (a still has no end of its own to keep them to); and an out less than a frame
+        // past the media's end is read as its end, so the cut summed up is as long as the cut placed.
+        for (const double bad : {-1.0, 1.5, 1e300}) {
+            QVERIFY(!proposal::planFromJson(QJsonObject{{"moments", QJsonArray{QJsonObject{{"media", bad}, {"in", 0}, {"out", 1}}}}}, p, read, &why));
+            QVERIFY2(why.contains("no such media"), qPrintable(why));
+            QVERIFY(!proposal::planFromJson(
+                QJsonObject{{"sequence", bad}, {"moments", QJsonArray{QJsonObject{{"media", "clip.mov"}, {"in", 0}, {"out", 1}}}}}, p, read, &why));
+            QVERIFY2(why.contains("No sequence"), qPrintable(why));
+        }
+        QVERIFY(!proposal::planFromJson(QJsonObject{{"moments", QJsonArray{QJsonObject{{"media", "b.mov"}, {"in", 0}, {"out", 1e300}}}}}, p, read, &why));
+        QVERIFY2(why.contains("at most"), qPrintable(why));
+        QVERIFY2(proposal::planFromJson(QJsonObject{{"moments", QJsonArray{QJsonObject{{"media", "b.mov"}, {"in", 8}, {"out", 10.02}}}}}, p, read, &why),
+                 qPrintable(why));
+        QCOMPARE(read.moments.at(0).out, 10.0);
+        QCOMPARE(proposal::cutSummary(p, read).value("duration_seconds").toDouble(), 2.0);
 
         // Preview: the cut made in a copy; the project's own bytes are as they were.
         const std::string before = projectToJson(p);
