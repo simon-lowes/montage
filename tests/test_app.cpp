@@ -11289,6 +11289,20 @@ private slots:
         QFile::remove(file);
     }
 
+    void editorStateHandsBackExpressions() {
+        // Another editor state made for a while (as a test or a tool makes one) has the window's thread's expressions
+        // while it lives, and hands them back to the window's when it goes: an expression on the open project still
+        // finds its clip, and its error still shows in the Inspector.
+        loadDemo();
+        QCOMPARE(currentExpressionContext().project, &state()->project());
+        {
+            EditorState other;
+            QCOMPARE(currentExpressionContext().project, &other.project());
+        }
+        QCOMPARE(currentExpressionContext().project, &state()->project());
+        QCOMPARE(currentExpressionContext().sequence, state()->sequence());
+    }
+
     void exportVersionsQueued() {
         loadDemo();
         QVERIFY(win_->findChild<QAction*>("exportVersions"));

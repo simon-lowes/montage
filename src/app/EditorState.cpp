@@ -44,25 +44,36 @@
 
 namespace montage {
 
+namespace {
+// The editor states alive on the window's thread, oldest first. Expressions evaluated there outside a render, and
+// media decoded in the background, belong to the newest; when it goes (one made for a while, as a test's is), they go
+// back to the one before it, so the window keeps them.
+std::vector<EditorState*>& liveStates() {
+    static std::vector<EditorState*> states;
+    return states;
+}
+}  // namespace
+
 EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaultProject()) {
     // Clips playing chosen channels of a file need those decoded too (the whole file is decoded on import).
     connect(this, &EditorState::projectChanged, this, &EditorState::startClipAudioDecodes);
     // ARA documents of effects no longer in the project (a clip deleted, an undo) close (audio/AraHost.h).
     connect(this, &EditorState::projectChanged, this, [this] { ara::dropSessionsNotIn(project_); });
-    // Decodes finish on worker threads, possibly after this object is gone:
-    // hop to the application object and re-check before emitting.
-    QPointer<EditorState> self(this);
+    liveStates().push_back(this);
     // Expressions evaluated on this (the window's) thread outside a render belong to the open project (core/Expression.h).
-    setExpressionFallback([self]() -> ExpressionContext {
-        if (!self) return {};
-        return {&self->project_, self->sequence()};
+    setExpressionFallback([]() -> ExpressionContext {
+        if (liveStates().empty()) return {};
+        EditorState* s = liveStates().back();
+        return {&s->project_, s->sequence()};
     });
-    MediaPool::instance().setReadyCallback([self](const std::string& path) {
+    // Decodes finish on worker threads, possibly after the state is gone:
+    // hop to the application object and look for it there before emitting.
+    MediaPool::instance().setReadyCallback([](const std::string& path) {
         QCoreApplication* app = QCoreApplication::instance();
         if (!app) return;
         QString p = QString::fromStdString(path);
-        QMetaObject::invokeMethod(app, [self, p] {
-            if (self) emit self->mediaReady(p);
+        QMetaObject::invokeMethod(app, [p] {
+            if (!liveStates().empty()) emit liveStates().back()->mediaReady(p);
         }, Qt::QueuedConnection);
     });
     savedRevision_ = history_.revision();
@@ -125,8 +136,13 @@ EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaul
 }
 
 EditorState::~EditorState() {
-    MediaPool::instance().setReadyCallback(nullptr);
-    ara::dropAllSessions();  // plug-ins closed while the application is still there
+    std::erase(liveStates(), this);
+    if (liveStates().empty()) {
+        MediaPool::instance().setReadyCallback(nullptr);
+        ara::dropAllSessions();  // plug-ins closed while the application is still there
+    } else {
+        ara::dropSessionsNotIn(liveStates().back()->project_);  // (this one's, the newest's kept)
+    }
     releaseLock();
 }
 
