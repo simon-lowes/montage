@@ -55070,10 +55070,12 @@ private slots:
         QElapsedTimer t;
         t.start();
         AudioBufferPtr done;
+        // (read as often as it can be, each new value kept: wow and flutter takes under a tenth of a second on a fast
+        // machine, and a sleep between readings can outlast it on a busy one)
         while (!(done = cleanedAudio("progress-tape", tape, {&gain, &wf}, false)) && t.elapsed() < 60000) {
             const CleanupProgress p = cleanupProgress();
-            if (p.running > 0) seen.push_back(p.fraction);
-            QThread::msleep(5);
+            if (p.running > 0 && (seen.empty() || p.fraction != seen.back())) seen.push_back(p.fraction);
+            QThread::yieldCurrentThread();
         }
         QVERIFY(done);
         QVERIFY2(seen.size() >= 5, qPrintable(QString::number(seen.size())));
