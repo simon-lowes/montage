@@ -9,9 +9,11 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Captions.h"
 #include "EditOps.h"
 #include "History.h"
 #include "ProjectIO.h"
+#include "render/ClipAnalysis.h"
 
 namespace montage::proposal {
 
@@ -33,8 +35,16 @@ FrameTime momentFrames(const Moment& m, const Sequence& s) {
     return std::max<FrameTime>(1, FrameTime(std::llround(m.out * fps - m.in * fps)));
 }
 
+// The plan's shape for `s`: whether it asks for one, and the frame size it gives (the sequence's shorter side kept).
+bool reshaped(const Sequence& s, const EditPlan& plan, int& width, int& height) {
+    if (plan.shapeW <= 0 || plan.shapeH <= 0) return false;
+    reframeSize(s, plan.shapeW, plan.shapeH, width, height);
+    return true;
+}
+
 // The plan's cut placed into `s` (cleared first): each moment's picture and its own sound, linked, one after another
-// on the first video and audio tracks; the title on the track above, the music on the audio track below.
+// on the first video and audio tracks; the title on the track above, the music on the audio track below; in the
+// plan's shape, each picture filling the frame round its subject; captions from what is said.
 std::string build(Project& p, Sequence& s, const EditPlan& plan) {
     // (its whole cut is replaced, so a locked track refuses it)
     for (auto* list : {&s.videoTracks, &s.audioTracks})
@@ -47,6 +57,14 @@ std::string build(Project& p, Sequence& s, const EditPlan& plan) {
         }
     if (s.videoTracks.empty()) edit::addTrack(p, s, TrackKind::Video);
     if (s.audioTracks.empty()) edit::addTrack(p, s, TrackKind::Audio);
+    int width = 0, height = 0;
+    const bool shaped = reshaped(s, plan, width, height);
+    if (shaped) {
+        s.width = width;
+        s.height = height;
+        for (MediaItem& m : p.media)
+            if (m.kind == MediaKind::Sequence && m.sequenceId == s.id) m.width = width, m.height = height;
+    }
     const TrackRef v{TrackKind::Video, 0}, a{TrackKind::Audio, 0};
     const double fps = s.fpsValue();
     FrameTime at = 0;
@@ -55,6 +73,15 @@ std::string build(Project& p, Sequence& s, const EditPlan& plan) {
         const edit::Result r = edit::placeMedia(p, s, m.media, at, m.in * fps, m.out * fps, v, a, false, mi->hasVideo || mi->kind == MediaKind::Image,
                                                 mi->hasAudio);
         if (!r.ok || r.created.empty()) return r.error.empty() ? std::string("A moment could not be placed (its track is locked)") : r.error;
+        if (shaped)
+            for (Clip& c : s.videoTracks[0].clips)
+                if (std::find(r.created.begin(), r.created.end(), c.id) != r.created.end()) {
+                    std::vector<ReframeKey> path;
+                    for (const Framing& f : m.subject)
+                        path.push_back({std::max<FrameTime>(0, FrameTime(std::llround((f.t - m.in) * fps))), f.x, f.y});
+                    if (path.empty()) path.push_back({});
+                    applyReframe(p, s, c, path);
+                }
         at += momentFrames(m, s);
     }
     if (!plan.polish.title.empty()) {
@@ -69,6 +96,25 @@ std::string build(Project& p, Sequence& s, const EditPlan& plan) {
         if (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
         const edit::Result r = edit::placeMedia(p, s, plan.polish.music, 0, 0, double(at), v, {TrackKind::Audio, 1}, false, false, true);
         if (!r.ok) return r.error;
+    }
+    if (const CaptionLook* look = plan.polish.captions.empty() ? nullptr : findCaptionLook(plan.polish.captions)) {
+        const bool tall = s.height > s.width;
+        CaptionRules rules;
+        rules.lineChars = tall ? 22 : 32;
+        rules.maxLines = 2;
+        rules.maxSeconds = 3.5;
+        CaptionTrack track;
+        track.id = p.newId();
+        track.name = "Captions";
+        for (const Moment& m : plan.moments)
+            if (const MediaItem* mi = p.findMedia(m.media); mi && mi->transcript && !mi->transcript->language.empty()) {
+                track.language = mi->transcript->language;
+                break;
+            }
+        track.style = look->style;
+        if (tall) track.style.position = std::min(track.style.position, 0.75);  // clear of a phone app's buttons
+        track.captions = captionsFromTranscripts(p, s, rules);
+        if (!track.captions.empty()) s.captionTracks.push_back(std::move(track));
     }
     return {};
 }
@@ -248,6 +294,13 @@ std::string check(const Project& p, const EditPlan& plan) {
         const MediaItem* mi = p.findMedia(plan.polish.music);
         if (!mi || !mi->hasAudio || mi->kind == MediaKind::Sequence) return "The music is not a sound in the project";
     }
+    if (!plan.polish.captions.empty() && !findCaptionLook(plan.polish.captions)) return "No caption look called \"" + plan.polish.captions + "\"";
+    if ((plan.shapeW != 0 || plan.shapeH != 0) && (plan.shapeW < 1 || plan.shapeH < 1 || plan.shapeW > 100 || plan.shapeH > 100))
+        return "The shape is not a width and height from 1 to 100";
+    for (size_t i = 0; i < plan.moments.size(); ++i)
+        for (const Framing& f : plan.moments[i].subject)
+            if (!std::isfinite(f.t) || !std::isfinite(f.x) || !std::isfinite(f.y))
+                return "Moment " + std::to_string(i + 1) + ": where its subject is is not a number";
     return {};
 }
 
@@ -323,6 +376,12 @@ bool planFromJson(const QJsonObject& o, const Project& p, EditPlan& out, QString
         mo.media = mi->id;
         if (!secondsFrom(m.value(QStringLiteral("in")), *target, mo.in) || !secondsFrom(m.value(QStringLiteral("out")), *target, mo.out))
             return fail(QStringLiteral("Moment %1: in and out are seconds or timecode").arg(i + 1));
+        for (const QJsonValue& k : m.value(QStringLiteral("subject")).toArray()) {
+            const QJsonArray f = k.toArray();
+            if (f.size() != 3 || !f[0].isDouble() || !f[1].isDouble() || !f[2].isDouble())
+                return fail(QStringLiteral("Moment %1: each subject key is [seconds, x, y]").arg(i + 1));
+            mo.subject.push_back({f[0].toDouble(), f[1].toDouble(), f[2].toDouble()});
+        }
         plan.moments.push_back(mo);
     }
     plan.polish.title = o.value(QStringLiteral("title_text")).toString().toStdString();
@@ -332,6 +391,13 @@ bool planFromJson(const QJsonObject& o, const Project& p, EditPlan& out, QString
         if (!mi) return fail(QStringLiteral("The music is not in the project"));
         plan.polish.music = mi->id;
     }
+    plan.polish.captions = o.value(QStringLiteral("captions")).toString().toStdString();
+    if (const QString shape = o.value(QStringLiteral("shape")).toString(); !shape.isEmpty()) {
+        const QStringList wh = shape.split(QLatin1Char(':'));
+        bool okW = false, okH = false;
+        if (wh.size() == 2) plan.shapeW = wh[0].trimmed().toInt(&okW), plan.shapeH = wh[1].trimmed().toInt(&okH);
+        if (!okW || !okH) return fail(QStringLiteral("\"shape\" is a width and height, as \"9:16\""));
+    }
     if (const std::string why = check(p, plan); !why.empty()) return fail(QString::fromStdString(why));
     out = std::move(plan);
     return true;
@@ -339,7 +405,15 @@ bool planFromJson(const QJsonObject& o, const Project& p, EditPlan& out, QString
 
 QJsonObject planToJson(const Project& p, const EditPlan& plan) {
     QJsonArray moments;
-    for (const Moment& m : plan.moments) moments.append(QJsonObject{{"media", double(m.media)}, {"in", m.in}, {"out", m.out}});
+    for (const Moment& m : plan.moments) {
+        QJsonObject mo{{"media", double(m.media)}, {"in", m.in}, {"out", m.out}};
+        if (!m.subject.empty()) {
+            QJsonArray keys;
+            for (const Framing& f : m.subject) keys.append(QJsonArray{f.t, f.x, f.y});
+            mo["subject"] = keys;
+        }
+        moments.append(mo);
+    }
     QJsonObject o{{"moments", moments}, {"apply_as", plan.applyAs == ApplyAs::Current ? "current" : "new_version"}};
     if (!plan.title.empty()) o["title"] = QString::fromStdString(plan.title);
     if (!plan.proposer.empty()) o["proposer"] = QString::fromStdString(plan.proposer);
@@ -349,6 +423,8 @@ QJsonObject planToJson(const Project& p, const EditPlan& plan) {
         o["title_seconds"] = plan.polish.titleSeconds;
     }
     if (plan.polish.music) o["music"] = double(plan.polish.music);
+    if (!plan.polish.captions.empty()) o["captions"] = QString::fromStdString(plan.polish.captions);
+    if (plan.shapeW > 0 && plan.shapeH > 0) o["shape"] = QStringLiteral("%1:%2").arg(plan.shapeW).arg(plan.shapeH);
     return o;
 }
 

@@ -7861,6 +7861,90 @@ private slots:
         QCOMPARE(projectToJson(p), locked);
     }
 
+    void proposedEditsInAnotherShape() {
+        // A plan in another shape makes its version in that shape (the sequence's shorter side kept), each picture
+        // filling the frame round its moment's subject, with captions from what is said; none of this changes the
+        // fingerprint, and it survives the plan's JSON.
+        Fixture fx;
+        Project& p = fx.p;
+        p.active()->width = 1920;
+        p.active()->height = 1080;
+        auto t = std::make_shared<Transcript>();
+        t->language = "en";
+        TranscriptSegment seg;
+        seg.start = 1.2;
+        seg.end = 2.6;
+        seg.text = "hello there friend";
+        seg.words = {{1.2, 1.6, "hello"}, {1.7, 2.1, "there"}, {2.2, 2.6, "friend"}};
+        t->segments = {seg};
+        p.findMedia(fx.media)->transcript = t;
+        proposal::EditPlan plan;
+        plan.moments = {{fx.media, 1, 3}, {fx.media, 5, 6}};
+        const std::string fp = proposal::fingerprint(p, plan);
+        plan.shapeW = 9;
+        plan.shapeH = 16;
+        plan.polish.captions = "creator_pop";
+        plan.moments[0].subject = {{1, 0.3, 0.5}, {3, 0.7, 0.5}};
+        QCOMPARE(proposal::fingerprint(p, plan), fp);
+        QCOMPARE(proposal::check(p, plan), std::string());
+        proposal::EditPlan back;
+        QString why;
+        QVERIFY2(proposal::planFromJson(proposal::planToJson(p, plan), p, back, &why), qPrintable(why));
+        QCOMPARE(back.shapeW, 9);
+        QCOMPARE(back.shapeH, 16);
+        QCOMPARE(back.polish.captions, std::string("creator_pop"));
+        QCOMPARE(back.moments, plan.moments);
+        // Shapes, looks and subjects that make no sense are refused.
+        proposal::EditPlan bad = plan;
+        bad.shapeW = 0;
+        QVERIFY(!proposal::check(p, bad).empty());
+        bad = plan;
+        bad.polish.captions = "no such look";
+        QVERIFY(!proposal::check(p, bad).empty());
+        bad = plan;
+        bad.moments[0].subject[0].x = std::nan("");
+        QVERIFY(!proposal::check(p, bad).empty());
+        QVERIFY(!proposal::planFromJson(QJsonObject{{"moments", QJsonArray{QJsonObject{{"media", double(fx.media)}, {"in", 0}, {"out", 1}}}},
+                                                    {"shape", "tall"}},
+                                        p, back, &why));
+
+        const Sequence original = *p.active();
+        std::string err;
+        const Id made = proposal::apply(p, plan, &err);
+        QVERIFY2(made, err.c_str());
+        QVERIFY(p.sequences.front() == original);
+        const Sequence& s = *p.findSequence(made);
+        QCOMPARE(s.width, 1080);
+        QCOMPARE(s.height, 1920);
+        const MediaItem* item = nullptr;
+        for (const MediaItem& m : p.media)
+            if (m.kind == MediaKind::Sequence && m.sequenceId == made) item = &m;
+        QVERIFY(item && item->width == 1080 && item->height == 1920);
+        // The first picture follows its subject from left of centre to right of it; the second, with none given, is
+        // centred; both fill the frame. Their own sound stays linked to them.
+        const Clip& first = s.videoTracks[0].clips.at(0);
+        const Clip& second = s.videoTracks[0].clips.at(1);
+        QCOMPARE(first.motion.p("fit", 0, 0), 1.0);
+        QCOMPARE(second.motion.p("fit", 0, 0), 1.0);
+        QCOMPARE(first.motion.params.at("pos_x").keys.size(), size_t(2));
+        QCOMPARE(first.motion.params.at("pos_x").keys[0].t, FrameTime(0));
+        QCOMPARE(first.motion.params.at("pos_x").keys[1].t, FrameTime(60));
+        QVERIFY(first.motion.params.at("pos_x").keys[0].v > 100 && first.motion.params.at("pos_x").keys[1].v < -100);
+        QCOMPARE(second.motion.p("pos_x", 0, 0), 0.0);
+        QCOMPARE(s.audioTracks[0].clips.size(), size_t(2));
+        QVERIFY(first.linkGroup && first.linkGroup == s.audioTracks[0].clips[0].linkGroup);
+        // Captions of the words said in the cut, in the look asked for, clear of the bottom of a tall frame.
+        QCOMPARE(s.captionTracks.size(), original.captionTracks.size() + 1);
+        const CaptionTrack& caps = s.captionTracks.back();
+        QCOMPARE(caps.language, std::string("en"));
+        QVERIFY(!caps.captions.empty());
+        std::string said;
+        for (const Caption& c : caps.captions) said += c.text + " ";
+        QVERIFY2(QString::fromStdString(said).contains("hello") && QString::fromStdString(said).contains("friend"), said.c_str());
+        QVERIFY(caps.style.position <= 0.75);
+    }
+
+
     void simpleStoryRowEdits() {
         // Each story row edit gives the tracks expected: pictures on V1 in order, each with its own sound on A1 beside
         // it, no gaps; music on A2 stays where it is.

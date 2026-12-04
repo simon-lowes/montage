@@ -21,16 +21,28 @@
 #include <QString>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Model.h"
 
 namespace montage::proposal {
 
+// Where a moment's subject is at one time: media seconds, and fractions of the picture across and down.
+struct Framing {
+    double t = 0, x = 0.5, y = 0.5;
+    bool operator==(const Framing&) const = default;
+};
+
 // One source moment: a stretch of a media item, in seconds of the media.
 struct Moment {
+    Moment() = default;
+    Moment(Id m, double from, double to, std::vector<Framing> where = {}) : media(m), in(from), out(to), subject(std::move(where)) {}
     Id media = 0;
     double in = 0, out = 0;
+    // For a plan in another shape: where the moment's subject is, in time order (media/Reframe finds it), for its
+    // picture to be framed round; empty: centred. Not part of the fingerprint.
+    std::vector<Framing> subject;
     bool operator==(const Moment&) const = default;
 };
 
@@ -39,6 +51,7 @@ struct Polish {
     std::string title;        // an opening title over the start of the cut ("" for none)
     double titleSeconds = 3;  // its length
     Id music = 0;             // a sound item played under the whole cut from its start, on an audio track of its own
+    std::string captions;     // captions from what is said, in this caption look (core/Captions.h), "" for none
     bool operator==(const Polish&) const = default;
 };
 
@@ -68,6 +81,9 @@ struct EditPlan {
     ApplyAs applyAs = ApplyAs::NewVersion;
     std::vector<Moment> moments;
     Polish polish;
+    // The frame's shape, width:height (9:16 for a phone); both 0: the sequence's own. In another shape the cut keeps
+    // the sequence's shorter side, and each picture fills the frame, framed round its moment's subject.
+    int shapeW = 0, shapeH = 0;
     PolishedRef polished;  // null but for a plan that polishes a cut (not part of its JSON form)
     bool operator==(const EditPlan&) const = default;
 };
@@ -106,8 +122,10 @@ Id apply(Project& p, const EditPlan& plan, std::string* error = nullptr);
 // A plan as JSON, the form tools and scripts give it in (a polished cut is made in the editor and has none: its JSON
 // is its moments only):
 // {"title", "proposer", "sequence" (a name or an id), "apply_as": "new_version" | "current",
-//  "moments": [{"media": an id, a file's path or an item's name, "in", "out": seconds or timecode}],
-//  "title_text", "title_seconds", "music": a media item as for a moment}.
+//  "moments": [{"media": an id, a file's path or an item's name, "in", "out": seconds or timecode,
+//               "subject": [[seconds, x, y], ...]}],
+//  "title_text", "title_seconds", "music": a media item as for a moment, "captions": a caption look,
+//  "shape": "9:16"}.
 bool planFromJson(const QJsonObject& o, const Project& p, EditPlan& out, QString* error = nullptr);
 QJsonObject planToJson(const Project& p, const EditPlan& plan);
 // The cut the plan makes, for showing or a tool's answer: each moment's place in it (seconds), and its length.
