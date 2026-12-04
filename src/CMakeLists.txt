@@ -235,6 +235,7 @@ add_library(montage_engine STATIC
   control/NinePin.h control/NinePin.cpp
   control/DeckCapture.h control/DeckCapture.cpp
   render/Versions.h render/Versions.cpp
+  render/SimpleExport.h render/SimpleExport.cpp
   render/ReviewExport.h render/ReviewExport.cpp
   render/DcpMxf.h render/DcpMxf.cpp
   render/Dcp.h render/Dcp.cpp

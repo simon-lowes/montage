@@ -147,6 +147,7 @@
 #include "media/LensDatabase.h"
 #include "render/ReviewExport.h"
 #include "render/Versions.h"
+#include "render/SimpleExport.h"
 #include "render/RateConversion.h"
 #include "media/Pulldown.h"
 #include "media/VideoDepth.h"
@@ -37702,6 +37703,85 @@ private slots:
         QCOMPARE(back.active()->name, std::string("Sequence 1 1:1"));
         QCOMPARE(back.active()->height, 360);
         QVERIFY(back.active()->videoTracks[0].clips.at(0).motion.params.at("pos_x").animated());
+    }
+
+    void simpleExportFiles() {
+        // One-button export: Phone 9:16, Widescreen 16:9 and Square 1:1, each file at its size, as long as the cut and
+        // levelled to -14 LUFS, measured from the file; the project is not changed. Large frames come down to at most
+        // 1920 x 1080 (either way round), in proportion and even.
+        QCOMPARE(exportShapeName(ExportShape::Phone), std::string("Phone"));
+        QCOMPARE(exportShapeOf(ExportShape::Phone).aspectW, 9);
+        QCOMPARE(exportShapeOf(ExportShape::Phone).aspectH, 16);
+        QCOMPARE(exportShapeOf(ExportShape::Square).aspectW, exportShapeOf(ExportShape::Square).aspectH);
+        QCOMPARE(exportShapeOf(ExportShape::Widescreen).aspectW, 16);
+        int w = 0, h = 0;
+        simpleExportSize(3840, 2160, w, h);
+        QCOMPARE(QSize(w, h), QSize(1920, 1080));
+        simpleExportSize(2160, 3840, w, h);
+        QCOMPARE(QSize(w, h), QSize(1080, 1920));
+        simpleExportSize(2160, 2160, w, h);
+        QCOMPARE(QSize(w, h), QSize(1080, 1080));
+        simpleExportSize(640, 360, w, h);
+        QCOMPARE(QSize(w, h), QSize(640, 360));  // never made larger
+        simpleExportSize(4097, 2161, w, h);
+        QVERIFY(w <= 1920 && h <= 1080 && w % 2 == 0 && h % 2 == 0 && std::abs(double(w) / h - 4097.0 / 2161) < 0.01);
+        Sequence named;
+        named.name = "Trip: \"day 1\"";
+        QCOMPARE(QString::fromStdString(simpleExportPath("/out", named, ExportShape::Square)), QString("/out/Trip- -day 1- - Square.mp4"));
+        named.width = 1920, named.height = 1080;
+        const ExportSettings st = simpleExportSettings(named, "/out/a.mp4");
+        QCOMPARE(st.loudnessTarget, kSimpleExportLoudness);
+        QCOMPARE(st.audioCodec, std::string("aac"));
+        QCOMPARE(st.videoCodec, std::string("libx264"));
+        QCOMPARE(QSize(st.width, st.height), QSize(1920, 1080));
+
+        // A 2 second cut: the ground with the ball on V1 and a steady tone (far louder than -14 LUFS) on A1.
+        const std::string video = path("simple-export-ball.mp4"), tone = path("simple-export-tone.wav");
+        writeBallVideo(video, 50);
+        writeVoiceWav(tone, 2, 440, [](double) { return true; }, [](double) { return false; });
+        Project p = makeDefaultProject();
+        p.name = "Simple export";
+        Sequence& s = *p.active();
+        s.name = "Trip";
+        s.width = 640;
+        s.height = 360;
+        s.fps = {25, 1};
+        MediaItem mv = probeOrFail(p, video), ma = probeOrFail(p, tone);
+        p.media.push_back(mv);
+        p.media.push_back(ma);
+        QVERIFY(edit::placeMedia(p, s, mv.id, 0, 0, 50, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        QVERIFY(edit::placeMedia(p, s, ma.id, 0, 0, 50, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false, false, true).ok);
+        const std::string before = projectToJson(p);
+        const struct {
+            ExportShape shape;
+            int w, h;
+        } cases[] = {{ExportShape::Phone, 360, 640}, {ExportShape::Widescreen, 640, 360}, {ExportShape::Square, 360, 360}};
+        for (const auto& c : cases) {
+            const std::string file = simpleExportPath(dir_.path().toStdString(), s, c.shape);
+            std::string err;
+            double last = 0;
+            bool rising = true;
+            QVERIFY2(simpleExport(p, s.id, c.shape, file, [&](double f) { rising = rising && f >= last - 1e-9; last = f; }, nullptr, &err), err.c_str());
+            QVERIFY(rising && last > 0.9);
+            QCOMPARE(projectToJson(p), before);
+            MediaItem out;
+            QVERIFY2(probeMedia(file, out, &err), err.c_str());
+            QCOMPARE(QSize(out.width, out.height), QSize(c.w, c.h));
+            QVERIFY2(std::abs(out.duration - 2.0) < 0.05, qPrintable(QString::number(out.duration)));
+            QVERIFY(out.hasAudio && out.hasVideo);
+            const AudioBufferPtr sound = decodeAudio(file, 48000, &err);
+            QVERIFY2(sound, err.c_str());
+            const LoudnessResult l = measureLoudness(*sound);
+            QVERIFY(l.valid);
+            QVERIFY2(std::abs(l.integrated - kSimpleExportLoudness) < 1.0, qPrintable(QString::number(l.integrated)));
+            QFile::remove(QString::fromStdString(file));
+        }
+        // An empty cut has nothing to export.
+        Project empty = makeDefaultProject();
+        std::string err;
+        QVERIFY(!simpleExport(empty, empty.active()->id, ExportShape::Phone, path("nothing.mp4"), {}, nullptr, &err));
+        QVERIFY(!err.empty());
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(path("nothing.mp4"))));
     }
 
     void exportVersions() {

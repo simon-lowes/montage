@@ -358,6 +358,7 @@
 #include "render/SpatialVideo.h"
 #include "render/Ocio.h"
 #include "render/SurfaceTrack.h"
+#include "SimpleExportButton.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -11196,6 +11197,86 @@ private slots:
         QCOMPARE(square->width, square->height);
         QVERIFY(square->captionTracks.empty());
         QCOMPARE(win_->renderQueue()->jobs().size(), jobs);  // not queued
+    }
+
+    void simpleExportButton() {
+        // Simple mode's one-button export: an Export button whose menu offers Phone, Widescreen and Square, each named
+        // for screen readers; exporting writes the file in that shape without changing the project or the Export
+        // dialog's remembered export and preset.
+        EditorState state;
+        state.newProject();
+        SimpleExportButton button(&state);
+        QCOMPARE(button.objectName(), QString("simpleExport"));
+        QVERIFY(!button.accessibleName().isEmpty());
+        QVERIFY(button.menu());
+        const QStringList shapes = {"simpleExportPhone", "simpleExportWidescreen", "simpleExportSquare"};
+        QCOMPARE(button.menu()->actions().size(), 3);
+        for (int i = 0; i < 3; ++i) {
+            QAction* a = button.menu()->actions()[i];
+            QCOMPARE(a->objectName(), shapes[i]);
+            QVERIFY(!a->text().isEmpty() && !a->toolTip().isEmpty());
+        }
+        // Nothing to export yet: it says so and writes nothing.
+        QString why;
+        const QString nothing = dir_.filePath("nothing.mp4");
+        QVERIFY(!button.exportTo(ExportShape::Phone, nothing, &why));
+        QVERIFY(!why.isEmpty());
+        QVERIFY(!QFileInfo::exists(nothing));
+
+        // A second of grey with a tone, 320 x 180.
+        QFile wav(dir_.filePath("simple-export-tone.wav"));
+        QVERIFY(wav.open(QIODevice::WriteOnly));
+        {
+            const int rate = 48000;
+            QByteArray pcm;
+            for (int i = 0; i < rate; ++i) {
+                const qint16 s = qint16(0.3 * std::sin(2 * M_PI * 440 * i / double(rate)) * 32000);
+                pcm.append(reinterpret_cast<const char*>(&s), 2);
+            }
+            auto u32 = [&](quint32 v) { wav.write(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](quint16 v) { wav.write(reinterpret_cast<const char*>(&v), 2); };
+            wav.write("RIFF");
+            u32(quint32(36 + pcm.size()));
+            wav.write("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(rate), u32(rate * 2), u16(2), u16(16);
+            wav.write("data");
+            u32(quint32(pcm.size()));
+            wav.write(pcm);
+        }
+        wav.close();
+        MediaItem tone;
+        QVERIFY(probeMedia(wav.fileName().toStdString(), tone));
+        QVERIFY(state.edit("Cut", [&](Project& p, Sequence& s) {
+            s.width = 320;
+            s.height = 180;
+            s.fps = {25, 1};
+            Clip grey = makeGeneratorClip(p, "color", 25);
+            grey.generator.params["color.r"] = grey.generator.params["color.g"] = grey.generator.params["color.b"] = Param(0.4);
+            edit::overwrite(p, s, {TrackKind::Video, 0}, grey);
+            tone.id = p.newId();
+            p.media.push_back(tone);
+            return edit::placeMedia(p, s, tone.id, 0, 0, 25, {TrackKind::Video, 1}, {TrackKind::Audio, 0}, false, false, true).ok;
+        }));
+        QSettings settings = appSettings();
+        std::map<QString, QVariant> remembered;
+        for (const QString& k : settings.allKeys())
+            if (k.startsWith("export/")) remembered[k] = settings.value(k);
+        const std::string project = projectToJson(state.project());
+        const QString file = dir_.filePath("simple-phone.mp4");
+        QSignalSpy wrote(&button, &SimpleExportButton::exported);
+        QVERIFY2(button.exportTo(ExportShape::Phone, file, &why), qPrintable(why));
+        QCOMPARE(wrote.count(), 1);
+        QCOMPARE(projectToJson(state.project()), project);
+        MediaItem out;
+        QVERIFY(probeMedia(file.toStdString(), out));
+        QCOMPARE(QSize(out.width, out.height), QSize(180, 320));
+        QVERIFY(std::abs(out.duration - 1.0) < 0.05);
+        std::map<QString, QVariant> after;
+        QSettings again = appSettings();
+        for (const QString& k : again.allKeys())
+            if (k.startsWith("export/")) after[k] = again.value(k);
+        QVERIFY(after == remembered);
+        QFile::remove(file);
     }
 
     void exportVersionsQueued() {
