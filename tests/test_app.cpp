@@ -26250,6 +26250,54 @@ print("added " .. ui.name)
         state()->newProject();
     }
 
+    void proposedEditsStayWithTheirProject() {
+        // A plan offered in one project and not yet answered is withdrawn when another project is opened (that
+        // project's media ids name other media), so "Use this" never cuts the new project's clips by the old ids.
+        // A plan offered for the active sequence stays with that sequence when another one is switched to: the bar
+        // names it, and using it makes a new version of it.
+        ProposalBar* bar = win_->proposals();
+        QVERIFY(bar);
+        state()->newProject();
+        const auto ids = state()->importFiles({QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")});
+        QCOMPARE(int(ids.size()), 1);
+        const Id first = state()->project().activeSequence;
+        const std::string firstName = state()->sequence()->name;
+        proposal::EditPlan plan;
+        plan.title = "The speech";
+        plan.moments = {proposal::Moment(ids[0], 1, 3)};
+        QString why;
+        QVERIFY2(bar->offer(plan, &why), qPrintable(why));
+        const std::string fp = proposal::fingerprint(state()->project(), plan);
+        QCOMPARE(bar->waiting(), 1);
+        // Another sequence made active: the plan is still for the first one.
+        const Id other = state()->newSequence(QStringLiteral("Other cut"), 640, 360, Rational{25, 1});
+        state()->setActiveSequence(other);
+        QCOMPARE(state()->project().activeSequence, other);
+        QVERIFY2(bar->findChild<QLabel*>("proposalText")->text().contains(QString::fromStdString(firstName)),
+                 qPrintable(bar->findChild<QLabel*>("proposalText")->text()));
+        const Id made = bar->use();
+        QVERIFY(made);
+        QCOMPARE(state()->project().findSequence(made)->name, firstName + " v2");
+        QVERIFY(state()->project().findSequence(other)->duration() == 0);
+        QVERIFY(state()->project().findSequence(first));
+        // Offered again, then a new project opened before it is answered: withdrawn, the bar empty, Use does nothing.
+        proposal::EditPlan again = plan;
+        again.moments = {proposal::Moment(ids[0], 4, 6)};
+        QVERIFY2(bar->offer(again, &why), qPrintable(why));
+        const std::string fp2 = proposal::fingerprint(state()->project(), again);
+        QCOMPARE(bar->waiting(), 1);
+        state()->newProject();
+        state()->importFiles({QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")});
+        const size_t sequences = state()->project().sequences.size();
+        QCOMPARE(bar->waiting(), 0);
+        QVERIFY(!bar->isVisible());
+        QCOMPARE(bar->statusOf(fp2), QString("withdrawn"));
+        QCOMPARE(bar->statusOf(fp), QString("used"));
+        QCOMPARE(bar->use(), Id(0));
+        QCOMPARE(state()->project().sequences.size(), sequences);
+        state()->newProject();
+    }
+
     void storyRowEditsAreOneUndoStep() {
         // Each story row edit, from its methods and from the mouse and keyboard, is exactly one undo step, gives the
         // tracks expected, and undoing it brings back the project as it was.

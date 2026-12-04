@@ -45,7 +45,8 @@ public:
     void dismiss();
     // Put aside for now: not used, not dismissed.
     void setAside();
-    // What became of a plan offered here: "waiting", "used", "dismissed", "set aside" ("" for one never offered).
+    // What became of a plan offered here: "waiting", "used", "dismissed", "set aside", "withdrawn" (another project
+    // was opened before it was answered; "" for one never offered).
     QString statusOf(const std::string& fingerprint) const;
 
     // The agent link's montage_offer_edit.
@@ -59,7 +60,13 @@ private:
     struct Offered {
         proposal::EditPlan plan;
         std::string fingerprint;
+        uint64_t generation = 0;  // the project it was offered in (EditorState::projectGeneration) and its file
+        QString file;
     };
+    // Whether `o` was offered in the project open now (its ids name the same media and sequences).
+    bool sameProject(const Offered& o) const;
+    // Offers made in another project are withdrawn; the bar shows what is left as it is now.
+    void followProject();
     void showFirst();
     void next(const QString& outcome);
 

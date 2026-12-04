@@ -1,5 +1,7 @@
 #include "ProposalBar.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
@@ -56,7 +58,37 @@ ProposalBar::ProposalBar(EditorState* state, PlaybackController* program, std::f
     };
     connect(state_, &EditorState::projectChanged, this, ended);
     connect(state_, &EditorState::sequenceSwitched, this, ended);
+    // Another project opened: what was offered in the last one is withdrawn (its media ids name other media here).
+    // What is left is shown again, its sequence's name as it is now.
+    connect(state_, &EditorState::sequenceSwitched, this, [this] { followProject(); });
+    connect(state_, &EditorState::fileStateChanged, this, [this] { followProject(); });
     hide();
+}
+
+bool ProposalBar::sameProject(const Offered& o) const {
+    if (o.generation == state_->projectGeneration()) return true;
+    // (the same file read again: its ids are its own)
+    const QString now = state_->filePath();
+    if (o.file.isEmpty() || now.isEmpty()) return false;
+    const QFileInfo a(o.file), b(now);
+    return a.exists() && b.exists() ? a.canonicalFilePath() == b.canonicalFilePath() : QDir::cleanPath(a.absoluteFilePath()) == QDir::cleanPath(b.absoluteFilePath());
+}
+
+void ProposalBar::followProject() {
+    bool dropped = false;
+    for (auto it = queue_.begin(); it != queue_.end();) {
+        if (sameProject(*it)) {
+            it->generation = state_->projectGeneration();  // (the same project read again)
+            ++it;
+            continue;
+        }
+        if (it == queue_.begin()) preview(false);
+        outcomes_[it->fingerprint] = QStringLiteral("withdrawn");
+        it = queue_.erase(it);
+        dropped = true;
+    }
+    if (!isHidden() || dropped) showFirst();
+    if (dropped) emit changed();
 }
 
 bool ProposalBar::offer(const proposal::EditPlan& plan, QString* why) {
@@ -71,7 +103,10 @@ bool ProposalBar::offer(const proposal::EditPlan& plan, QString* why) {
     }
     for (const Offered& o : queue_)
         if (o.fingerprint == fp) return true;  // (already waiting)
-    queue_.push_back({plan, fp});
+    // A plan for "the active sequence" is for the one active now: one switched to before it is used is not its cut.
+    proposal::EditPlan pinned = plan;
+    if (!pinned.sequence) pinned.sequence = state_->project().activeSequence;
+    queue_.push_back({pinned, fp, state_->projectGeneration(), state_->filePath()});
     outcomes_[fp] = QStringLiteral("waiting");
     showFirst();
     emit changed();
@@ -127,6 +162,7 @@ bool ProposalBar::preview(bool on) {
 }
 
 Id ProposalBar::use() {
+    followProject();  // (never a plan from another project)
     if (queue_.empty()) return 0;
     preview(false);
     const proposal::EditPlan plan = queue_.front().plan;
@@ -177,7 +213,7 @@ QString ProposalBar::statusOf(const std::string& fingerprint) const {
 
 QByteArray ProposalBar::toolJson() {
     return QByteArrayLiteral(R"json({"name":"montage_offer_edit","title":"Offer an edit to the editor",
-"description":"Puts an edit plan before the editor in Montage, as montage_propose_edit takes it: a bar over the timeline lets them preview it in the Program monitor (the project unchanged), use it (one undo step; a new version of the sequence unless apply_as is \"current\"), dismiss it for good, or set it aside. \"offer\" answers at once with the plan's fingerprint (a plan dismissed before is refused); \"status\" says what became of a fingerprint: waiting, used, dismissed or set aside.",
+"description":"Puts an edit plan before the editor in Montage, as montage_propose_edit takes it: a bar over the timeline lets them preview it in the Program monitor (the project unchanged), use it (one undo step; a new version of the sequence unless apply_as is \"current\"), dismiss it for good, or set it aside. \"offer\" answers at once with the plan's fingerprint (a plan dismissed before is refused); \"status\" says what became of a fingerprint: waiting, used, dismissed, set aside, or withdrawn (another project was opened first).",
 "inputSchema":{"type":"object","properties":{
 "action":{"type":"string","enum":["offer","status"],"default":"offer"},
 "plan":{"type":"object","description":"As montage_propose_edit's plan: title, proposer, sequence, apply_as, moments [{media, in, out}], title_text, title_seconds, music"},
