@@ -839,9 +839,10 @@ void Multiviewer::showFocusedHdr() {
             self->hdrConverting_ = false;
             // (another tile focused by now, the viewer off, or no newer picture)
             MultiviewTile* t = self->tileWidget(self->focused_);
-            if (!t || self->inputs_[size_t(self->focused_)]->feed != feed || !self->hdrViewer_ || pictures <= 0 || !hdr) return;
+            if (!t || self->inputs_[size_t(self->focused_)]->feed != feed || !self->hdrViewer_ || pictures <= 0) return;
+            // (a picture that could not be converted is not asked for again at every tick: the next newer one is)
             self->hdrFeed_ = feed, self->hdrShown_ = pictures;
-            t->setHdr(hdr, true);
+            if (hdr) t->setHdr(hdr, true);
         }, Qt::QueuedConnection);
     });
 }
