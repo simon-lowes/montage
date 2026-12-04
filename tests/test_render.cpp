@@ -28129,6 +28129,10 @@ colorspaces:
                     list->back()->setProxy(QNetworkProxy::NoProxy);
                     QVERIFY(list->back()->bind(QHostAddress::LocalHost, 0));
                 }
+                // (Nightly 4 Dec: a viewer here is read by this one thread for all sixteen, which a busy machine holds
+                // up for longer than a socket's default room for 8 Mbit/s lasts; each is given the room the bridge's
+                // own sockets have, so that what is counted is what the bridges carried)
+                viewers.back()->setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 2 << 20);
             }
             QCOMPARE(relay.allocations.load(), 16);
             QCOMPARE(RelayBridge::threads(), 4);

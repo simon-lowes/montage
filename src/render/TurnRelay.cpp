@@ -89,6 +89,7 @@ const int kNoncesTried = 8;   // sendings under nonces from unsigned challenges 
 const int kNoncesKept = 64;   // nonces from unsigned challenges one asking keeps in mind, at most
 const int kNoncesEver = 64;   // and tries in all
 const int kLookupMs = 5000;   // how long the relay's name is looked up for
+const int kAliasReceiveBuffer = 2 << 20;  // bytes a viewer's socket on this computer holds for the bridge
 const int kReleaseMs = 250;   // how long the address given back waits for the relay's answer, each time
 const qint64 kStreamBacklog = 1 << 20;  // bytes waiting for a relay reached over TCP or TLS, past which packets are dropped
 
@@ -1288,6 +1289,9 @@ struct RelayBridge::Impl {
             delete s;
             return nullptr;
         }
+        // (room for a review's pictures while the bridges' thread, which carries others too, is held up: about two
+        // seconds of them, where the system allows as much, rather than the tenth of a second a socket has by default)
+        s->setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, kAliasReceiveBuffer);
         QObject::connect(s, &QUdpSocket::readyRead, ctx, [this, s, address, peerPort] { readAlias(s, address, peerPort); });
         {
             std::lock_guard lock(m);
