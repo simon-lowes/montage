@@ -16210,6 +16210,31 @@ private slots:
         QVERIFY(markers().isEmpty());
         QCOMPARE(state()->undoText(), undoBefore);
 
+        // Nightly 4 Dec: the same analysis asked for again while it waits is the task already there, so the files are
+        // listened to once. Run for a clip that has gone meanwhile, it says the clip is gone rather than "0 markers".
+        {
+            QJsonObject gone = input;
+            gone.remove("clips");
+            gone["clip"] = QString::number(clip + 1000);
+            qputenv("MONTAGE_JOBS_PAUSE_AT", "0");
+            const QString first = dialogs->start(state(), kMediaAnalysisKind, "Finding the beat...", gone);
+            const QString again = dialogs->start(state(), kMediaAnalysisKind, "Finding the beat...", gone);
+            qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+            QVERIFY(!first.isEmpty());
+            QCOMPARE(again, first);
+            QCOMPARE(dialogs->tasks().size(), size_t(1));
+            QString said;
+            connect(dialogs, &DialogJobs::finished, this, [&](const QString& done, bool, const QString& text) {
+                if (done == first) said = text;
+            });
+            dialogs->setPaused(first, false);
+            QTRY_VERIFY_WITH_TIMEOUT(dialogs->tasks().empty(), 120000);
+            disconnect(dialogs, &DialogJobs::finished, this, nullptr);
+            QVERIFY2(said.contains(QStringLiteral("is gone")), qPrintable(said));
+            QVERIFY(markers().isEmpty());
+            QCOMPARE(state()->undoText(), undoBefore);
+        }
+
         // Killed in another process once the first file is analysed, then taken up by one of two Montages started
         // together: the first file is passed over (its kept part left as it was), the second analysed, and the grids
         // are those found here; applied, the markers are the same.
