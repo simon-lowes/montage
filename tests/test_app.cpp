@@ -26757,11 +26757,33 @@ print("added " .. ui.name)
         SimpleMode* mode = win_->simpleMode();
         QVERIFY(mode && !mode->isSimple());
         mode->analyseMedia = false;  // (the switch alone: no analysis lands in the project or the panels meanwhile)
+        const QByteArray layoutWas = win_->saveState(1);
         auto back = qScopeGuard([&] {
             mode->setSimple(false);
             mode->analyseMedia = true;
             appSettings().remove("simple");
+            win_->restoreState(layoutWas, 1);
         });
+        // Two panels in one group of tabs, Media's shown (Find Shots' tab behind it).
+        auto* media = win_->findChild<QDockWidget*>("media");
+        auto* shots = win_->findChild<QDockWidget*>("shots");
+        QVERIFY(media && shots);
+        for (QDockWidget* d : {media, shots}) {
+            d->setFloating(false);
+            win_->addDockWidget(Qt::LeftDockWidgetArea, d);
+            d->show();
+        }
+        win_->tabifyDockWidget(media, shots);
+        media->raise();
+        auto shownTabs = [this] {
+            QStringList out;
+            for (QTabBar* bar : win_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+                if (bar->isVisible() && bar->currentIndex() >= 0) out << bar->tabText(bar->currentIndex());
+            out.sort();
+            return out;
+        };
+        QTRY_VERIFY(win_->tabifiedDockWidgets(media).contains(shots) && shownTabs().contains(media->windowTitle()));
+        const QStringList tabs = shownTabs();
         state()->newProject();
         QImage still(320, 180, QImage::Format_RGB32);
         still.fill(QColor(200, 120, 30));
@@ -26799,6 +26821,9 @@ print("added " .. ui.name)
         // Closing now would keep the Full layout, not Simple's.
         const QByteArray kept = mode->fullState();
         QVERIFY(!kept.isEmpty());
+        // A panel raised meanwhile, as Qt (6.12) raises Find Shots when Media, the tab shown, is hidden: on top of the
+        // window's widgets and its group's tab. Full still comes back with the stack and tabs it had.
+        shots->raise();
 
         // The switch at the top right goes back: the Full view, every menu, panel and shortcut as it was.
         fullButton->click();
@@ -26806,6 +26831,7 @@ print("added " .. ui.name)
         QCOMPARE(win_->centralWidget(), fullView);
         QVERIFY(!mode->view()->isVisible());
         QCOMPARE(fullModeShape(), shape);
+        QCOMPARE(shownTabs(), tabs);
         QCOMPARE(mode->fullState(), kept);
         QCOMPARE(projectBytes("simple-now.montage"), before);
         QCOMPARE(appSettings().value("simple/mode").toString(), QString("full"));

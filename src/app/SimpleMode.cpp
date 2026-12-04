@@ -26,6 +26,7 @@
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
+#include <QTabBar>
 #include <QToolBar>
 #include <QToolButton>
 #include <QUrl>
@@ -592,8 +593,17 @@ void SimpleMode::build() {
 
 void SimpleMode::enter() {
     if (!view_) build();
-    // The panels as they are (to put back exactly), then out of the way.
+    // The panels as they are (to put back exactly), then out of the way. Besides the layout, the window's widgets'
+    // stacking order and the tab shown in each group of panels: hiding the tab shown makes Qt (6.12) raise another,
+    // and raising a panel both moves it to the top of the stack and makes it its group's tab, which restoreState
+    // does not undo.
     fullState_ = window_->saveState(1);
+    stack_.clear();
+    for (QObject* o : window_->children())
+        if (auto* w = qobject_cast<QWidget*>(o); w && !w->isWindow()) stack_.emplace_back(w);
+    tabsShown_.clear();
+    for (QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+        if (bar->isVisible() && bar->currentIndex() >= 0) tabsShown_ << bar->tabText(bar->currentIndex());
     for (QDockWidget* d : window_->findChildren<QDockWidget*>())
         if (!d->isHidden()) d->hide();
     for (QToolBar* t : window_->findChildren<QToolBar*>())
@@ -669,6 +679,15 @@ void SimpleMode::leave() {
     window_->statusBar()->setVisible(statusBarShown_);
     window_->restoreState(fullState_, 1);
     fullState_.clear();
+    // Each group's tab as it was, then the stack as it was: lowering each widget in turn from the top puts them back
+    // in their order, and a panel lowered never becomes its group's tab.
+    for (QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+        for (int i = 0; i < bar->count(); ++i)
+            if (tabsShown_.contains(bar->tabText(i)) && bar->currentIndex() != i) bar->setCurrentIndex(i);
+    for (auto it = stack_.rbegin(); it != stack_.rend(); ++it)
+        if (QWidget* w = *it; w && w->parentWidget() == window_ && !w->isWindow()) w->lower();
+    stack_.clear();
+    tabsShown_.clear();
 }
 
 }  // namespace montage
