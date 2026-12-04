@@ -15,7 +15,9 @@ namespace montage {
 
 QString gettingStartedText() {
     QFile f(QStringLiteral(":/montage/docs/getting-started.md"));
-    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    // Line ends as in the repository, whatever a Windows checkout made of them (CRLF).
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n"))
+                                       : QString();
 }
 
 QString headingAnchor(const QString& heading) {

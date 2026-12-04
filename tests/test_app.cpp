@@ -18495,7 +18495,7 @@ const auto seq = [this] { return state()->sequence(); };
         // nowhere (no network): each file is analysed once, its results are kept with the project and survive reopening,
         // and the analyses that need a model are not tried.
         QTemporaryDir empty, files;
-        const QByteArray nowhere = "file://" + QFile::encodeName(empty.path()) + "/nothing-here";
+        const QByteArray nowhere = QUrl::fromLocalFile(empty.path() + "/nothing-here").toString().toUtf8();
         const char* const vars[] = {"MONTAGE_TRANSCRIPTION_MODEL", "MONTAGE_DESCRIBE_MODEL", "MONTAGE_VISUAL_MODEL", "MONTAGE_LANGUAGE_MODEL",
                                     "MONTAGE_WHISPER_MODELS"};
         const char* const urls[] = {"MONTAGE_TRANSCRIPTION_MODEL_URL", "MONTAGE_DESCRIBE_MODEL_URL", "MONTAGE_VISUAL_MODEL_URL",
@@ -18698,7 +18698,7 @@ const auto seq = [this] { return state()->sequence(); };
                              QCryptographicHash::hash(expect, QCryptographicHash::Sha256).toHex().toStdString(), int64_t(bytes.size())}};
             m.what = QStringLiteral("For testing.");
             qputenv(m.pack.directoryEnv.c_str(), QFile::encodeName(into.path() + "/" + id));
-            qputenv(m.pack.urlEnv.c_str(), "file://" + QFile::encodeName(mirror.path()));
+            qputenv(m.pack.urlEnv.c_str(), QUrl::fromLocalFile(mirror.path()).toString().toUtf8());  // (file:///C:/... on Windows)
             return m;
         };
         std::vector<OptionalModel> models = {pack("good", "good.bin", good, good, "Apache-2.0"),
@@ -18788,7 +18788,7 @@ const auto seq = [this] { return state()->sequence(); };
         {
             QFile f(root + QStringLiteral("/docs/getting-started.md"));
             QVERIFY(f.open(QIODevice::ReadOnly));
-            QCOMPARE(text, QString::fromUtf8(f.readAll()));
+            QCOMPARE(text, QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n")));  // (CRLF in a Windows checkout)
         }
         QCOMPARE(headingAnchor(QStringLiteral("Make a video in four steps")), QStringLiteral("make-a-video-in-four-steps"));
         QCOMPARE(headingAnchor(QStringLiteral("Work done in Full mode")), QStringLiteral("work-done-in-full-mode"));
@@ -18842,7 +18842,7 @@ const auto seq = [this] { return state()->sequence(); };
         // The README's Simple mode section: its links to files in the source are there.
         QFile readme(root + QStringLiteral("/README.md"));
         QVERIFY(readme.open(QIODevice::ReadOnly));
-        const QString r = QString::fromUtf8(readme.readAll());
+        const QString r = QString::fromUtf8(readme.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n"));
         const qsizetype from = r.indexOf(QLatin1String("\n## Simple mode\n"));
         QVERIFY(from >= 0);
         const qsizetype to = r.indexOf(QLatin1String("\n## "), from + 1);
