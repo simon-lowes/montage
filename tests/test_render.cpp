@@ -30012,6 +30012,25 @@ colorspaces:
             }
             if (i % 300 == 0) QThread::msleep(5);
         }
+        // (Nightly 4 Dec: the flood fills the endpoint's socket, which on a busy machine is not read empty for a while;
+        // the next group is sent once it has been, or it would be lost in the full socket before the endpoint saw it.
+        // A filler packet, sent after the flood and again until the endpoint counts it, is counted once everything
+        // before it in the socket has been read.)
+        {
+            const uint8_t fillerNal[4] = {0x0C, 0xFF, 0xFF, 0x80};
+            const int64_t packetsBefore = ep.status().packets;
+            QElapsedTimer waited;
+            waited.start();
+            bool taken = false;
+            while (!taken && waited.elapsed() < 30000) {
+                send(vt, rtp(kVideoPt, false, vSeq++, vTs - 3600, videoSsrc[0], fillerNal, sizeof fillerNal));
+                for (int i = 0; i < 10 && !taken; ++i) {
+                    taken = ep.status().packets > packetsBefore;
+                    if (!taken) QThread::msleep(10);
+                }
+            }
+            QVERIFY2(taken, "the endpoint did not read what the flood left in its socket");
+        }
         QVERIFY2((problem = withinCaps("a flood of reports")).isEmpty(), qPrintable(problem));
         QVERIFY2((problem = groupDecodes("a flood of reports")).isEmpty(), qPrintable(problem));
         QVERIFY(ep.status().reports);
