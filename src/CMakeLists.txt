@@ -13,6 +13,7 @@ add_library(montage_engine STATIC
   core/ObjectMask.h core/ObjectMask.cpp
   core/VisualIndex.h core/VisualIndex.cpp
   core/StoredAnalysis.h core/StoredAnalysis.cpp
+  core/StarterPack.h core/StarterPack.cpp
   core/AutoTag.h core/AutoTag.cpp
   core/Transcript.h core/Transcript.cpp
   core/Captions.h core/Captions.cpp
@@ -444,6 +445,11 @@ qt_add_resources(montage_engine "dictionaries" PREFIX "/montage/dict" BASE "${CM
 # The font DCP subtitles are drawn in (render/Dcp.h; SIL OFL 1.1, LICENSES/OFL-1.1-Liberation.txt).
 qt_add_resources(montage_engine "fonts" PREFIX "/montage/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts"
   FILES resources/fonts/LiberationSans-Regular.ttf)
+# The starter pack (core/StarterPack.h): CC0 music and sound effects, each listed with its source, author, licence and
+# SHA-256 in starter.json, and the titles and transitions listed there.
+qt_add_resources(montage_engine "starter" PREFIX "/montage/starter" BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/starter"
+  FILES resources/starter/starter.json resources/starter/media/bossa-nova.ogg resources/starter/media/chill-lofi.ogg
+        resources/starter/media/happy-lullaby.ogg resources/starter/media/door-close.ogg resources/starter/media/applause.ogg)
 
 if(MONTAGE_WITH_LV2)
   pkg_check_modules(LILV IMPORTED_TARGET GLOBAL lilv-0>=0.24)

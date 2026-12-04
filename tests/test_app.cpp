@@ -78,6 +78,7 @@
 #include "RemoteGradePanel.h"
 #include "Language.h"
 #include "SimpleAnalysis.h"
+#include "StarterPackMenu.h"
 #include "media/InterfaceDrafts.h"
 #include "RemoteReviewPanel.h"
 #include "SoundOut.h"
@@ -18639,6 +18640,52 @@ const auto seq = [this] { return state()->sequence(); };
         offer.download();
         QTRY_VERIFY_WITH_TIMEOUT(finished, 20000);
         QVERIFY(ok && offer.allInstalled());
+    }
+
+    // The starter pack's menu: its music and sounds copied out (checked) and added to the project once, its titles given
+    // as styles.
+    void starterPackMenu() {
+        QStandardPaths::setTestModeEnabled(true);
+        QDir(starterMediaFolder()).removeRecursively();
+        StarterPackMenu menu(state());
+        auto* music = menu.findChild<QMenu*>(QStringLiteral("starterMusic"));
+        auto* sounds = menu.findChild<QMenu*>(QStringLiteral("starterSounds"));
+        auto* titles = menu.findChild<QMenu*>(QStringLiteral("starterTitles"));
+        QVERIFY(music && sounds && titles);
+        QCOMPARE(music->actions().size(), 3);
+        QCOMPARE(sounds->actions().size(), 2);
+        QCOMPARE(titles->actions().size(), 4);
+        Id added = 0;
+        bool wasMusic = false;
+        connect(&menu, &StarterPackMenu::mediaAdded, this, [&](Id id, bool m) { added = id, wasMusic = m; });
+        const size_t before = state()->project().media.size();
+        menu.findChild<QAction*>(QStringLiteral("starter-bossa-nova"))->trigger();
+        QVERIFY(added && wasMusic);
+        QCOMPARE(state()->project().media.size(), before + 1);
+        const MediaItem* m = state()->project().findMedia(added);
+        QVERIFY(m && m->hasAudio && !m->hasVideo);
+        QVERIFY(QString::fromStdString(m->path).startsWith(starterMediaFolder()));
+        {
+            QFile f(QString::fromStdString(m->path));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromLatin1(QCryptographicHash::hash(f.readAll(), QCryptographicHash::Sha256).toHex()),
+                     starter::pack().media[0].sha256);
+        }
+        // Again: the same item, nothing more added.
+        const Id first = added;
+        added = 0;
+        menu.findChild<QAction*>(QStringLiteral("starter-bossa-nova"))->trigger();
+        QCOMPARE(added, first);
+        QCOMPARE(state()->project().media.size(), before + 1);
+        menu.findChild<QAction*>(QStringLiteral("starter-applause"))->trigger();
+        QVERIFY(added && added != first && !wasMusic);
+        // A title: its style.
+        QString chosen;
+        connect(&menu, &StarterPackMenu::titleChosen, this, [&](const starter::TitleStyle& t) { chosen = t.id; });
+        menu.findChild<QAction*>(QStringLiteral("starter_title_caption"))->trigger();
+        QCOMPARE(chosen, QStringLiteral("starter_title_caption"));
+        QDir(starterMediaFolder()).removeRecursively();
+        QStandardPaths::setTestModeEnabled(false);
     }
 
     void wordsFromTheFootage() {

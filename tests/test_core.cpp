@@ -38,6 +38,7 @@
 #include "core/OnScreenText.h"
 #include "core/AutoTag.h"
 #include "core/StoredAnalysis.h"
+#include "core/StarterPack.h"
 #include "core/Automation.h"
 #include "core/CaptionTools.h"
 #include "core/ClipAnimation.h"
@@ -3626,6 +3627,77 @@ private slots:
             for (const MediaItem& m : old.media) QVERIFY(!m.analysis);
             QVERIFY(!QString::fromStdString(projectToJson(old)).contains("\"analysis\""));
         }
+    }
+
+    void starterPackFilesAndLicences() {
+        // The starter pack built in, and its source in the repository: every media file is listed with its source,
+        // author, CC0 licence and SHA-256, and matches them; no file is unlisted; titles and transitions use only
+        // settings Montage has.
+        const QString source = QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src/resources/starter");
+        const starter::Pack& built = starter::pack();
+        QVERIFY(built.media.size() >= 5);
+        QVERIFY(built.titles.size() >= 3 && built.transitions.size() >= 3);
+        QVERIFY2(starter::problems(built, starter::packFolder()).isEmpty(), qPrintable(starter::problems(built, starter::packFolder()).join('\n')));
+        QFile list(source + "/starter.json");
+        QVERIFY(list.open(QIODevice::ReadOnly));
+        starter::Pack fromRepo;
+        QString err;
+        QVERIFY2(starter::parsePack(list.readAll(), fromRepo, &err), qPrintable(err));
+        QVERIFY2(starter::problems(fromRepo, source).isEmpty(), qPrintable(starter::problems(fromRepo, source).join('\n')));
+        QCOMPARE(fromRepo.media.size(), built.media.size());
+        int music = 0;
+        for (const starter::MediaFile& f : built.media) {
+            QCOMPARE(f.licence, QStringLiteral("CC0-1.0"));
+            QVERIFY(f.source.startsWith("https://") && !f.author.isEmpty());
+            music += f.kind == "music";
+        }
+        QVERIFY(music >= 3);
+
+        // A damaged file, an unlisted one, a licence other than CC0 and an unknown setting are all caught.
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.path() + "/media"));
+        for (const starter::MediaFile& f : built.media) QVERIFY(QFile::copy(source + "/" + f.file, dir.path() + "/" + f.file));
+        QVERIFY(starter::problems(built, dir.path()).isEmpty());
+        {
+            QFile f(dir.path() + "/" + built.media[0].file);
+            QVERIFY(f.setPermissions(QFile::ReadOwner | QFile::WriteOwner) && f.open(QIODevice::ReadWrite));
+            f.seek(f.size() / 2);
+            char c = 0;
+            f.getChar(&c);
+            f.seek(f.size() / 2);
+            f.putChar(char(c ^ 1));
+        }
+        QFile extra(dir.path() + "/media/extra.ogg");
+        QVERIFY(extra.open(QIODevice::WriteOnly));
+        extra.write("x");
+        extra.close();
+        starter::Pack changed = built;
+        changed.media[1].licence = "CC-BY-4.0";
+        changed.titles[0].params["no_such_setting"] = 1;
+        changed.transitions[0].type = "gaussian_blur";
+        const QString found = starter::problems(changed, dir.path()).join('\n');
+        QVERIFY2(found.contains(built.media[0].file + ": SHA-256"), qPrintable(found));
+        QVERIFY2(found.contains("media/extra.ogg: not listed"), qPrintable(found));
+        QVERIFY2(found.contains("not CC0-1.0"), qPrintable(found));
+        QVERIFY2(found.contains("no setting no_such_setting"), qPrintable(found));
+        QVERIFY2(found.contains("is not a transition"), qPrintable(found));
+        QVERIFY(!starter::parsePack("{\"media\": []}", changed, &err));
+
+        // Copied out for use, checked again; titles and transitions made as Montage's own.
+        QTemporaryDir out;
+        const QString copied = starter::copyMedia(built.media[0], out.path(), &err);
+        QVERIFY2(!copied.isEmpty(), qPrintable(err));
+        QCOMPARE(QFileInfo(copied).size(), built.media[0].bytes);
+        QCOMPARE(starter::copyMedia(built.media[0], out.path(), &err), copied);  // already there
+        const Effect title = starter::titleEffect(built.titles[0], 7);
+        QCOMPARE(title.type, std::string("title"));
+        QCOMPARE(title.id, Id(7));
+        QCOMPARE(title.strings.at("text"), built.titles[0].strings.at("text"));
+        for (const auto& [name, v] : built.titles[0].params) QCOMPARE(title.params.at(name).value, v);
+        const Transition tr = starter::transition(built.transitions[0], {25, 1}, 1, 2, 3);
+        QCOMPARE(tr.type, built.transitions[0].type);
+        QCOMPARE(tr.duration, FrameTime(std::llround(built.transitions[0].seconds * 25)));
+        QVERIFY(tr.clipA == 1 && tr.clipB == 2 && tr.id == 3);
     }
 
     void captionsFromClipTranscripts() {
