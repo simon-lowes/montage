@@ -26486,6 +26486,51 @@ print(path)
         for (const char* f : {"pmc-lr.wav", "pmc-50%_take.mkv", "pmc-poly.wav"}) QFile::remove(QString::fromStdString(path(f)));
     }
 
+    // A project saved before sequence patterns were FFmpeg's holds the names' own % as they are. Such a sequence
+    // still names its frames, opens through FFmpeg's image2 reader, and is the same run a fresh detection finds (so a
+    // watch folder does not bring it in again). A pattern already FFmpeg's is left as it is.
+    void savedFramePatternsWithPercent() {
+        const QString plates = QString::fromStdString(path("sfp-Grade 100%"));
+        QVERIFY(QDir().mkpath(plates));
+        for (int n = 1; n <= 4; ++n) {
+            QImage img(32, 18, QImage::Format_RGB32);
+            img.fill(QColor(40 * n, 90, 140));
+            QVERIFY(img.save(plates + QStringLiteral("/50%_wipe.%1.png").arg(n, 4, 10, QLatin1Char('0'))));
+        }
+        ImageSequence old;
+        old.pattern = (plates + "/50%_wipe.%04d.png").toStdString();  // (as earlier versions saved it)
+        old.first = 1, old.last = 4, old.fps = Rational{25, 1};
+        const std::string saved = imageSequencePath(old);
+        ImageSequence got;
+        QVERIFY(parseImageSequencePath(saved, got));
+        QCOMPARE(got.pattern, escapeFramePattern(plates.toStdString()) + "/50%%_wipe.%04d.png");
+        QCOMPARE(QString::fromStdString(imageSequenceFrame(got, 3)), plates + "/50%_wipe.0003.png");
+        QCOMPARE(QString::fromStdString(mediaFileOnDisk(saved)), plates + "/50%_wipe.0001.png");
+        ImageSequence found;
+        QVERIFY(detectImageSequence((plates + "/50%_wipe.0002.png").toStdString(), found));
+        QCOMPARE(found.pattern, got.pattern);
+        Project p = makeDefaultProject();
+        MediaItem m = probeOrFail(p, saved);
+        QVERIFY(m.hasVideo);
+        QCOMPARE(m.width, 32);
+        // printf's other readings: a "% d" in a folder, a %d of the name before the number, a written %% kept.
+        QCOMPARE(ffmpegFramePattern("/a/100% done/x.%04d.exr"), std::string("/a/100%% done/x.%04d.exr"));
+        QCOMPARE(ffmpegFramePattern("/a/50%d_cut.%03d.dpx"), std::string("/a/50%%d_cut.%03d.dpx"));
+        QCOMPARE(ffmpegFramePattern("/a/b%%c%_d.%d.png"), std::string("/a/b%%c%%_d.%d.png"));
+        // FFmpeg's own patterns, and a path with no number, come back as they are.
+        QCOMPARE(ffmpegFramePattern("/a/100%%/x_%06d.png"), std::string("/a/100%%/x_%06d.png"));
+        QCOMPARE(ffmpegFramePattern("/a/50%/x.png"), std::string("/a/50%/x.png"));
+        QDir(plates).removeRecursively();
+        // An export into a folder whose name holds a written "%%" (there as written, not as one %): its name, both of
+        // them kept, and not read as a pattern of a folder "Grade 100%".
+        const QString doubled = QString::fromStdString(path("sfp-Grade 100%%"));
+        QVERIFY(QDir().mkpath(doubled));
+        bool numbered = false;
+        QCOMPARE(numberedFramePattern((doubled + "/f_%04d.png").toStdString(), numbered), escapeFramePattern(doubled.toStdString()) + "/f_%04d.png");
+        QVERIFY(numbered);
+        QDir(doubled).removeRecursively();
+    }
+
     void smartRendering() {
         // The source: one second of a changing ramp in ProRes 422 HQ, 128 x 72 at 25 fps.
         Project gen = makeDefaultProject();

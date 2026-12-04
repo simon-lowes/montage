@@ -40,7 +40,7 @@ bool parseImageSequencePath(const std::string& path, ImageSequence& out) {
     if (mark == std::string::npos) return false;
     int num = 0, den = 0, first = 0;
     if (std::sscanf(path.c_str() + mark + 1, "%d,%d:%d", &num, &den, &first) != 3 || num <= 0 || den <= 0) return false;
-    out.pattern = path.substr(0, mark);
+    out.pattern = ffmpegFramePattern(path.substr(0, mark));
     out.fps = Rational{num, den};
     out.first = first;
     out.last = first;
@@ -70,6 +70,63 @@ bool findFrameNumberSpec(const std::string& name, size_t& at, size_t& length) {
         return false;  // (a pattern FFmpeg refuses)
     }
     return false;
+}
+
+std::string ffmpegFramePattern(const std::string& pattern) {
+    // Already FFmpeg's: every % is a written %% or the one number.
+    int numbers = 0;
+    bool valid = true;
+    for (size_t i = 0; i < pattern.size() && valid; ++i) {
+        if (pattern[i] != '%') continue;
+        if (i + 1 < pattern.size() && pattern[i + 1] == '%') {
+            ++i;
+            continue;
+        }
+        size_t j = i + 1;
+        while (j < pattern.size() && pattern[j] >= '0' && pattern[j] <= '9') ++j;
+        if (j < pattern.size() && pattern[j] == 'd') {
+            ++numbers;
+            i = j;
+        } else {
+            valid = false;
+        }
+    }
+    if (valid && numbers == 1) return pattern;
+    // As earlier versions wrote it, read as printf read it: a written %% one %, a %d or %0Nd a number, any other %
+    // itself. The number is the last one in the file name (where sequences found on disk put it); every other % is
+    // the names' own.
+    const size_t slash = pattern.find_last_of("/\\");
+    const size_t nameStart = slash == std::string::npos ? 0 : slash + 1;
+    size_t numberAt = std::string::npos, numberEnd = 0;
+    for (size_t i = 0; i < pattern.size(); ++i) {
+        if (pattern[i] != '%') continue;
+        if (i + 1 < pattern.size() && pattern[i + 1] == '%') {
+            ++i;
+            continue;
+        }
+        size_t j = i + 1;
+        while (j < pattern.size() && pattern[j] >= '0' && pattern[j] <= '9') ++j;
+        if (j < pattern.size() && pattern[j] == 'd') {
+            if (i >= nameStart) numberAt = i, numberEnd = j + 1;
+            i = j;
+        }
+    }
+    if (numberAt == std::string::npos) return pattern;  // (no number: names no frame, as it did)
+    std::string out;
+    out.reserve(pattern.size() + 8);
+    for (size_t i = 0; i < pattern.size(); ++i) {
+        if (i == numberAt) {
+            out += pattern.substr(numberAt, numberEnd - numberAt);
+            i = numberEnd - 1;
+        } else if (pattern[i] == '%' && i + 1 < pattern.size() && pattern[i + 1] == '%') {
+            out += "%%";
+            ++i;
+        } else {
+            out += pattern[i];
+            if (pattern[i] == '%') out += '%';
+        }
+    }
+    return out;
 }
 
 std::string escapeFramePattern(const std::string& text) {
@@ -119,14 +176,18 @@ std::string numberedFramePattern(const std::string& path, bool& numbered) {
         out += "%%";  // (the name's own)
     }
     if (!numbered) return path;
-    // (the folder as a pattern: as it is when each % is written %%, else its every % its own)
+    // (the folder as a pattern: as it is when each % is written %%, else its every % its own; a folder whose name as
+    // written is there, and not as a pattern, is its name, a %% in it two of its own)
     const std::string dir = path.substr(0, start);
-    bool lone = false;
+    bool lone = false, any = false;
     for (size_t i = 0; i < dir.size(); ++i)
         if (dir[i] == '%') {
+            any = true;
             if (i + 1 < dir.size() && dir[i + 1] == '%') ++i;
             else lone = true;
         }
+    if (any && !lone && QFileInfo(QString::fromStdString(dir)).isDir() && !QFileInfo(QString::fromStdString(unescapeFramePattern(dir))).isDir())
+        lone = true;
     return (lone ? escapeFramePattern(dir) : dir) + out;
 }
 

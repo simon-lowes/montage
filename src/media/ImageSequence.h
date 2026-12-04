@@ -29,6 +29,10 @@ std::string imageSequenceFrame(const ImageSequence& s, int n);
 std::string escapeFramePattern(const std::string& text);
 std::string unescapeFramePattern(const std::string& text);
 bool findFrameNumberSpec(const std::string& name, size_t& at, size_t& length);
+// A saved pattern as FFmpeg's. Projects saved before patterns were FFmpeg's hold the names' own % as they are
+// ("Grade 100%/50%_wipe.%04d.png", read then as printf read them): those come back with each such % written %%, the
+// last number of the file name kept. A pattern already FFmpeg's comes back as it is.
+std::string ffmpegFramePattern(const std::string& pattern);
 // A path someone gave for numbered frames, as a pattern: numbered where its file name has a %d or %0Nd of its own (not in
 // a written %%), the folder's and the name's other % then the names' own (a folder with only written %% is a pattern's
 // already); else the path itself, not numbered. Only a real frame number counts: "100% Final/shot_%04d.png" is
