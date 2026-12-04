@@ -18,6 +18,7 @@ const ModelPack& languageModel() {
         ModelPack p;
         p.id = "granite-4.0-micro";
         p.title = "language model";
+        p.licence = "Apache-2.0";
         p.directoryEnv = "MONTAGE_LANGUAGE_MODEL";
         p.urlEnv = "MONTAGE_LANGUAGE_MODEL_URL";
         p.files = {

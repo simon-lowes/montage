@@ -77,6 +77,7 @@
 #include "ReferenceOutputPanel.h"
 #include "RemoteGradePanel.h"
 #include "Language.h"
+#include "SimpleAnalysis.h"
 #include "media/InterfaceDrafts.h"
 #include "RemoteReviewPanel.h"
 #include "SoundOut.h"
@@ -318,6 +319,7 @@
 #include "media/Inference.h"
 #include "render/BackgroundJobs.h"
 #include "media/ModelFiles.h"
+#include <QCryptographicHash>
 #include "render/RenderFarm.h"
 #include "AnalysisTasks.h"
 #include "DialogJobs.h"
@@ -18394,6 +18396,249 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(state()->project().media.empty());
         QVERIFY(!QFileInfo::exists(partial + "/M101 take 7.wav"));
         state()->newProject();
+    }
+
+    void simpleAnalysisOnImport() {
+        // Simple mode's background analysis, with no models on this computer and every model's address pointing
+        // nowhere (no network): each file is analysed once, its results are kept with the project and survive reopening,
+        // and the analyses that need a model are not tried.
+        QTemporaryDir empty, files;
+        const QByteArray nowhere = "file://" + QFile::encodeName(empty.path()) + "/nothing-here";
+        const char* const vars[] = {"MONTAGE_TRANSCRIPTION_MODEL", "MONTAGE_DESCRIBE_MODEL", "MONTAGE_VISUAL_MODEL", "MONTAGE_LANGUAGE_MODEL",
+                                    "MONTAGE_WHISPER_MODELS"};
+        const char* const urls[] = {"MONTAGE_TRANSCRIPTION_MODEL_URL", "MONTAGE_DESCRIBE_MODEL_URL", "MONTAGE_VISUAL_MODEL_URL",
+                                    "MONTAGE_LANGUAGE_MODEL_URL"};
+        std::map<std::string, QByteArray> before;
+        for (const char* v : vars) before[v] = qgetenv(v), qputenv(v, QFile::encodeName(empty.path()));
+        for (const char* v : urls) before[v] = qgetenv(v), qputenv(v, nowhere);
+        auto putBack = qScopeGuard([&] {
+            for (const auto& [k, v] : before) v.isEmpty() ? qunsetenv(k.c_str()) : qputenv(k.c_str(), v);
+        });
+        for (AnalysisKind k : kAllAnalyses) QCOMPARE(simpleAnalysisAvailable(k), !analysisNeedsModel(k));
+
+        // Footage: six seconds of grey with a square that moves from 2 s, a cut to near black at 4 s, and a tone; and
+        // music: a click every half second (120 beats a minute) for 24 seconds.
+        auto wav = [&](const QString& name, double seconds, const std::function<float(double)>& f) {
+            const int rate = 48000;
+            QByteArray pcm;
+            for (int i = 0; i < int(seconds * rate); ++i) {
+                const qint16 s = qint16(std::clamp(f(double(i) / rate), -1.0f, 1.0f) * 32000);
+                pcm.append(reinterpret_cast<const char*>(&s), 2);
+            }
+            QFile out(files.path() + "/" + name);
+            if (!out.open(QIODevice::WriteOnly)) return QString();
+            auto u32 = [&](quint32 v) { out.write(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](quint16 v) { out.write(reinterpret_cast<const char*>(&v), 2); };
+            out.write("RIFF");
+            u32(quint32(36 + pcm.size()));
+            out.write("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(rate), u32(rate * 2), u16(2), u16(16);
+            out.write("data");
+            u32(quint32(pcm.size()));
+            out.write(pcm);
+            return out.fileName();
+        };
+        const QString tone = wav("tone.wav", 6, [](double t) { return float(0.2 * std::sin(2 * M_PI * 330 * t)); });
+        const QString clicks = wav("clicks.wav", 24, [](double t) {
+            const double in = std::fmod(t, 0.5);
+            return in < 0.02 ? float(0.8 * std::sin(2 * M_PI * 1000 * t) * (1 - in / 0.02)) : 0.0f;
+        });
+        QVERIFY(!tone.isEmpty() && !clicks.isEmpty());
+        std::string err;
+        Project gen = makeDefaultProject();
+        Sequence& gs = *gen.active();
+        gs.width = 320;
+        gs.height = 180;
+        gs.fps = {25, 1};
+        Clip bg = makeGeneratorClip(gen, "color", 100);
+        bg.generator.params["color.r"] = bg.generator.params["color.g"] = bg.generator.params["color.b"] = Param(0.4);
+        edit::overwrite(gen, gs, {TrackKind::Video, 0}, bg);
+        Clip dark = makeGeneratorClip(gen, "color", 50);
+        dark.generator.params["color.r"] = dark.generator.params["color.g"] = dark.generator.params["color.b"] = Param(0.05);
+        dark.start = 100;
+        edit::overwrite(gen, gs, {TrackKind::Video, 0}, dark);
+        Clip sq = makeGeneratorClip(gen, "shape", 100);
+        sq.generator.params["width"] = sq.generator.params["height"] = Param(40.0);
+        sq.generator.params["pos_x"].addKey(0, -100.0);
+        sq.generator.params["pos_x"].addKey(50, -100.0);
+        sq.generator.params["pos_x"].addKey(99, 100.0);
+        edit::overwrite(gen, gs, {TrackKind::Video, 1}, sq);
+        MediaItem toneItem;
+        QVERIFY(probeMedia(tone.toStdString(), toneItem));
+        toneItem.id = gen.newId();
+        gen.media.push_back(toneItem);
+        QVERIFY(edit::placeMedia(gen, gs, toneItem.id, 0, 0, -1, {TrackKind::Video, 2}, {TrackKind::Audio, 0}, false).ok);
+        ExportSettings st = findExportPreset("ProRes 422 HQ")->settings;
+        st.path = (files.path() + "/footage.mov").toStdString();
+        QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+
+        EditorState state;
+        state.newProject();
+        SimpleAnalysis simple(&state, nullptr);
+        Id video = 0, music = 0;
+        auto import = [&](EditorState& s, const QString& path) {
+            MediaItem m;
+            if (!probeMedia(path.toStdString(), m)) return Id(0);
+            Id id = 0;
+            s.edit("Import", [&](Project& p, Sequence&) {
+                m.id = id = p.newId();
+                p.media.push_back(m);
+                return true;
+            });
+            return id;
+        };
+        video = import(state, QString::fromStdString(st.path));
+        music = import(state, clicks);
+        QVERIFY(video && music);
+        const size_t steps = state.history().undoCount();
+        const int runs = SimpleAnalysis::runs();
+        // Not analysed while Simple mode is off.
+        QTest::qWait(400);
+        QCOMPARE(SimpleAnalysis::runs(), runs);
+        QCOMPARE(simple.pending(), 0);
+        std::set<Id> told;
+        connect(&simple, &SimpleAnalysis::analysed, this, [&](Id id) { told.insert(id); });
+        simple.setActive(true);
+        QVERIFY(simple.pending() > 0);
+        auto analysed = [](const Project& p) {
+            return analysisReadiness(p, AnalysisKind::SceneCuts).ready() && analysisReadiness(p, AnalysisKind::Liveliness).ready() &&
+                   analysisReadiness(p, AnalysisKind::Beats).ready();
+        };
+        QElapsedTimer wall;
+        wall.start();
+        while (!analysed(state.project()) && wall.elapsed() < 120000) QTest::qWait(50);
+        QVERIFY(analysed(state.project()));
+        QTRY_COMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 3);  // cuts and liveliness of the video, beats of the music
+        QCOMPARE(state.history().undoCount(), steps);  // no undo step of its own
+        QTRY_VERIFY(told.count(video) && told.count(music));
+        const MediaItem* v = state.project().findMedia(video);
+        QVERIFY(v->analysis);
+        QVERIFY(!v->analysis->cuts.empty());
+        QCOMPARE(v->analysis->loudness.size(), size_t(12));  // a score each half second
+        QCOMPARE(v->analysis->movement.size(), size_t(12));
+        QVERIFY(*std::max_element(v->analysis->movement.begin() + 5, v->analysis->movement.end()) >
+                *std::max_element(v->analysis->movement.begin(), v->analysis->movement.begin() + 3));  // it moves from 2 s
+        QVERIFY(v->analysis->lufs < -10 && v->analysis->lufs > -40);
+        const MediaItem* mu = state.project().findMedia(music);
+        QVERIFY(mu->analysis && !mu->analysis->beats.empty());
+        QVERIFY2(std::fabs(mu->analysis->tempo - 120) < 3, qPrintable(QString::number(mu->analysis->tempo)));
+        // The analyses that need a model were not tried, so the ideas that use them wait for the download.
+        for (AnalysisKind k : {AnalysisKind::Transcript, AnalysisKind::Shots, AnalysisKind::Visual}) {
+            QVERIFY(!analysisDone(*v, k) && !analysisFailed(*v, k));
+            QVERIFY(!analysisReadiness(state.project(), k).any());
+        }
+        // Nothing more is asked of files already analysed.
+        simple.rescan();
+        QTest::qWait(400);
+        QCOMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 3);
+
+        // Saved and opened again: the results are there, and nothing is analysed again.
+        const QString path = files.path() + "/simple.montage";
+        QVERIFY(state.save(path));
+        EditorState again;
+        SimpleAnalysis simpleAgain(&again, nullptr);
+        simpleAgain.setActive(true);
+        QVERIFY(again.open(path));
+        QTest::qWait(600);
+        QCOMPARE(simpleAgain.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 3);
+        QVERIFY(again.project().findMedia(video)->analysis);
+        QVERIFY(*again.project().findMedia(video)->analysis == *v->analysis);
+        QVERIFY(*again.project().findMedia(music)->analysis == *mu->analysis);
+        // A file added later is analysed, and only it.
+        const Id second = import(again, tone);
+        QVERIFY(second);
+        wall.restart();
+        while (!analysisDone(*again.project().findMedia(second), AnalysisKind::Beats) &&
+               !analysisFailed(*again.project().findMedia(second), AnalysisKind::Beats) && wall.elapsed() < 60000)
+            QTest::qWait(50);
+        QTRY_COMPARE(simpleAgain.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 3 + (analysisDone(*again.project().findMedia(second), AnalysisKind::Beats) ? 1 : 0));
+        QVERIFY(analysisDone(*again.project().findMedia(second), AnalysisKind::Beats) ||
+                analysisFailed(*again.project().findMedia(second), AnalysisKind::Beats));
+        simpleAgain.setActive(false);
+        simple.setActive(false);
+
+        // The one download prompt: every optional model this build can run, each with an accepted licence, and the total.
+        const std::vector<OptionalModel> missing = missingSimpleModels();
+        QCOMPARE(missing.size(), simpleModels().size());
+        int64_t total = 0;
+        for (const OptionalModel& m : missing) {
+            QVERIFY(modelLicenceAccepted(m.pack.licence));
+            QVERIFY(!m.what.isEmpty());
+            total += m.pack.bytes();
+        }
+        QCOMPARE(missingSimpleModelBytes(), total);
+        QCOMPARE(simpleModelsMissing(), !missing.empty());
+        ModelOfferDialog offer(missing);
+        QCOMPARE(offer.totalBytes(), total);
+        QVERIFY(offer.refused().empty());
+        for (const OptionalModel& m : missing) {
+            auto* row = offer.findChild<QLabel*>(QStringLiteral("model-") + QString::fromStdString(m.pack.id));
+            QVERIFY(row);
+            QVERIFY2(row->text().contains(QString::fromStdString(modelLicenceName(m.pack.licence))), qPrintable(row->text()));
+        }
+    }
+
+    void simpleModelDownloadsVerified() {
+        // Downloads from the prompt (a file:// mirror here): a file whose SHA-256 matches is kept; a damaged one is not;
+        // a model whose licence is not accepted is named but never fetched.
+        QTemporaryDir mirror, into;
+        auto file = [&](const QString& name, const QByteArray& bytes) {
+            QFile f(mirror.path() + "/" + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(bytes);
+        };
+        const QByteArray good(5000, 'g'), damaged(3000, 'd'), other(100, 'o');
+        file("good.bin", good);
+        file("damaged.bin", damaged);
+        file("other.bin", other);
+        auto pack = [&](const char* id, const char* name, const QByteArray& bytes, const QByteArray& expect, const char* licence) {
+            OptionalModel m;
+            m.pack.id = id;
+            m.pack.title = std::string(id) + " model";
+            m.pack.licence = licence;
+            m.pack.directoryEnv = std::string("MONTAGE_TEST_") + id + "_DIR";
+            m.pack.urlEnv = std::string("MONTAGE_TEST_") + id + "_URL";
+            m.pack.files = {{name, "https://example.invalid/" + std::string(name),
+                             QCryptographicHash::hash(expect, QCryptographicHash::Sha256).toHex().toStdString(), int64_t(bytes.size())}};
+            m.what = QStringLiteral("For testing.");
+            qputenv(m.pack.directoryEnv.c_str(), QFile::encodeName(into.path() + "/" + id));
+            qputenv(m.pack.urlEnv.c_str(), "file://" + QFile::encodeName(mirror.path()));
+            return m;
+        };
+        std::vector<OptionalModel> models = {pack("good", "good.bin", good, good, "Apache-2.0"),
+                                             pack("damaged", "damaged.bin", damaged, QByteArray(3000, 'x'), "MIT"),
+                                             pack("other", "other.bin", other, other, "CC-BY-NC-4.0")};
+        auto putBack = qScopeGuard([&] {
+            for (const OptionalModel& m : models) qunsetenv(m.pack.directoryEnv.c_str()), qunsetenv(m.pack.urlEnv.c_str());
+        });
+        QVERIFY(!modelLicenceAccepted("CC-BY-NC-4.0") && !modelLicenceAccepted(""));
+        ModelOfferDialog offer(models);
+        QCOMPARE(offer.offered().size(), size_t(2));
+        QCOMPARE(offer.refused().size(), size_t(1));
+        QCOMPARE(offer.totalBytes(), int64_t(good.size() + damaged.size()));
+        QVERIFY(offer.findChild<QLabel*>("total")->text().contains("MB"));
+        bool finished = false, ok = true;
+        connect(&offer, &ModelOfferDialog::downloadsFinished, this, [&](bool success) { finished = true, ok = success; });
+        offer.download();
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 20000);
+        QVERIFY(!ok);
+        QVERIFY(models[0].pack.installed());
+        QVERIFY(modelFileVerified(models[0].pack.path(models[0].pack.files[0]), models[0].pack.files[0]));
+        QVERIFY(!models[1].pack.installed());
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(models[1].pack.path(models[1].pack.files[0])) + ".part"));
+        QVERIFY2(offer.errors().join(' ').contains("damaged"), qPrintable(offer.errors().join(' ')));
+        QVERIFY(!QFileInfo::exists(into.path() + "/other"));  // never fetched
+        QVERIFY(!offer.allInstalled());
+        // Asked again with the damaged file mended: it is fetched, and everything offered is in place.
+        file("damaged.bin", QByteArray(3000, 'x'));
+        finished = false;
+        offer.download();
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 20000);
+        QVERIFY(ok && offer.allInstalled());
     }
 
     void wordsFromTheFootage() {

@@ -233,6 +233,12 @@ TaskOutcome runMediaAnalysis(EditorState* state, const QJsonObject& input, const
     return jobs->run(state, QString::fromLatin1(kMediaAnalysisKind), title, input, parent);
 }
 
+bool analyseMediaFile(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options,
+                      const std::function<void(double)>& progress, const std::atomic<bool>* cancel, QJsonValue* out,
+                      std::string* error) {
+    return analyse(analysis, p, m, options, progress ? progress : [](double) {}, cancel, out, error);
+}
+
 void registerMediaAnalysisTaskKind() { DialogJobs::registerKind(QString::fromLatin1(kMediaAnalysisKind), {runAnalysis, applyAnalysis, false, nullptr}); }
 
 }  // namespace montage

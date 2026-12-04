@@ -27,6 +27,7 @@ const ModelPack& describeModel() {
         ModelPack p;
         p.id = "florence-2-large";
         p.title = "picture description model";
+        p.licence = "MIT";
         p.directoryEnv = "MONTAGE_DESCRIBE_MODEL";
         p.urlEnv = "MONTAGE_DESCRIBE_MODEL_URL";
         p.files = {
