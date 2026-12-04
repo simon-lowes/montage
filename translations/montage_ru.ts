@@ -33688,10 +33688,6 @@ of a frame (180° is open for half of it)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Add Music</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Download the optional models (what is said, what each shot shows, titles in words) for more ideas</source>
         <translation type="unfinished"></translation>
     </message>
@@ -33709,10 +33705,6 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Get more ideas: download %1 of models</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Add Title</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
