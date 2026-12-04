@@ -10400,6 +10400,43 @@ private slots:
         thinKeys(ramp, 0.01);
         QCOMPARE(ramp.size(), size_t(3));
         QCOMPARE(ramp[1].t, FrameTime(50));
+        // Nightly 4 Dec: a lane of 4,000 equal peaks (as a crafted AAF's gain gives) is thinned in about the time a
+        // few dozen passes over its keys take, not one pass for each peak, and every key it had is still within the
+        // tolerance of the keys kept.
+        {
+            std::vector<Keyframe> zigzag, flat;
+            for (int p = 0; p < 4000; ++p)
+                for (int k = 0; k < 200; ++k) {
+                    const double g0 = p % 2 ? 186.0 : -60.0, g1 = p % 2 ? -60.0 : 186.0;
+                    zigzag.push_back({FrameTime(p) * 200 + k, g0 + (g1 - g0) * std::sqrt(k / 200.0)});
+                }
+            zigzag.push_back({800000, -60.0});
+            for (const Keyframe& k : zigzag) flat.push_back({k.t, 0.5});
+            const std::vector<Keyframe> all = zigzag;
+            // (twenty passes over as many keys: thinning a flat lane looks at each key once)
+            QElapsedTimer clock;
+            clock.start();
+            for (int i = 0; i < 20; ++i) {
+                std::vector<Keyframe> again = flat;
+                thinKeys(again, 0.004);
+                QCOMPARE(again.size(), size_t(2));
+            }
+            const qint64 twentyPasses = std::max<qint64>(1, clock.nsecsElapsed());
+            clock.restart();
+            thinKeys(zigzag, 0.004);
+            const qint64 zigzagTook = clock.nsecsElapsed();
+            QVERIFY2(zigzagTook < 20 * twentyPasses, qPrintable(QStringLiteral("%1 ms against %2 ms for twenty passes").arg(zigzagTook / 1e6).arg(twentyPasses / 1e6)));
+            QVERIFY(zigzag.size() < all.size());
+            double furthest = 0;
+            size_t j = 0;
+            for (const Keyframe& k : all) {
+                while (j + 1 < zigzag.size() && zigzag[j + 1].t <= k.t) ++j;
+                if (j + 1 >= zigzag.size()) continue;
+                const double u = double(k.t - zigzag[j].t) / double(zigzag[j + 1].t - zigzag[j].t);
+                furthest = std::max(furthest, std::fabs(k.v - (zigzag[j].v + (zigzag[j + 1].v - zigzag[j].v) * u)));
+            }
+            QVERIFY2(furthest <= 0.004, qPrintable(QString::number(furthest)));
+        }
 
         // Write: from play to stop, with the level either side kept.
         {

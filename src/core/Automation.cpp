@@ -130,6 +130,12 @@ void thinKeys(std::vector<Keyframe>& keys, double tolerance) {
     std::vector<char> keep(keys.size(), 0);
     keep.front() = keep.back() = 1;
     std::vector<std::pair<size_t, size_t>> stack{{0, keys.size() - 1}};
+    // Splitting a stretch where it is furthest from its line can take a key at a time off one end (a lane of many
+    // equal peaks is split one peak at a time), which is work in proportion to the square of the keys. Past this much
+    // work, a split that leaves less than an eighth of its stretch on one side also splits it in the middle: a key
+    // more is kept, and no stretch is looked at more than a few dozen times.
+    const size_t budget = 64 * keys.size() + 4096;
+    size_t work = 0;
     while (!stack.empty()) {
         const auto [a, b] = stack.back();
         stack.pop_back();
@@ -142,10 +148,21 @@ void thinKeys(std::vector<Keyframe>& keys, double tolerance) {
             const double d = std::fabs(keys[i].v - (keys[a].v + (keys[b].v - keys[a].v) * u));
             if (d > worst) worst = d, at = i;
         }
+        work += b - a - 1;
         if (worst > tolerance) {
             keep[at] = 1;
-            stack.push_back({a, at});
-            stack.push_back({at, b});
+            const size_t length = b - a;
+            if (work > budget && length >= 16 && std::min(at - a, b - at) < length / 8) {
+                const size_t middle = a + length / 2;
+                keep[middle] = 1;
+                const size_t lo = std::min(at, middle), hi = std::max(at, middle);
+                stack.push_back({a, lo});
+                stack.push_back({lo, hi});
+                stack.push_back({hi, b});
+            } else {
+                stack.push_back({a, at});
+                stack.push_back({at, b});
+            }
         }
     }
     std::vector<Keyframe> out;
