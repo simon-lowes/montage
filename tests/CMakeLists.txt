@@ -34,7 +34,16 @@ endif()
 # (The DCP tests alone take minutes on a slow container: 317 s in the nightly build's in October 2026.) Qt 6.4's
 # watchdog stops a run 300 s after it starts, whichever function it is in, so the run is given as long as ctest gives it.
 # (In CI in November 2026 the run took 641 s on Linux, with the browser review tests through a relay, and 614 s on macOS.)
-set_tests_properties(test_render PROPERTIES TIMEOUT 1500 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=1500000")
+set_tests_properties(test_render PROPERTIES TIMEOUT 1500 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=1500000;MONTAGE_TEST_PART=rest")
+# The live review, relay, WHIP and live package tests run as a part of their own (test_render.cpp's main): they wait in
+# real time on relays, players and the lifetimes they are given, at little work. Run as one, test_render came to 1441 s
+# on macOS on main in December 2026, and to over 1500 on a slower runner; each part comes to about half.
+if(WIN32)
+  add_test(NAME test_render_review COMMAND test_render -o test_render_review-ctest.txt,txt -o -,txt)
+else()
+  add_test(NAME test_render_review COMMAND test_render)
+endif()
+set_tests_properties(test_render_review PROPERTIES TIMEOUT 1500 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=1500000;MONTAGE_TEST_PART=review")
 montage_test(test_media)
 target_link_libraries(test_media PRIVATE Qt6::Network)  # (a free port for the capture tests)
 target_sources(test_media PRIVATE FileAge.cpp)  # (makeOlder: folders' times set back, Windows too)

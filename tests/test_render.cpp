@@ -42714,8 +42714,42 @@ colorspaces:
     }
 };
 
+// Run by ctest in two parts (tests/CMakeLists.txt), each its own process with its own time limit: with
+// MONTAGE_TEST_PART=review, the live review, relay, WHIP and live package tests, which wait in real time on relays,
+// players and the lifetimes they are given (about half the run, at little work); with MONTAGE_TEST_PART=rest, every
+// other test. Without it every test runs, as before.
+#define main montageTestRenderMain
 QTEST_MAIN(TestRender)
+#undef main
 #include "test_render.moc"
+
+int main(int argc, char* argv[]) {
+    const QByteArray part = qgetenv("MONTAGE_TEST_PART");
+    if (part.isEmpty()) return montageTestRenderMain(argc, argv);
+    if (part != "review" && part != "rest") {
+        std::fprintf(stderr, "MONTAGE_TEST_PART is review or rest, not %s\n", part.constData());
+        return 2;
+    }
+    auto review = [](const QByteArray& name) {
+        for (const char* start : {"browserReview", "review", "whip", "captureFromWhip", "live"})
+            if (name.startsWith(start)) return true;
+        return false;
+    };
+    // (the test functions as Qt Test finds them: private slots without arguments, in the order they are written)
+    std::vector<QByteArray> names;
+    const QMetaObject& meta = TestRender::staticMetaObject;
+    for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+        const QMetaMethod m = meta.method(i);
+        const QByteArray name = m.name();
+        if (m.methodType() != QMetaMethod::Slot || m.access() != QMetaMethod::Private || m.parameterCount() != 0) continue;
+        if (name == "initTestCase" || name == "cleanupTestCase" || name == "init" || name == "cleanup" || name.endsWith("_data")) continue;
+        if (review(name) == (part == "review")) names.push_back(name);
+    }
+    std::vector<char*> args(argv, argv + argc);
+    for (QByteArray& name : names) args.push_back(name.data());
+    args.push_back(nullptr);
+    return montageTestRenderMain(int(args.size()) - 1, args.data());
+}
 
 // (AI models run on the processor in tests, so results do not depend on the machine's GPU: media/Inference.h.)
 [[maybe_unused]] static const bool kCpuInference = (qputenv("MONTAGE_INFERENCE", "cpu"), true);
