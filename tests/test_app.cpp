@@ -26990,7 +26990,7 @@ print("added " .. ui.name)
             QVERIFY(!starter::pack().titles.empty());
             const starter::TitleStyle& style = starter::pack().titles.front();
             const int before = int(state()->history().undoCount());
-            QVERIFY(v->addStarterTitle(style));
+            emit v->starterMenu()->titleChosen(style);  // (as picked in the menu)
             QCOMPARE(int(state()->history().undoCount()), before + 1);
             int styled = 0;
             for (TrackRef r : allTracks(*state()->sequence()))
@@ -27035,8 +27035,16 @@ print("added " .. ui.name)
         v->mediaTiles()->setCurrentIndex(v->mediaTiles()->model()->index(media, 0));
         QTest::keyClick(v->mediaTiles(), Qt::Key_Return);
         QCOMPARE(opened.count(), 1);
-        const MediaItem* first = state()->project().findMedia(opened.at(0).at(0).value<Id>());
-        QVERIFY(first && QFileInfo(QString::fromStdString(first->path)) == QFileInfo(added));
+        const Id first = opened.at(0).at(0).value<Id>();
+        const MediaItem* firstItem = state()->project().findMedia(first);
+        QVERIFY(firstItem && QFileInfo(QString::fromStdString(firstItem->path)) == QFileInfo(added));
+        // ... at the end of the story, one undo step.
+        QCOMPARE(int(state()->history().undoCount()), steps + 3);
+        const simple::Story story = simple::storyOf(state()->project(), *state()->sequence());
+        QVERIFY(!story.story.empty());
+        const Clip* last = edit::clipById(*state()->sequence(), story.story.back().clip);
+        QVERIFY(last && last->mediaId == first);
+        state()->undo();
         // The player: play and pause, and the scrub bar moves the playhead.
         PlaybackController* program = nullptr;
         for (PlaybackController* pc : win_->findChildren<PlaybackController*>())

@@ -47,8 +47,7 @@
 #include "SimpleExportButton.h"
 #include "StartWindow.h"
 #include "StarterPackMenu.h"
-#include "core/EditOps.h"
-#include "core/SimpleStory.h"
+#include "StoryRow.h"
 #include "core/StarterPack.h"
 
 namespace montage {
@@ -178,11 +177,6 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     starter->setToolTip(tr("Free music, sounds and title styles to use in your video"));
     starter->setMenu(starter_);
     buttons->addWidget(starter);
-    connect(starter_, &StarterPackMenu::titleChosen, this, [this](const starter::TitleStyle& t) { addStarterTitle(t); });
-    connect(starter_, &StarterPackMenu::mediaAdded, this, [this](Id m, bool music) {
-        // (music under the whole video, on the music row; a sound waits in your media to be dragged where it goes)
-        if (music) state_->apply(tr("Add Music"), [m](Project& p, Sequence& s) { return simple::addMusic(p, s, m, 0); });
-    });
     export_ = new QWidget(media);
     export_->setObjectName(QStringLiteral("simpleExportPlace"));
     auto* exportRow = new QHBoxLayout(export_);
@@ -264,12 +258,22 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     storyRow_->setMinimumHeight(120);
     auto* sv = new QVBoxLayout(storyRow_);
     sv->setContentsMargins(0, 0, 0, 0);
+    story_ = new StoryRow(state_, storyRow_);
+    sv->addWidget(story_);
     brow->addWidget(storyRow_, 1);
     clipSettings_ = new QWidget(bottom);
     clipSettings_->setObjectName(QStringLiteral("simpleClipSettings"));
     auto* cv = new QVBoxLayout(clipSettings_);
     cv->setContentsMargins(0, 0, 0, 0);
+    settings_ = new StoryClipSettings(state_, clipSettings_);
+    cv->addWidget(settings_);
     brow->addWidget(clipSettings_);
+    // A tile opened, and the starter pack's titles and music: into the story's rows.
+    connect(this, &SimpleView::tileActivated, story_, [this](Id m) { story_->addMedia({m}); });
+    connect(starter_, &StarterPackMenu::titleChosen, story_, &StoryRow::addTitleStyle);
+    connect(starter_, &StarterPackMenu::mediaAdded, story_, [this](Id m, bool music) {
+        if (music) story_->addMedia({m});  // (to the music row; a sound waits in your media to be dragged where it goes)
+    });
     split->addWidget(top);
     split->addWidget(bottom);
     split->setStretchFactor(0, 3);
@@ -346,17 +350,6 @@ void SimpleView::refreshModelsOffer() {
         moreIdeas_->setAccessibleName(tr("Get more ideas: download %1 of models").arg(size));
     }
     moreIdeas_->setVisible(missing);
-}
-
-bool SimpleView::addStarterTitle(const starter::TitleStyle& style) {
-    const FrameTime at = state_->playhead();
-    return state_->apply(tr("Add Title"), [&](Project& p, Sequence& s) {
-        edit::Result r = simple::addTitle(p, s, at, {});
-        if (!r.ok) return r;
-        for (Id id : r.created)
-            if (Clip* c = edit::clipById(s, id); c && c->generator.type == "title") c->generator = starter::titleEffect(style, c->generator.id);
-        return r;
-    });
 }
 
 SimpleView::~SimpleView() = default;
@@ -593,6 +586,8 @@ void SimpleMode::build() {
     // The project's media looked through in the background while Simple is shown; new results may make ideas.
     analysis_ = new SimpleAnalysis(state_, window_);
     connect(analysis_, &SimpleAnalysis::analysed, view_, [this] { view_->ideas()->refresh(true); });
+    // A cut too complex for the story row: "Open in Full mode".
+    connect(view_->storyRow(), &StoryRow::openInFullMode, this, [this] { setSimple(false); });
 }
 
 void SimpleMode::enter() {

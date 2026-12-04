@@ -47,10 +47,9 @@ class PlaybackController;
 class SimpleAnalysis;
 class StartWindow;
 class StarterPackMenu;
+class StoryClipSettings;
+class StoryRow;
 class ViewerWidget;
-namespace starter {
-struct TitleStyle;
-}
 
 // The Simple window's central widget: media tiles, the player, the story row's place and the Ideas panel's place.
 class SimpleView : public QWidget {
@@ -79,13 +78,14 @@ public:
     QWidget* clipSettingsPlace() const { return clipSettings_; }
     QWidget* exportPlace() const { return export_; }
     QWidget* ideasPlace() const { return ideasPlace_; }
+    // The story row (app/StoryRow.h) and the selected clip's settings, in their places.
+    StoryRow* storyRow() const { return story_; }
+    StoryClipSettings* clipSettings() const { return settings_; }
     // Simple's own Play / Pause (Space while the media, the player or the story row has the focus) and Add (Ctrl+I).
     QAction* playAction() const { return playAction_; }
     QAction* addMediaAction() const { return addAction_; }
     // The starter pack (its music, sounds and titles), from the button beside Add and from Simple's File menu.
     StarterPackMenu* starterMenu() const { return starter_; }
-    // A title of the starter pack's style on the titles row at the playhead, one undo step (false when none could be put).
-    bool addStarterTitle(const starter::TitleStyle& style);
     // "Get more ideas (size)" under the ideas, while optional models are missing: the one prompt for them
     // (offerSimpleModels, or offerModelsHook for tests), and the ideas asked for again afterwards.
     QPushButton* moreIdeasButton() const { return moreIdeas_; }
@@ -104,7 +104,7 @@ public:
     std::vector<Id> shownMedia() const;
 
 signals:
-    // A tile opened (Enter or a double-click): put it in the story.
+    // A tile opened (Enter or a double-click): it is put at the end of the story (sound alone, of the music row).
     void tileActivated(montage::Id media);
 
 private:
@@ -127,6 +127,8 @@ private:
     QWidget* clipSettings_ = nullptr;
     QWidget* export_ = nullptr;
     QWidget* ideasPlace_ = nullptr;
+    StoryRow* story_ = nullptr;
+    StoryClipSettings* settings_ = nullptr;
     IdeasPanel* ideas_ = nullptr;
     std::unique_ptr<ideas::IdeaGenerator> generator_;
     QAction* playAction_ = nullptr;
