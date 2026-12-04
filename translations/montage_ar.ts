@@ -13911,6 +13911,13 @@ Grabbed %4
     </message>
 </context>
 <context>
+    <name>montage::GettingStartedDialog</name>
+    <message>
+        <source>Getting started</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::GradeNodePanel</name>
     <message>
         <source>Select a picture clip to see its colour nodes.</source>
@@ -14322,6 +14329,241 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>The Wayland compositor went away</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::IdeaCard</name>
+    <message>
+        <source>Previous idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The idea shown here before (Left)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Next idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The idea shown here after this one (Right)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shots in this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation type="unfinished">شغل</translation>
+    </message>
+    <message>
+        <source>Play this idea in the player; your video stays as it is</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make this idea a new version of your video, beside the one you have (you can undo it)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show another idea here; this one will not be suggested again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Adjust this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change the length, pace or music, then get a new idea with those settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What was wrong with the last one?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Too long</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wrong music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wrong people</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Pace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Get a new idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Get a new idea with these settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change the length, pace or music first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation type="unfinished">%1 من %2</translation>
+    </message>
+    <message>
+        <source>Idea %1 of %2 shown here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Idea %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">توقف</translation>
+    </message>
+    <message>
+        <source>Stop playing this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>You turned this one down. You can still use it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Made as “%1”.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The music this idea uses</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A new idea with these settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n shot(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>montage::IdeasPanel</name>
+    <message numerus="yes">
+        <source>%n second(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n minute(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Calm</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lively</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Steady</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ideas for your video appear here once you add photos, videos or music.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use This Idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This idea could not be made</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your idea is now “%1”: Edit › Undo takes it back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No new idea right now: try Adjust, or add more photos, videos or music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Thanks: later ideas will take that into account</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No idea with these settings yet: try another length, pace or music</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -34015,6 +34257,179 @@ of a frame (180° is open for half of it)</source>
     <message>
         <source>Saved %1</source>
         <translation type="unfinished">تم حفظ %1</translation>
+    </message>
+</context>
+<context>
+    <name>montage::SimpleMode</name>
+    <message>
+        <source>&amp;View</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Simple Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple: your media, a player, the story row and ideas. Full: every panel and command.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple or Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full</source>
+        <translation type="unfinished">كامل</translation>
+    </message>
+    <message>
+        <source>Simple mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your media, a player, the story row and ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every panel and command</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How would you like to start? You can switch at any time at the top right.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Just want to make a video?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple: your media, a player, the story row and ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>I know editing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full: every panel and command</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;File</source>
+        <translation type="unfinished">&amp;ملف</translation>
+    </message>
+    <message>
+        <source>&amp;Edit</source>
+        <translation type="unfinished">&amp;حرّر</translation>
+    </message>
+    <message>
+        <source>&amp;Help</source>
+        <translation type="unfinished">&amp;مساعدة</translation>
+    </message>
+</context>
+<context>
+    <name>montage::SimpleView</name>
+    <message>
+        <source>Your media</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag a tile to the story row, or press Enter to add it to the end of the story</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add photos, videos and music, or drag them here from your computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add photos, videos and music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose files to add (Ctrl+I); you can also drag them onto your media</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Player</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation type="unfinished">المنصب</translation>
+    </message>
+    <message>
+        <source>Drag to move through the video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play full screen (Esc to come back)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Story row</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play / Pause</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Photos, Videos and Music…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation type="unfinished">شغل</translation>
+    </message>
+    <message>
+        <source>Pause (Space)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play (Space)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation type="unfinished">%1 من %2</translation>
+    </message>
+    <message>
+        <source>Add Photos, Videos and Music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Added %n file(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Photos, videos and music (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mts *.m2ts *.mpg *.mpeg *.wmv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.heic *.tif *.tiff *.bmp *.webp);;All files (*)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
