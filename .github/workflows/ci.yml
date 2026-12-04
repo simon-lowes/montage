@@ -314,6 +314,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends at-spi2-core python3-pyatspi > /dev/null
           build/src/montage-cli new -o "$RUNNER_TEMP/atspi.montage" tests/data/jfk.wav
           dbus-run-session -- xvfb-run -a /usr/bin/python3 scripts/atspi-check.py build/src/app/montage "$RUNNER_TEMP/atspi.montage"
+      # The test tool and the specification repositories it fetches from GitHub as it starts are kept between runs: a
+      # runner that could not reach GitHub spent nine minutes trying again before the tests could start (4 December
+      # 2026). With them kept, the tool only tries to bring them up to date, and goes on with these if it can't.
+      - name: Cache AMWA's NMOS test tool and specifications
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/nmos/nmos-testing
+          key: nmos-testing-${{ hashFiles('scripts/nmos-check.sh') }}
       - name: AMWA's NMOS tests (IS-04 Node and IS-05) against the ST 2110 output's Node
         run: sudo scripts/nmos-check.sh build/src/montage-cli "$RUNNER_TEMP/nmos"
 
