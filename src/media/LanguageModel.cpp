@@ -152,7 +152,18 @@ std::string LanguageModel::write(const WriteRequest& r, std::string* error, cons
             if (!g) return fail("The answer's grammar could not be read");
             llama_sampler_chain_add(sampler.get(), g);
         }
-        llama_sampler_chain_add(sampler.get(), llama_sampler_init_greedy());
+        if (r.variety > 0) {
+            // The likelier words only, then a draw at this temperature seeded as asked (the same seed, the same draw).
+            llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(40));
+            llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.95f, 1));
+            llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(float(r.variety)));
+            // (llama.cpp takes its own "default" seed to mean a random one: that seed is moved aside.)
+            uint32_t seed = uint32_t(r.seed ^ (r.seed >> 32));
+            if (seed == LLAMA_DEFAULT_SEED) seed = 0x9e3779b9u;
+            llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(seed));
+        } else {
+            llama_sampler_chain_add(sampler.get(), llama_sampler_init_greedy());
+        }
 
         auto cancelled = [&] { return cancel && cancel->load(); };
         for (int at = 0; at < count; at += int(cp.n_batch)) {

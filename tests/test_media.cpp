@@ -174,6 +174,7 @@
 #include "audio/SpectralRepair.h"
 #include "render/MusicEdit.h"
 #include "render/Highlights.h"
+#include "core/StoredAnalysis.h"
 #include "render/Shorts.h"
 #include "render/Letterbox.h"
 #include "media/Psd.h"
@@ -34079,6 +34080,29 @@ private slots:
         QVERIFY(motion && loud);
         QVERIFY2(total >= 6 && total <= 8.5, qPrintable(QString::number(total)));
         for (size_t i = 1; i < moments.size(); ++i) QVERIFY(moments[i].in >= moments[i - 1].out);
+        {
+            // The scores Simple mode's background analysis keeps with the media (through a project file and back) give
+            // exactly the same moments as listening and watching again; and they are what is used when kept.
+            const size_t windows = size_t(std::ceil(m.duration / kHighlightStep));
+            StoredAnalysis a;
+            a.loudness = highlightSoundScores(m.path, windows);
+            a.movement = highlightMotionScores(m.path, windows);
+            a.markDone(AnalysisKind::Liveliness);
+            Project kept = p;
+            kept.media[0].analysis = std::make_shared<const StoredAnalysis>(a);
+            Project reopened;
+            QVERIFY(projectFromJson(projectToJson(kept), reopened));
+            const std::vector<HighlightMoment> again = findHighlights(reopened, {m.id}, o, {}, nullptr, &err);
+            QCOMPARE(again.size(), moments.size());
+            for (size_t i = 0; i < again.size(); ++i)
+                QVERIFY(again[i].in == moments[i].in && again[i].out == moments[i].out && again[i].score == moments[i].score);
+            QVERIFY(highlightCurve(reopened, reopened.media[0]) == highlightCurve(p, p.media[0]));
+            StoredAnalysis flat = a;
+            std::fill(flat.loudness.begin(), flat.loudness.end(), 0.0);
+            std::fill(flat.movement.begin(), flat.movement.end(), 0.0);
+            kept.media[0].analysis = std::make_shared<const StoredAnalysis>(flat);
+            for (double v : highlightCurve(kept, kept.media[0])) QCOMPARE(v, 0.0);
+        }
         // Laid out in a new sequence, back to back with their sound.
         const Id seq = makeHighlightSequence(p, moments);
         QVERIFY(seq);
@@ -55342,6 +55366,41 @@ private slots:
         // A grammar that does not parse.
         r.grammar = "root ::= (";
         QVERIFY(lm->write(r, &err).empty());
+    }
+
+    void languageModelSeededVariety() {
+        // Seeded variety (Simple mode's titles): with none asked for, the answer is the greedy one every other feature
+        // gets; with variety, the same seed gives the same answer and other seeds give other answers.
+        if (!languageModelAvailable()) QSKIP("Built without llama.cpp");
+        std::string err;
+        auto lm = LanguageModel::load(MONTAGE_TEST_DATA_DIR "/llm/stories260K.gguf", &err);
+        QVERIFY2(lm, err.c_str());
+        WriteRequest r;
+        r.prompt = "Once upon a time";
+        r.maxTokens = 40;
+        const std::string greedy = lm->write(r, &err);
+        QVERIFY2(!greedy.empty(), err.c_str());
+        r.seed = 1234;  // a seed alone changes nothing
+        QCOMPARE(lm->write(r, &err), greedy);
+        r.variety = 0.9;
+        const std::string a = lm->write(r, &err);
+        QVERIFY2(!a.empty(), err.c_str());
+        QCOMPARE(lm->write(r, &err), a);
+        std::set<std::string> answers{a};
+        for (uint64_t seed : {1ull, 2ull, 3ull, 4ull, 0xffffffffull, 0xffffffffffffffffull}) {
+            r.seed = seed;
+            const std::string b = lm->write(r, &err);
+            QVERIFY2(!b.empty(), err.c_str());
+            QCOMPARE(lm->write(r, &err), b);
+            answers.insert(b);
+        }
+        QVERIFY(answers.size() >= 4);
+        // Held to a grammar, a varied answer still parses.
+        r.grammar = "root ::= word (\" \" word){0,3}\nword ::= [A-Za-z] [a-z']{0,13}";
+        r.maxTokens = 24;
+        const std::string name = lm->write(r, &err);
+        static const QRegularExpression form("^[A-Za-z][a-z']{0,13}( [A-Za-z][a-z']{0,13}){0,3}$");
+        QVERIFY2(form.match(QString::fromStdString(name)).hasMatch(), name.c_str());
     }
 
     void describesPictures() {

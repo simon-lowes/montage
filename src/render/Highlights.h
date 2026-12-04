@@ -37,6 +37,12 @@ constexpr double kHighlightStep = 0.5;
 std::vector<double> highlightCurve(const Project& p, const MediaItem& m, const HighlightOptions& o = {},
                                    const std::atomic<bool>* cancel = nullptr);
 
+// The two scores highlightCurve adds, each kHighlightStep of the file (`windows` of them): how far above the file's
+// usual level its sound is (20 dB above is 1), and how much changes in the picture against its busiest moments, 0..1.
+// Simple mode's background analysis keeps them with the media (core/StoredAnalysis.h); highlightCurve uses those.
+std::vector<double> highlightSoundScores(const std::string& path, size_t windows);
+std::vector<double> highlightMotionScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel = nullptr);
+
 // The moments, in the order they happened (media in the order given). Empty
 // (with `error`) if nothing could be read.
 std::vector<HighlightMoment> findHighlights(const Project& p, const std::vector<Id>& media, const HighlightOptions& o,

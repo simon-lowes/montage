@@ -105,6 +105,7 @@
 #include "media/DescribePicture.h"
 #include "media/LanguageModel.h"
 #include "render/FootageWords.h"
+#include "render/IdeaTitles.h"
 #include "core/TranscriptEdit.h"
 #include "render/Exporter.h"
 #include "render/EncodeCompare.h"
@@ -41334,6 +41335,114 @@ colorspaces:
         MediaItem n;
         setShotDescriptions(n, {{0, 2, "A short shot."}, {2, 9, ""}});
         QCOMPARE(n.metadata["description"], std::string("A short shot."));
+    }
+
+    void ideaTitlesAndThemes() {
+        // Titles from templates (no model): in the form "<name>, <length>, <pace>", the same for the same seed, varied
+        // across seeds, never empty, and never naming other products.
+        IdeaTitleRequest r;
+        r.recipe = "best-moments";
+        r.name = "Best moments";
+        r.seconds = 45;
+        r.pace = "Lively";
+        r.footage = {"A dog runs along a sandy beach.", "Waves break on the beach at sunset.", "A dog shakes off water."};
+        std::set<std::string> names;
+        for (uint64_t seed = 0; seed < 40; ++seed) {
+            r.seed = seed;
+            const IdeaTitle t = templateIdeaTitle(r);
+            QVERIFY(!t.fromModel);
+            IdeaTitleParts parts;
+            QVERIFY2(parseIdeaTitle(t.text, &parts), t.text.c_str());
+            QCOMPARE(parts.name, t.name);
+            QCOMPARE(parts.length, std::string("45 seconds"));
+            QCOMPARE(parts.pace, std::string("lively"));
+            QCOMPARE(templateIdeaTitle(r).text, t.text);
+            QCOMPARE(ideaTitle(r).text, t.text);  // with no model, the template's
+            names.insert(t.name);
+        }
+        QVERIFY(names.size() >= 3);
+        QVERIFY(names.count("Dog day") || names.count("Beach day"));  // from the footage's commonest subject
+        r.seed = 7;
+        r.recipe = "theme";
+        r.subject = "the dog";
+        r.seconds = 90;
+        r.pace = {};
+        r.shape = "Phone";
+        const IdeaTitle theme = templateIdeaTitle(r);
+        IdeaTitleParts parts;
+        QVERIFY2(parseIdeaTitle(theme.text, &parts), theme.text.c_str());
+        QVERIFY(QString::fromStdString(theme.name).contains("dog", Qt::CaseInsensitive));
+        QCOMPARE(parts.length, std::string("1 minute 30 seconds"));
+        QVERIFY(QString::fromStdString(theme.text).endsWith(", vertical"));
+        // A recipe these templates do not know uses its own name; an empty request still has a title.
+        IdeaTitleRequest bare;
+        bare.name = "trim the pauses";
+        QCOMPARE(templateIdeaTitle(bare).text, std::string("Trim the pauses"));
+        QVERIFY(parseIdeaTitle(templateIdeaTitle(IdeaTitleRequest{}).text));
+        QCOMPARE(lengthWords(1), std::string("1 second"));
+        QCOMPARE(lengthWords(60), std::string("1 minute"));
+        QCOMPARE(lengthWords(125), std::string("2 minutes 5 seconds"));
+        QVERIFY(!parseIdeaTitle("beach, 45 seconds"));
+        QVERIFY(!parseIdeaTitle(""));
+
+        // Themes from what the footage shows and says: the commonest subjects first, each a word the footage uses.
+        Project p = makeDefaultProject();
+        MediaItem a;
+        a.id = p.newId();
+        a.kind = MediaKind::Video;
+        a.path = "/footage/a.mp4";
+        a.shots = {{0, 2, "A dog runs along a sandy beach."}, {2, 4, "A dog jumps into the sea."}, {4, 6, "A red car parked by the beach."}};
+        MediaItem b;
+        b.id = p.newId();
+        b.kind = MediaKind::Video;
+        b.path = "/footage/b.mp4";
+        auto t = std::make_shared<Transcript>();
+        t->segments.push_back({0, 2, "Look at the dog on the beach!", {}, -1});
+        b.transcript = t;
+        p.media = {a, b};
+        const std::vector<std::string> lines = footageLines(p);
+        QCOMPARE(lines.size(), size_t(4));
+        QCOMPARE(lines.back(), std::string("Look at the dog on the beach!"));
+        const std::vector<std::string> themes = suggestThemes(p, {}, 1, 3);
+        QCOMPARE(themes.size(), size_t(3));
+        QVERIFY(themes[0] == "dog" || themes[0] == "beach");  // met three times each
+        QCOMPARE(suggestThemes(p, {}, 1, 3), themes);
+        std::set<std::string> firsts;
+        for (uint64_t seed = 0; seed < 20; ++seed) firsts.insert(suggestThemes(p, {}, seed, 1).at(0));
+        QVERIFY(firsts == (std::set<std::string>{"dog", "beach"}));  // the seed chooses among the commonest
+        QVERIFY(suggestThemes(p, {b.id}, 1, 5).size() <= 3);       // "look", "dog", "beach"
+        QVERIFY(suggestThemes(makeDefaultProject(), {}, 1, 3).empty());
+
+        // With the tiny story model (it writes nonsense): titles still parse, the same seed gives the same title, and
+        // themes it offers are kept only when the footage uses their words.
+        if (!languageModelAvailable()) QSKIP("Built without llama.cpp");
+        std::string err;
+        auto lm = LanguageModel::load(MONTAGE_TEST_DATA_DIR "/llm/stories260K.gguf", &err);
+        QVERIFY2(lm, err.c_str());
+        r = IdeaTitleRequest{};
+        r.recipe = "music-cut";
+        r.seconds = 30;
+        r.pace = "Steady";
+        r.music = true;
+        r.footage = lines;
+        std::set<std::string> modelNames;
+        for (uint64_t seed : {11ull, 12ull, 13ull}) {
+            r.seed = seed;
+            const IdeaTitle m = ideaTitle(r, lm.get());
+            QVERIFY2(parseIdeaTitle(m.text, &parts), m.text.c_str());
+            QCOMPARE(parts.length, std::string("30 seconds"));
+            QCOMPARE(ideaTitle(r, lm.get()).text, m.text);
+            modelNames.insert(m.name);
+        }
+        QVERIFY(!modelNames.empty());
+        std::atomic<bool> cancel{true};
+        QCOMPARE(ideaTitle(r, lm.get(), &cancel).text, templateIdeaTitle(r).text);  // stopped: the template's
+        const std::vector<std::string> modelThemes = suggestThemes(p, {}, 5, 3, lm.get());
+        QCOMPARE(modelThemes.size(), size_t(3));
+        for (const std::string& th : modelThemes)
+            for (const QString& w : QString::fromStdString(th).split(' '))
+                QVERIFY2(QString::fromStdString(lines[0] + lines[1] + lines[2] + lines[3]).contains(w, Qt::CaseInsensitive), th.c_str());
+        QCOMPARE(suggestThemes(p, {}, 5, 3, lm.get()), modelThemes);
     }
 
     void footageWordsWithATinyModel() {
