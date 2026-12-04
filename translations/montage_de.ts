@@ -24601,6 +24601,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
             <numerusform></numerusform>
         </translation>
     </message>
+    <message>
+        <source>The beats were found at %1 BPM, but the clip they were for is gone: no markers were added</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>kept off because Montage closed while starting it, though %1 asks for it on</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -26466,6 +26474,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Glide Automation</source>
         <translation type="unfinished">Gleitautomatisierung</translation>
+    </message>
+    <message>
+        <source>Not changed: %1 sets it</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -33313,6 +33325,10 @@ of a frame (180° is open for half of it)</source>
         <source>&amp;Help</source>
         <translation type="unfinished">&amp;Hilfe</translation>
     </message>
+    <message>
+        <source>&amp;Getting Started</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::SimpleView</name>
@@ -33405,6 +33421,42 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Photos, videos and music (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mts *.m2ts *.mpg *.mpeg *.wmv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.heic *.tif *.tiff *.bmp *.webp);;All files (*)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starter pack</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Free music, sounds and title styles to use in your video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download the optional models (what is said, what each shot shows, titles in words) for more ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forget My Idea Preferences</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What Montage learned from your choices of ideas is forgotten</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Get more ideas (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Get more ideas: download %1 of models</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Title</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -34228,6 +34280,267 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Choose Application for Stills…</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::StoryClipSettings</name>
+    <message>
+        <source>Edited in Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation type="unfinished">Volumen</translation>
+    </message>
+    <message>
+        <source>%1 dB</source>
+        <translation type="unfinished">%1 dB</translation>
+    </message>
+    <message>
+        <source>Half</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation type="unfinished">Normal</translation>
+    </message>
+    <message>
+        <source>Double</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation type="unfinished">Geschwindigkeit</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation type="unfinished">Passend</translation>
+    </message>
+    <message>
+        <source>Fill</source>
+        <translation type="unfinished">Füllen</translation>
+    </message>
+    <message>
+        <source>Fit shows the whole picture; Fill fills the frame, cropping the edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation type="unfinished">Bild</translation>
+    </message>
+    <message>
+        <source>Fit or Fill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation type="unfinished">Bezeichnung</translation>
+    </message>
+    <message>
+        <source>Title Text</source>
+        <translation type="unfinished">Titel Text</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation type="unfinished">Keine</translation>
+    </message>
+    <message>
+        <source>Warm</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vivid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faded</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Black and white</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Look</source>
+        <translation type="unfinished">Sieh nur</translation>
+    </message>
+    <message>
+        <source>Fade in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation type="unfinished">Beginn</translation>
+    </message>
+    <message>
+        <source>Fade In</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fade out</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>End</source>
+        <translation type="unfinished">Ende</translation>
+    </message>
+    <message>
+        <source>Fade Out</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation type="unfinished">Ausschneiden</translation>
+    </message>
+    <message>
+        <source>Dissolve</source>
+        <translation type="unfinished">Auflösen</translation>
+    </message>
+    <message>
+        <source>To the next clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pick a clip in the story row to change it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Made in Full mode and kept as it is: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::StoryRow</name>
+    <message>
+        <source>Story row</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Titles</source>
+        <translation type="unfinished">Titel</translation>
+    </message>
+    <message>
+        <source>Story</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Music</source>
+        <translation type="unfinished">Musik</translation>
+    </message>
+    <message>
+        <source>Voice</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edited in Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full</source>
+        <translation type="unfinished">Voll</translation>
+    </message>
+    <message>
+        <source>Edited in Full mode: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Voice</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a simple copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a new version of this cut that Simple mode can edit; this one is left as it is</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open in Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Split</source>
+        <translation type="unfinished">Aufteilen</translation>
+    </message>
+    <message>
+        <source>Split the clip at the playhead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation type="unfinished">Löschen</translation>
+    </message>
+    <message>
+        <source>Delete the selected clip; the clips after it close the gap</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add a title at the playhead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This cut is too complex to show simply, so it is shown as it plays and cannot be changed here. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add to Story</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing could be added to the story</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Split Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation type="unfinished">Bezeichnung</translation>
+    </message>
+    <message>
+        <source>Move Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Trim Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a Simple Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Made a simple copy; %n clip(s) Simple cannot show were left out of it</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Made a simple copy</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
