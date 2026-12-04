@@ -24532,9 +24532,35 @@ if __name__ == '__main__':
         done.owner = "test";
         done.status = "done";
         QVERIFY(jobs::save(done, store.path()));
+        // A crash between the two renames of a file system without POSIX ones: job.json moved aside, the new record
+        // written whole beside it but not yet in its name, and a finished part, all two days old. The new record is
+        // read (the job listed as done), and the folder is not pruned as one without a record.
+        {
+            QVERIFY(QDir().mkpath(store.filePath("crashed")));
+            auto put = [&](const QString& name, const QByteArray& bytes) {
+                QFile f(store.filePath("crashed/" + name));
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+                f.close();
+                age(f.fileName());
+            };
+            put("job.json.41-0.old", R"({"id": "crashed", "owner": "test", "status": "running", "pid": 2147483000, "process": "gone", "updated": "2026-12-01T10:00:00.000Z"})");
+            put("job.json.41-7.tmp", R"({"id": "crashed", "owner": "test", "status": "done", "updated": "2026-12-01T10:00:01.000Z"})");
+            put("part-1.mov", "finished part");
+            age(store.filePath("crashed"));
+            jobs::Record back;
+            QVERIFY(jobs::load("crashed", back, store.path()));
+            QCOMPARE(back.status, QStringLiteral("done"));
+            // (a new record cut short as it was written: the one moved aside is read)
+            put("job.json.41-7.tmp", "{\"id\": \"crashed\", \"owner\": \"te");
+            QVERIFY(jobs::load("crashed", back, store.path()));
+            QCOMPARE(back.status, QStringLiteral("interrupted"));  // (running, its process gone)
+            age(store.filePath("crashed"));
+        }
         QCOMPARE(jobs::prune("test", 10, store.path()), 2);
         QVERIFY(!QFileInfo::exists(store.filePath("empty")) && !QFileInfo::exists(store.filePath("damaged")));
         QVERIFY(QFileInfo::exists(store.filePath("fresh")) && QFileInfo::exists(store.filePath("done/job.json")));
+        QVERIFY(QFileInfo::exists(store.filePath("crashed/part-1.mov")));
+        QCOMPARE(int(jobs::all("test", store.path()).size()), 2);
     }
 
     void backgroundJobsSideBySideAndKept() {
@@ -24575,35 +24601,9 @@ if __name__ == '__main__':
                 const QJsonObject r = rpc(server, "montage_render", {{"project", project}, {"output", dir.path() + name}});
                 QVERIFY2(!r.value("isError").toBool(), qPrintable(QJsonDocument(r).toJson()));
             }
-        // A crash between the two renames of a file system without POSIX ones: job.json moved aside, the new record
-        // written whole beside it but not yet in its name, and a finished part, all two days old. The new record is
-        // read (the job listed as done), and the folder is not pruned as one without a record.
-        {
-            QVERIFY(QDir().mkpath(store.filePath("crashed")));
-            auto put = [&](const QString& name, const QByteArray& bytes) {
-                QFile f(store.filePath("crashed/" + name));
-                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
-                f.close();
-                age(f.fileName());
-            };
-            put("job.json.41-0.old", R"({"id": "crashed", "owner": "test", "status": "running", "pid": 2147483000, "process": "gone", "updated": "2026-12-01T10:00:00.000Z"})");
-            put("job.json.41-7.tmp", R"({"id": "crashed", "owner": "test", "status": "done", "updated": "2026-12-01T10:00:01.000Z"})");
-            put("part-1.mov", "finished part");
-            age(store.filePath("crashed"));
-            jobs::Record back;
-            QVERIFY(jobs::load("crashed", back, store.path()));
-            QCOMPARE(back.status, QStringLiteral("done"));
-            // (a new record cut short as it was written: the one moved aside is read)
-            put("job.json.41-7.tmp", "{\"id\": \"crashed\", \"owner\": \"te");
-            QVERIFY(jobs::load("crashed", back, store.path()));
-            QCOMPARE(back.status, QStringLiteral("interrupted"));  // (running, its process gone)
-            age(store.filePath("crashed"));
-        }
             const qint64 serial = t.elapsed();
             // Two in the background run side by side (renders leave the project as it is), and give the same files.
             QCOMPARE(rpc(server, "montage_job", {{"action", "at_once"}, {"jobs", 2}}).value("structuredContent").toObject().value("jobs").toInt(), 2);
-        QVERIFY(QFileInfo::exists(store.filePath("crashed/part-1.mov")));
-        QCOMPARE(int(jobs::all("test", store.path()).size()), 2);
             t.restart();
             QStringList ids;
             for (const char* name : {"/together-1.mp4", "/together-2.mp4"})
@@ -24999,6 +24999,64 @@ if __name__ == '__main__':
         QVERIFY(!runScript("io.popen('echo x')", "q.lua", o, &e) && e.contains("io.popen is not available"));
     }
 
+    void luaPipeCloseAndFormats() {
+        // A pipe closed while its program still writes is closed as Lua's own pclose closes it: the program ends as a
+        // closed pipe ends it ("signal"), at once, rather than being read and waited for until Stop. What the program
+        // wrote before the close is let go without ending it. lines() takes 250 formats; read(-1) reads the rest;
+        // read("n") takes a numeral as Lua's own does and leaves what follows it. A program written to has its errors
+        // shown, not kept unread.
+        if (!scriptingAvailable()) QSKIP("built without Lua");
+        ScriptOptions o;
+        QStringList printed;
+        o.print = [&](const QString& line) { printed << line; };
+        o.noStdin = true;
+#ifdef Q_OS_WIN
+        const QString endless = "ping -t 127.0.0.1", once = "echo hi& ping -n 2 127.0.0.1 > nul", text = "echo 12abc 1-2";
+        const QString writeErr = ">&2 echo oops& findstr \"^\" > nul", many = "for /l %i in (1,1,600) do @echo %i";
+#else
+        const QString endless = "yes", once = "printf 'hi\\n'; sleep 1", text = "printf '12abc 1-2'";
+        const QString writeErr = "cat > /dev/null; echo oops 1>&2", many = "seq 1 600";
+#endif
+        o.args = {endless, once, text, writeErr, many};
+        QString e;
+        QElapsedTimer t;
+        t.start();
+        QVERIFY2(runScript("local f = io.popen(montage.args[1]); f:read('l'); print(f:close())", "forever.lua", o, &e), qPrintable(e));
+        QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY2(printed.value(0).startsWith("nil\tsignal"), qPrintable(printed.join('|')));
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[2]); print(f:read('l')); print(f:close())", "once.lua", o, &e), qPrintable(e));
+        QCOMPARE(printed.value(0).trimmed(), QStringLiteral("hi"));
+        QCOMPARE(printed.value(1), QStringLiteral("true\texit\t0"));
+        // A to-be-closed pipe of a program that never stops writing.
+        printed.clear();
+        QVERIFY2(runScript("do local f <close> = io.popen(montage.args[1]); f:read('l') end print('after')", "tbc.lua", o, &e), qPrintable(e));
+        QCOMPARE(printed, QStringList{"after"});
+        // lines() with 250 formats, each call 250 lines.
+        printed.clear();
+        QVERIFY2(runScript("local fmts = {} for i = 1, 250 do fmts[i] = 'l' end\n"
+                           "local calls, last = 0\n"
+                           "for a, b in io.popen(montage.args[5]):lines(table.unpack(fmts)) do calls = calls + 1; last = a end\n"
+                           "print(calls, last)",
+                           "lines.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0), QStringLiteral("3\t501"));
+        // read(-1) reads all of it; read("n") stops where the numeral does.
+        printed.clear();
+        QVERIFY2(runScript("print((io.popen(montage.args[3]):read(-1):gsub('%s+$', '')))\n"
+                           "local f = io.popen(montage.args[3])\n"
+                           "print(f:read('n'), f:read(3), f:read('n'), f:read('n'))\n"
+                           "f:close()",
+                           "formats.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0), QStringLiteral("12abc 1-2"));
+        QCOMPARE(printed.value(1), QStringLiteral("12\tabc\t1\t-2"));
+        // Written to: its errors shown in the script's output.
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[4], 'w'); f:write('x\\n'); print(f:close())", "werr.lua", o, &e), qPrintable(e));
+        QVERIFY2(printed.contains("oops"), qPrintable(printed.join('|')));
+    }
+
     void luaPathsBeyondAscii() {
         // File names beyond ASCII reach Lua's file functions whole (on Windows through wide-character calls, which the
         // C library's own would not do): io.open, io.lines, os.rename, os.remove, dofile, loadfile and require, with a
@@ -25068,64 +25126,6 @@ import sys
 import montage
 montage.create_project(width=1280, height=720, fps=25)
 first = montage.add_title(text=montage.args[0], at=0, duration=float(sys.argv[2]))
-    void luaPipeCloseAndFormats() {
-        // A pipe closed while its program still writes is closed as Lua's own pclose closes it: the program ends as a
-        // closed pipe ends it ("signal"), at once, rather than being read and waited for until Stop. What the program
-        // wrote before the close is let go without ending it. lines() takes 250 formats; read(-1) reads the rest;
-        // read("n") takes a numeral as Lua's own does and leaves what follows it. A program written to has its errors
-        // shown, not kept unread.
-        if (!scriptingAvailable()) QSKIP("built without Lua");
-        ScriptOptions o;
-        QStringList printed;
-        o.print = [&](const QString& line) { printed << line; };
-        o.noStdin = true;
-#ifdef Q_OS_WIN
-        const QString endless = "ping -t 127.0.0.1", once = "echo hi& ping -n 2 127.0.0.1 > nul", text = "echo 12abc 1-2";
-        const QString writeErr = ">&2 echo oops& findstr \"^\" > nul", many = "for /l %i in (1,1,600) do @echo %i";
-#else
-        const QString endless = "yes", once = "printf 'hi\\n'; sleep 1", text = "printf '12abc 1-2'";
-        const QString writeErr = "cat > /dev/null; echo oops 1>&2", many = "seq 1 600";
-#endif
-        o.args = {endless, once, text, writeErr, many};
-        QString e;
-        QElapsedTimer t;
-        t.start();
-        QVERIFY2(runScript("local f = io.popen(montage.args[1]); f:read('l'); print(f:close())", "forever.lua", o, &e), qPrintable(e));
-        QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
-        QVERIFY2(printed.value(0).startsWith("nil\tsignal"), qPrintable(printed.join('|')));
-        printed.clear();
-        QVERIFY2(runScript("local f = io.popen(montage.args[2]); print(f:read('l')); print(f:close())", "once.lua", o, &e), qPrintable(e));
-        QCOMPARE(printed.value(0).trimmed(), QStringLiteral("hi"));
-        QCOMPARE(printed.value(1), QStringLiteral("true\texit\t0"));
-        // A to-be-closed pipe of a program that never stops writing.
-        printed.clear();
-        QVERIFY2(runScript("do local f <close> = io.popen(montage.args[1]); f:read('l') end print('after')", "tbc.lua", o, &e), qPrintable(e));
-        QCOMPARE(printed, QStringList{"after"});
-        // lines() with 250 formats, each call 250 lines.
-        printed.clear();
-        QVERIFY2(runScript("local fmts = {} for i = 1, 250 do fmts[i] = 'l' end\n"
-                           "local calls, last = 0\n"
-                           "for a, b in io.popen(montage.args[5]):lines(table.unpack(fmts)) do calls = calls + 1; last = a end\n"
-                           "print(calls, last)",
-                           "lines.lua", o, &e),
-                 qPrintable(e));
-        QCOMPARE(printed.value(0), QStringLiteral("3\t501"));
-        // read(-1) reads all of it; read("n") stops where the numeral does.
-        printed.clear();
-        QVERIFY2(runScript("print((io.popen(montage.args[3]):read(-1):gsub('%s+$', '')))\n"
-                           "local f = io.popen(montage.args[3])\n"
-                           "print(f:read('n'), f:read(3), f:read('n'), f:read('n'))\n"
-                           "f:close()",
-                           "formats.lua", o, &e),
-                 qPrintable(e));
-        QCOMPARE(printed.value(0), QStringLiteral("12abc 1-2"));
-        QCOMPARE(printed.value(1), QStringLiteral("12\tabc\t1\t-2"));
-        // Written to: its errors shown in the script's output.
-        printed.clear();
-        QVERIFY2(runScript("local f = io.popen(montage.args[4], 'w'); f:write('x\\n'); print(f:close())", "werr.lua", o, &e), qPrintable(e));
-        QVERIFY2(printed.contains("oops"), qPrintable(printed.join('|')));
-    }
-
 second = montage.call("montage_add_title", {"text": "World", "at": 2})
 assert first["id"] != second["id"]
 info = montage.project_info()
@@ -25419,6 +25419,33 @@ print(json.dumps({"id": isinstance(t["id"], (int, str))}))
 #endif
     }
 
+    // A script's dependency names reach pip's command line, so only PEP 508 requirements are taken: pip's own options
+    // ("--index-url=...", "-e dir", "--target=..."), bare paths and empty names are refused before anything is asked,
+    // made or installed. Only the block's own "dependencies" count, not one under a [tool.x] table.
+    void pythonRequirementsAreNamesOnly() {
+        for (const char* ok : {"requests", "a[x]>=1", "numpy>=1.20,<2", "pkg[a, b] (>=1.0)", "b ; python_version >= \"3.8\"", "zope.interface~=5.4",
+                               "montage-test-first @ file:///tmp/w/montage_test_first-1.0-py3-none-any.whl", "x @ https://h/x.whl ; os_name == 'nt'"})
+            QVERIFY2(pythonRequirementValid(ok), ok);
+        for (const char* bad : {"--index-url=https://evil/simple", "-e", "-e .", "--target=/tmp/x", "-r req.txt", "./local", "/abs/path",
+                                "", " requests", "requests --pre", "a; b\nc", "x @ ", "x==1 --index-url=y"})
+            QVERIFY2(!pythonRequirementValid(bad), bad);
+        QCOMPARE(scriptRequirements("# /// script\n# dependencies = [\"a\"]\n# [tool.x]\n# dependencies = [\"--pre\"]\n# ///\n"), QStringList{"a"});
+        QVERIFY(scriptRequirements("# /// script\n# [tool.x]\n# dependencies = [\"b\"]\n# ///\n").isEmpty());
+        if (!pythonAvailable()) return;
+        QTemporaryDir dir;
+        const QByteArray oldEnvs = qgetenv("MONTAGE_SCRIPT_ENVS");
+        const auto restore = qScopeGuard([&] { oldEnvs.isNull() ? void(qunsetenv("MONTAGE_SCRIPT_ENVS")) : void(qputenv("MONTAGE_SCRIPT_ENVS", oldEnvs)); });
+        qputenv("MONTAGE_SCRIPT_ENVS", dir.filePath("envs").toUtf8());
+        ScriptOptions o;
+        int asks = 0;
+        o.allowInstall = [&](const QString&, const QStringList&) { return ++asks, true; };
+        QString err;
+        QVERIFY(!runScript("# /// script\n# dependencies = [\"--index-url=https://evil/simple\", \"requests\"]\n# ///\nprint(1)\n", "evil.py", o, &err));
+        QVERIFY2(err.contains("--index-url"), qPrintable(err));
+        QCOMPARE(asks, 0);
+        QVERIFY(!QFileInfo::exists(dir.filePath("envs")));
+    }
+
     void pythonScriptEnvironments() {
         // A script naming the packages it needs (its "# /// script" block) runs in an environment of its own, made
         // with `python -m venv` on its first run. Nothing is installed until the host allows it: refused, the script
@@ -25546,33 +25573,6 @@ print(path)
             return f.toStdString();
         };
         Project p = makeDefaultProject();
-    // A script's dependency names reach pip's command line, so only PEP 508 requirements are taken: pip's own options
-    // ("--index-url=...", "-e dir", "--target=..."), bare paths and empty names are refused before anything is asked,
-    // made or installed. Only the block's own "dependencies" count, not one under a [tool.x] table.
-    void pythonRequirementsAreNamesOnly() {
-        for (const char* ok : {"requests", "a[x]>=1", "numpy>=1.20,<2", "pkg[a, b] (>=1.0)", "b ; python_version >= \"3.8\"", "zope.interface~=5.4",
-                               "montage-test-first @ file:///tmp/w/montage_test_first-1.0-py3-none-any.whl", "x @ https://h/x.whl ; os_name == 'nt'"})
-            QVERIFY2(pythonRequirementValid(ok), ok);
-        for (const char* bad : {"--index-url=https://evil/simple", "-e", "-e .", "--target=/tmp/x", "-r req.txt", "./local", "/abs/path",
-                                "", " requests", "requests --pre", "a; b\nc", "x @ ", "x==1 --index-url=y"})
-            QVERIFY2(!pythonRequirementValid(bad), bad);
-        QCOMPARE(scriptRequirements("# /// script\n# dependencies = [\"a\"]\n# [tool.x]\n# dependencies = [\"--pre\"]\n# ///\n"), QStringList{"a"});
-        QVERIFY(scriptRequirements("# /// script\n# [tool.x]\n# dependencies = [\"b\"]\n# ///\n").isEmpty());
-        if (!pythonAvailable()) return;
-        QTemporaryDir dir;
-        const QByteArray oldEnvs = qgetenv("MONTAGE_SCRIPT_ENVS");
-        const auto restore = qScopeGuard([&] { oldEnvs.isNull() ? void(qunsetenv("MONTAGE_SCRIPT_ENVS")) : void(qputenv("MONTAGE_SCRIPT_ENVS", oldEnvs)); });
-        qputenv("MONTAGE_SCRIPT_ENVS", dir.filePath("envs").toUtf8());
-        ScriptOptions o;
-        int asks = 0;
-        o.allowInstall = [&](const QString&, const QStringList&) { return ++asks, true; };
-        QString err;
-        QVERIFY(!runScript("# /// script\n# dependencies = [\"--index-url=https://evil/simple\", \"requests\"]\n# ///\nprint(1)\n", "evil.py", o, &err));
-        QVERIFY2(err.contains("--index-url"), qPrintable(err));
-        QCOMPARE(asks, 0);
-        QVERIFY(!QFileInfo::exists(dir.filePath("envs")));
-    }
-
         MediaItem logo = probeOrFail(p, still("logo.png", qRgb(200, 0, 0))), other = probeOrFail(p, still("other.png", qRgb(0, 0, 200)));
         p.media.push_back(logo), p.media.push_back(other);
         Sequence g = makeSequence(p, "Graphic", 1920, 1080, p.active()->fps);
