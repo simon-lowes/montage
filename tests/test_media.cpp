@@ -24575,9 +24575,35 @@ if __name__ == '__main__':
                 const QJsonObject r = rpc(server, "montage_render", {{"project", project}, {"output", dir.path() + name}});
                 QVERIFY2(!r.value("isError").toBool(), qPrintable(QJsonDocument(r).toJson()));
             }
+        // A crash between the two renames of a file system without POSIX ones: job.json moved aside, the new record
+        // written whole beside it but not yet in its name, and a finished part, all two days old. The new record is
+        // read (the job listed as done), and the folder is not pruned as one without a record.
+        {
+            QVERIFY(QDir().mkpath(store.filePath("crashed")));
+            auto put = [&](const QString& name, const QByteArray& bytes) {
+                QFile f(store.filePath("crashed/" + name));
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+                f.close();
+                age(f.fileName());
+            };
+            put("job.json.41-0.old", R"({"id": "crashed", "owner": "test", "status": "running", "pid": 2147483000, "process": "gone", "updated": "2026-12-01T10:00:00.000Z"})");
+            put("job.json.41-7.tmp", R"({"id": "crashed", "owner": "test", "status": "done", "updated": "2026-12-01T10:00:01.000Z"})");
+            put("part-1.mov", "finished part");
+            age(store.filePath("crashed"));
+            jobs::Record back;
+            QVERIFY(jobs::load("crashed", back, store.path()));
+            QCOMPARE(back.status, QStringLiteral("done"));
+            // (a new record cut short as it was written: the one moved aside is read)
+            put("job.json.41-7.tmp", "{\"id\": \"crashed\", \"owner\": \"te");
+            QVERIFY(jobs::load("crashed", back, store.path()));
+            QCOMPARE(back.status, QStringLiteral("interrupted"));  // (running, its process gone)
+            age(store.filePath("crashed"));
+        }
             const qint64 serial = t.elapsed();
             // Two in the background run side by side (renders leave the project as it is), and give the same files.
             QCOMPARE(rpc(server, "montage_job", {{"action", "at_once"}, {"jobs", 2}}).value("structuredContent").toObject().value("jobs").toInt(), 2);
+        QVERIFY(QFileInfo::exists(store.filePath("crashed/part-1.mov")));
+        QCOMPARE(int(jobs::all("test", store.path()).size()), 2);
             t.restart();
             QStringList ids;
             for (const char* name : {"/together-1.mp4", "/together-2.mp4"})

@@ -325,9 +325,35 @@ bool openRecord(QFile& f, const QString& path) {
 #endif
 }
 
+namespace {
+// A job folder's record. On a file system without POSIX renames the record is replaced in two steps (job.json moved
+// aside as "job.json.<n>.old", then the new one, written whole beside it as "job.json.<n>.tmp", put in its name): a
+// crash between them leaves no job.json. The newest whole one of those is the record then (the new one before the old
+// one); "" when there is none. A job.json there is the record, whatever is beside it.
+QString recordFile(const QString& dir) {
+    const QString record = dir + QStringLiteral("/job.json");
+    if (QFileInfo::exists(record)) return record;
+    QString best;
+    QString bestUpdated;
+    bool bestNew = false;
+    for (const QFileInfo& fi : QDir(dir).entryInfoList({QStringLiteral("job.json.*.tmp"), QStringLiteral("job.json.*.old")}, QDir::Files)) {
+        QFile f;
+        if (!openRecord(f, fi.filePath())) continue;
+        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+        if (!doc.isObject() || doc.object().value("id").toString().isEmpty()) continue;  // (one cut short as it was written)
+        const QString updated = doc.object().value("updated").toString();
+        const bool isNew = fi.suffix() == QLatin1String("tmp");
+        if (best.isEmpty() || updated > bestUpdated || (updated == bestUpdated && isNew && !bestNew))
+            best = fi.filePath(), bestUpdated = updated, bestNew = isNew;
+    }
+    return best;
+}
+}  // namespace
+
 bool load(const QString& id, Record& r, const QString& folder) {
     QFile f;
-    if (!openRecord(f, jobFolder(id, folder) + QStringLiteral("/job.json"))) return false;
+    const QString record = recordFile(jobFolder(id, folder));
+    if (record.isEmpty() || !openRecord(f, record)) return false;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
     if (!doc.isObject()) return false;
     r = fromJson(doc.object());
@@ -364,7 +390,9 @@ int prune(const QString& owner, int keep, const QString& folder) {
     for (const QFileInfo& d : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         if (d.fileName() == QLatin1String("alive") || d.lastModified().toUTC() > dayAgo) continue;
         if (!d.isReadable() || !d.isExecutable()) continue;  // (its contents cannot be seen)
-        const QFileInfo record(d.filePath() + QStringLiteral("/job.json"));
+        // (a record left beside job.json by a crash as it was replaced is the record: its finished parts are kept)
+        const QString file = recordFile(d.filePath());
+        const QFileInfo record(file.isEmpty() ? d.filePath() + QStringLiteral("/job.json") : file);
         if (record.exists() && record.lastModified().toUTC() > dayAgo) continue;
         if (record.exists()) {
             QFile f;
