@@ -21755,6 +21755,45 @@ const auto seq = [this] { return state()->sequence(); };
         QDir(in).removeRecursively();
     }
 
+    // Two folders wired into each other's input (X into Y as AAC, Y into X as WAV): each folder's ledger is kept in
+    // its own output, which is the other's input, so each scan reads the ledger kept in its input too and never takes
+    // the other's encode for a new file. Before, they encoded each other's output until the disk was full. An encode
+    // reached through a link to its folder is known as the same file.
+    void encodeFoldersWiredIntoEachOther() {
+        const QString root = dir_.path() + "/encode-wired";
+        const QString x = root + "/x", y = root + "/y";
+        QVERIFY(QDir().mkpath(x) && QDir().mkpath(y));
+        auto write = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        QVERIFY(write(x + "/f.wav", "source"));
+        qint64 now = QDateTime::currentMSecsSinceEpoch() + 60000;
+        EncodeFolderScan a({x, "Audio - AAC (M4A)", y}, 0), b({y, "Audio - WAV 24-bit", x}, 0);
+        QCOMPARE(a.ready(now), std::vector<QString>{"f.wav"});
+        QVERIFY(b.ready(now).empty());
+        const QString m4a = a.outputFor("f.wav");
+        QCOMPARE(m4a, y + "/f.m4a");
+        QVERIFY(write(m4a, "aac") && a.markDone("f.wav", m4a));
+        // B does not take A's encode in its input, and A takes nothing more.
+        QVERIFY(b.ready(now += 1000).empty());
+        QVERIFY(a.ready(now += 1000).empty());
+        // A file put in Y by hand is still B's to encode; its encode in X is not A's.
+        QVERIFY(write(y + "/g.m4a", "own"));
+        QCOMPARE(b.ready(now += 1000), std::vector<QString>{"g.m4a"});
+        const QString back = b.outputFor("g.m4a");
+        QCOMPARE(back, x + "/g.wav");
+        QVERIFY(write(back, "wav") && b.markDone("g.m4a", back));
+        QVERIFY(a.ready(now += 1000).empty());
+        QVERIFY(b.ready(now += 1000).empty());
+        // A third folder watching Y through a link to it knows A's encode there.
+        const QString link = root + "/y-link";
+        QVERIFY(QFile::link(y, link));
+        EncodeFolderScan c({link, "Audio - AAC (M4A)", root + "/z"}, 0);
+        QCOMPARE(c.ready(now += 1000), std::vector<QString>{"g.m4a"});
+        QDir(root).removeRecursively();
+    }
+
     void encodeFolderFromTheCommandLine() {
         // montage-cli encode-folder: three files put in the folder are each encoded once, a fourth still growing is
         // passed over until it stops, and with --once it ends when nothing is left; run again, it encodes nothing.
