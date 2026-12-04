@@ -2376,6 +2376,16 @@ private slots:
         QTest::qWait(200);
         const int64_t a = program->heardSample(), ago = program->heardSample(20000000), b = program->heardSample();
         QVERIFY2(ago >= a - 960 - 5 && ago <= b - 960 + 5, qPrintable(QStringLiteral("%1 %2 %3").arg(a).arg(ago).arg(b)));
+        // The heard time moves on with the wall clock between the device's readings, and while its count stands
+        // still: 30 ms later it is at least half of that later, never the same sample.
+        {
+            const int64_t c = program->heardSample();
+            QElapsedTimer waited;
+            waited.start();
+            while (waited.elapsed() < 30) QTest::qWait(5);
+            const int64_t d = program->heardSample();
+            QVERIFY2(d - c >= int64_t(0.5 * 0.030 * 48000), qPrintable(QStringLiteral("%1 %2").arg(c).arg(d)));
+        }
         panel->noteOn(48, 110);
         QTest::qWait(150);
         panel->noteOff(48);
