@@ -32845,6 +32845,69 @@ of a frame (180° is open for half of it)</source>
     </message>
 </context>
 <context>
+    <name>montage::SimpleExportButton</name>
+    <message>
+        <source>Export</source>
+        <translation type="unfinished">Exportación</translation>
+    </message>
+    <message>
+        <source>Save the video as a file for a phone, a wide screen or a square frame</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Phone (vertical)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Widescreen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Square</source>
+        <translation type="unfinished">Cuadrado</translation>
+    </message>
+    <message>
+        <source>A tall 9:16 video, framed round each shot&apos;s subject</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A wide 16:9 video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A square 1:1 video, framed round each shot&apos;s subject</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is nothing in the story to export yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save the video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Video (*.mp4)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saving the video...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The video could not be saved</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The video could not be saved: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saved %1</source>
+        <translation type="unfinished">Guardado %1</translation>
+    </message>
+</context>
+<context>
     <name>montage::SmartBinDialog</name>
     <message>
         <source>New Smart Bin</source>
