@@ -1014,25 +1014,30 @@ private:
             return false;
         }
         const UINT index = UINT(frame->flags & AV_D3D12VA_FRAME_FLAG_TEXTURE_ARRAY ? frame->subresource_index : 0);
-        const bool ok = copySlice(yc, src, index, out, why, "opened from d3d12va's shared texture and copied on the GPU, a view a plane",
-                                  "drawn from the copy made on the GPU of d3d12va's shared texture when it was first drawn");
-        // (the copy finished before the frame can go back to its decoder, which knows nothing of this device's work)
-        if (ok) {
+        // (the copy finished before it is used or kept, and before the frame can go back to its decoder, which knows
+        // nothing of this device's work: a copy not finished within 5 s is not used, and the frame is copied back)
+        const auto finished = [this](std::string* whyNot) {
             D3D11_QUERY_DESC qd;
             qd.Query = D3D11_QUERY_EVENT, qd.MiscFlags = 0;
             ID3D11Query* query = nullptr;
-            if (SUCCEEDED(d3d_->device->CreateQuery(&qd, &query)) && query) {
-                d3d_->device_context->End(query);
+            if (FAILED(d3d_->device->CreateQuery(&qd, &query)) || !query) {
                 d3d_->device_context->Flush();
-                BOOL finished = FALSE;
-                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-                while (d3d_->device_context->GetData(query, &finished, sizeof finished, 0) == S_FALSE && std::chrono::steady_clock::now() < until)
-                    std::this_thread::yield();
-                query->Release();
-            } else {
-                d3d_->device_context->Flush();
+                return true;
             }
-        }
+            d3d_->device_context->End(query);
+            d3d_->device_context->Flush();
+            BOOL done = FALSE;
+            HRESULT state = S_FALSE;
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while ((state = d3d_->device_context->GetData(query, &done, sizeof done, 0)) == S_FALSE && std::chrono::steady_clock::now() < until)
+                std::this_thread::yield();
+            query->Release();
+            if (state == S_OK && done) return true;
+            *whyNot = "the copy on the GPU of d3d12va's shared texture did not finish within 5 s";
+            return false;
+        };
+        const bool ok = copySlice(yc, src, index, out, why, "opened from d3d12va's shared texture and copied on the GPU, a view a plane",
+                                  "drawn from the copy made on the GPU of d3d12va's shared texture when it was first drawn", finished);
         src->Release();
         return ok;
     }
@@ -1041,7 +1046,9 @@ private:
     // Slice `index` (its first mip) of `src`, a texture of this device, copied into a texture of its own that shaders can
     // read, a view a plane; kept with the frame. `how` and `keptHow` are what MONTAGE_GPU_LOG says of this draw and of
     // later ones.
-    bool copySlice(const YcbcrPlanes& yc, ID3D11Texture2D* src, UINT index, Planes& out, std::string* why, const char* how, const char* keptHow) {
+    // `settled`, where given, is waited on once the copy is asked for: false (and why) and the copy is not used.
+    bool copySlice(const YcbcrPlanes& yc, ID3D11Texture2D* src, UINT index, Planes& out, std::string* why, const char* how, const char* keptHow,
+                   const std::function<bool(std::string*)>& settled = {}) {
         D3D11_TEXTURE2D_DESC desc;
         src->GetDesc(&desc);
         const UINT mips = desc.MipLevels;
@@ -1056,6 +1063,11 @@ private:
         }
         owned_.push_back(own);
         d3d_->device_context->CopySubresourceRegion(own, 0, 0, 0, 0, src, index * mips, nullptr);  // (mip 0 of slice `index`)
+        if (settled && !settled(why)) {
+            owned_.pop_back();
+            own->Release();
+            return false;
+        }
         for (int i = 0; i < 2; ++i) {
             QRhiTexture* t = rhi_->newTexture(planeFormat(yc, i), planeSize(yc, i, int(desc.Width), int(desc.Height)));
             tex_.push_back(t);
