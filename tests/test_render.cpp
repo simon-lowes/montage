@@ -28341,7 +28341,9 @@ colorspaces:
             const int releasedBefore = relay.released.load();
             for (const auto& b : bridges) b->letGo();
             bridges.clear();
-            QCOMPARE(relay.released.load(), releasedBefore + 8);
+            // (each bridge waits a quarter second for the relay's answer and then goes; on a busy machine the relay
+            // can read a giving back after that, so it is told of every one, but not always before the bridges end)
+            QTRY_COMPARE_WITH_TIMEOUT(relay.released.load(), releasedBefore + 8, 5000);
         }
         {
             // A relay that refuses to keep an address once and then takes the asking again: the bridge says the
