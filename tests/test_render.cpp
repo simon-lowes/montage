@@ -28100,8 +28100,9 @@ colorspaces:
         };
         std::string why;
         {
-            // Sixteen viewers' bridges, each carrying, on one thread: counted by the bridges and, on Linux, by the
-            // system. When the last is let go the thread ends.
+            // Sixteen viewers' bridges, each carrying, on four threads (one for every four bridges): counted by the
+            // bridges and, on Linux, by the system. Each carries a review's rate (about 8 Mbit/s) at once, measured.
+            // When the last is let go its thread ends.
             FakeRelay::Config config;
             config.tcp = true;
             config.user = "reviewer";
