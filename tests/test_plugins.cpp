@@ -4604,7 +4604,13 @@ private slots:
         QCOMPARE(e.status().standInRetries, int64_t(0));
         for (int seek = 0; seek < 3; ++seek) {
             e.removeOutput(out);
-            QThread::msleep(10);
+            // The window's own work between letting the output go and adding it again, about 10 ms, timed on the wall
+            // clock: a sleep can overshoot by far more on a busy machine (macOS CI's slept past the 50 ms the engine
+            // waits, so the try started and the new output waited 795 ms for it).
+            QElapsedTimer between;
+            between.start();
+            while (between.elapsed() < 10) {
+            }
             QElapsedTimer adding;
             adding.start();
             out = e.addOutput(&tone, 48000, 2, render);
