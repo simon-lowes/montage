@@ -735,6 +735,9 @@ int pipeGc(lua_State* L) {
     auto* p = static_cast<Pipe*>(luaL_checkudata(L, 1, kPipeMeta));
     if (p->proc) {
         if (p->proc->state() != QProcess::NotRunning) endProgram(*p->proc);
+        // (what it wrote that the script did not read is shown all the same, as when the pipe is closed: a pipe the
+        // script let go is collected whenever Lua gets to it, after its program wrote its errors or before)
+        showOther(L, *p, true);
         delete p->proc;
         p->proc = nullptr;
     }
