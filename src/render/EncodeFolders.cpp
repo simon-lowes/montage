@@ -15,6 +15,13 @@
 #include "media/Decoder.h"
 #include "render/Exporter.h"
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace montage {
 
 namespace {
@@ -36,10 +43,32 @@ QString EncodeFolderScan::ledgerPath() const { return QDir(folder_.output).fileP
 
 namespace {
 QString entryKey(const QString& input, const QString& preset) { return input + QLatin1Char('\n') + preset; }
+#ifdef Q_OS_WIN
+// The path Windows itself opens a file by: through junctions and links, with long names for short ones (Qt's canonical
+// path keeps a junction, Windows' link to a folder, as it is). Empty when it cannot be told.
+QString finalPath(const QString& path) {
+    const std::wstring native = QDir::toNativeSeparators(path).toStdWString();
+    const HANDLE h = CreateFileW(native.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                 FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    std::wstring buf(32768, L'\0');
+    const DWORD n = GetFinalPathNameByHandleW(h, buf.data(), DWORD(buf.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle(h);
+    if (n == 0 || n >= buf.size()) return {};
+    QString p = QString::fromWCharArray(buf.data(), int(n));
+    if (p.startsWith(QStringLiteral("\\\\?\\UNC\\"))) p = QStringLiteral("\\\\") + p.mid(8);
+    else if (p.startsWith(QStringLiteral("\\\\?\\"))) p = p.mid(4);
+    return QDir::cleanPath(QDir::fromNativeSeparators(p));
+}
+#endif
 // A file's path as compared: through any link to the file itself, and without case where the file system has none.
 QString pathKey(const QString& path) {
     const QFileInfo fi(path);
     QString p = fi.exists() ? fi.canonicalFilePath() : QDir::cleanPath(fi.absoluteFilePath());
+#ifdef Q_OS_WIN
+    if (fi.exists())
+        if (const QString resolved = finalPath(fi.absoluteFilePath()); !resolved.isEmpty()) p = resolved;
+#endif
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     p = p.toCaseFolded();
 #endif
