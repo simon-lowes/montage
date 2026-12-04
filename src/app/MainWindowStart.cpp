@@ -9,6 +9,7 @@
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QStatusBar>
+#include <QTextDocument>
 #include <QTimer>
 #include <QtConcurrent>
 #include <atomic>
@@ -100,7 +101,7 @@ void MainWindow::saveAsTemplateDialog(bool sequenceOnly) {
     if (!ok || name.isEmpty()) return;
     for (const templates::Template& t : templates::userTemplates())
         if (t.name.compare(name, Qt::CaseInsensitive) == 0 &&
-            QMessageBox::question(this, title, tr("A template called “%1” exists. Replace it?").arg(t.name)) != QMessageBox::Yes)
+            QMessageBox::question(this, title, Qt::convertFromPlainText(tr("A template called “%1” exists. Replace it?").arg(t.name))) != QMessageBox::Yes)
             return;
     QString why;
     if (saveAsTemplate(sequenceOnly, name, {}, &why).isEmpty()) QMessageBox::warning(this, title, why);

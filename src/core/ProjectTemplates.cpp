@@ -208,6 +208,9 @@ bool read(const QString& path, Template& out, QString* error) {
         if (error) *error = QCoreApplication::translate("montage::Templates", "%1 could not be read: %2").arg(QDir::toNativeSeparators(path), QString::fromStdString(err));
         return false;
     }
+    // A template file is someone's words (the templates folder may be a shared one): what a saved template never has
+    // (media and the clips of it, watch folders, people, the script) is left out as it is read, as it is when saved.
+    t.project = stripped(t.project);
     out = std::move(t);
     return true;
 }

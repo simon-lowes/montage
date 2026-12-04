@@ -8441,6 +8441,25 @@ private slots:
         QCOMPARE(back.exportPreset, QString("ProRes 422 HQ"));
         QCOMPARE(projectToJson(back.project), projectToJson(t.project));
         QVERIFY(!templates::read(folder + "/junk.montage-template", back, &why));
+        // A template file written by hand (or by an older or another program) with media, a clip of it, watch folders,
+        // people and a script: read, it has none of them, as a template saved here never has.
+        {
+            QJsonObject whole = QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(p))).object();
+            QJsonObject people{{"name", "Someone"}};
+            whole["people"] = QJsonArray{people};
+            QFile f(folder + "/written.montage-template");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"montage-template", 1}, {"name", "Written"}, {"project", whole}}).toJson());
+            f.close();
+            templates::Template written;
+            QVERIFY2(templates::read(f.fileName(), written, &why), qPrintable(why));
+            QVERIFY(written.project.watchFolders.empty());
+            QVERIFY(written.project.people.empty());
+            QVERIFY(std::none_of(written.project.media.begin(), written.project.media.end(), [](const MediaItem& m) { return m.kind != MediaKind::Sequence; }));
+            QVERIFY(!edit::clipById(*written.project.findSequence(s.id), shot));
+            QCOMPARE(projectToJson(written.project), projectToJson(templates::stripped(p)));
+            QFile::remove(f.fileName());
+        }
         const std::vector<templates::Template> mine = templates::userTemplates(folder);
         QCOMPARE(mine.size(), size_t(1));
         const std::vector<templates::Template> every = templates::all(folder);

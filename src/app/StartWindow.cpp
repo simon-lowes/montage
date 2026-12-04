@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 #include "Language.h"
@@ -65,7 +66,7 @@ StartWindow::StartWindow(QWidget* parent) : QDialog(parent) {
     all_ = templates::all();
     for (const templates::Template& t : all_) {
         auto* item = new QListWidgetItem(TemplatesDialog::shownName(t), templates_);
-        item->setToolTip(TemplatesDialog::shownDescription(t));
+        item->setToolTip(Qt::convertFromPlainText(TemplatesDialog::shownDescription(t)));  // (its words as text, never markup)
     }
     grid->addWidget(templates_, 1, 1);
     v->addLayout(grid, 1);
