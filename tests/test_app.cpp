@@ -21941,6 +21941,35 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(QFileInfo::exists(dir_.path() + "/cli-baked.aaf"));
     }
 
+    void cliFileNamesBeyondAscii() {
+        // montage-cli import reads an EDL named beyond ASCII, finds its sound beside it, and writes the project there
+        // (on Windows the names come whole from the command line and are opened by their wide names: read through the
+        // ANSI code page they could not be found).
+        const QString folder = dir_.path() + QString::fromUtf8("/cli José – 日本");
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(QFile::copy(QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav"), folder + QString::fromUtf8("/señal.wav")));
+        {
+            QFile edl(folder + QString::fromUtf8("/corte.edl"));
+            QVERIFY(edl.open(QIODevice::WriteOnly));
+            edl.write("TITLE: CORTE\nFCM: NON-DROP FRAME\n\n"
+                      "001  AX       AA    C        00:00:01:00 00:00:03:00 01:00:00:00 01:00:02:00\n"
+                      "* FROM CLIP NAME: se\xc3\xb1""al.wav\n");
+        }
+        const QString out = folder + QString::fromUtf8("/proyecto.montage");
+        QProcess cli;
+        cli.start(QStringLiteral(MONTAGE_CLI), {QStringLiteral("import"), folder + QString::fromUtf8("/corte.edl"), QStringLiteral("-o"), out,
+                                                QStringLiteral("--fps"), QStringLiteral("25")});
+        QVERIFY(cli.waitForFinished(60000));
+        QVERIFY2(cli.exitCode() == 0, cli.readAllStandardError().constData());
+        const QByteArray said = cli.readAllStandardOutput();  // ("Imported 2 clips": the event's two audio channels)
+        QVERIFY2(said.startsWith("Imported ") && !said.startsWith("Imported 0 "), said.constData());
+        QVERIFY(QFileInfo::exists(out));
+        Project p;
+        QVERIFY(loadProject(out.toStdString(), p));
+        QVERIFY(std::any_of(p.media.begin(), p.media.end(), [](const MediaItem& m) { return QString::fromStdString(m.path).endsWith(QString::fromUtf8("señal.wav")); }));
+        QDir(folder).removeRecursively();
+    }
+
     void keyframeCopyPaste() {
         // Red's opacity fade and a blur's radius, copied and pasted onto Blue at the playhead.
         loadDemo();

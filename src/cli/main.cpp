@@ -259,6 +259,32 @@ int cmdProbe(const std::vector<std::string>& args) {
     return 0;
 }
 
+// A file named in UTF-8 (as every name here is, the command line's included) opened as fopen opens it: on Windows
+// through its wide name, which the narrow fopen would read in the ANSI code page.
+FILE* openUtf8(const std::string& path, const char* mode) {
+#ifdef Q_OS_WIN
+    return _wfopen(QString::fromStdString(path).toStdWString().c_str(), QString::fromLatin1(mode).toStdWString().c_str());
+#else
+    return std::fopen(path.c_str(), mode);
+#endif
+}
+
+// The same name as a path the standard library's streams open whole, and a path back as UTF-8.
+std::filesystem::path utf8Path(const std::string& path) {
+#ifdef Q_OS_WIN
+    return std::filesystem::path(QString::fromStdString(path).toStdWString());
+#else
+    return std::filesystem::path(path);
+#endif
+}
+std::string utf8Of(const std::filesystem::path& path) {
+#ifdef Q_OS_WIN
+    return QString::fromStdWString(path.wstring()).toStdString();
+#else
+    return path.string();
+#endif
+}
+
 int cmdNew(const std::vector<std::string>& args) {
     std::string outPath;
     int w = 1920, h = 1080;
@@ -296,7 +322,7 @@ int cmdNew(const std::vector<std::string>& args) {
         MediaItem m;
         m.id = p.newId();
         std::string err;
-        std::string abs = std::filesystem::absolute(f).string();
+        std::string abs = utf8Of(std::filesystem::absolute(utf8Path(f)));
         if (!probeMedia(abs, m, &err)) {
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
@@ -328,7 +354,7 @@ int cmdNew(const std::vector<std::string>& args) {
         at = s->duration();
     }
     std::string err;
-    if (!saveProject(p, std::filesystem::absolute(outPath).string(), &err)) {
+    if (!saveProject(p, utf8Of(std::filesystem::absolute(utf8Path(outPath))), &err)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
         return 1;
     }
@@ -347,7 +373,7 @@ bool load(const std::string& path, Project& p) {
 }
 
 bool writeFile(const std::string& path, const std::string& text) {
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = openUtf8(path, "wb");
     if (!f) {
         std::fprintf(stderr, "error: cannot write %s\n", path.c_str());
         return false;
@@ -1225,18 +1251,18 @@ int cmdImport(const std::vector<std::string>& args) {
         } else return usage();
     }
     if (out.empty()) return usage();
-    if (std::filesystem::is_directory(in)) in += "/Info.fcpxml";  // an .fcpxmld bundle
-    std::ifstream f(in, std::ios::binary);
+    if (std::filesystem::is_directory(utf8Path(in))) in += "/Info.fcpxml";  // an .fcpxmld bundle
+    std::ifstream f(utf8Path(in), std::ios::binary);
     if (!f) {
         std::fprintf(stderr, "error: cannot read %s\n", in.c_str());
         return 1;
     }
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     Project p;
-    p.name = std::filesystem::path(in).stem().string();
+    p.name = utf8Of(utf8Path(in).stem());
     const MediaProber prober = [](const std::string& file, MediaItem& m) { return probeMedia(file, m, nullptr); };
-    const std::string ext = std::filesystem::path(in).extension().string();
-    ImportResult r = ext == ".edl"                         ? importEdl(p, text, fps, prober, std::filesystem::path(in).parent_path().string())
+    const std::string ext = utf8Of(utf8Path(in).extension());
+    ImportResult r = ext == ".edl"                         ? importEdl(p, text, fps, prober, utf8Of(utf8Path(in).parent_path()))
                      : ext == ".xml" || ext == ".fcpxml" ? importXmlTimeline(p, text, prober)
                                                          : importOtio(p, text, prober);
     if (!r.ok) {
@@ -1722,7 +1748,7 @@ int cmdCaptions(const std::vector<std::string>& args) {
         addTrack(std::move(caps), "Subtitles");
     }
     if (!import.empty()) {
-        FILE* f = std::fopen(import.c_str(), "rb");
+        FILE* f = openUtf8(import, "rb");
         if (!f) {
             std::fprintf(stderr, "error: cannot read %s\n", import.c_str());
             return 1;
@@ -1786,7 +1812,7 @@ int cmdTranslate(const std::vector<std::string>& args) {
         }
     std::string text;
     {
-        FILE* f = std::fopen(args[0].c_str(), "rb");
+        FILE* f = openUtf8(args[0], "rb");
         if (!f) {
             std::fprintf(stderr, "error: cannot read %s\n", args[0].c_str());
             return 1;
@@ -1846,7 +1872,7 @@ int cmdDraftInterface(const std::vector<std::string>& args) {
         }
     std::string ts;
     {
-        std::ifstream f(args[0], std::ios::binary);
+        std::ifstream f(utf8Path(args[0]), std::ios::binary);
         if (!f) {
             std::fprintf(stderr, "error: cannot read %s\n", args[0].c_str());
             return 1;
