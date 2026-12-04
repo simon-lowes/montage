@@ -25042,6 +25042,64 @@ import sys
 import montage
 montage.create_project(width=1280, height=720, fps=25)
 first = montage.add_title(text=montage.args[0], at=0, duration=float(sys.argv[2]))
+    void luaPipeCloseAndFormats() {
+        // A pipe closed while its program still writes is closed as Lua's own pclose closes it: the program ends as a
+        // closed pipe ends it ("signal"), at once, rather than being read and waited for until Stop. What the program
+        // wrote before the close is let go without ending it. lines() takes 250 formats; read(-1) reads the rest;
+        // read("n") takes a numeral as Lua's own does and leaves what follows it. A program written to has its errors
+        // shown, not kept unread.
+        if (!scriptingAvailable()) QSKIP("built without Lua");
+        ScriptOptions o;
+        QStringList printed;
+        o.print = [&](const QString& line) { printed << line; };
+        o.noStdin = true;
+#ifdef Q_OS_WIN
+        const QString endless = "ping -t 127.0.0.1", once = "echo hi& ping -n 2 127.0.0.1 > nul", text = "echo 12abc 1-2";
+        const QString writeErr = ">&2 echo oops& findstr \"^\" > nul", many = "for /l %i in (1,1,600) do @echo %i";
+#else
+        const QString endless = "yes", once = "printf 'hi\\n'; sleep 1", text = "printf '12abc 1-2'";
+        const QString writeErr = "cat > /dev/null; echo oops 1>&2", many = "seq 1 600";
+#endif
+        o.args = {endless, once, text, writeErr, many};
+        QString e;
+        QElapsedTimer t;
+        t.start();
+        QVERIFY2(runScript("local f = io.popen(montage.args[1]); f:read('l'); print(f:close())", "forever.lua", o, &e), qPrintable(e));
+        QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY2(printed.value(0).startsWith("nil\tsignal"), qPrintable(printed.join('|')));
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[2]); print(f:read('l')); print(f:close())", "once.lua", o, &e), qPrintable(e));
+        QCOMPARE(printed.value(0).trimmed(), QStringLiteral("hi"));
+        QCOMPARE(printed.value(1), QStringLiteral("true\texit\t0"));
+        // A to-be-closed pipe of a program that never stops writing.
+        printed.clear();
+        QVERIFY2(runScript("do local f <close> = io.popen(montage.args[1]); f:read('l') end print('after')", "tbc.lua", o, &e), qPrintable(e));
+        QCOMPARE(printed, QStringList{"after"});
+        // lines() with 250 formats, each call 250 lines.
+        printed.clear();
+        QVERIFY2(runScript("local fmts = {} for i = 1, 250 do fmts[i] = 'l' end\n"
+                           "local calls, last = 0\n"
+                           "for a, b in io.popen(montage.args[5]):lines(table.unpack(fmts)) do calls = calls + 1; last = a end\n"
+                           "print(calls, last)",
+                           "lines.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0), QStringLiteral("3\t501"));
+        // read(-1) reads all of it; read("n") stops where the numeral does.
+        printed.clear();
+        QVERIFY2(runScript("print((io.popen(montage.args[3]):read(-1):gsub('%s+$', '')))\n"
+                           "local f = io.popen(montage.args[3])\n"
+                           "print(f:read('n'), f:read(3), f:read('n'), f:read('n'))\n"
+                           "f:close()",
+                           "formats.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0), QStringLiteral("12abc 1-2"));
+        QCOMPARE(printed.value(1), QStringLiteral("12\tabc\t1\t-2"));
+        // Written to: its errors shown in the script's output.
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[4], 'w'); f:write('x\\n'); print(f:close())", "werr.lua", o, &e), qPrintable(e));
+        QVERIFY2(printed.contains("oops"), qPrintable(printed.join('|')));
+    }
+
 second = montage.call("montage_add_title", {"text": "World", "at": 2})
 assert first["id"] != second["id"]
 info = montage.project_info()
