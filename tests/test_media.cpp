@@ -25462,6 +25462,33 @@ print(path)
             return f.toStdString();
         };
         Project p = makeDefaultProject();
+    // A script's dependency names reach pip's command line, so only PEP 508 requirements are taken: pip's own options
+    // ("--index-url=...", "-e dir", "--target=..."), bare paths and empty names are refused before anything is asked,
+    // made or installed. Only the block's own "dependencies" count, not one under a [tool.x] table.
+    void pythonRequirementsAreNamesOnly() {
+        for (const char* ok : {"requests", "a[x]>=1", "numpy>=1.20,<2", "pkg[a, b] (>=1.0)", "b ; python_version >= \"3.8\"", "zope.interface~=5.4",
+                               "montage-test-first @ file:///tmp/w/montage_test_first-1.0-py3-none-any.whl", "x @ https://h/x.whl ; os_name == 'nt'"})
+            QVERIFY2(pythonRequirementValid(ok), ok);
+        for (const char* bad : {"--index-url=https://evil/simple", "-e", "-e .", "--target=/tmp/x", "-r req.txt", "./local", "/abs/path",
+                                "", " requests", "requests --pre", "a; b\nc", "x @ ", "x==1 --index-url=y"})
+            QVERIFY2(!pythonRequirementValid(bad), bad);
+        QCOMPARE(scriptRequirements("# /// script\n# dependencies = [\"a\"]\n# [tool.x]\n# dependencies = [\"--pre\"]\n# ///\n"), QStringList{"a"});
+        QVERIFY(scriptRequirements("# /// script\n# [tool.x]\n# dependencies = [\"b\"]\n# ///\n").isEmpty());
+        if (!pythonAvailable()) return;
+        QTemporaryDir dir;
+        const QByteArray oldEnvs = qgetenv("MONTAGE_SCRIPT_ENVS");
+        const auto restore = qScopeGuard([&] { oldEnvs.isNull() ? void(qunsetenv("MONTAGE_SCRIPT_ENVS")) : void(qputenv("MONTAGE_SCRIPT_ENVS", oldEnvs)); });
+        qputenv("MONTAGE_SCRIPT_ENVS", dir.filePath("envs").toUtf8());
+        ScriptOptions o;
+        int asks = 0;
+        o.allowInstall = [&](const QString&, const QStringList&) { return ++asks, true; };
+        QString err;
+        QVERIFY(!runScript("# /// script\n# dependencies = [\"--index-url=https://evil/simple\", \"requests\"]\n# ///\nprint(1)\n", "evil.py", o, &err));
+        QVERIFY2(err.contains("--index-url"), qPrintable(err));
+        QCOMPARE(asks, 0);
+        QVERIFY(!QFileInfo::exists(dir.filePath("envs")));
+    }
+
         MediaItem logo = probeOrFail(p, still("logo.png", qRgb(200, 0, 0))), other = probeOrFail(p, still("other.png", qRgb(0, 0, 200)));
         p.media.push_back(logo), p.media.push_back(other);
         Sequence g = makeSequence(p, "Graphic", 1920, 1080, p.active()->fps);

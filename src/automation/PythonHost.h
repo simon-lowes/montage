@@ -34,6 +34,9 @@ bool pythonIsBuiltin();  // whether the Python found is Montage's own
 // (ScriptOptions::allowInstall), so they are kept apart from the computer's Python and from other scripts'. It is
 // asked again only for packages the script names later.
 QStringList scriptRequirements(const QString& code);
+// Whether a named package is one pip may be given: a PEP 508 requirement by name (extras, versions and a marker
+// allowed), never one of pip's options, a path or a URL. A script naming any other is refused before anything is made.
+bool pythonRequirementValid(const QString& requirement);
 QString scriptEnvironmentFolder(const QString& name, const QString& file);
 // Whether a script's file name makes it Python (".py").
 bool isPythonScript(const QString& name);
