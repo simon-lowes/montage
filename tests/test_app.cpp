@@ -306,8 +306,11 @@
 #include "StillEdit.h"
 #include "PreferencesDialog.h"
 #include "core/Preferences.h"
+#include <QShortcut>
 #include <QToolBar>
 #include "ProposalBar.h"
+#include "IdeasPanel.h"
+#include "SimpleMode.h"
 #include "StartWindow.h"
 #include "TemplatesDialog.h"
 #include "core/ProjectTemplates.h"
@@ -25864,8 +25867,10 @@ print("added " .. ui.name)
     }
 
     void startWindowOffersWaysToStart() {
-        // Shown the first time Montage starts; after that only when the editor keeps it on.
+        // Shown the first time Montage starts; after that only when the editor keeps it on. (Asked already how to start, in
+        // Simple or Full: simpleFirstLaunchQuestion has the question.)
         appSettings().remove("welcome");
+        appSettings().setValue("simple/asked", true);
         QVERIFY(StartWindow::showAtStart());
         // A recent project to offer.
         loadDemo();
@@ -25876,6 +25881,7 @@ print("added " .. ui.name)
         auto back = qScopeGuard([&] {
             appSettings().setValue("recentProjects", recentWas);
             appSettings().remove("welcome");
+            appSettings().remove("simple/asked");
         });
         state()->newProject();
         win_->showStartWindowAtStart();
@@ -26182,6 +26188,482 @@ print("added " .. ui.name)
         r = call("montage_propose_edit", {{"project", path}, {"plan", bad}});
         QVERIFY(r.value("isError").toBool());
         proposal::clearDismissed();
+    }
+
+    void simpleFullSwitch() {
+        // Simple / Full: a project with a picture and a recording, saved, and Full mode's shape before Simple is on.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        QVERIFY(mode && !mode->isSimple());
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            appSettings().remove("simple");
+        });
+        state()->newProject();
+        QImage still(320, 180, QImage::Format_RGB32);
+        still.fill(QColor(200, 120, 30));
+        const QString stillPath = dir_.filePath(QStringLiteral("simple-still.png"));
+        QVERIFY(still.save(stillPath));
+        QCOMPARE(int(state()->importFiles({stillPath, QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")}).size()), 2);
+        QVERIFY(state()->save(dir_.filePath(QStringLiteral("simple.montage"))));
+        const QByteArray before = projectBytes("simple-before.montage");
+        QVERIFY(!before.isEmpty());
+        const QStringList shape = fullModeShape();
+        QWidget* fullView = win_->centralWidget();
+        const int steps = int(state()->history().undoCount());
+
+        // View › Simple Mode (a command with an id, so it can be given a key) and the switch at the top right.
+        QAction* viewSimple = win_->findChild<QAction*>("simpleMode");
+        QVERIFY(viewSimple && viewSimple->isCheckable() && !viewSimple->isChecked());
+        QCOMPARE(keymap::idOf(viewSimple), QString("View/Simple Mode"));
+        QCOMPARE(win_->menuBar()->cornerWidget(Qt::TopRightCorner), mode->switchWidget());
+        auto* simpleButton = mode->switchWidget()->findChild<QToolButton*>("modeSimple");
+        auto* fullButton = mode->switchWidget()->findChild<QToolButton*>("modeFull");
+        QVERIFY(simpleButton && fullButton && fullButton->isChecked() && !simpleButton->isChecked());
+        QVERIFY(!simpleButton->accessibleName().isEmpty() && !fullButton->accessibleName().isEmpty());
+
+        // The menu switches it on; the switch follows; it is remembered; the project is untouched.
+        viewSimple->trigger();
+        QVERIFY(mode->isSimple() && mode->view());
+        QVERIFY(simpleButton->isChecked() && viewSimple->isChecked());
+        QCOMPARE(win_->centralWidget(), static_cast<QWidget*>(mode->view()));
+        QVERIFY(fullView->parent() == win_.get() && !fullView->isVisible());  // (kept in the window, hidden)
+        QCOMPARE(appSettings().value("simple/mode").toString(), QString("simple"));
+        QVERIFY(SimpleMode::rememberedSimple());
+        QCOMPARE(projectBytes("simple-now.montage"), before);
+        QVERIFY(!state()->isModified());
+        QCOMPARE(int(state()->history().undoCount()), steps);
+        // Closing now would keep the Full layout, not Simple's.
+        const QByteArray kept = mode->fullState();
+        QVERIFY(!kept.isEmpty());
+
+        // The switch at the top right goes back: the Full view, every menu, panel and shortcut as it was.
+        fullButton->click();
+        QVERIFY(!mode->isSimple() && !viewSimple->isChecked() && fullButton->isChecked());
+        QCOMPARE(win_->centralWidget(), fullView);
+        QVERIFY(!mode->view()->isVisible());
+        QCOMPARE(fullModeShape(), shape);
+        QCOMPARE(mode->fullState(), kept);
+        QCOMPARE(projectBytes("simple-now.montage"), before);
+        QCOMPARE(appSettings().value("simple/mode").toString(), QString("full"));
+        // Round trips again, each way, change nothing.
+        for (int i = 0; i < 2; ++i) {
+            mode->setSimple(true);
+            QCOMPARE(projectBytes("simple-now.montage"), before);
+            mode->setSimple(false);
+        }
+        QCOMPARE(fullModeShape(), shape);
+        QCOMPARE(projectBytes("simple-now.montage"), before);
+        QVERIFY(!state()->isModified());
+
+        // An edit made in Simple is an edit in the one undo history: undone in Full, the project is as it was.
+        mode->setSimple(true);
+        QImage other(160, 90, QImage::Format_RGB32);
+        other.fill(Qt::darkGreen);
+        const QString otherPath = dir_.filePath(QStringLiteral("simple-other.png"));
+        QVERIFY(other.save(otherPath));
+        QCOMPARE(int(mode->view()->addFiles({otherPath}).size()), 1);
+        mode->setSimple(false);
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        state()->undo();
+        QCOMPARE(projectBytes("simple-now.montage"), before);
+
+        // A new window starts in the mode remembered, and closed in Simple keeps the Full layout for next time.
+        mode->setSimple(true);
+        const QVariant stateWas = appSettings().value("window/state"), geometryWas = appSettings().value("window/geometry");
+        auto putBack = qScopeGuard([&] {
+            appSettings().setValue("window/state", stateWas);
+            appSettings().setValue("window/geometry", geometryWas);
+        });
+        {
+            auto second = std::make_unique<MainWindow>();
+            QVERIFY(second->simpleMode()->isSimple());
+            QVERIFY(second->centralWidget() == second->simpleMode()->view());
+            const QByteArray secondFull = second->simpleMode()->fullState();
+            QVERIFY(second->close());
+            QCOMPARE(appSettings().value("window/state").toByteArray(), secondFull);
+        }
+        mode->setSimple(false);
+        {
+            auto third = std::make_unique<MainWindow>();
+            QVERIFY(!third->simpleMode()->isSimple());
+            third->show();
+            QVERIFY(QTest::qWaitForWindowExposed(third.get()));
+            int shown = 0;
+            for (QDockWidget* d : third->findChildren<QDockWidget*>()) shown += d->isVisible();
+            QVERIFY(shown > 0);  // (the panels laid out as in Full, not all put away)
+            third->close();
+        }
+        win_->activateWindow();
+    }
+
+    void simpleFirstLaunchQuestion() {
+        // The first time the start window shows, its held place asks how to start; the answer sets the mode, once.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            appSettings().remove("simple");
+        });
+        state()->newProject();
+        auto shownStart = [&]() -> StartWindow* {
+            for (StartWindow* w : win_->findChildren<StartWindow*>())
+                if (w->isVisible()) return w;
+            return nullptr;
+        };
+        QVERIFY(!SimpleMode::asked());
+        win_->showStartWindow();
+        QPointer<StartWindow> sw;
+        QTRY_VERIFY(sw = shownStart());
+        QVERIFY(sw->startChoice()->isVisible());
+        auto* simple = sw->startChoice()->findChild<QPushButton*>("startSimple");
+        auto* full = sw->startChoice()->findChild<QPushButton*>("startFull");
+        QVERIFY(simple && full);
+        QCOMPARE(simple->text(), QString("Just want to make a video?"));
+        QCOMPARE(full->text(), QString("I know editing"));
+        QVERIFY(SimpleMode::asked());
+        simple->click();
+        QVERIFY(mode->isSimple() && SimpleMode::rememberedSimple());
+        QVERIFY(!sw->startChoice()->isVisible());
+        sw->reject();
+        QTRY_VERIFY(sw.isNull() || !sw->isVisible());
+        // Not asked again: the place stays empty and hidden.
+        win_->showStartWindow();
+        QTRY_VERIFY(sw = shownStart());
+        QVERIFY(!sw->startChoice()->isVisible() && sw->startChoice()->findChildren<QWidget*>().isEmpty());
+        sw->reject();
+        QTRY_VERIFY(sw.isNull() || !sw->isVisible());
+        // "I know editing", asked in a start window of its own, keeps Full.
+        appSettings().remove("simple/asked");
+        mode->setSimple(false);
+        StartWindow alone;
+        mode->askIn(&alone);
+        alone.findChild<QPushButton*>("startFull")->click();
+        QVERIFY(!mode->isSimple() && SimpleMode::asked());
+        QCOMPARE(appSettings().value("simple/mode").toString(), QString("full"));
+        appSettings().remove("welcome");
+        win_->activateWindow();
+    }
+
+    void simpleLayoutControls() {
+        // Simple shows only its four parts, three menus and the basic shortcuts; Full gets every control back.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            appSettings().remove("simple");
+        });
+        loadDemo();
+        const QStringList shape = fullModeShape();
+        QAction* lift = keymap::find(win_.get(), "Edit/Delete (Lift)");
+        QVERIFY(lift && !lift->shortcuts().isEmpty());
+        const QList<QKeySequence> liftKeys = lift->shortcuts();
+        std::vector<std::pair<QShortcut*, QList<QKeySequence>>> windowShortcuts;
+        for (QShortcut* s : win_->findChildren<QShortcut*>())
+            if (!s->keys().isEmpty()) windowShortcuts.emplace_back(s, s->keys());
+        QVERIFY(!windowShortcuts.empty());
+
+        mode->setSimple(true);
+        SimpleView* v = mode->view();
+        QVERIFY(v && win_->centralWidget() == v && v->isVisible());
+        // Three menus: File, Edit and Help.
+        QStringList menus;
+        for (QAction* a : win_->menuBar()->actions())
+            if (a->isVisible()) menus << a->text();
+        QCOMPARE(menus, (QStringList{"&File", "&Edit", "&Help"}));
+        for (QAction* a : mode->fileMenu()->actions() + mode->editMenu()->actions() + mode->helpMenu()->actions())
+            QVERIFY2(a->isSeparator() || !a->text().isEmpty(), "a command without a name");
+        // No panel, toolbar or status bar.
+        for (QDockWidget* d : win_->findChildren<QDockWidget*>()) QVERIFY2(!d->isVisible(), qPrintable(d->objectName()));
+        for (QToolBar* t : win_->findChildren<QToolBar*>()) QVERIFY2(!t->isVisible(), qPrintable(t->objectName()));
+        QVERIFY(!win_->statusBar()->isVisible());
+        // The four parts: media tiles with Add, the player with play, scrub and full screen, the story row and Ideas.
+        for (const char* name : {"simpleMedia", "simpleAdd", "simpleExport", "simplePlayer", "simplePlay", "simpleScrub", "simpleFullScreen", "simpleStoryRow", "simpleIdeas"}) {
+            auto* w = v->findChild<QWidget*>(name);
+            QVERIFY2(w && w->isVisible(), name);
+            QVERIFY2(!w->accessibleName().isEmpty(), name);
+        }
+        QCOMPARE(v->storyRowPlace()->objectName(), QString("simpleStoryRow"));
+        QVERIFY(v->exportPlace() && v->clipSettingsPlace() && v->ideasPlace());
+        // The basic shortcuts only: every command that still has a key is a basic one or Simple's own.
+        QStringList keyed;
+        std::set<QAction*> all;
+        for (QAction* a : win_->findChildren<QAction*>()) all.insert(a);
+        for (QAction* a : win_->actions()) all.insert(a);
+        for (QAction* a : all) {
+            if (a->shortcuts().isEmpty()) continue;
+            const QString id = keymap::idOf(a);
+            if (SimpleMode::basicCommands().contains(id) || v->isAncestorOf(qobject_cast<QWidget*>(a->parent())) || a->parent() == v) continue;
+            keyed << (id.isEmpty() ? a->objectName() + " " + a->text() : id);
+        }
+        QVERIFY2(keyed.isEmpty(), qPrintable(keyed.join(", ")));
+        QVERIFY(lift->shortcuts().isEmpty());
+        for (const auto& [s, keys] : windowShortcuts) QVERIFY(s->keys().isEmpty());
+        QCOMPARE(keymap::find(win_.get(), "File/Save")->shortcut(), QKeySequence(QKeySequence::Save));
+        QCOMPARE(keymap::find(win_.get(), "Edit/Undo")->shortcut(), QKeySequence(QKeySequence::Undo));
+        QCOMPARE(v->playAction()->shortcut(), QKeySequence(Qt::Key_Space));
+        QCOMPARE(v->addMediaAction()->shortcut(), QKeySequence("Ctrl+I"));
+
+        // The tiles show every picture, video and sound (the demo has none): Add adds the files chosen (the dialog
+        // stood in for) as one undo step, and files dropped on the tiles are added too.
+        int media = 0;
+        for (const MediaItem& m : state()->project().media) media += m.kind != MediaKind::Sequence;
+        QCOMPARE(v->mediaTiles()->model()->rowCount(), media);
+        QImage img(64, 36, QImage::Format_RGB32);
+        img.fill(Qt::magenta);
+        const QString added = dir_.filePath(QStringLiteral("simple-added.png"));
+        QVERIFY(img.save(added));
+        v->chooseFilesHook = [&] { return QStringList{added}; };
+        const int steps = int(state()->history().undoCount());
+        v->addButton()->click();
+        QCOMPARE(v->mediaTiles()->model()->rowCount(), media + 1);
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        const QString dropped = dir_.filePath(QStringLiteral("simple-dropped.png"));
+        QVERIFY(img.save(dropped));
+        {
+            QMimeData data;
+            data.setUrls({QUrl::fromLocalFile(dropped)});
+            QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(v->mediaTiles()->viewport(), &enter);
+            QVERIFY(enter.isAccepted());
+            QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(v->mediaTiles()->viewport(), &drop);
+        }
+        QCOMPARE(v->mediaTiles()->model()->rowCount(), media + 2);
+        v->chooseFilesHook = nullptr;
+        // Enter on a tile asks for it in the story.
+        QSignalSpy opened(v, &SimpleView::tileActivated);
+        win_->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
+        v->mediaTiles()->setFocus();
+        v->mediaTiles()->setCurrentIndex(v->mediaTiles()->model()->index(media, 0));
+        QTest::keyClick(v->mediaTiles(), Qt::Key_Return);
+        QCOMPARE(opened.count(), 1);
+        const MediaItem* first = state()->project().findMedia(opened.at(0).at(0).value<Id>());
+        QVERIFY(first && QFileInfo(QString::fromStdString(first->path)) == QFileInfo(added));
+        // The player: play and pause, and the scrub bar moves the playhead.
+        PlaybackController* program = nullptr;
+        for (PlaybackController* pc : win_->findChildren<PlaybackController*>())
+            if (pc->objectName() == "programPlayback") program = pc;
+        QVERIFY(program);
+        v->playButton()->click();
+        QVERIFY(program->isPlaying());
+        QCOMPARE(v->playButton()->accessibleName(), QString("Pause"));
+        v->playButton()->click();
+        QVERIFY(!program->isPlaying());
+        QVERIFY(v->scrubBar()->isEnabled() && v->scrubBar()->maximum() > 10);
+        v->scrubBar()->setValue(10);
+        QCOMPARE(state()->playhead(), FrameTime(10));
+        // Space plays while the player has the focus.
+        v->playButton()->setFocus();
+        QTest::keyClick(v->playButton(), Qt::Key_Space);
+        QTRY_VERIFY(program->isPlaying());
+        program->pause();
+
+        // Full again: every menu, panel and shortcut as it was.
+        mode->setSimple(false);
+        QCOMPARE(fullModeShape(), shape);
+        QCOMPARE(lift->shortcuts(), liftKeys);
+        for (const auto& [s, keys] : windowShortcuts) QCOMPARE(s->keys(), keys);
+        QVERIFY(win_->statusBar()->isVisible());
+        state()->undo();
+        state()->undo();
+    }
+
+    void ideaCardsByKeyboard() {
+        // The Ideas panel driven by the keyboard alone, with ideas made here from a project's own media (each a
+        // different cut), counting what the panel asks for.
+        appSettings().remove("simple");
+        proposal::clearDismissed();
+        SimpleMode* mode = win_->simpleMode();
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            appSettings().remove("simple");
+            proposal::clearDismissed();
+        });
+        state()->newProject();
+        std::vector<Id> stills;
+        for (int i = 0; i < 3; ++i) {
+            QImage still(160, 90, QImage::Format_RGB32);
+            still.fill(QColor::fromHsv(i * 100, 200, 200));
+            const QString path = dir_.filePath(QStringLiteral("idea-still-%1.png").arg(i));
+            QVERIFY(still.save(path));
+            stills.push_back(state()->importFiles({path}).at(0));
+        }
+        const Id speech = state()->importFiles({QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")}).at(0);
+        QVERIFY(state()->save(dir_.filePath(QStringLiteral("ideas.montage"))));
+        const QByteArray before = projectBytes("ideas-before.montage");
+        const QStringList shape = fullModeShape();
+        int made = 0, asked = 0, adjusted = 0, used = 0;
+        std::vector<std::string> dismissed;
+        std::vector<std::pair<std::string, unsigned>> reasons;
+        auto idea = [&](const ideas::Settings& settings) {
+            const int n = made++;
+            ideas::Idea i;
+            i.recipe = "test-cards";
+            i.recipeName = "Test cards";
+            i.settings = settings;
+            i.seed = uint64_t(n);
+            i.plan.title = "Idea number " + std::to_string(n + 1);
+            i.plan.moments = {{stills[size_t(n % 3)], 0, 1}, {speech, n * 0.5, n * 0.5 + 1}};
+            i.fingerprint = proposal::fingerprint(state()->project(), i.plan);
+            i.key = i.fingerprint;
+            i.why = "Your clips number " + std::to_string(n + 1);
+            i.seconds = 2;
+            return i;
+        };
+        IdeasPanel::Source source;
+        source.next = [&](const std::vector<ideas::Idea>&) -> std::optional<ideas::Idea> {
+            ++asked;
+            return idea({});
+        };
+        source.adjusted = [&](const ideas::Idea& from, const ideas::Settings& s, const std::vector<ideas::Idea>&) -> std::optional<ideas::Idea> {
+            ++adjusted;
+            ideas::Idea i = idea(s);
+            i.recipe = from.recipe;
+            return i;
+        };
+        source.dismissed = [&](const ideas::Idea& i) {
+            proposal::dismiss(i.fingerprint, i.plan.title);
+            dismissed.push_back(i.key);
+        };
+        source.reasons = [&](const ideas::Idea& i, unsigned r) { reasons.emplace_back(i.key, r); };
+        source.used = [&](const ideas::Idea&) { ++used; };
+
+        mode->setSimple(true);
+        IdeasPanel* panel = mode->view()->ideas();
+        QVERIFY(panel && panel->isVisible());
+        panel->setSource(source);
+        QCoreApplication::processEvents();
+        // Three cards at most, all the same size, each with its title, why and shots.
+        QCOMPARE(panel->cardCount(), ideas::kMaxOnScreen);
+        QCOMPARE(asked, 3);
+        QVERIFY(!panel->card(3));
+        for (int i = 0; i < 3; ++i) {
+            IdeaCard* c = panel->card(i);
+            QVERIFY(c->isVisible());
+            QCOMPARE(c->size(), panel->card(0)->size());
+            QCOMPARE(c->findChild<QLabel*>("ideaTitle")->text(), QString::fromStdString(panel->shown(i)->plan.title));
+            QCOMPARE(c->findChild<QLabel*>("ideaWhy")->text(), QString::fromStdString(panel->shown(i)->why));
+            QVERIFY(!c->findChild<QLabel*>("ideaThumbs")->pixmap().isNull());
+            QVERIFY(c->accessibleName().contains(QString::fromStdString(panel->shown(i)->plan.title)));
+        }
+        // Every control has its accessible name (shown or not).
+        auto named = [&] {
+            QStringList unnamed;
+            for (QWidget* w : panel->findChildren<QWidget*>())
+                if ((qobject_cast<QAbstractButton*>(w) || qobject_cast<QComboBox*>(w) || qobject_cast<IdeaCard*>(w)) && w->accessibleName().isEmpty())
+                    unnamed << w->objectName();
+            return unnamed;
+        };
+        QVERIFY2(named().isEmpty(), qPrintable(named().join(", ")));
+
+        // The keyboard alone: Tab to a control of the first card and press it with Space (or Enter).
+        win_->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
+        IdeaCard* card = panel->card(0);
+        auto focusOn = [&](const char* name) {
+            card->setFocus();
+            for (int i = 0; i < 60; ++i) {
+                QWidget* f = QApplication::focusWidget();
+                if (f && f->objectName() == QLatin1String(name) && card->isAncestorOf(f)) return f;
+                QTest::keyClick(f ? f : card, Qt::Key_Tab);
+            }
+            return static_cast<QWidget*>(nullptr);
+        };
+        auto press = [&](const char* name, Qt::Key key = Qt::Key_Space) {
+            QWidget* f = focusOn(name);
+            if (!f) return false;
+            QTest::keyClick(f, key);
+            QCoreApplication::processEvents();
+            return true;
+        };
+        const FrameTime playhead = state()->playhead();
+        // Play: the idea plays in the player as a cut of its own; the project and the playhead stay.
+        QVERIFY(press("ideaPlay"));
+        QVERIFY(panel->previewing() && panel->previewSlot() == 0 && mode->previewing());
+        QCOMPARE(card->findChild<QPushButton*>("ideaPlay")->accessibleName(), QString("Stop playing this idea"));
+        QCOMPARE(projectBytes("ideas-now.montage"), before);
+        QVERIFY(press("ideaPlay"));
+        QVERIFY(!panel->previewing());
+        QCOMPARE(state()->playhead(), playhead);
+        // Not this: a new idea in its place at once, the old one dismissed for good, the reasons offered.
+        const ideas::Idea first = *panel->shown(0);
+        QVERIFY(press("ideaNotThis"));
+        QCOMPARE(asked, 4);
+        QCOMPARE(dismissed, std::vector<std::string>{first.key});
+        QVERIFY(proposal::isDismissed(first.fingerprint));
+        QCOMPARE(panel->historySize(0), 2);
+        QCOMPARE(panel->position(0), 1);
+        QVERIFY(panel->shown(0)->key != first.key);
+        QVERIFY(card->findChild<QWidget*>("ideaReasons")->isVisible());
+        QVERIFY(press("ideaReasonTooLong"));
+        QCOMPARE(int(reasons.size()), 1);
+        QCOMPARE(reasons[0].first, first.key);
+        QCOMPARE(reasons[0].second, unsigned(ideas::TooLong));
+        // Back with the Left key: the idea as it was, turned down; nothing new is made.
+        card->setFocus();
+        QTest::keyClick(card, Qt::Key_Left);
+        QCOMPARE(panel->position(0), 0);
+        QCOMPARE(panel->shown(0)->key, first.key);
+        QCOMPARE(asked, 4);
+        QVERIFY(!card->findChild<QPushButton*>("ideaNotThis")->isEnabled());
+        QVERIFY(!card->findChild<QToolButton*>("ideaBack")->isEnabled());
+        QVERIFY(card->findChild<QLabel*>("ideaStatus")->isVisible());
+        // Forward with Right; at the newest, forward makes nothing either.
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
+        QCOMPARE(panel->position(0), 1);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
+        QCOMPARE(panel->position(0), 1);
+        QCOMPARE(asked, 4);
+        QVERIFY(!card->findChild<QToolButton*>("ideaForward")->isEnabled());
+        // The arrows do the same as the keys.
+        card->findChild<QToolButton*>("ideaBack")->click();
+        QCOMPARE(panel->position(0), 0);
+        card->findChild<QToolButton*>("ideaForward")->click();
+        QCOMPARE(panel->position(0), 1);
+        // Adjust: nothing until a setting is changed; then a new idea with that setting, the others as they were.
+        QVERIFY(press("ideaAdjust"));
+        QVERIFY(card->findChild<QWidget*>("ideaAdjustBox")->isVisible());
+        auto* go = card->findChild<QPushButton*>("ideaAdjustGo");
+        QVERIFY(!go->isEnabled());
+        QVERIFY(!panel->adjust(0, panel->shown(0)->settings));  // (unchanged settings make nothing)
+        QCOMPARE(adjusted, 0);
+        auto* length = card->findChild<QComboBox*>("ideaLength");
+        QVERIFY(focusOn("ideaLength"));
+        QTest::keyClick(length, Qt::Key_Down);
+        QVERIFY(go->isEnabled());
+        const double chosen = length->currentData().toInt();
+        const ideas::Settings was = panel->shown(0)->settings;
+        QVERIFY(press("ideaAdjustGo"));
+        QCOMPARE(adjusted, 1);
+        QCOMPARE(panel->historySize(0), 3);
+        QCOMPARE(panel->shown(0)->settings.seconds, chosen);
+        QCOMPARE(panel->shown(0)->settings.pace, was.pace);
+        QCOMPARE(panel->shown(0)->settings.music, was.music);
+        QCOMPARE(panel->shown(0)->recipe, std::string("test-cards"));
+        QCOMPARE(asked, 4);
+        // Use this, with Enter: a new version of the cut, active, in one undo step that takes it back exactly.
+        const size_t sequences = state()->project().sequences.size();
+        const Id active = state()->project().activeSequence;
+        const int steps = int(state()->history().undoCount());
+        QVERIFY(press("ideaUse", Qt::Key_Return));
+        QTRY_COMPARE(state()->project().sequences.size(), sequences + 1);
+        QVERIFY(state()->project().activeSequence != active);
+        QCOMPARE(state()->sequence()->name, state()->project().findSequence(active)->name + " v2");
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        QCOMPARE(state()->undoText(), QStringLiteral("Use This Idea"));
+        QCOMPARE(used, 1);
+        QTRY_VERIFY(card->findChild<QLabel*>("ideaStatus")->text().contains("v2"));
+        state()->undo();
+        QCOMPARE(projectBytes("ideas-now.montage"), before);
+        // The other cards kept their own ideas throughout.
+        QCOMPARE(panel->historySize(1), 1);
+        QCOMPARE(panel->historySize(2), 1);
+        QVERIFY2(named().isEmpty(), qPrintable(named().join(", ")));
+
+        mode->setSimple(false);
+        QCOMPARE(fullModeShape(), shape);
     }
 
     void scriptsInTheApp() {

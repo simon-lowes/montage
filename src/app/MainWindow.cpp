@@ -4,6 +4,7 @@
 #include "Language.h"
 #include "MonitorCalibrationDialog.h"
 #include "PatchGenerator.h"
+#include "SimpleMode.h"
 #include "LiveBridge.h"
 #include "LiveLink.h"
 #include "render/Fdl.h"
@@ -314,6 +315,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     buildPanels();
     buildActions();
     buildMenus();
+    simple_ = new SimpleMode(this, state_, program_, [this] { syncProgram(); });
     applyHdrViewer();
     keymap::load(this);
 
@@ -363,7 +365,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (!qualityRuns_.empty()) showQualityLane();
     });
     connect(program_, &PlaybackController::positionChanged, this, [this](FrameTime t) {
-        if (proposals_ && proposals_->previewing()) return;  // (a proposed cut playing: the editor's playhead stays)
+        if ((proposals_ && proposals_->previewing()) || simple_->previewing()) return;  // (a proposed cut playing: the editor's playhead stays)
         state_->setPlayhead(t);
         if (program_->isPlaying()) {
             timeline_->followPlayhead(t);
@@ -462,6 +464,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     updateActions();
     timeline_->zoomToFit();
     statusBar()->showMessage(tr("Welcome to Montage — import media with Ctrl+I or drag files onto the Media bin"), 8000);
+    simple_->applyRemembered();  // (Simple mode, when this user left Montage in it)
 }
 
 MainWindow::~MainWindow() = default;
@@ -4172,7 +4175,7 @@ void MainWindow::closeEvent(QCloseEvent* e) {
     recovery_->endSession();  // a clean exit: nothing to recover next time
     QSettings s = appSettings();
     s.setValue("window/geometry", saveGeometry());
-    s.setValue("window/state", saveState(1));
+    s.setValue("window/state", simple_->fullState());  // (the Full layout, also when closed in Simple mode)
     s.setValue("window/rightToLeft", isRightToLeft());
     s.setValue("window/workspace", workspace_);
     e->accept();

@@ -18,6 +18,7 @@
 #include "PlaybackController.h"
 #include "ProposalBar.h"
 #include "Settings.h"
+#include "SimpleMode.h"
 #include "StartWindow.h"
 #include "TemplatesDialog.h"
 #include "core/ProjectTemplates.h"
@@ -120,6 +121,7 @@ void MainWindow::showStartWindow() {
     connect(w, &StartWindow::openSample, this, [this] { openSampleProject(); });
     connect(w, &StartWindow::openOther, this, [this] { openDialog(); });
     connect(w, &StartWindow::newEmpty, this, [this] { newProject(); });
+    simple_->askIn(w);  // (the first time: Simple or Full)
     w->show();
     w->raise();
 }

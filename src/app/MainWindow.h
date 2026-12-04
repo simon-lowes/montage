@@ -113,6 +113,7 @@ class LiveFeed;
 class Multiviewer;
 class ScriptPanelWidget;
 class ProposalBar;
+class SimpleMode;
 namespace templates {
 struct Template;
 }
@@ -330,6 +331,8 @@ public:
     bool openSampleProject(const QString& folder = {});
     // Proposed edits offered by scripts and agents, waiting over the timeline (app/ProposalBar.h).
     ProposalBar* proposals() const { return proposals_; }
+    // The Simple / Full switch (app/SimpleMode.h).
+    SimpleMode* simpleMode() const { return simple_; }
     // Scripts' own panels (montage.panel), by key (their script's file, or "console"), and those open when Montage
     // last closed opened again (their scripts run as far as montage.panel, with no tools).
     ScriptPanelWidget* scriptPanel(const QString& key) const;
@@ -687,6 +690,7 @@ private:
 
     EditorState* state_;
     ProposalBar* proposals_ = nullptr;
+    SimpleMode* simple_ = nullptr;
     LiveLink* liveLink_ = nullptr;
     QAction* agentLinkAction_ = nullptr;
     PlaybackController* program_;
