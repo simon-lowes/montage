@@ -152,6 +152,7 @@
 #include "render/DcpFacilities.h"
 #include "render/DcpSecurity.h"
 #include "render/SegmentedExport.h"
+#include "render/SampleProject.h"
 #include "render/DcpMxf.h"
 #include "render/Ofx.h"
 #include "render/OfxRemote.h"
@@ -26133,6 +26134,35 @@ print("added " .. ui.name)
         QVERIFY(win_->openSampleProject(sampleFolder));
         QCOMPARE(QFileInfo(state()->filePath()).lastModified(), made);  // (opened, not made again)
         state()->newProject();
+    }
+
+    void sampleProjectMakingCanBeCancelled() {
+        // While the sample project is made the window keeps running (a timer set on it fires, so its progress moves),
+        // and Cancel in its progress stops it: nothing is opened and no sample project is left in the folder.
+        state()->newProject();
+        const QString folder = dir_.filePath(QStringLiteral("sample-cancelled"));
+        int ticks = 0;
+        bool cancelled = false;
+        QTimer poll;
+        poll.setInterval(20);
+        connect(&poll, &QTimer::timeout, this, [&] {
+            ++ticks;
+            if (auto* progress = win_->findChild<QProgressDialog*>(QStringLiteral("sampleProgress")); progress && ticks >= 3 && !cancelled) {
+                progress->cancel();
+                cancelled = true;
+            }
+        });
+        poll.start();
+        QElapsedTimer took;
+        took.start();
+        QVERIFY(!win_->openSampleProject(folder));
+        poll.stop();
+        QVERIFY(cancelled);
+        QVERIFY2(ticks >= 3, qPrintable(QString::number(ticks)));
+        QVERIFY(existingSampleProject(folder).isEmpty());
+        QVERIFY(state()->filePath().isEmpty());
+        qInfo("cancelled after %lld ms", qint64(took.elapsed()));
+        QDir(folder).removeRecursively();
     }
 
     void proposedEditsOfferedPreviewedAndUsed() {

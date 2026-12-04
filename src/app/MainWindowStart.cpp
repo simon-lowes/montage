@@ -2,6 +2,7 @@
 // the sample project (render/SampleProject.h), and the bar where proposed edits wait (app/ProposalBar.h).
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QInputDialog>
@@ -146,12 +147,21 @@ bool MainWindow::openSampleProject(const QString& folder) {
         QFuture<bool> run = QtConcurrent::run([&] {
             return makeSampleProject(where, &made, [&](double f) { done = int(f * 1000); }, &cancel, &why);
         });
-        while (!run.isFinished()) {
-            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        // The window stays alive while it is made: its progress moves, and Cancel stops it.
+        QFutureWatcher<bool> watcher;
+        QEventLoop loop;
+        QTimer tick;
+        tick.setInterval(50);
+        connect(&tick, &QTimer::timeout, &progress, [&] {
             progress.setValue(std::min(999, done.load()));
             if (progress.wasCanceled()) cancel = true;
-            run.waitForFinished();  // (returns at once when finished; the loop above keeps the window alive)
-        }
+        });
+        connect(&watcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
+        watcher.setFuture(run);
+        tick.start();
+        if (!run.isFinished()) loop.exec();
+        tick.stop();
+        if (progress.wasCanceled()) cancel = true;
         progress.reset();
         if (!run.result()) {
             if (!cancel) QMessageBox::warning(this, tr("Sample Project"), why);
