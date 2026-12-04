@@ -2904,7 +2904,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     // The HDR10+ metadata beside the file too (named after it, an image sequence's frame number left out). The video
     // is done by now: a JSON that cannot be written is warned about, never a reason to lose the export.
     if (!hdr10.empty()) {
-        const std::string stem = exportSidecarStem(s.path);
+        const std::string stem = exportSidecarStem(s.path, exportIsImageSequence(s));
         std::string e;
         if (!writeHdr10PlusJson(stem + ".hdr10plus.json", hdr10, din, dout, &e)) qWarning("Dynamic HDR metadata JSON not written beside %s: %s", s.path.c_str(), e.c_str());
     }
@@ -2932,7 +2932,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             spec.peakCeiling = s.peakCeiling;
         }
         spec.leqmLimit = s.leqmLimit;
-        const std::string base = loudnessReportBase(s.path);
+        const std::string base = loudnessReportBase(s.path, exportIsImageSequence(s));
         std::string e;
         if (!writeLoudnessCsv(base + ".csv", d, spec, seq, &e) || !writeLoudnessPdf(base + ".pdf", d, spec, seq, &e))
             qWarning("Loudness report not written beside %s: %s", s.path.c_str(), e.c_str());
@@ -2944,9 +2944,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
 
 }  // namespace
 
-std::string exportSidecarStem(const std::string& path) {
+std::string exportSidecarStem(const std::string& path, bool frames) {
     const size_t slash = path.find_last_of("/\\"), dot = path.find_last_of('.');
     std::string stem = path.substr(0, dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : path.size());
+    // A movie's name is its file's as it is, whatever % it holds ("Sale 20%discount.mov").
+    if (!frames) return stem;
     // An image sequence's pattern (its name has a frame number of its own, ImageSequence.h): cut at the number, and its
     // folder's and name's own % as they are on disk. Any other path is a file's name as it is.
     bool numbered = false;
@@ -2960,7 +2962,7 @@ std::string exportSidecarStem(const std::string& path) {
     return unescapeFramePattern(stem.substr(0, cut));
 }
 
-std::string loudnessReportBase(const std::string& path) { return exportSidecarStem(path) + ".loudness"; }
+std::string loudnessReportBase(const std::string& path, bool frames) { return exportSidecarStem(path, frames) + ".loudness"; }
 
 std::string hdr10PlusCarriage(const Sequence& seq, const ExportSettings& s) {
     const std::string& c = s.videoCodec;

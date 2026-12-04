@@ -319,10 +319,11 @@ std::string hdr10PlusCarriage(const Sequence& seq, const ExportSettings& s);
 // Whether an export with these settings carries adaptive HDR metadata (PQ or HLG out, HEVC or AV1 video).
 bool adaptiveHdrCarried(const Sequence& seq, const ExportSettings& s);
 
-// An export's name for the files beside it, without the extension (an image sequence's frame number left out).
-std::string exportSidecarStem(const std::string& path);
+// An export's name for the files beside it, without the extension. `frames`: the path is an image sequence's
+// (exportIsImageSequence), whose frame number is left out; a movie's path is its file's name, any % in it its own.
+std::string exportSidecarStem(const std::string& path, bool frames);
 // Where an export's loudness report goes, without the extension: the sidecar stem + ".loudness".
-std::string loudnessReportBase(const std::string& path);
+std::string loudnessReportBase(const std::string& path, bool frames);
 
 // HDR exports measure their light levels as they render (`light`, when given); PQ files to MP4 and MOV carry the
 // measured MaxCLL and MaxFALL. Encoders that state them before the first frame (x265) use the sequence's analysed

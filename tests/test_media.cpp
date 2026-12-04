@@ -14074,7 +14074,7 @@ private slots:
         QCOMPARE(numberedFramePattern("/x/100% Final/50%_wipe.png", numbered), std::string("/x/100% Final/50%_wipe.png"));
         QVERIFY(!numbered);
         QCOMPARE(exportFramePattern("/x/100% Final/50%_wipe.png"), std::string("/x/100%% Final/50%%_wipe_%06d.png"));
-        QCOMPARE(exportSidecarStem("/x/100% Final/shot_%04d.png"), std::string("/x/100% Final/shot"));
+        QCOMPARE(exportSidecarStem("/x/100% Final/shot_%04d.png", true), std::string("/x/100% Final/shot"));
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
         s.width = 32, s.height = 18, s.fps = Rational{25, 1};
@@ -14109,9 +14109,9 @@ private slots:
     // pattern as it is, and FFmpeg took its % for the number), and the files beside an export of numbered frames are
     // named after the frames' name with its own % kept (it was cut at the first %, a doubled one or not).
     void vfxPullsIntoAFolderWithAPercent() {
-        QCOMPARE(exportSidecarStem("/a/100%% Final/50%%_wipe.%04d.png"), std::string("/a/100% Final/50%_wipe"));
-        QCOMPARE(exportSidecarStem("/a/b/50%_wipe.mov"), std::string("/a/b/50%_wipe"));
-        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png"), std::string("/a/b.c/frames.loudness"));
+        QCOMPARE(exportSidecarStem("/a/100%% Final/50%%_wipe.%04d.png", true), std::string("/a/100% Final/50%_wipe"));
+        QCOMPARE(exportSidecarStem("/a/b/50%_wipe.mov", false), std::string("/a/b/50%_wipe"));
+        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png", true), std::string("/a/b.c/frames.loudness"));
         const std::string footage = path("pct-plate.mov");
         {
             Project gen = makeDefaultProject();
@@ -14150,6 +14150,49 @@ private slots:
         QCOMPARE(QDir(QString::fromStdString(shots[0].folder)).entryList({"*.tif"}, QDir::Files).size(), shots[0].lastFrame - shots[0].firstFrame + 1);
         QDir(QString::fromStdString(o.folder)).removeRecursively();
         QFile::remove(QString::fromStdString(footage));
+    }
+
+    // A movie whose file name holds "%d" (or any %) is a file, not numbered frames: its loudness report and HDR10+
+    // sidecar take its whole name, so "Sale 20%discount" is not cut to "Sale 20". A sequence's AMF names its frames
+    // with the names' own % as they are on disk, not as the pattern writes them.
+    void percentInMovieAndAmfNames() {
+        QCOMPARE(exportSidecarStem("/a/Sale 20%discount.mov", false), std::string("/a/Sale 20%discount"));
+        QCOMPARE(loudnessReportBase("/a/Promo 50%dark.mov", false), std::string("/a/Promo 50%dark.loudness"));
+        QCOMPARE(loudnessReportBase("/a/Promo 50%deal.mov", false), std::string("/a/Promo 50%deal.loudness"));
+        std::string err;
+        Project t = makeDefaultProject();
+        Sequence& ts = *t.active();
+        writeWav(path("pmn-tone.wav"), 48000, 1.0, 0.1f, 0.1f);
+        const MediaItem tone = probeOrFail(t, path("pmn-tone.wav"));
+        t.media.push_back(tone);
+        edit::overwrite(t, ts, {TrackKind::Audio, 0}, makeClip(t, tone, TrackKind::Audio, ts));
+        ExportSettings st = findExportPreset("Audio - WAV 24-bit")->settings;
+        st.path = path("pmn-Sale 20%discount.wav");
+        st.loudnessReport = true;
+        QVERIFY2(exportSequence(t, ts, st, nullptr, nullptr, &err), err.c_str());
+        QVERIFY(QFileInfo::exists(QString::fromStdString(path("pmn-Sale 20%discount.loudness.csv"))));
+        QVERIFY(QFileInfo::exists(QString::fromStdString(path("pmn-Sale 20%discount.loudness.pdf"))));
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(path("pmn-Sale 20.loudness.pdf"))));
+        for (const char* f : {"pmn-tone.wav", "pmn-Sale 20%discount.wav", "pmn-Sale 20%discount.loudness.csv", "pmn-Sale 20%discount.loudness.pdf"})
+            QFile::remove(QString::fromStdString(path(f)));
+        // An AMF for a clip of "50%_wipe.1001.exr" to 1010 names "50%_wipe.####.exr".
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        ImageSequence plate;
+        plate.pattern = "/plates/Grade 100%%/50%%_wipe.%04d.exr";
+        plate.first = 1001, plate.last = 1010, plate.fps = Rational{24, 1};
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Video;
+        m.name = "50%_wipe.[1001-1010].exr";
+        m.path = imageSequencePath(plate);
+        m.hasVideo = true, m.width = 64, m.height = 36, m.fps = plate.fps, m.duration = 10.0 / 24;
+        p.media.push_back(m);
+        const Clip c = makeClip(p, m, TrackKind::Video, s);
+        AmfDocument amf;
+        QVERIFY2(clipAmf(p, s, c, dir_.path().toStdString(), amf, nullptr, {}, &err), err.c_str());
+        QCOMPARE(amf.clipSequence, std::string("50%_wipe.####.exr"));
+        QVERIFY(amf.sequenceMin == 1001 && amf.sequenceMax == 1010);
     }
 
     void vfxPullsWithHandles() {
@@ -15521,8 +15564,8 @@ private slots:
         QCOMPARE(dcpLeqmLimit("teaser"), 85.0);
         QCOMPARE(dcpLeqmLimit("advertisement"), 82.0);
         QCOMPARE(dcpLeqmLimit("feature"), 0.0);
-        QCOMPARE(loudnessReportBase("/a/b/film.mov"), std::string("/a/b/film.loudness"));
-        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png"), std::string("/a/b.c/frames.loudness"));
+        QCOMPARE(loudnessReportBase("/a/b/film.mov", false), std::string("/a/b/film.loudness"));
+        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png", true), std::string("/a/b.c/frames.loudness"));
 
         // In 5.1: JFK's speech (Dialogue), then 8 s of quiet music only, then the speech again. The dialogue's loudness
         // range leaves the music out, so it is narrower than the whole programme's.

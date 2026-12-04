@@ -14417,7 +14417,7 @@ void McpServer::Impl::addTools() {
             }
             std::string err;
             LightLevels light;
-            const QString report = QString::fromStdString(loudnessReportBase(st.path)) + ".pdf";
+            const QString report = QString::fromStdString(loudnessReportBase(st.path, exportIsImageSequence(st))) + ".pdf";
             if (st.loudnessReport) QFile::remove(report);  // (one from before is not this one's)
             int copiedFrames = 0;
             HrdReport hrd;
