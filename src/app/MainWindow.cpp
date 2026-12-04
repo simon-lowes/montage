@@ -2848,13 +2848,22 @@ void MainWindow::buildMenus() {
         // The GPU is set up only when it is wanted (a driver that misbehaves is out of the way once it is turned off). A
         // launch that ended while the GPU was being set up or drawing its first frame (a driver crash takes Montage with
         // it) leaves it off the next time.
+        // (Where a facility file or MONTAGE_GPU keeps it on, the setting cannot be turned off: the launches after one
+        // that closed while starting it keep it off all the same, until nothing keeps it on.)
         std::string why;
+        const QString gpuFixed = prefs::fixedBy(QStringLiteral("playback/gpuRendering"));
+        if (gpuFixed.isEmpty()) appSettings().remove("playback/gpuKeptOff");
         bool wantGpu = prefs::toggle(QStringLiteral("playback/gpuRendering"));
-        if (wantGpu && appSettings().value("playback/gpuStarting", false).toBool()) {
+        const bool closedStarting = appSettings().value("playback/gpuStarting", false).toBool();
+        if (wantGpu && (closedStarting || appSettings().value("playback/gpuKeptOff", false).toBool())) {
             wantGpu = false;
-            prefs::set(QStringLiteral("playback/gpuRendering"), false);
             appSettings().remove("playback/gpuStarting");
-            why = tr("turned off because Montage closed while starting it last time; turn it on again in the Playback menu").toStdString();
+            if (!prefs::set(QStringLiteral("playback/gpuRendering"), false) || !gpuFixed.isEmpty()) {
+                appSettings().setValue("playback/gpuKeptOff", true);
+                why = tr("kept off because Montage closed while starting it, though %1 asks for it on").arg(gpuFixed).toStdString();
+            } else {
+                why = tr("turned off because Montage closed while starting it last time; turn it on again in the Playback menu").toStdString();
+            }
             QTimer::singleShot(0, this, [this, why] {
                 statusBar()->showMessage(tr("GPU rendering is off: %1").arg(QString::fromStdString(why)), 15000);
             });

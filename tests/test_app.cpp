@@ -31540,6 +31540,8 @@ print("added " + ui["name"])
         QCOMPARE(int(listed.size()), 6);
         for (const char* k : {"jobs/at_once", "import/psd"}) QVERIFY2(listed[k]->checkState() == Qt::Checked, k);
         for (const char* k : {"programs/python", "osc/tools", "agentLink/enabled", "models/speechDownloads"}) QVERIFY2(listed[k]->checkState() == Qt::Unchecked, k);
+        // (Nightly 4 Dec: the scripts folder is risky too, as the Scripts menu runs what is in it)
+        QVERIFY(prefs::find(QStringLiteral("libraries/scripts")) && prefs::find(QStringLiteral("libraries/scripts"))->risky);
         auto* table = first->findChild<QTableWidget*>(QStringLiteral("preferencesReviewChanges"));
         QCOMPARE(table->item(listed["programs/python"]->row(), 2)->text(), QStringLiteral("/opt/elsewhere/python"));
         QVERIFY(first->findChild<QLabel*>(QStringLiteral("preferencesReviewRisky")));
