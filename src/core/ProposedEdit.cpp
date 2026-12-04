@@ -30,10 +30,7 @@ QString mediaKey(const Project& p, Id id) {
 qint64 ms(double seconds) { return qint64(std::llround(seconds * 1000.0)); }
 
 // The source range of a moment in frames of `s`, as placeMedia takes it.
-FrameTime momentFrames(const Moment& m, const Sequence& s) {
-    const double fps = s.fpsValue();
-    return std::max<FrameTime>(1, FrameTime(std::llround(m.out * fps - m.in * fps)));
-}
+FrameTime momentFrames(const Moment& m, const Sequence& s) { return FrameTime(proposal::momentFrames(m, s.fpsValue())); }
 
 // The plan's shape for `s`: whether it asks for one, and the frame size it gives (the sequence's shorter side kept).
 bool reshaped(const Sequence& s, const EditPlan& plan, int& width, int& height) {
@@ -70,8 +67,9 @@ std::string build(Project& p, Sequence& s, const EditPlan& plan) {
     FrameTime at = 0;
     for (const Moment& m : plan.moments) {
         const MediaItem* mi = p.findMedia(m.media);
-        const edit::Result r = edit::placeMedia(p, s, m.media, at, m.in * fps, m.out * fps, v, a, false, mi->hasVideo || mi->kind == MediaKind::Image,
-                                                mi->hasAudio);
+        const double in = m.in * fps;
+        const double out = m.out * fps;
+        const edit::Result r = edit::placeMedia(p, s, m.media, at, in, out, v, a, false, mi->hasVideo || mi->kind == MediaKind::Image, mi->hasAudio);
         if (!r.ok || r.created.empty()) return r.error.empty() ? std::string("A moment could not be placed (its track is locked)") : r.error;
         if (shaped)
             for (Clip& c : s.videoTracks[0].clips)
@@ -82,7 +80,12 @@ std::string build(Project& p, Sequence& s, const EditPlan& plan) {
                     if (path.empty()) path.push_back({});
                     applyReframe(p, s, c, path);
                 }
-        at += momentFrames(m, s);
+        // The next moment starts where this one's clip ends, as placed (so it never overlaps it, nor leaves a gap).
+        FrameTime placed = 0;
+        for (const Track* t : {&s.videoTracks[0], &s.audioTracks[0]})
+            for (const Clip& c : t->clips)
+                if (c.id == r.created.front()) placed = c.duration;
+        at += placed > 0 ? placed : momentFrames(m, s);
     }
     if (!plan.polish.title.empty()) {
         if (s.videoTracks.size() < 2) edit::addTrack(p, s, TrackKind::Video);
@@ -255,6 +258,15 @@ bool secondsFrom(const QJsonValue& v, const Sequence& s, double& out) {
 }
 
 }  // namespace
+
+int64_t momentFrames(const Moment& m, double fps) {
+    // Two statements, not one expression: written as `m.out * fps - m.in * fps`, a compiler may fuse it into a
+    // multiply-add (Apple clang does on Arm), which rounds a length of half a frame more (2.5 seconds at 25 fps) the
+    // other way from placeMedia, which is given the two products already rounded.
+    const double in = m.in * fps;
+    const double out = m.out * fps;
+    return std::max<int64_t>(1, std::llround(out - in));
+}
 
 std::string fingerprint(const Project& p, const EditPlan& plan) {
     QByteArray text = "montage-plan 1\n";

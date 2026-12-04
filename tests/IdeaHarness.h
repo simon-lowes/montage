@@ -192,8 +192,7 @@ inline std::vector<double> cutPoints(const Project& p, const proposal::EditPlan&
     std::vector<double> out;
     int64_t at = 0;
     for (size_t i = 0; i + 1 < plan.moments.size(); ++i) {
-        const proposal::Moment& m = plan.moments[i];
-        at += std::max<int64_t>(1, std::llround(m.out * fps - m.in * fps));
+        at += proposal::momentFrames(plan.moments[i], fps);
         out.push_back(double(at) / fps);
     }
     return out;

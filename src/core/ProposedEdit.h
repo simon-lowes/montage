@@ -46,6 +46,10 @@ struct Moment {
     bool operator==(const Moment&) const = default;
 };
 
+// How many frames a moment lasts in a cut at `fps`, as it is placed there: its in and its out each taken to frames
+// first, then their difference rounded (at least one frame).
+int64_t momentFrames(const Moment& m, double fps);
+
 // Finishing touches, none of which change the fingerprint.
 struct Polish {
     std::string title;        // an opening title over the start of the cut ("" for none)
