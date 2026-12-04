@@ -313,6 +313,8 @@
 #include <QShortcut>
 #include <QToolBar>
 #include "ProposalBar.h"
+#include "StoryRow.h"
+#include "core/SimpleStory.h"
 #include "IdeasPanel.h"
 #include "SimpleMode.h"
 #include "StartWindow.h"
@@ -512,6 +514,38 @@ static void whenModal(QObject* context, Fn act, int tries = 200) {
         else if (tries > 1) whenModal<D>(context, act, tries - 1);
     });
 }
+
+namespace {
+// A project for the story row tests: a 25 fps cut holding three videos with sound (10, 8 and 6 s) one after another
+// on V1 and A1, with a still and a song in the bin.
+Project storyProject(Id* still = nullptr, Id* song = nullptr) {
+    Project p;
+    Sequence s = makeSequence(p, "Cut", 1920, 1080, Rational{25, 1});
+    p.sequences.push_back(s);
+    p.activeSequence = s.id;
+    auto add = [&](const char* name, MediaKind kind, double duration) {
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = kind;
+        m.name = name;
+        m.path = std::string("/nonexistent/") + name;
+        m.duration = duration;
+        m.hasVideo = kind != MediaKind::Audio;
+        m.hasAudio = kind != MediaKind::Image;
+        m.width = 1920;
+        m.height = 1080;
+        m.fps = {25, 1};
+        p.media.push_back(m);
+        return m.id;
+    };
+    const Id a = add("a.mov", MediaKind::Video, 10), b = add("b.mov", MediaKind::Video, 8), c = add("c.mov", MediaKind::Video, 6);
+    const Id st = add("still.png", MediaKind::Image, 0), so = add("song.wav", MediaKind::Audio, 120);
+    if (still) *still = st;
+    if (song) *song = so;
+    for (Id m : {a, b, c}) simple::addToStory(p, *p.active(), m, 99);
+    return p;
+}
+}  // namespace
 
 class TestApp : public QObject {
     Q_OBJECT
@@ -26214,6 +26248,256 @@ print("added " .. ui.name)
         QVERIFY(!bar->isVisible());
         QCOMPARE(fullModeShape(), shape);
         state()->newProject();
+    }
+
+    void storyRowEditsAreOneUndoStep() {
+        // Each story row edit, from its methods and from the mouse and keyboard, is exactly one undo step, gives the
+        // tracks expected, and undoing it brings back the project as it was.
+        Id still = 0, song = 0;
+        EditorState state;
+        state.newProject(storyProject(&still, &song));
+        StoryRow row(&state);
+        row.resize(900, 260);
+        row.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&row));
+        QVERIFY(!row.readOnly());
+        QCOMPARE(int(row.story().story.size()), 3);
+        auto media = [&](int k) { return edit::clipById(*state.sequence(), row.story().story[size_t(k)].clip)->mediaId; };
+        const Id a = media(0), b = media(1), c = media(2);
+        auto order = [&] {
+            std::vector<Id> out;
+            for (int k = 0; k < int(row.story().story.size()); ++k) out.push_back(media(k));
+            return out;
+        };
+        // One step per edit, and undo goes back exactly.
+        auto oneStep = [&](const char* what, const std::function<void()>& make) {
+            const Project before = state.project();
+            const size_t steps = state.history().undoCount();
+            make();
+            QVERIFY2(state.history().undoCount() == steps + 1, what);
+            QVERIFY2(simple::tooComplex(state.project(), *state.sequence()).empty(), what);
+            state.undo();
+            QVERIFY2(state.project() == before, what);
+            state.redo();
+        };
+        oneStep("add", [&] { QVERIFY(row.addMedia({still})); });
+        QCOMPARE(order(), (std::vector<Id>{a, b, c, still}));
+        oneStep("add music", [&] { QVERIFY(row.addMedia({song})); });
+        QCOMPARE(int(row.story().music.size()), 1);
+        oneStep("move", [&] { QVERIFY(row.moveClip(row.story().story[3].clip, 0)); });
+        QCOMPARE(order(), (std::vector<Id>{still, a, b, c}));
+        // Drag b's clip before a's with the mouse.
+        oneStep("drag to reorder", [&] {
+            const QRect from = row.clipRect(row.story().story[2].clip), to = row.clipRect(row.story().story[1].clip);
+            QWidget* canvas = row.canvas();
+            QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, from.center());
+            QTest::mouseMove(canvas, (from.center() + to.topLeft()) / 2);
+            QTest::mouseMove(canvas, to.topLeft() + QPoint(4, 10));
+            QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, to.topLeft() + QPoint(4, 10));
+        });
+        QCOMPARE(order(), (std::vector<Id>{still, b, a, c}));
+        // Drag a's end two seconds earlier (the row is at 24 pixels a second): it and its sound get shorter, and what
+        // follows moves up.
+        oneStep("drag to trim", [&] {
+            const Id clip = row.story().story[2].clip;
+            const QRect r = row.clipRect(clip);
+            const QPoint grab(r.right() - 1, r.center().y());
+            QWidget* canvas = row.canvas();
+            QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, grab);
+            QTest::mouseMove(canvas, grab - QPoint(24, 0));
+            QTest::mouseMove(canvas, grab - QPoint(48, 0));
+            QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, grab - QPoint(48, 0));
+            QCOMPARE(edit::clipById(*state.sequence(), clip)->duration, FrameTime(250 - 50));
+            QCOMPARE(edit::clipById(*state.sequence(), simple::soundOf(*state.sequence(), clip))->duration, FrameTime(250 - 50));
+        });
+        QCOMPARE(row.story().story[3].start, row.story().story[2].start + row.story().story[2].duration);
+        state.setPlayhead(row.story().story[1].start + 50);  // (undo keeps the playhead where it is)
+        oneStep("split", [&] { QVERIFY(row.splitAtPlayhead()); });
+        QCOMPARE(order(), (std::vector<Id>{still, b, b, a, c}));
+        // The keyboard: the arrows step through the clips, Ctrl moves the clip, Delete deletes it and closes the gap.
+        state.setSelection({row.story().story[0].clip});
+        row.canvas()->setFocus();
+        QTest::keyClick(row.canvas(), Qt::Key_Right);
+        QCOMPARE(state.focusClip(), row.story().story[1].clip);
+        oneStep("move by keyboard", [&] { QTest::keyClick(row.canvas(), Qt::Key_Left, Qt::ControlModifier); });
+        QCOMPARE(order(), (std::vector<Id>{b, still, b, a, c}));
+        state.setSelection({row.story().story[1].clip});
+        oneStep("delete", [&] { QTest::keyClick(row.canvas(), Qt::Key_Delete); });
+        QCOMPARE(order(), (std::vector<Id>{b, b, a, c}));
+        const simple::Story st = row.story();
+        for (size_t k = 1; k < st.story.size(); ++k) QCOMPARE(st.story[k].start, st.story[k - 1].start + st.story[k - 1].duration);
+        oneStep("title", [&] { QVERIFY(row.addTitle()); });
+        QCOMPARE(int(row.story().titles.size()), 1);
+        // The starter pack's title styles go on the titles row too, as titles Simple shows without a badge.
+        QVERIFY(!starter::pack().titles.empty());
+        for (const starter::TitleStyle& style : starter::pack().titles) {
+            state.setPlayhead(state.sequence()->duration() + 25);
+            oneStep(qPrintable(style.id), [&] { QVERIFY(row.addTitleStyle(style)); });
+            const Clip* made = nullptr;  // (the title at the playhead: undo and redo leave nothing selected)
+            for (const simple::RowClip& rc : row.story().titles)
+                if (rc.start == state.playhead()) made = edit::clipById(*state.sequence(), rc.clip);
+            QVERIFY(made && made->generator == starter::titleEffect(style, made->generator.id));
+            QVERIFY2(!simple::hasFullModeWork(state.project(), *state.sequence(), made->id), qPrintable(style.id));
+        }
+        QCOMPARE(row.story().titles.size(), 1 + starter::pack().titles.size());
+        oneStep("move music", [&] { QVERIFY(row.moveOnRow(row.story().music[0].clip, 25)); });
+        // A drop between clips puts the media there.
+        oneStep("drop", [&] { QVERIFY(row.addMediaAt({c}, 1)); });
+        QCOMPARE(order(), (std::vector<Id>{b, c, b, a, c}));
+        // No buttons between clips: the row's only buttons are Split, Delete and Add title (and the read-only bar's two,
+        // hidden here).
+        QStringList buttons;
+        for (QAbstractButton* bt : row.findChildren<QAbstractButton*>())
+            if (bt->isVisibleTo(&row)) buttons << bt->objectName();
+        buttons.sort();
+        QCOMPARE(buttons, (QStringList{"storyAddTitle", "storyDelete", "storySplit"}));
+        for (QAbstractButton* bt : row.findChildren<QAbstractButton*>()) QVERIFY(!bt->accessibleName().isEmpty() || !bt->text().isEmpty());
+    }
+
+    void storyRowFullModeWorkRoundTrips() {
+        // A graded, masked project opened and saved through Simple is byte for byte the file it was opened from; with
+        // many tracks it is shown read-only, and "Make a simple copy" makes a new sequence, leaving the original alone.
+        Project p = storyProject();
+        p.name = "Story";  // (a project saved with no name takes its file's)
+        Sequence& s = *p.active();
+        Effect masked = makeEffect(p, "gaussian_blur");
+        masked.params["mask.shape"].set(0, 1);
+        s.videoTracks[0].clips[0].effects.push_back(masked);
+        Effect graded = makeEffect(p, "color_correct");
+        graded.params["exposure"].addKey(0, 0);
+        graded.params["exposure"].addKey(20, 1);
+        s.videoTracks[0].clips[1].effects.push_back(graded);
+        QVERIFY(edit::convertToNodes(s, s.videoTracks[0].clips[1].id).ok);  // (a node graph, as Full mode makes one)
+        QVERIFY(!s.videoTracks[0].clips[1].grade.empty());
+        const QString simplePath = dir_.path() + "/story-graded.montage";
+        QVERIFY(saveProject(p, simplePath.toStdString()));
+        // Many tracks: B-roll on V3 with its sound on A4.
+        while (s.audioTracks.size() < 4) edit::addTrack(p, s, TrackKind::Audio);
+        QVERIFY(edit::placeMedia(p, s, s.videoTracks[0].clips[2].mediaId, 30, 0, 50, {TrackKind::Video, 2}, {TrackKind::Audio, 3}, false).ok);
+        const QString manyPath = dir_.path() + "/story-many.montage";
+        QVERIFY(saveProject(p, manyPath.toStdString()));
+        auto bytes = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        auto lines = [](const QByteArray& b) { return QString::fromUtf8(b).split('\n'); };  // (so a failure shows the line)
+        for (const QString& path : {simplePath, manyPath}) {
+            const bool many = path == manyPath;
+            EditorState state;
+            QString err;
+            QVERIFY2(state.open(path, &err), qPrintable(err));
+            StoryRow row(&state);
+            StoryClipSettings settings(&state);
+            row.resize(900, 260);
+            row.show();
+            settings.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&row));
+            QCOMPARE(row.readOnly(), many);
+            QCOMPARE(row.findChild<QWidget*>(QStringLiteral("storyTooComplex"))->isVisibleTo(&row), many);
+            const simple::Story st = row.story();
+            QVERIFY(st.story[0].fullModeWork && st.story[1].fullModeWork && !st.story[2].fullModeWork);
+            // Clicked about: each clip selected, its settings shown (the playhead, which a project keeps, left where it was).
+            for (const simple::RowClip& rc : st.story) {
+                QTest::mouseClick(row.canvas(), Qt::LeftButton, Qt::NoModifier, row.clipRect(rc.clip).center());
+                QCOMPARE(settings.clip(), rc.clip);
+                QCOMPARE(settings.findChild<QLabel*>(QStringLiteral("editedInFullMode"))->isVisibleTo(&settings), rc.fullModeWork);
+            }
+            // The look of a clip with effects of its own is not offered; read-only, no setting can be changed.
+            state.setSelection({st.story[1].clip});
+            QVERIFY(!settings.findChild<QComboBox*>(QStringLiteral("simpleLook"))->isEnabled());
+            QCOMPARE(settings.findChild<QComboBox*>(QStringLiteral("simpleSpeed"))->isEnabled(), !many);
+            if (many) {
+                // Read-only: drags, deletes and drops change nothing.
+                const QRect r = row.clipRect(st.story[0].clip);
+                QTest::mousePress(row.canvas(), Qt::LeftButton, Qt::NoModifier, r.center());
+                QTest::mouseMove(row.canvas(), r.center() + QPoint(200, 0));
+                QTest::mouseRelease(row.canvas(), Qt::LeftButton, Qt::NoModifier, r.center() + QPoint(200, 0));
+                QTest::keyClick(row.canvas(), Qt::Key_Delete);
+                QVERIFY(!row.splitAtPlayhead() && !row.addMedia({st.story[0].clip}));
+                QCOMPARE(state.history().undoCount(), size_t(0));
+            }
+            QCOMPARE(state.history().undoCount(), size_t(0));
+            const QString out = dir_.path() + "/story-saved.montage";
+            QVERIFY2(state.save(out, &err), qPrintable(err));
+            QCOMPARE(lines(bytes(out)), lines(bytes(path)));
+            QCOMPARE(bytes(out), bytes(path));
+            QFile::remove(out);
+            if (!many) continue;
+            // Open in Full mode is the window's to do.
+            QSignalSpy full(&row, &StoryRow::openInFullMode);
+            row.findChild<QPushButton*>(QStringLiteral("openInFullMode"))->click();
+            QCOMPARE(full.size(), 1);
+            // The simple copy: a new sequence, opened, one undo step; the original as it was.
+            const Id original = state.sequence()->id;
+            const Sequence before = *state.sequence();
+            row.findChild<QPushButton*>(QStringLiteral("makeSimpleCopy"))->click();
+            QCOMPARE(state.history().undoCount(), size_t(1));
+            QVERIFY(state.sequence()->id != original);
+            QCOMPARE(*state.project().findSequence(original), before);
+            QVERIFY(!row.readOnly());
+            QCOMPARE(int(row.story().story.size()), 3);
+            QVERIFY(row.story().story[0].fullModeWork && row.story().story[1].fullModeWork);
+            state.undo();
+            QCOMPARE(state.project().sequences.size(), size_t(1));
+        }
+        QFile::remove(simplePath);
+        QFile::remove(manyPath);
+    }
+
+    void storyClipSettingsMatchInspector() {
+        // The Simple settings write the same values as Full mode's Inspector: the volume (Gain on the clip's sound), fit or
+        // fill (the Transform's Fit) and a title's text; the projects are the same after.
+        Project start = storyProject();
+        QVERIFY(simple::addTitle(start, *start.active(), 0, {}).ok);
+        EditorState simpleState, fullState;
+        simpleState.newProject(start);
+        fullState.newProject(start);
+        StoryClipSettings settings(&simpleState);
+        InspectorWidget inspector(&fullState);
+        settings.show();
+        inspector.show();
+        const Sequence& seq = *simpleState.sequence();
+        const Id clip = seq.videoTracks[0].clips[1].id, sound = seq.audioTracks[0].clips[1].id, title = seq.videoTracks[1].clips[0].id;
+        const Id gainOwner = seq.audioTracks[0].clips[1].audio.id, motion = seq.videoTracks[0].clips[1].motion.id;
+        auto same = [&] { return projectToJson(simpleState.project()) == projectToJson(fullState.project()); };
+        // Volume.
+        simpleState.setSelection({clip});
+        QCOMPARE(settings.clip(), clip);
+        settings.findChild<QSlider*>(QStringLiteral("simpleVolume"))->setValue(-9);
+        fullState.setSelection({sound}, false);
+        QDoubleSpinBox* gain = nullptr;
+        QTRY_VERIFY((gain = inspector.findChild<QDoubleSpinBox*>(QStringLiteral("param_%1_gain_db").arg(gainOwner))));
+        gain->setValue(-9);
+        QVERIFY(simpleState.project() != start);
+        QVERIFY(same());
+        // Fit or fill.
+        auto* fit = settings.findChild<QComboBox*>(QStringLiteral("simpleFit"));
+        QVERIFY(fit->isVisibleTo(&settings) && fit->isEnabled());
+        fit->setCurrentIndex(1);
+        emit fit->activated(1);
+        fullState.setSelection({clip}, false);
+        QComboBox* fullFit = nullptr;
+        QTRY_VERIFY((fullFit = inspector.findChild<QComboBox*>(QStringLiteral("choice_fit"))) && inspector.findChild<QDoubleSpinBox*>(QStringLiteral("param_%1_opacity").arg(motion)));
+        fullFit->setCurrentIndex(1);
+        emit fullFit->activated(1);
+        QVERIFY(same());
+        // A title's text.
+        simpleState.setSelection({title});
+        auto* text = settings.findChild<QLineEdit*>(QStringLiteral("simpleText"));
+        QVERIFY(text->isVisibleTo(&settings));
+        QVERIFY(!fit->isVisibleTo(&settings));  // (a title is not fitted)
+        text->setText(QStringLiteral("Beach day"));
+        emit text->editingFinished();
+        fullState.setSelection({title}, false);
+        QPlainTextEdit* fullText = nullptr;
+        QTRY_VERIFY((fullText = inspector.findChild<QPlainTextEdit*>(QStringLiteral("string_text"))));
+        fullText->setPlainText(QStringLiteral("Beach day"));
+        QVERIFY(same());
+        // Each Simple change was one undo step.
+        QCOMPARE(simpleState.history().undoCount(), size_t(3));
+        // Every control has its accessible name.
+        for (QWidget* w : settings.findChildren<QWidget*>())
+            if (w->objectName().startsWith(QLatin1String("simple"))) QVERIFY2(!w->accessibleName().isEmpty(), qPrintable(w->objectName()));
     }
 
     void proposedEditsOverMcp() {
