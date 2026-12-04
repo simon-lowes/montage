@@ -212,6 +212,8 @@ public:
     // The connections kept (as of the last hundredth of a second), and how many the 512 kept have let go to make room.
     int connectionsKept() const;
     int64_t connectionsLetGo() const;
+    // The whole requests held for what is not there yet (as of the last hundredth of a second).
+    int requestsWaiting() const;
     // The connections that ended in an error of their own (the system's: reset, refused a write), and the last one's
     // text with what was still to be sent on it.
     int64_t connectionsFailed() const;

@@ -38746,7 +38746,8 @@ colorspaces:
             waiting.push_back(ask("/v1/seg00016.m4s"));
             QVERIFY(waiting.back()->state() == QAbstractSocket::ConnectedState);
         }
-        QTest::qWait(300);
+        // (every one read by the origin and held, however busy the machine: one not yet read would be the one let go)
+        QTRY_COMPARE_WITH_TIMEOUT(origin.requestsWaiting(), 256, 10000);
         QCOMPARE(status(*waiting.back(), 100), 0);
         QCOMPARE(get("/v1/seg00010.m4s"), 200);
         QCOMPARE(status(*waiting.front(), 3000), 503);

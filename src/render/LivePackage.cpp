@@ -2183,6 +2183,7 @@ struct LiveOrigin::State {
     int port = 0;
     std::atomic<int64_t> heldBytes{0};  // (bytes handed to connections that their clients have not taken yet)
     std::atomic<int> keptNow{0};
+    std::atomic<int> waitingNow{0};     // (whole requests held for what is not there yet)
     std::atomic<int64_t> letGo{0};      // (connections let go by the 512 kept)
     std::atomic<int64_t> failed{0};     // (connections ended by an error of their own; the last one's text, under m)
     std::string lastError;
@@ -2591,6 +2592,9 @@ struct LiveOrigin::State {
                 if (!r->gone && r->socket) held += r->socket->bytesToWrite(), ++keptCount;
             heldBytes.store(held);
             keptNow.store(keptCount);
+            waitingNow.store(int(std::count_if(requests.begin(), requests.end(), [](const std::unique_ptr<Request>& q) {
+                return q->parsed && !q->done && !q->streaming && !q->sending;
+            })));
         });
         tick.start(10);
         {
@@ -2647,6 +2651,7 @@ int64_t LiveOrigin::bytesWaiting() const { return s_->heldBytes.load(); }
 int LiveOrigin::connectionsKept() const { return s_->keptNow.load(); }
 
 int64_t LiveOrigin::connectionsLetGo() const { return s_->letGo.load(); }
+int LiveOrigin::requestsWaiting() const { return s_->waitingNow.load(); }
 
 int64_t LiveOrigin::connectionsFailed() const { return s_->failed.load(); }
 
