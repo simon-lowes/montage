@@ -10,6 +10,7 @@
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #ifdef __linux__
 #include <sys/resource.h>
@@ -843,6 +844,10 @@ struct Engine::Impl {
     // again, which the new output waited for on the window's thread). Short: a client that comes a moment later
     // than that, as the next one to play does, finds the device taken up again.
     std::atomic<int64_t> leftAt{0};
+    // (under m) The retry thread is asking for the device chosen again: an output added meanwhile waits in the list,
+    // and the retry gives it the stream it opens (the window does not wait out the retry to add it).
+    bool retrying = false;
+    bool joinedRetry = false;  // (under m) an output was added so
     static constexpr std::chrono::milliseconds kAfterLeaving{50};
     // When the retry is next due (standInTried + retryEvery, as steady_clock's count), for the retry thread to wake
     // then rather than at its next look; and `poked`, set under retryM when a client lets go, to try soon after (a
@@ -1231,20 +1236,43 @@ void Engine::Impl::retryChosenLocked() {
     if (clientLeft.exchange(false)) retryEvery = std::chrono::seconds(3), noteRetryDue();
     const auto now = std::chrono::steady_clock::now();
     if (now - standInTried < retryEvery) return;
-    const auto left = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(leftAt.load()));
-    if (now - left < kAfterLeaving) {
-        retryDue = (left + kAfterLeaving).time_since_epoch().count();
-        return;
-    }
     {
+        // (when a client let go read with the list, as it is written with it: never a list left empty a moment ago
+        // taken for one left long since)
         std::lock_guard<std::mutex> l(m);
         if (!outputs.empty() || !inputs.empty()) return;
+        const auto left = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(leftAt.load()));
+        if (now - left < kAfterLeaving) {
+            retryDue = (left + kAfterLeaving).time_since_epoch().count();
+            return;
+        }
+        retrying = true;
+        joinedRetry = false;
     }
     ++standInRetries;
     const std::chrono::seconds every = retryEvery;
     openLocked(nullptr);
     if (standIn) retryEvery = std::min(every * 2, std::chrono::seconds(30));
     noteRetryDue();
+    // Outputs added while it asked: given the stream opened (opened again where they want more channels than it has).
+    int most = 0;
+    bool joined = false;
+    {
+        std::lock_guard<std::mutex> l(m);
+        retrying = false;
+        joined = std::exchange(joinedRetry, false);
+        for (const auto& o : outputs) most = std::max(most, o->channels);
+    }
+    if (!joined) return;
+    if (!stream || askedOutputs < most) openLocked(nullptr);
+    std::lock_guard<std::mutex> l(m);
+    if (!stream) {
+        // (nothing opened: they are let go, as an output that cannot be added is; the error is the engine's)
+        outputs.clear();
+        publishLocked();
+        return;
+    }
+    publishLocked();
 }
 
 void Engine::Impl::retryLoop() {
@@ -1414,17 +1442,31 @@ void Engine::setOutputNames(const std::vector<std::string>& names) {
 }
 
 int Engine::addOutput(const void* owner, int rate, int channels, Render render, std::string* error) {
-    std::lock_guard<std::recursive_mutex> lock(d_->openM);
-    d_->reapLocked();
-    if (d_->settings.host == Host::Qt) {
-        if (error) *error = "No audio device is chosen";
-        return -1;
-    }
     auto c = std::make_shared<OutputClient>();
     c->owner = owner;
     c->rate = rate > 0 ? rate : 48000;
     c->channels = std::clamp(channels, 1, 64);
     c->render = std::move(render);
+    std::unique_lock<std::recursive_mutex> lock(d_->openM, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        // (the retry thread asking for the device chosen again, which takes as long as closing the stand-in, the host
+        // listing its devices and an open or two: the output waits in the list for the stream the retry opens)
+        {
+            std::lock_guard<std::mutex> l(d_->m);
+            if (d_->retrying) {
+                c->id = d_->nextId++;
+                d_->outputs.push_back(c);
+                d_->joinedRetry = true;
+                return c->id;
+            }
+        }
+        lock.lock();
+    }
+    d_->reapLocked();
+    if (d_->settings.host == Host::Qt) {
+        if (error) *error = "No audio device is chosen";
+        return -1;
+    }
     {
         std::lock_guard<std::mutex> l(d_->m);
         c->id = d_->nextId++;
@@ -1449,13 +1491,13 @@ void Engine::removeOutput(int id) {
         for (auto it = d_->outputs.begin(); it != d_->outputs.end(); ++it)
             if ((*it)->id == id) {
                 gone = *it;
+                d_->leftAt = std::chrono::steady_clock::now().time_since_epoch().count();  // (with the list: see retryChosenLocked)
                 d_->outputs.erase(it);
                 break;
             }
         if (gone) d_->publishLocked();
     }
     if (gone) {
-        d_->leftAt = std::chrono::steady_clock::now().time_since_epoch().count();
         d_->clientLeft = true;
         d_->settle();
         d_->pokeRetry();
@@ -1527,13 +1569,13 @@ void Engine::removeInput(int id) {
         for (auto it = d_->inputs.begin(); it != d_->inputs.end(); ++it)
             if ((*it)->id == id) {
                 gone = *it;
+                d_->leftAt = std::chrono::steady_clock::now().time_since_epoch().count();  // (with the list: see retryChosenLocked)
                 d_->inputs.erase(it);
                 break;
             }
         if (gone) d_->publishLocked();
     }
     if (gone) {
-        d_->leftAt = std::chrono::steady_clock::now().time_since_epoch().count();
         d_->clientLeft = true;
         d_->settle();
         d_->pokeRetry();
