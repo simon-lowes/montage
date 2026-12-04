@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <vector>
 
 #include "automation/McpServer.h"
 #include "automation/PythonHost.h"
@@ -21,6 +22,12 @@
 #ifndef Q_OS_WIN
 #include <signal.h>
 #include <unistd.h>
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <tlhelp32.h>
 #endif
 
 #ifdef MONTAGE_WITH_LUA
@@ -389,10 +396,51 @@ QIODevice::OpenMode pipeMode() {
 #endif
 }
 
-// Ends the program and what it started (on Unix its process group, when it leads one; on Windows the program itself).
+#ifdef Q_OS_WIN
+// Ends what the program `p` started, and what they started in turn (Windows keeps no process group: the programs are
+// found by who started them, each started after its starter, so a number used again by a later program is not taken
+// for one of them). The shell's program would otherwise outlive it: "ping -t" run through cmd /c went on writing.
+void endStarted(const QProcess& p) {
+    const qint64 root = p.processId();
+    if (root <= 0) return;
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    std::vector<std::pair<DWORD, DWORD>> all;  // (program, its starter)
+    PROCESSENTRY32W e{};
+    e.dwSize = sizeof e;
+    for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e)) all.emplace_back(e.th32ProcessID, e.th32ParentProcessID);
+    CloseHandle(snap);
+    auto started = [](DWORD pid) -> ULONGLONG {
+        const HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!h) return 0;
+        FILETIME made, ended, kernel, user;
+        ULONGLONG at = 0;
+        if (GetProcessTimes(h, &made, &ended, &kernel, &user)) at = (ULONGLONG(made.dwHighDateTime) << 32) | made.dwLowDateTime;
+        CloseHandle(h);
+        return at;
+    };
+    std::vector<DWORD> tree{DWORD(root)};
+    for (size_t i = 0; i < tree.size(); ++i) {
+        const ULONGLONG starterAt = started(tree[i]);
+        for (const auto& [pid, starter] : all)
+            if (starter == tree[i] && pid != tree[i] && std::find(tree.begin(), tree.end(), pid) == tree.end() && started(pid) >= starterAt)
+                tree.push_back(pid);
+    }
+    for (size_t i = tree.size(); i-- > 1;)
+        if (const HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, tree[i])) {
+            TerminateProcess(h, 1);
+            CloseHandle(h);
+        }
+}
+#endif
+
+// Ends the program and what it started (on Unix its process group, when it leads one; on Windows every program it
+// started).
 void endProgram(QProcess& p) {
 #ifndef Q_OS_WIN
     if (const qint64 pid = p.processId(); pid > 0 && ::getpgid(pid_t(pid)) == pid_t(pid)) ::kill(-pid_t(pid), SIGKILL);
+#else
+    endStarted(p);
 #endif
     p.kill();
     p.waitForFinished(5000);
@@ -669,6 +717,7 @@ int pipeClose(lua_State* L) {
         if (!p->writing && !p->proc->readAllStandardOutput().isEmpty() && !ended) {
             ended = true;
 #ifdef Q_OS_WIN
+            endStarted(*p->proc);
             p->proc->kill();
 #else
             if (const qint64 pid = p->proc->processId(); pid > 0) ::kill(::getpgid(pid_t(pid)) == pid_t(pid) ? -pid_t(pid) : pid_t(pid), SIGPIPE);
