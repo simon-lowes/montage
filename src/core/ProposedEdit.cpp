@@ -11,6 +11,7 @@
 
 #include "EditOps.h"
 #include "History.h"
+#include "ProjectIO.h"
 
 namespace montage::proposal {
 
@@ -113,7 +114,7 @@ std::string versionName(const Project& p, const std::string& name) {
 
 // A new version of `target` holding the plan's cut; its id, or 0 with `error`.
 Id newVersion(Project& p, Id target, const EditPlan& plan, std::string* error) {
-    Sequence s = emptied(*p.findSequence(target));
+    Sequence s = plan.polished ? plan.polished->cut : emptied(*p.findSequence(target));
     const std::string name = versionName(p, s.name);
     // In under a temporary id, then copied with new ids for its tracks, buses and effects.
     s.id = p.newId();
@@ -123,11 +124,29 @@ Id newVersion(Project& p, Id target, const EditPlan& plan, std::string* error) {
     std::erase_if(p.sequences, [&](const Sequence& q) { return q.id == temp; });
     Sequence* out = p.findSequence(made);
     if (!out) return 0;
+    if (plan.polished) return made;  // (the cut as the plan holds it)
     if (const std::string why = build(p, *out, plan); !why.empty()) {
         if (error) *error = why;
         return 0;
     }
     return made;
+}
+
+// Sequence `target` replaced by the polished cut, given ids of its own as a copy would be, its id and name kept.
+void replaceWithPolished(Project& p, Id target, const PolishedCut& pc) {
+    Sequence s = pc.cut;
+    s.id = p.newId();
+    const Id temp = s.id;
+    p.sequences.push_back(std::move(s));
+    const Id made = edit::duplicateSequence(p, temp);
+    std::erase_if(p.sequences, [&](const Sequence& q) { return q.id == temp; });
+    Sequence fresh = *p.findSequence(made);
+    std::erase_if(p.sequences, [&](const Sequence& q) { return q.id == made; });
+    std::erase_if(p.media, [&](const MediaItem& m) { return m.kind == MediaKind::Sequence && m.sequenceId == made; });
+    Sequence* t = p.findSequence(target);
+    fresh.id = t->id;
+    fresh.name = t->name;
+    *t = std::move(fresh);
 }
 
 const char* const kStoreKey = "proposals/dismissed";
@@ -208,6 +227,10 @@ std::string check(const Project& p, const EditPlan& plan) {
     if (!target) return "The plan's sequence is not in the project";
     if (plan.moments.empty()) return "The plan has no moments";
     const Sequence& s = *p.findSequence(target);
+    if (plan.polished) {
+        if (plan.polished->from != stateOf(s)) return "The cut has changed since this plan was made";
+        if (momentsOf(p, plan.polished->cut) != plan.moments) return "The plan's moments are not the ones its cut plays";
+    }
     for (size_t i = 0; i < plan.moments.size(); ++i) {
         const Moment& m = plan.moments[i];
         const std::string which = "Moment " + std::to_string(i + 1);
@@ -249,7 +272,10 @@ Id apply(Project& p, const EditPlan& plan, std::string* error) {
     Project work = p;  // (so a plan that fails part-way leaves the project as it was)
     const Id target = targetOf(work, plan);
     Id made = 0;
-    if (plan.applyAs == ApplyAs::Current) {
+    if (plan.applyAs == ApplyAs::Current && plan.polished) {
+        replaceWithPolished(work, target, *plan.polished);
+        made = target;
+    } else if (plan.applyAs == ApplyAs::Current) {
         if (const std::string why = build(work, *work.findSequence(target), plan); !why.empty()) {
             if (error) *error = why;
             return 0;
@@ -365,5 +391,40 @@ void forget(const std::string& fp) {
 }
 
 void clearDismissed() { writeStore({}); }
+
+std::vector<Moment> momentsOf(const Project& p, const Sequence& s) {
+    const double fps = s.fpsValue();
+    auto of = [&](const Track& t) {
+        std::vector<const Clip*> clips;
+        for (const Clip& c : t.clips) {
+            const MediaItem* mi = c.enabled && !c.isGenerator() ? p.findMedia(c.mediaId) : nullptr;
+            if (mi && mi->kind != MediaKind::Sequence) clips.push_back(&c);
+        }
+        std::stable_sort(clips.begin(), clips.end(), [](const Clip* a, const Clip* b) { return a->start < b->start; });
+        std::vector<Moment> out;
+        for (const Clip* c : clips) {
+            const double a = c->sourceIn, b = c->sourceIn + c->sourceExtent();
+            out.push_back(Moment{c->mediaId, std::min(a, b) / fps, std::max(a, b) / fps});
+        }
+        return out;
+    };
+    for (const auto* list : {&s.videoTracks, &s.audioTracks})
+        for (const Track& t : *list)
+            if (std::vector<Moment> m = of(t); !m.empty()) return m;
+    return {};
+}
+
+std::string stateOf(const Sequence& s) {
+    QByteArray text = "montage-cut 1\n";
+    for (const auto* list : {&s.videoTracks, &s.audioTracks})
+        for (const Track& t : *list) {
+            text += QByteArray("track ") + QByteArray::number(qulonglong(t.id)) + (t.locked ? " locked" : "") + (t.muted ? " muted" : "") + '\n';
+            for (const Clip& c : t.clips) text += QByteArray::fromStdString(clipToJsonString(c)) + '\n';
+            for (const Transition& x : t.transitions)
+                text += QByteArray("transition ") + QByteArray::number(qulonglong(x.clipA)) + ' ' + QByteArray::number(qulonglong(x.clipB)) + ' ' +
+                        QByteArray::number(qlonglong(x.duration)) + ' ' + QByteArray::fromStdString(x.type) + '\n';
+        }
+    return "sha256:" + QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex().toStdString();
+}
 
 }  // namespace montage::proposal

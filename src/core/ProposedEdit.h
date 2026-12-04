@@ -19,6 +19,7 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QString>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,23 @@ struct Polish {
 
 enum class ApplyAs { NewVersion, Current };
 
+// A plan that polishes the cut it is for instead of building one (the polish ideas: pauses and filler words taken
+// out, the sound levelled, music lowered under speech, a shaky shot steadied, a dark one brightened, a title, fades,
+// a shorter length): that sequence changed with the existing tools, on a copy, everything else on it kept as it was.
+// Used, the changed sequence itself becomes the new version (or the cut); nothing is built from the moments, which
+// then list the source moments it plays (momentsOf), for the fingerprint. `from` is what the cut was when the plan
+// was made (stateOf): a plan for a cut that has changed since is refused.
+struct PolishedCut {
+    Sequence cut;
+    std::string from;
+    bool operator==(const PolishedCut&) const = default;
+};
+// A polished cut shared between copies of a plan, read-only, and compared by what it holds.
+struct PolishedRef : std::shared_ptr<const PolishedCut> {
+    using std::shared_ptr<const PolishedCut>::shared_ptr;
+    bool operator==(const PolishedRef& o) const { return get() == o.get() || (get() && o.get() && *get() == *o.get()); }
+};
+
 struct EditPlan {
     std::string title;     // what the proposer calls it
     std::string proposer;  // who offers it (a tool, a script)
@@ -50,8 +68,17 @@ struct EditPlan {
     ApplyAs applyAs = ApplyAs::NewVersion;
     std::vector<Moment> moments;
     Polish polish;
+    PolishedRef polished;  // null but for a plan that polishes a cut (not part of its JSON form)
     bool operator==(const EditPlan&) const = default;
 };
+
+// The source moments a cut plays, in order: its first video track that has clips of media (its first audio track when
+// no video track has), each clip a moment (titles and other generated clips, nested sequences and disabled clips
+// left out).
+std::vector<Moment> momentsOf(const Project& p, const Sequence& s);
+// What a sequence's cut is now ("sha256:" and 64 hexadecimal digits over its tracks, their clips and transitions),
+// so a plan made for it can tell when it has changed.
+std::string stateOf(const Sequence& s);
 
 // The plan's fingerprint ("sha256:" and 64 hexadecimal digits): which source moments, in order, each its media's file
 // (its path, or its name when it has none) and its in and out to the millisecond. The title, the proposer, the target
@@ -59,7 +86,8 @@ struct EditPlan {
 std::string fingerprint(const Project& p, const EditPlan& plan);
 
 // What is wrong with the plan in this project ("" when nothing is): no moments, a media item it does not have, one
-// with neither picture nor sound, a nested sequence, an out not after its in or past the media's end, no such sequence.
+// with neither picture nor sound, a nested sequence, an out not after its in or past the media's end, no such sequence;
+// for a polished cut also moments that are not the ones it plays, and a cut that has changed since the plan was made.
 std::string check(const Project& p, const EditPlan& plan);
 
 // The sequence the plan is for (its own, or the active one), or 0.
@@ -70,11 +98,13 @@ Id targetOf(const Project& p, const EditPlan& plan);
 bool preview(const Project& p, const EditPlan& plan, Project& out, Id* sequence, std::string* error = nullptr);
 
 // Uses the plan: as a new version beside its sequence (named after it, "v2", "v3"..., made active) or, for
-// ApplyAs::Current, as that sequence's cut, its clips replaced. Returns the sequence holding the cut (0, with why, when
-// the plan does not check; the project is then unchanged).
+// ApplyAs::Current, as that sequence's cut, its clips replaced (a polished cut: the sequence it holds, with ids of its
+// own). Returns the sequence holding the cut (0, with why, when the plan does not check; the project is then
+// unchanged).
 Id apply(Project& p, const EditPlan& plan, std::string* error = nullptr);
 
-// A plan as JSON, the form tools and scripts give it in:
+// A plan as JSON, the form tools and scripts give it in (a polished cut is made in the editor and has none: its JSON
+// is its moments only):
 // {"title", "proposer", "sequence" (a name or an id), "apply_as": "new_version" | "current",
 //  "moments": [{"media": an id, a file's path or an item's name, "in", "out": seconds or timecode}],
 //  "title_text", "title_seconds", "music": a media item as for a moment}.

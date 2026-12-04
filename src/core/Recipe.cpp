@@ -246,6 +246,7 @@ double planSeconds(const Project& p, const proposal::EditPlan& plan) {
     const Sequence* s = p.findSequence(proposal::targetOf(p, plan));
     const double fps = s ? s->fpsValue() : 30.0;
     if (!(fps > 0)) return 0;
+    if (plan.polished) return double(plan.polished->cut.duration()) / plan.polished->cut.fpsValue();  // (as it holds it)
     int64_t frames = 0;
     for (const proposal::Moment& m : plan.moments) frames += std::max<int64_t>(1, std::llround(m.out * fps - m.in * fps));
     return double(frames) / fps;

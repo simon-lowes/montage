@@ -7595,6 +7595,114 @@ private slots:
         QVERIFY(importFromProject(b, a, {987654}).empty());
     }
 
+    void proposedEditsPolishedCut() {
+        // A plan that polishes a cut holds that cut changed; its moments are the ones the cut plays (titles left out),
+        // and its fingerprint is theirs. Used, the changed cut becomes a new version with ids of its own, the old cut
+        // untouched, in one undo step; a plan for a cut that has changed since, or whose moments are not its cut's,
+        // is refused.
+        Fixture fx;
+        Project& p = fx.p;
+        const Id first = fx.put(V1, 0, 60, 30);
+        fx.put(V1, 60, 45, 150);
+        Clip title = makeGeneratorClip(p, "title", 30);
+        title.start = 0;
+        while (fx.s().videoTracks.size() < 2) edit::addTrack(p, fx.s(), TrackKind::Video);
+        QVERIFY(edit::overwrite(p, fx.s(), {TrackKind::Video, 1}, title).ok);
+        const Sequence seq = fx.s();  // (a copy: the project's own is replaced below)
+        const std::vector<proposal::Moment> playing = proposal::momentsOf(p, seq);
+        QCOMPARE(playing.size(), size_t(2));
+        QCOMPARE(playing[0], (proposal::Moment{fx.media, 1, 3}));
+        QCOMPARE(playing[1], (proposal::Moment{fx.media, 5, 6.5}));
+        const std::string state = proposal::stateOf(seq);
+        QVERIFY(state.rfind("sha256:", 0) == 0 && state.size() == 7 + 64);
+        QCOMPARE(proposal::stateOf(Sequence(seq)), state);
+
+        // The polish: the first clip's level down 6 dB and a fade from black at the start.
+        Sequence cut = seq;
+        cut.videoTracks[0].clips[0].audio.params["gain_db"] = Param(-6.0);
+        Project work = p;
+        Sequence* inWork = work.findSequence(seq.id);
+        *inWork = cut;
+        QVERIFY(edit::addTransition(work, *inWork, first, edit::Edge::In, "dip_to_black", 15).ok);
+        cut = *inWork;
+        proposal::EditPlan plan;
+        plan.title = "Fade in";
+        plan.moments = proposal::momentsOf(p, cut);
+        plan.polished = std::make_shared<proposal::PolishedCut>(proposal::PolishedCut{cut, state});
+        QCOMPARE(proposal::check(p, plan), std::string());
+        proposal::EditPlan plain;
+        plain.moments = playing;
+        QCOMPARE(proposal::fingerprint(p, plan), proposal::fingerprint(p, plain));
+        // Plans compare by the cut they hold, not by where it is kept.
+        proposal::EditPlan same = plan;
+        same.polished = std::make_shared<proposal::PolishedCut>(*plan.polished);
+        QVERIFY(same == plan);
+        proposal::PolishedCut other = *plan.polished;
+        other.cut.videoTracks[0].clips[1].duration = 30;
+        same.polished = std::make_shared<proposal::PolishedCut>(other);
+        QVERIFY(!(same == plan));
+
+        // Preview leaves the project as it was.
+        const std::string before = projectToJson(p);
+        Project shown;
+        Id shownId = 0;
+        std::string err;
+        QVERIFY2(proposal::preview(p, plan, shown, &shownId, &err), err.c_str());
+        QCOMPARE(projectToJson(p), before);
+        QCOMPARE(shown.findSequence(shownId)->videoTracks[0].transitions.size(), size_t(1));
+
+        // Used: a new version that is the changed cut, every id its own; undo gives back the same project.
+        History h;
+        h.push("Use proposed edit", p);
+        const Sequence original = seq;
+        const Id made = proposal::apply(p, plan, &err);
+        QVERIFY2(made, err.c_str());
+        QVERIFY(p.sequences.front() == original);
+        const Sequence& v2 = *p.findSequence(made);
+        QCOMPARE(v2.name, std::string("Sequence 1 v2"));
+        QCOMPARE(proposal::momentsOf(p, v2), playing);
+        QCOMPARE(v2.videoTracks.size(), seq.videoTracks.size());
+        QCOMPARE(v2.videoTracks[1].clips.size(), size_t(1));  // the title kept
+        QCOMPARE(v2.videoTracks[0].clips[0].audio.p("gain_db", 0), -6.0);
+        QCOMPARE(v2.videoTracks[0].transitions.size(), size_t(1));
+        QCOMPARE(v2.videoTracks[0].transitions[0].clipB, v2.videoTracks[0].clips[0].id);
+        std::set<Id> ids;
+        size_t count = 0;
+        for (const Sequence& s : p.sequences)
+            for (const auto* list : {&s.videoTracks, &s.audioTracks})
+                for (const Track& t : *list) {
+                    ids.insert(t.id), ++count;
+                    for (const Clip& c : t.clips) ids.insert(c.id), ++count;
+                }
+        QCOMPARE(ids.size(), count);
+        QVERIFY(*ids.rbegin() < p.nextId);
+        QVERIFY(h.undo(p));
+        QCOMPARE(projectToJson(p), before);
+
+        // Onto the cut itself: its id and name kept, the change made.
+        proposal::EditPlan onto = plan;
+        onto.applyAs = proposal::ApplyAs::Current;
+        h.push("Use proposed edit", p);
+        QCOMPARE(proposal::apply(p, onto, &err), seq.id);
+        QCOMPARE(p.sequences.size(), size_t(1));
+        QCOMPARE(p.sequences.front().name, std::string("Sequence 1"));
+        QCOMPARE(p.sequences.front().videoTracks[0].transitions.size(), size_t(1));
+        QVERIFY(h.undo(p));
+        QCOMPARE(projectToJson(p), before);
+
+        // The cut changed since: refused, and the project left as it was.
+        Project changed = p;
+        changed.sequences.front().videoTracks[0].clips[1].duration = 30;
+        const std::string changedBytes = projectToJson(changed);
+        QCOMPARE(proposal::apply(changed, plan, &err), Id(0));
+        QVERIFY(err.find("changed since") != std::string::npos);
+        QCOMPARE(projectToJson(changed), changedBytes);
+        // Moments that are not the cut's: refused.
+        proposal::EditPlan wrong = plan;
+        wrong.moments.pop_back();
+        QVERIFY(proposal::check(p, wrong).find("not the ones its cut plays") != std::string::npos);
+    }
+
     void proposedEditsPreviewApplyAndUndo() {
         // A plan's fingerprint is which source moments it holds, in order; previewing it changes nothing; using it as a
         // new version or onto the current cut is one step that undo takes back to the same bytes.
