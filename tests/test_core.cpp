@@ -8032,7 +8032,6 @@ private slots:
         QVERIFY(caps.style.position <= 0.75);
     }
 
-
     void simpleStoryRowEdits() {
         // Each story row edit gives the tracks expected: pictures on V1 in order, each with its own sound on A1 beside
         // it, no gaps; music on A2 stays where it is.
