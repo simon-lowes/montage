@@ -36822,7 +36822,8 @@ colorspaces:
                 qInfo("%s: not in this FFmpeg", name);
                 continue;
             }
-            for (const char* preset : {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"}) {
+            // (Nightly 4 Dec: a preset by its number, as x264 and x265 take it, is judged as the encoder takes it too)
+            for (const char* preset : {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "0", "1", "2", "5"}) {
                 const auto [ok, skips] = encoderSkips(name, preset);
                 QVERIFY2(ok, qPrintable(QString("%1 at %2 did not encode").arg(name, preset)));
                 QVERIFY2(skips == !presetSkipsRegions(name, preset).empty(),
@@ -36832,6 +36833,8 @@ colorspaces:
         putBack.dismiss();
         av_log_set_callback(av_log_default_callback);
         QVERIFY(presetSkipsRegions("libx264", "Ultrafast") != "" && presetSkipsRegions("libvpx-vp9", "ultrafast").empty());
+        QVERIFY(presetSkipsRegions("libx264", "0") != "" && presetSkipsRegions("libx264", "1").empty() && presetSkipsRegions("libx265", "1") != "" &&
+                presetSkipsRegions("libx265", "2").empty() && presetSkipsRegions("libx264", "10").empty() && presetSkipsRegions("libvpx-vp9", "0").empty());
 
         QTemporaryDir dir;
         Project p = makeDefaultProject();
@@ -36984,6 +36987,58 @@ colorspaces:
         QVERIFY2(regionCodingReport(p, s, es, given, rr, nullptr, &err), err.c_str());
         QVERIFY2(rr.psnrInsideWithout > 60 && rr.psnrOutsideWithout > 60, rr.summary().c_str());
         qInfo("At CRF 0: %s", rr.summary().c_str());
+    }
+    void regionReportOfATrimPassAndOfPlates() {
+        // Nightly 4 Dec: the picture a report measures against is the one the export was coded from. An HDR sequence
+        // delivered as its SDR trim pass (half the gain on its clip there), and a moving square whose motion blur is
+        // left out (plates for a VFX pull), each exported lossless (CRF 0) with a box coded finer: the export without
+        // regions measures over 60 dB inside and outside, as it can only against the trim pass and the sharp square.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {25, 1};
+        s.colorSpace = "rec2100pq";
+        QVERIFY(edit::addTrimTarget(s, TrimTarget{"", "", "rec709", 100}).ok);
+        const std::string sdr = s.trimTargets.back().id;
+        Clip c = makeGeneratorClip(p, "color", 8);
+        c.effects.push_back(makeEffect(p, "film_grain"));
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        QVERIFY(edit::setTrim(s, s.videoTracks[0].clips[0].id, sdr, {{"gain", 0.5}}, 0).ok);
+        CodingRegion box;
+        box.kind = "box", box.x = 0, box.y = 0, box.w = 0.5, box.h = 1;
+        std::vector<std::vector<CodedRegion>> given(8);
+        auto measured = [&](ExportSettings es, const char* name) {
+            es.videoCodec = "libx264", es.audioCodec = "none", es.crf = 0, es.preset = "superfast", es.regions = {box};
+            es.path = dir.filePath(name).toStdString();
+            es.regionsGiven = [&](FrameTime f, const std::vector<CodedRegion>& g) { given[size_t(f)] = g; };
+            std::string err;
+            RegionReport rr;
+            if (!exportSequence(p, s, es, {}, nullptr, &err)) return QString::fromStdString(err);
+            es.regionsGiven = {};
+            if (!regionCodingReport(p, s, es, given, rr, nullptr, &err)) return QString::fromStdString(err);
+            qInfo("%s: %s", name, rr.summary().c_str());
+            return rr.psnrInsideWithout > 60 && rr.psnrOutsideWithout > 60 ? QString() : QString::fromStdString(rr.summary());
+        };
+        ExportSettings trim;
+        trim.trimTarget = sdr;
+        QCOMPARE(measured(trim, "trim.mp4"), QString());
+        // The square: 20 px, moving 40 px a frame with its motion blur on at 180 degrees.
+        s.colorSpace.clear();
+        s.trimTargets.clear();
+        s.videoTracks[0].clips.clear();
+        Clip sq = makeGeneratorClip(p, "shape", 8);
+        sq.generator.params["width"] = Param(20.0);
+        sq.generator.params["height"] = Param(20.0);
+        sq.generator.params["fill_color.r"] = sq.generator.params["fill_color.g"] = sq.generator.params["fill_color.b"] = Param(1.0);
+        Param move;
+        move.addKey(0, -140.0);
+        move.addKey(7, 140.0);
+        sq.motion.params["pos_x"] = move;
+        sq.motion.params["motion_blur"] = Param(1.0);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, sq).ok);
+        ExportSettings plates;
+        plates.motionBlur = false;
+        QCOMPARE(measured(plates, "plates.mp4"), QString());
     }
     void codingRegionsReadWithBounds() {
         // Regions as MCP and saved settings give them: a clip or effect id that is negative, fractional or past what a

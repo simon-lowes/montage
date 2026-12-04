@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <iterator>
 #include <limits>
 
 #include <QDir>
@@ -25,7 +27,15 @@ namespace montage {
 bool encoderTakesRegions(const std::string& c) { return c == "libx264" || c == "libx265" || c == "libvpx-vp9"; }
 
 std::string presetSkipsRegions(const std::string& c, const std::string& preset) {
-    const QString named = QString::fromStdString(preset).trimmed().toLower();
+    QString named = QString::fromStdString(preset).trimmed().toLower();
+    // (x264 and x265 also take a preset by its number, as strtol reads it: 0 is ultrafast, 1 superfast)
+    {
+        const std::string text = named.toStdString();
+        char* end = nullptr;
+        const long n = text.empty() ? -1 : std::strtol(text.c_str(), &end, 10);
+        static const char* const kNames[] = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo"};
+        if (end && *end == 0 && n >= 0 && n < long(std::size(kNames))) named = QString::fromLatin1(kNames[n]);
+    }
     if (c == "libx264" && named == "ultrafast")
         return "H.264 at the ultrafast preset codes no regions finer (it turns adaptive quantisation off): choose superfast or slower";
     if (c == "libx265" && (named == "ultrafast" || named == "superfast"))
@@ -313,7 +323,9 @@ bool regionCodingReport(const Project& p, const Sequence& seq, const ExportSetti
     ref.useProxies = s.useProxies;
     ref.pixFmt = s.pixFmt;
     ref.chapters = false, ref.embedCaptions = false;
-    ref.burnIn = s.burnIn, ref.burnInCaptions = s.burnInCaptions;
+    ref.burnIn = s.burnIn, ref.burnInCaptions = s.burnInCaptions, ref.captionTrack = s.captionTrack;
+    // (graded for the same trim target, with motion blur as the export has it, drawn where it was)
+    ref.trimTarget = s.trimTarget, ref.motionBlur = s.motionBlur, ref.gpu = s.gpu;
     if (ref.pixFmt.empty()) {
         // (the coded file's own sampling and depth: an HDR export is 10-bit when no format is asked)
         CompareOptions o;
