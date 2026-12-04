@@ -89,6 +89,7 @@
 #include "core/Production.h"
 #include "core/ProjectTemplates.h"
 #include "core/ProposedEdit.h"
+#include "IdeaHarness.h"
 #include "core/SimpleStory.h"
 #include "media/Decoder.h"
 #include "render/Compositor.h"
@@ -8293,6 +8294,317 @@ private slots:
         QCOMPARE(a.readAll(), b.readAll());
         QDir(folder).removeRecursively();
         QFile::remove(again);
+    }
+
+    void ideasRecipesSeededAndHarness() {
+        // Edit plans from recipes: seeded randomness is the same on every platform; a recipe's settings and seed give
+        // the same plan every time; and every recipe Montage offers (and the tests' own) passes the harness over every
+        // fixture project with fixed seeds: valid, within its length, music only the user's and cut on its beats,
+        // pictures with their own sound, preview changing nothing, and use undone byte for byte.
+        using namespace montage::ideas;
+        Rng r(1);
+        QCOMPARE(r.next(), 0x910a2dec89025cc1ull);
+        QCOMPARE(r.next(), 0xbeeb8da1658eec67ull);
+        QCOMPARE(r.next(), 0xf893a2eefb32555eull);
+        QCOMPARE(hash64("abc"), 0xe71fa2190541574bull);
+        Rng a(42), b(42);
+        for (int i = 0; i < 1000; ++i) {
+            const uint64_t x = a.below(7);
+            QCOMPARE(x, b.below(7));
+            QVERIFY(x < 7);
+            const double u = a.unit();
+            QCOMPARE(u, b.unit());
+            QVERIFY(u >= 0 && u < 1);
+        }
+        QCOMPARE(a.weighted({0, 0, 0}), -1);
+        QCOMPARE(a.weighted({0, 5, 0}), 1);
+        Settings s;
+        s.seconds = 45;
+        s.pace = Pace::Lively;
+        s.music = 12;
+        s.subject = "the dog";
+        QCOMPARE(settingsKey(s), std::string("seconds=45000;shape=widescreen;pace=lively;order=as-shot;music=12;subject=the dog"));
+        QCOMPARE(settingsFromJson(settingsToJson(s)), s);
+        QVERIFY(mixSeed("x", s, 1) == mixSeed("x", s, 1) && mixSeed("x", s, 1) != mixSeed("x", s, 2) && mixSeed("x", s, 1) != mixSeed("y", s, 1));
+        QCOMPARE(templateTitle("Best moments", 45), std::string("Best moments, 45 seconds"));
+        QCOMPARE(templateTitle("Best moments", 90), std::string("Best moments, 1 minute 30 seconds"));
+        QCOMPARE(templateTitle("Best moments", 120.2), std::string("Best moments, 2 minutes"));
+        MediaAnalysis an;
+        an.liveliness = {0.1, 0.5};
+        an.sceneCuts = {3.5};
+        an.beats = ideatest::makeBeats(4, 120, 0.25);
+        an.loudness = -16;
+        an.analysed = true;
+        QVERIFY(analysisFromJson(analysisToJson(an)) == an);
+
+        // The material: footage in the order shot (unknown times last, rejected takes left out), the user's music.
+        ideatest::Fixture holiday, unanalysed;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        QVERIFY2(ideatest::loadFixture("unanalysed", unanalysed, &err), qPrintable(err));
+        QCOMPARE(holiday.material.footage().size(), size_t(12));
+        QCOMPARE(holiday.material.footage().front(), holiday.byName("beach-01.mp4"));
+        QCOMPARE(holiday.material.music(), std::vector<Id>{holiday.byName("song.mp3")});
+        const std::vector<Id> order = unanalysed.material.footage();
+        QCOMPARE(order, (std::vector<Id>{unanalysed.byName("b.mp4"), unanalysed.byName("a.mp4"), unanalysed.byName("c.mp4"), unanalysed.byName("photo.jpg")}));
+        // The material of a project: what background analysis stored with its media.
+        {
+            Project q = *holiday.project;
+            auto stored = std::make_shared<StoredAnalysis>();
+            stored->loudness = {0.1, 0.9, 0.2, 0.1};
+            stored->movement = {0.2, 0.3, 0.8, 0.1};
+            stored->cuts = {1.5};
+            stored->lufs = -18;
+            stored->markDone(AnalysisKind::Liveliness);
+            stored->markDone(AnalysisKind::SceneCuts);
+            auto music = std::make_shared<StoredAnalysis>();
+            music->tempo = 120;
+            music->beats = {0.25, 0.75, 1.25};
+            music->downbeats = {0.25};
+            music->beatsDuration = 96;
+            music->markDone(AnalysisKind::Beats);
+            q.findMedia(holiday.byName("beach-01.mp4"))->analysis = stored;
+            q.findMedia(holiday.byName("song.mp3"))->analysis = music;
+            const Material qm = materialOf(q, q.activeSequence);
+            QCOMPARE(qm.analysis.size(), size_t(2));
+            const MediaAnalysis* clip = qm.analysisOf(holiday.byName("beach-01.mp4"));
+            QVERIFY(clip && clip->analysed);
+            QCOMPARE(clip->liveliness, livelinessCurve(*stored));
+            QCOMPARE(clip->sceneCuts, std::vector<double>{1.5});
+            QCOMPARE(clip->loudness, -18.0);
+            const MediaAnalysis* song = qm.analysisOf(holiday.byName("song.mp3"));
+            QVERIFY(song && song->beats.tempo == 120 && song->beats.beats == music->beats && song->beats.downbeats == music->downbeats);
+            QVERIFY(!qm.analysisOf(holiday.byName("beach-02.mp4")));
+        }
+
+        // The same seed gives the same plan; another seed another plan; the plan's moments are the same on every
+        // platform (fixture paths are too, so the fingerprint is fixed).
+        const ideatest::OrderShotRecipe orderShot;
+        Settings os;
+        os.seconds = 30;
+        const Outcome one = run(orderShot, holiday.material, os, 7);
+        QVERIFY2(one.ok(), one.cannot.c_str());
+        QVERIFY(run(orderShot, holiday.material, os, 7).plan == one.plan);
+        QVERIFY(!(run(orderShot, holiday.material, os, 8).plan == one.plan));
+        QCOMPARE(one.plan.proposer, std::string("ideas/test-order-shot"));
+        QCOMPARE(one.plan.title, std::string("In the order shot, 30 seconds"));
+        QCOMPARE(one.plan.moments.size(), size_t(8));  // 30 seconds at a steady pace, whatever the number of clips
+        QCOMPARE(QString::fromStdString(proposal::fingerprint(*holiday.project, one.plan)), QStringLiteral("sha256:23ac59f9dd118ed328e2122bf60c0185800186ceba7ed071cc761d6c0fdcd294"));
+
+        // A plan longer than asked for, or one that does not check, comes back as a reason, not a plan.
+        struct TooLongRecipe : ideatest::OrderShotRecipe {
+            std::string id() const override { return "test-too-long"; }
+            Outcome make(const Material& m, const Settings& st, uint64_t seed) const override {
+                Settings more = st;
+                more.seconds = st.seconds * 2;
+                return ideatest::OrderShotRecipe::make(m, more, seed);
+            }
+        } tooLong;
+        QVERIFY(!run(tooLong, holiday.material, os, 1).ok());
+        QVERIFY(!run(tooLong, holiday.material, os, 1).cannot.empty());
+
+        // The harness: the tests' own recipes, then every recipe Montage offers, over every fixture.
+        QVERIFY(ideatest::fixtureNames().size() >= 4);
+        const QString own = ideatest::runHarness(ideatest::testRecipes());
+        QVERIFY2(own.isEmpty(), qPrintable(own));
+        const QString problem = ideatest::runHarness(builtinRecipes());
+        QVERIFY2(problem.isEmpty(), qPrintable(problem));
+    }
+
+    void ideasGeneratorEndless() {
+        // The idea generator: ideas that suit the material, at most three at a time, each different enough from the
+        // others on screen; 200 dismissals in a row never bring back a fingerprint and every plan is valid; when it
+        // nears the end of what the footage allows it widens, and then says there is nothing new.
+        using namespace montage::ideas;
+        ideatest::DismissedGuard guard;
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        const Material& m = holiday.material;
+        // The same seed gives the same ideas.
+        IdeaGenerator same1(ideatest::testRecipes(), 11), same2(ideatest::testRecipes(), 11);
+        const std::vector<Idea> s1 = same1.first(m), s2 = same2.first(m);
+        QCOMPARE(s1.size(), size_t(3));
+        QVERIFY(s1 == s2);
+        IdeaGenerator gen(ideatest::testRecipes(), 11);
+        QVERIFY(gen.first(m, 5).size() <= size_t(kMaxOnScreen));
+        std::vector<Idea> onScreen = IdeaGenerator(ideatest::testRecipes(), 12).first(m);
+        QCOMPARE(onScreen.size(), size_t(3));
+        std::set<std::string> seen;
+        std::map<Kind, int> kinds;
+        auto valid = [&](const Idea& idea, const std::vector<Idea>& others) {
+            if (!proposal::check(m.p(), idea.plan).empty()) return QStringLiteral("does not check");
+            if (proposal::fingerprint(m.p(), idea.plan) != idea.fingerprint) return QStringLiteral("wrong fingerprint");
+            if (idea.seconds > idea.settings.seconds * (1 + kLengthTolerance) + 0.5) return QStringLiteral("too long");
+            const std::optional<Idea> again = gen.remake(m, idea.recipe, idea.settings, idea.seed);
+            if (!again || !(again->plan == idea.plan)) return QStringLiteral("its recipe, settings and seed give another plan");
+            for (const Idea& o : others)
+                if (o.key == idea.key || IdeaGenerator::overlap(o.plan, idea.plan) > IdeaGenerator::kMaxOverlap)
+                    return QStringLiteral("too like a card on screen");
+            return QString();
+        };
+        for (const Idea& i : onScreen) {
+            QVERIFY(seen.insert(i.key).second);
+            ++kinds[i.kind];
+        }
+        for (int n = 0; n < 200; ++n) {
+            const size_t slot = size_t(n) % onScreen.size();
+            gen.dismiss(m, onScreen[slot], n % 7 == 0 ? Boring : ReasonNone);
+            guard.keys.push_back(onScreen[slot].key);
+            QVERIFY(proposal::isDismissed(onScreen[slot].key));
+            std::vector<Idea> others = onScreen;
+            others.erase(others.begin() + long(slot));
+            const std::optional<Idea> next = gen.next(m, others);
+            QVERIFY2(next, qPrintable(QStringLiteral("no idea after %1 dismissals").arg(n + 1)));
+            QVERIFY2(seen.insert(next->key).second, qPrintable(QStringLiteral("a repeat after %1 dismissals").arg(n + 1)));
+            const QString why = valid(*next, others);
+            QVERIFY2(why.isEmpty(), qPrintable(QStringLiteral("after %1 dismissals: ").arg(n + 1) + why));
+            ++kinds[next->kind];
+            onScreen[slot] = *next;
+        }
+        // Footage with music gets cuts to the music; nothing said, so no story ideas.
+        QVERIFY(kinds[Kind::Music] > 20);
+        QVERIFY(kinds[Kind::Moments] > 20);
+        QCOMPARE(kinds[Kind::Story], 0);
+
+        // Talking footage gets mostly story ideas; with no music, none cut to music.
+        ideatest::Fixture interview;
+        QVERIFY2(ideatest::loadFixture("interview", interview, &err), qPrintable(err));
+        IdeaGenerator talk(ideatest::testRecipes(), 3);
+        std::map<Kind, int> talkKinds;
+        for (int n = 0; n < 30; ++n) {
+            const std::optional<Idea> idea = talk.next(interview.material);
+            QVERIFY(idea);
+            ++talkKinds[idea->kind];
+        }
+        QVERIFY(talkKinds[Kind::Story] > talkKinds[Kind::Moments]);
+        QCOMPARE(talkKinds[Kind::Music], 0);
+        QCOMPARE(traitsOf(interview.material).music, false);
+        QVERIFY(traitsOf(interview.material).talking >= 0.3);
+        QVERIFY(traitsOf(holiday.material).manyShort);
+
+        // Little footage: the generator widens, asks for new themes, and in the end has nothing new rather than a
+        // repeat.
+        ideatest::Fixture tiny;
+        QVERIFY2(ideatest::loadFixture("tiny", tiny, &err), qPrintable(err));
+        IdeaGenerator few(ideatest::testRecipes(), 5);
+        int themeCalls = 0;
+        few.setThemeSource([&](const Material&, uint64_t, int count) {
+            ++themeCalls;
+            return std::vector<std::string>(size_t(count), "a theme");
+        });
+        bool widened = false, ended = false;
+        std::set<std::string> tinySeen;
+        for (int n = 0; n < 400 && !ended; ++n) {
+            const std::optional<Idea> idea = few.next(tiny.material);
+            widened = widened || few.widened();
+            if (!idea) {
+                ended = true;
+                break;
+            }
+            QVERIFY(tinySeen.insert(idea->key).second);
+            few.dismiss(tiny.material, *idea);
+            guard.keys.push_back(idea->key);
+        }
+        QVERIFY(widened);
+        QVERIFY(themeCalls > 0);
+        QVERIFY(ended);
+    }
+
+    void ideasPreferencesLearned() {
+        // Preferences learned on this computer: three "too long" dismissals shorten the ideas that follow; boring, the
+        // wrong music and the wrong people tilt what comes next without leaving any clip out; what is learned is kept
+        // in the user's settings, and "Forget my preferences" clears it.
+        using namespace montage::ideas;
+        ideatest::DismissedGuard guard;
+        QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, "Montage", "Montage");
+        const QVariant kept = settings.value("ideas/preferences");
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        const Material& m = holiday.material;
+        auto meanLength = [&](IdeaGenerator& g, int count, std::vector<std::string>* keys = nullptr) {
+            double total = 0;
+            for (int n = 0; n < count; ++n) {
+                const std::optional<Idea> idea = g.next(m);
+                if (!idea) return -1.0;
+                total += idea->seconds;
+                if (keys) keys->push_back(idea->key);
+            }
+            return total / count;
+        };
+        IdeaGenerator plain(ideatest::testRecipes(), 5);
+        std::vector<std::string> plainKeys;
+        const double before = meanLength(plain, 30, &plainKeys);
+        QVERIFY(before > 0);
+
+        IdeaGenerator learning(ideatest::testRecipes(), 5);
+        for (int n = 0; n < 3; ++n) {
+            const std::optional<Idea> idea = learning.next(m);
+            QVERIFY(idea);
+            learning.dismiss(m, *idea, TooLong);
+            guard.keys.push_back(idea->key);
+        }
+        const double after = meanLength(learning, 30);
+        qDebug("ideas: %.1f s on average before, %.1f s after three too long", before, after);
+        QVERIFY2(after > 0 && after < before * 0.85, qPrintable(QStringLiteral("%1 then %2").arg(before).arg(after)));
+        const IdeaPreferences learned = learning.preferences();
+        QVERIFY(!learned.empty());
+        QVERIFY(learned.lengthWeight(90) < learned.lengthWeight(15));
+
+        // Kept in the user's settings, and read back the same.
+        learned.save();
+        QVERIFY(IdeaPreferences::load() == learned);
+        QVERIFY(IdeaPreferences::fromJson(learned.toJson()) == learned);
+        // A generator that keeps what it learns writes it as it goes.
+        IdeaPreferences::forget();
+        IdeaGenerator kept1(ideatest::testRecipes(), 9);
+        kept1.setPreferences(IdeaPreferences::load(), true);
+        const std::optional<Idea> k = kept1.next(m);
+        QVERIFY(k);
+        kept1.dismiss(m, *k);
+        guard.keys.push_back(k->key);
+        kept1.learnReasons(m, *k, TooLong | WrongMusic);
+        QVERIFY(!IdeaPreferences::load().empty());
+        // Forget my preferences: nothing learned is left, and ideas come as they did before anything was learned.
+        IdeaPreferences::forget();
+        QVERIFY(IdeaPreferences::load().empty());
+        for (const std::string& key : guard.keys) proposal::forget(key);
+        IdeaGenerator forgot(ideatest::testRecipes(), 5);
+        forgot.setPreferences(IdeaPreferences::load(), true);
+        std::vector<std::string> forgotKeys;
+        QCOMPARE(meanLength(forgot, 30, &forgotKeys), before);
+        QCOMPARE(forgotKeys, plainKeys);
+        QVERIFY(IdeaPreferences::load().empty());
+
+        // The other reasons, and ideas used.
+        IdeaPreferences prefs;
+        const Id song = holiday.byName("song.mp3");
+        Idea musicIdea;
+        musicIdea.recipe = "test-beat-cut";
+        musicIdea.kind = Kind::Music;
+        musicIdea.settings.music = song;
+        musicIdea.plan.polish.music = song;
+        musicIdea.plan.moments = {{holiday.byName("beach-01.mp4"), 0, 4}, {holiday.byName("beach-02.mp4"), 1, 5}};
+        musicIdea.seconds = 8;
+        const double songBefore = prefs.musicWeight(*holiday.project, song);
+        for (int n = 0; n < 3; ++n) prefs.learnDismissed(musicIdea, Boring | WrongMusic | WrongPeople, *holiday.project);
+        QVERIFY(prefs.paceWeight(Pace::Lively) > 1 && prefs.paceWeight(Pace::Calm) < 1);
+        QVERIFY(prefs.musicWeight(*holiday.project, song) < songBefore);
+        QVERIFY(prefs.musicWeight(*holiday.project, 0) > 1);
+        QVERIFY(prefs.recipeWeight("test-beat-cut") < prefs.recipeWeight("test-order-shot"));
+        const double people = prefs.ideaWeight(*holiday.project, musicIdea.plan);
+        QVERIFY(people < 1 && people > 0);  // (re-ranked, never ruled out)
+        QCOMPARE(m.footage().size(), size_t(12));
+        // Used: something that long was wanted after all, and that recipe comes up more.
+        prefs.learnDismissed(musicIdea, TooLong, *holiday.project);
+        QVERIFY(prefs.lengthWeight(8) < 1);
+        musicIdea.seconds = 10;
+        prefs.learnUsed(musicIdea, *holiday.project);
+        QVERIFY(prefs.lengthWeight(8) >= 1);
+
+        if (kept.isValid()) settings.setValue("ideas/preferences", kept);
+        else settings.remove("ideas/preferences");
     }
 
     void surroundPositionLanes() {

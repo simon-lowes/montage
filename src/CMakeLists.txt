@@ -83,6 +83,7 @@ add_library(montage_engine STATIC
   core/Preferences.h core/Preferences.cpp
   core/ProposedEdit.h core/ProposedEdit.cpp
   core/Recipe.h core/Recipe.cpp
+  core/IdeaGenerator.h core/IdeaGenerator.cpp
   core/ProjectTemplates.h core/ProjectTemplates.cpp
   core/SimpleStory.h core/SimpleStory.cpp
   core/Storyboard.h core/Storyboard.cpp
