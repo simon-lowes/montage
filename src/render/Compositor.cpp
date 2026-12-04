@@ -3547,8 +3547,16 @@ struct GpuGraph {
         }
         return true;
     }
-    // An input node's picture.
+    // An input node's picture, its own effects run on it whatever its source (a track's too, as the CPU runs them).
     bool input(const CompositeNode& n, gpu::Layer& out) {
+        if (!inputPicture(n, out)) return false;
+        std::vector<gpu::ColorOp> ops;
+        if (!effects(n.effects, 0, ops)) return false;
+        if (!ops.empty()) out = withOps(std::move(out), std::move(ops));
+        return true;
+    }
+    // An input node's picture before its effects.
+    bool inputPicture(const CompositeNode& n, gpu::Layer& out) {
         out = blank();
         const MediaItem* media = n.source == "media" ? p.findMedia(n.media) : nullptr;
         if (n.source == "track") {
@@ -3571,11 +3579,7 @@ struct GpuGraph {
         }
         if (n.source == "media" && n.offset < 0 && double(lt) < -n.offset && media && media->kind != MediaKind::Image) return true;
         const Clip tc = n.source == "clip" ? Clip() : compositeInputClip(c, n);
-        if (!clip(n.source == "clip" ? c : tc, out)) return false;
-        std::vector<gpu::ColorOp> ops;
-        if (!effects(n.effects, 0, ops)) return false;
-        if (!ops.empty()) out = withOps(std::move(out), std::move(ops));
-        return true;
+        return clip(n.source == "clip" ? c : tc, out);
     }
     // A clip's layer as its track would draw it, the frame's size.
     bool clip(const Clip& shown, gpu::Layer& out) {

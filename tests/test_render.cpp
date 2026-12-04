@@ -40927,6 +40927,10 @@ colorspaces:
         QVERIFY(edit::setCompositeNode(p, s, id, m).ok);
         QVERIFY(edit::setCompositeNodeParams(s, id, merge, {{"opacity", 60.0}}).ok);
         compare("a track screened at 60%");
+        // A track input node's own effect (inverted) is run on the GPU too, as the CPU runs it, not dropped.
+        node(top).effects.push_back(makeEffect(p, "invert"));
+        compare("a track input node with an effect of its own");
+        node(top).effects.clear();
         int merge2 = 0, bin = 0, colour = 0;
         QVERIFY(edit::addCompositeNode(p, s, id, "merge", merge, &merge2).ok);
         QVERIFY(edit::addCompositeNode(p, s, id, "input", merge2, &bin).ok);
