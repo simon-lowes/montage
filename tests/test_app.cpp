@@ -50,6 +50,9 @@
 #include <QVBoxLayout>
 #include <QPushButton>
 #include <QTextBrowser>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QRegularExpression>
 #include <QColorDialog>
 #include <QMenu>
 #include <QPainter>
@@ -78,6 +81,7 @@
 #include "RemoteGradePanel.h"
 #include "Language.h"
 #include "SimpleAnalysis.h"
+#include "GettingStarted.h"
 #include "StarterPackMenu.h"
 #include "media/InterfaceDrafts.h"
 #include "RemoteReviewPanel.h"
@@ -18689,6 +18693,84 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(chosen, QStringLiteral("starter_title_caption"));
         QDir(starterMediaFolder()).removeRecursively();
         QStandardPaths::setTestModeEnabled(false);
+    }
+
+    // Help › Getting started: the page built in is docs/getting-started.md as it is in the source, every link on it
+    // goes somewhere (its own sections, followed in place), and the README's Simple mode section's links resolve.
+    void gettingStartedPage() {
+        const QString root = QStringLiteral(MONTAGE_TEST_DATA_DIR "/../..");
+        const QString text = gettingStartedText();
+        QVERIFY(text.startsWith(QLatin1String("# Getting started")));
+        {
+            QFile f(root + QStringLiteral("/docs/getting-started.md"));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(text, QString::fromUtf8(f.readAll()));
+        }
+        QCOMPARE(headingAnchor(QStringLiteral("Make a video in four steps")), QStringLiteral("make-a-video-in-four-steps"));
+        QCOMPARE(headingAnchor(QStringLiteral("Work done in Full mode")), QStringLiteral("work-done-in-full-mode"));
+
+        // Every heading's anchor, and every link on the page.
+        QSet<QString> anchors;
+        static const QRegularExpression heading(QStringLiteral("^#{1,6} (.+)$"), QRegularExpression::MultilineOption);
+        for (auto it = heading.globalMatch(text); it.hasNext();) anchors.insert(headingAnchor(it.next().captured(1)));
+        QVERIFY(anchors.size() >= 8);
+        static const QRegularExpression link(QStringLiteral("\\]\\(([^)\\s]+)\\)"));
+        QStringList sections;
+        for (auto it = link.globalMatch(text); it.hasNext();) {
+            const QString to = it.next().captured(1);
+            if (to.startsWith(QLatin1Char('#'))) {
+                QVERIFY2(anchors.contains(to.mid(1)), qPrintable(to));
+                sections << to;
+            } else {
+                QVERIFY2(to.startsWith(QLatin1String("https://")), qPrintable(to));  // (nothing else would open)
+            }
+        }
+        QVERIFY(sections.size() >= 8);
+        // Nothing on it names a feature by another product's name.
+        for (const char* name : {"Magnetic Timeline", "Storyline", "Magic Movie", "AutoCut", "Beat Sync", "Beat Detection",
+                                 "Remix", "Smart Moments", "Shorts"})
+            QVERIFY2(!text.contains(QLatin1String(name), Qt::CaseInsensitive), name);
+
+        // The dialog: its page shows every section, and each link to one scrolls to it.
+        GettingStartedDialog d(win_.get());
+        d.resize(500, 300);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        QTextDocument* doc = d.page()->document();
+        int headings = 0;
+        for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) headings += b.blockFormat().headingLevel() > 0;
+        QCOMPARE(headings, int(anchors.size()));
+        for (const QString& s : sections) {
+            d.page()->verticalScrollBar()->setValue(0);
+            QVERIFY2(d.follow(QUrl(s)), qPrintable(s));
+            QVERIFY2(d.page()->textCursor().block().blockFormat().headingLevel() > 0, qPrintable(s));
+            QCOMPARE(headingAnchor(d.page()->textCursor().block().text()), s.mid(1));
+        }
+        QVERIFY(d.page()->verticalScrollBar()->value() > 0);  // (the last section is further down)
+        QVERIFY(!d.follow(QUrl(QStringLiteral("#no-such-section"))));
+        QVERIFY(!d.follow(QUrl(QStringLiteral("getting-started.md"))));
+        // One at a time: asked for while it is open, the open one is raised (this test's own here).
+        showGettingStarted(win_.get());
+        showGettingStarted(win_.get());
+        QCOMPARE(win_->findChildren<GettingStartedDialog*>().size(), 1);
+        QVERIFY(d.isVisible());
+
+        // The README's Simple mode section: its links to files in the source are there.
+        QFile readme(root + QStringLiteral("/README.md"));
+        QVERIFY(readme.open(QIODevice::ReadOnly));
+        const QString r = QString::fromUtf8(readme.readAll());
+        const qsizetype from = r.indexOf(QLatin1String("\n## Simple mode\n"));
+        QVERIFY(from >= 0);
+        const qsizetype to = r.indexOf(QLatin1String("\n## "), from + 1);
+        const QString section = r.mid(from, to < 0 ? -1 : to - from);
+        int files = 0;
+        for (auto it = link.globalMatch(section); it.hasNext();) {
+            const QString target = it.next().captured(1);
+            if (target.startsWith(QLatin1String("https://")) || target.startsWith(QLatin1Char('#'))) continue;
+            QVERIFY2(QFileInfo::exists(root + QLatin1Char('/') + QUrl(target).path()), qPrintable(target));
+            ++files;
+        }
+        QVERIFY(files >= 1);  // (docs/getting-started.md at least)
     }
 
     void wordsFromTheFootage() {

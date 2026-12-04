@@ -11,6 +11,9 @@ set_target_properties(montage_ui PROPERTIES AUTOMOC ON)
 # Help › Licences…: Montage's licence and the third-party notices, built in (LicencesDialog).
 qt_add_resources(montage_ui "licences" PREFIX "/montage/licences" BASE "${PROJECT_SOURCE_DIR}"
   FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/LICENSE-EXCEPTION ${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md)
+# Help › Getting started in Simple mode (GettingStarted.h): the page in docs, built in.
+qt_add_resources(montage_ui "docs" PREFIX "/montage/docs" BASE "${PROJECT_SOURCE_DIR}/docs"
+  FILES ${PROJECT_SOURCE_DIR}/docs/getting-started.md)
 # Window › Language: the translations in translations/montage_<language>.ts (edited in Qt Linguist), built in as .qm
 # files when Qt's lrelease is found, each with how far it is done (cmake/TranslationStatus.cmake).
 # `cmake --build build --target montage_lupdate` brings every .ts file up to date with the tr() strings in the source
