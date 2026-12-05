@@ -19,6 +19,7 @@ struct Packet {
     int protocol = 0, family = 0;
     uint16_t from = 0, to = 0;
     bool loopback = false;  // both its addresses this computer's loopback (127/8, ::1)
+    uint32_t to4 = 0;       // where it went over IPv4 (127.0.0.53 as 0x7f000035), 0 over IPv6
 };
 
 // The UDP and TCP packets of a pcap file over Ethernet, Linux's cooked captures or BSD's loopback (others: none).
@@ -77,6 +78,7 @@ inline std::vector<Packet> readPcap(const QString& path, std::string* why = null
             k.family = 4;
             k.protocol = byte(ip + 9);
             k.loopback = byte(ip + 12) == 127 && byte(ip + 16) == 127;
+            k.to4 = uint32_t(byte(ip + 16)) << 24 | uint32_t(byte(ip + 17)) << 16 | uint32_t(byte(ip + 18)) << 8 | byte(ip + 19);
             transport = ip + qsizetype(byte(ip) & 0x0f) * 4;
         } else if ((byte(ip) >> 4) == 6 && ip + 40 <= at) {
             k.family = 6;
