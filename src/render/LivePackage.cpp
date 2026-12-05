@@ -2494,9 +2494,11 @@ struct LiveOrigin::State {
                     --open;
                 } else {
                     // (all whole requests: the one held longest for something not yet made is told to come back, so
-                    // requests for what is not there cannot keep players out either)
+                    // requests for what is not there cannot keep players out either; longest by when its connection
+                    // was taken, as its client counts the wait, rather than when its request was read, an order
+                    // Windows's notices of sockets to read need not keep)
                     for (auto& q : requests)
-                        if (q->parsed && !q->done && !q->streaming && !q->sending && (!oldest || q->came < oldest->came)) oldest = q.get();
+                        if (q->parsed && !q->done && !q->streaming && !q->sending && (!oldest || q->accepted < oldest->accepted)) oldest = q.get();
                     if (oldest) {
                         answer(*oldest, 503, "text/plain", "Busy");
                         --open;
