@@ -37,11 +37,28 @@ constexpr double kHighlightStep = 0.5;
 std::vector<double> highlightCurve(const Project& p, const MediaItem& m, const HighlightOptions& o = {},
                                    const std::atomic<bool>* cancel = nullptr);
 
+// The two scores highlightCurve adds, each kHighlightStep of the file (`windows` of them): how far above the file's
+// usual level its sound is (20 dB above is 1), and how much changes in the picture against its busiest moments, 0..1.
+// Simple mode's background analysis keeps them with the media (core/StoredAnalysis.h); highlightCurve uses those.
+std::vector<double> highlightSoundScores(const std::string& path, size_t windows);
+std::vector<double> highlightMotionScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel = nullptr);
+
 // The moments, in the order they happened (media in the order given). Empty
 // (with `error`) if nothing could be read.
 std::vector<HighlightMoment> findHighlights(const Project& p, const std::vector<Id>& media, const HighlightOptions& o,
                                             const std::function<void(double)>& progress = {},
                                             const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
+
+// One video's highlightCurve, for pickHighlights.
+struct HighlightCurve {
+    Id media = 0;
+    std::vector<double> score;  // each kHighlightStep
+    double duration = 0;        // of the media, seconds
+};
+// The moments findHighlights picks from curves already worked out (the media in the order given): the best peaks, a
+// few seconds round each, never overlapping, until there is enough, in the order they happened, cuts moved off words.
+// Empty when nothing stands out.
+std::vector<HighlightMoment> pickHighlights(const Project& p, const std::vector<HighlightCurve>& curves, const HighlightOptions& o);
 
 // Lays the moments back to back (picture and sound) from `at` on the given tracks.
 edit::Result layoutHighlights(Project& p, Sequence& s, const std::vector<HighlightMoment>& moments, FrameTime at = 0,

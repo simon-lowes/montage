@@ -16,6 +16,7 @@
 #include <atomic>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -76,11 +77,18 @@ private:
     };
     LedgerStamp stamp_;  // the ledger as it was last read or written
     LedgerStamp ledgerStamp() const;
+    static LedgerStamp stampOf(const QString& path);
+    // The encodes another folder whose output is this one's input wrote here (its ledger is kept in this input folder),
+    // as pathKey()s: never taken for new files, so two folders wired into each other's input do not encode each other's
+    // encodes over and over.
+    std::set<QString> wiredOutputs_;
+    LedgerStamp wiredStamp_;
+    void readWiredOutputs();
     QString ledgerPath() const;
     QString key(const QString& file) const;  // a file's entry: its path and the preset
     // The file's entry: its own, else one by its bare name from a ledger of before that has it as it is now.
     const Done* entryFor(const QString& file) const;
-    bool isOutput(const QString& path) const;  // an encode written here (when the output folder is the input one)
+    bool isOutput(const QString& path) const;  // an encode written here, by this folder or any other
 };
 
 // Whether a file name is one an encode folder passes over (hidden, or a partial download).

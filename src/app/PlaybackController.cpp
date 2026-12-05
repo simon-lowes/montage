@@ -1205,6 +1205,7 @@ void PlaybackController::setSpeed(double speed) {
 void PlaybackController::restartClock() {
     clock_.restart();
     lastElapsed_ = 0;
+    deviceSeen_ = heardLast_ = -1;
 }
 
 void PlaybackController::tick() {
@@ -1411,10 +1412,22 @@ int64_t PlaybackController::heardSample(qint64 nsAgo) const {
     const double fps = s->fpsValue();
     double t = double(position_) / fps;
     if (speed_ == 1 && clock_.isValid()) {
-        // (as tick() finds the picture's time, without moving it)
-        double elapsed = clock_.nsecsElapsed() / 1e9;
-        if (const double played = devicePlayed(); played > 0 && std::fabs(played - elapsed) < 0.25) elapsed = played;
-        t = double(startFrame_) / fps + std::max(elapsed, lastElapsed_);
+        // As tick() finds the picture's time (the device's when it is close to the wall clock), without moving it. The
+        // device's time moves in steps, a buffer at a time, and stands still while the device stalls: since it last
+        // moved it goes on at the wall clock's rate, so two presses a few milliseconds apart are not heard at one sample.
+        const double wall = clock_.nsecsElapsed() / 1e9;
+        double elapsed = wall;
+        if (const double played = devicePlayed(); played > 0) {
+            if (played != deviceSeen_) deviceSeen_ = played, deviceSeenAt_ = wall;
+            const double device = deviceSeen_ + (wall - deviceSeenAt_);
+            if (std::fabs(device - wall) < 0.25) elapsed = device;
+        }
+        elapsed = std::max(elapsed, lastElapsed_);
+        // Never back, and never standing still while time passes (a later press is heard later, a held key keeps its
+        // length): a step back of the device's time is taken up at half the wall clock's rate.
+        if (heardLast_ >= 0) elapsed = std::max(elapsed, heardLast_ + 0.5 * (wall - heardLastAt_));
+        heardLast_ = elapsed, heardLastAt_ = wall;
+        t = double(startFrame_) / fps + elapsed;
     } else return std::llround(t * s->sampleRate);  // (stopped: the picture has not moved since)
     return std::llround((t - double(nsAgo) / 1e9) * s->sampleRate);
 }

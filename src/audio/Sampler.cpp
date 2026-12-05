@@ -14,7 +14,17 @@
 #include <optional>
 #include <thread>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -106,6 +116,30 @@ struct HeldDiskSound : DiskSound {
     }
 };
 
+#ifdef _WIN32
+// A file opened through a handle no program Montage starts inherits (Lua's os.execute and io.popen, Python and pip go
+// through QProcess, which lets programs inherit the handles marked so; the C library's fopen marks its own), shared to
+// read and write as fopen shares it, its name taken whole (UTF-8).
+std::FILE* openUninherited(const std::string& path, bool write) {
+    const int wide = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+    if (wide <= 0) return nullptr;
+    std::wstring name(size_t(wide), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, name.data(), wide);
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, FALSE};
+    const HANDLE h = CreateFileW(name.c_str(), write ? GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                 write ? CREATE_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return nullptr;
+    const int fd = _open_osfhandle(intptr_t(h), (write ? _O_WRONLY : _O_RDONLY) | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(h);
+        return nullptr;
+    }
+    std::FILE* f = _fdopen(fd, write ? "wb" : "rb");
+    if (!f) _close(fd);
+    return f;
+}
+#endif
+
 // A file opened to read, closed in every program Montage starts: a plug-in host would else keep it (and a cache
 // file's lock) while it runs, and the cache could not be tidied of it.
 std::FILE* openToRead(const std::string& path) {
@@ -115,7 +149,7 @@ std::FILE* openToRead(const std::string& path) {
     if (!f && fd >= 0) ::close(fd);
     return f;
 #else
-    return std::fopen(path.c_str(), "rb");
+    return openUninherited(path, false);
 #endif
 }
 
@@ -128,7 +162,7 @@ std::FILE* openToWrite(const std::string& path) {
     if (!f && fd >= 0) ::close(fd);
     return f;
 #else
-    return std::fopen(path.c_str(), "wb");  // (Montage starts its programs inheriting no handles)
+    return openUninherited(path, true);
 #endif
 }
 

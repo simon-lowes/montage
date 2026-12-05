@@ -5,6 +5,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -22,6 +23,11 @@ struct WriteRequest {
     std::string prompt;   // the question
     std::string grammar;  // GBNF the answer follows (rule "root"); "" = free text
     int maxTokens = 512;
+    // Seeded variety, for words that should differ from one idea to the next (Simple mode's card titles and themes):
+    // 0 (every other feature) is greedy decoding, the same answer every time; above 0, the sampling temperature, with
+    // `seed` choosing among the likelier words, so the same seed still gives the same answer.
+    double variety = 0;
+    uint64_t seed = 0;
 };
 
 // A model, loaded once and shared; questions take turns.

@@ -147,6 +147,8 @@
 #include "media/LensDatabase.h"
 #include "render/ReviewExport.h"
 #include "render/Versions.h"
+#include "render/PolishRecipes.h"
+#include "render/SimpleExport.h"
 #include "render/RateConversion.h"
 #include "media/Pulldown.h"
 #include "media/VideoDepth.h"
@@ -173,6 +175,7 @@
 #include "audio/SpectralRepair.h"
 #include "render/MusicEdit.h"
 #include "render/Highlights.h"
+#include "core/StoredAnalysis.h"
 #include "render/Shorts.h"
 #include "render/Letterbox.h"
 #include "media/Psd.h"
@@ -14071,7 +14074,7 @@ private slots:
         QCOMPARE(numberedFramePattern("/x/100% Final/50%_wipe.png", numbered), std::string("/x/100% Final/50%_wipe.png"));
         QVERIFY(!numbered);
         QCOMPARE(exportFramePattern("/x/100% Final/50%_wipe.png"), std::string("/x/100%% Final/50%%_wipe_%06d.png"));
-        QCOMPARE(exportSidecarStem("/x/100% Final/shot_%04d.png"), std::string("/x/100% Final/shot"));
+        QCOMPARE(exportSidecarStem("/x/100% Final/shot_%04d.png", true), std::string("/x/100% Final/shot"));
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
         s.width = 32, s.height = 18, s.fps = Rational{25, 1};
@@ -14106,9 +14109,9 @@ private slots:
     // pattern as it is, and FFmpeg took its % for the number), and the files beside an export of numbered frames are
     // named after the frames' name with its own % kept (it was cut at the first %, a doubled one or not).
     void vfxPullsIntoAFolderWithAPercent() {
-        QCOMPARE(exportSidecarStem("/a/100%% Final/50%%_wipe.%04d.png"), std::string("/a/100% Final/50%_wipe"));
-        QCOMPARE(exportSidecarStem("/a/b/50%_wipe.mov"), std::string("/a/b/50%_wipe"));
-        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png"), std::string("/a/b.c/frames.loudness"));
+        QCOMPARE(exportSidecarStem("/a/100%% Final/50%%_wipe.%04d.png", true), std::string("/a/100% Final/50%_wipe"));
+        QCOMPARE(exportSidecarStem("/a/b/50%_wipe.mov", false), std::string("/a/b/50%_wipe"));
+        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png", true), std::string("/a/b.c/frames.loudness"));
         const std::string footage = path("pct-plate.mov");
         {
             Project gen = makeDefaultProject();
@@ -14147,6 +14150,49 @@ private slots:
         QCOMPARE(QDir(QString::fromStdString(shots[0].folder)).entryList({"*.tif"}, QDir::Files).size(), shots[0].lastFrame - shots[0].firstFrame + 1);
         QDir(QString::fromStdString(o.folder)).removeRecursively();
         QFile::remove(QString::fromStdString(footage));
+    }
+
+    // A movie whose file name holds "%d" (or any %) is a file, not numbered frames: its loudness report and HDR10+
+    // sidecar take its whole name, so "Sale 20%discount" is not cut to "Sale 20". A sequence's AMF names its frames
+    // with the names' own % as they are on disk, not as the pattern writes them.
+    void percentInMovieAndAmfNames() {
+        QCOMPARE(exportSidecarStem("/a/Sale 20%discount.mov", false), std::string("/a/Sale 20%discount"));
+        QCOMPARE(loudnessReportBase("/a/Promo 50%dark.mov", false), std::string("/a/Promo 50%dark.loudness"));
+        QCOMPARE(loudnessReportBase("/a/Promo 50%deal.mov", false), std::string("/a/Promo 50%deal.loudness"));
+        std::string err;
+        Project t = makeDefaultProject();
+        Sequence& ts = *t.active();
+        writeWav(path("pmn-tone.wav"), 48000, 1.0, 0.1f, 0.1f);
+        const MediaItem tone = probeOrFail(t, path("pmn-tone.wav"));
+        t.media.push_back(tone);
+        edit::overwrite(t, ts, {TrackKind::Audio, 0}, makeClip(t, tone, TrackKind::Audio, ts));
+        ExportSettings st = findExportPreset("Audio - WAV 24-bit")->settings;
+        st.path = path("pmn-Sale 20%discount.wav");
+        st.loudnessReport = true;
+        QVERIFY2(exportSequence(t, ts, st, nullptr, nullptr, &err), err.c_str());
+        QVERIFY(QFileInfo::exists(QString::fromStdString(path("pmn-Sale 20%discount.loudness.csv"))));
+        QVERIFY(QFileInfo::exists(QString::fromStdString(path("pmn-Sale 20%discount.loudness.pdf"))));
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(path("pmn-Sale 20.loudness.pdf"))));
+        for (const char* f : {"pmn-tone.wav", "pmn-Sale 20%discount.wav", "pmn-Sale 20%discount.loudness.csv", "pmn-Sale 20%discount.loudness.pdf"})
+            QFile::remove(QString::fromStdString(path(f)));
+        // An AMF for a clip of "50%_wipe.1001.exr" to 1010 names "50%_wipe.####.exr".
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        ImageSequence plate;
+        plate.pattern = "/plates/Grade 100%%/50%%_wipe.%04d.exr";
+        plate.first = 1001, plate.last = 1010, plate.fps = Rational{24, 1};
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Video;
+        m.name = "50%_wipe.[1001-1010].exr";
+        m.path = imageSequencePath(plate);
+        m.hasVideo = true, m.width = 64, m.height = 36, m.fps = plate.fps, m.duration = 10.0 / 24;
+        p.media.push_back(m);
+        const Clip c = makeClip(p, m, TrackKind::Video, s);
+        AmfDocument amf;
+        QVERIFY2(clipAmf(p, s, c, dir_.path().toStdString(), amf, nullptr, {}, &err), err.c_str());
+        QCOMPARE(amf.clipSequence, std::string("50%_wipe.####.exr"));
+        QVERIFY(amf.sequenceMin == 1001 && amf.sequenceMax == 1010);
     }
 
     void vfxPullsWithHandles() {
@@ -15518,8 +15564,8 @@ private slots:
         QCOMPARE(dcpLeqmLimit("teaser"), 85.0);
         QCOMPARE(dcpLeqmLimit("advertisement"), 82.0);
         QCOMPARE(dcpLeqmLimit("feature"), 0.0);
-        QCOMPARE(loudnessReportBase("/a/b/film.mov"), std::string("/a/b/film.loudness"));
-        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png"), std::string("/a/b.c/frames.loudness"));
+        QCOMPARE(loudnessReportBase("/a/b/film.mov", false), std::string("/a/b/film.loudness"));
+        QCOMPARE(loudnessReportBase("/a/b.c/frames_%05d.png", true), std::string("/a/b.c/frames.loudness"));
 
         // In 5.1: JFK's speech (Dialogue), then 8 s of quiet music only, then the speech again. The dialogue's loudness
         // range leaves the music out, so it is narrower than the whole programme's.
@@ -24529,9 +24575,35 @@ if __name__ == '__main__':
         done.owner = "test";
         done.status = "done";
         QVERIFY(jobs::save(done, store.path()));
+        // A crash between the two renames of a file system without POSIX ones: job.json moved aside, the new record
+        // written whole beside it but not yet in its name, and a finished part, all two days old. The new record is
+        // read (the job listed as done), and the folder is not pruned as one without a record.
+        {
+            QVERIFY(QDir().mkpath(store.filePath("crashed")));
+            auto put = [&](const QString& name, const QByteArray& bytes) {
+                QFile f(store.filePath("crashed/" + name));
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+                f.close();
+                age(f.fileName());
+            };
+            put("job.json.41-0.old", R"({"id": "crashed", "owner": "test", "status": "running", "pid": 2147483000, "process": "gone", "updated": "2026-12-01T10:00:00.000Z"})");
+            put("job.json.41-7.tmp", R"({"id": "crashed", "owner": "test", "status": "done", "updated": "2026-12-01T10:00:01.000Z"})");
+            put("part-1.mov", "finished part");
+            age(store.filePath("crashed"));
+            jobs::Record back;
+            QVERIFY(jobs::load("crashed", back, store.path()));
+            QCOMPARE(back.status, QStringLiteral("done"));
+            // (a new record cut short as it was written: the one moved aside is read)
+            put("job.json.41-7.tmp", "{\"id\": \"crashed\", \"owner\": \"te");
+            QVERIFY(jobs::load("crashed", back, store.path()));
+            QCOMPARE(back.status, QStringLiteral("interrupted"));  // (running, its process gone)
+            age(store.filePath("crashed"));
+        }
         QCOMPARE(jobs::prune("test", 10, store.path()), 2);
         QVERIFY(!QFileInfo::exists(store.filePath("empty")) && !QFileInfo::exists(store.filePath("damaged")));
         QVERIFY(QFileInfo::exists(store.filePath("fresh")) && QFileInfo::exists(store.filePath("done/job.json")));
+        QVERIFY(QFileInfo::exists(store.filePath("crashed/part-1.mov")));
+        QCOMPARE(int(jobs::all("test", store.path()).size()), 2);
     }
 
     void backgroundJobsSideBySideAndKept() {
@@ -24970,6 +25042,64 @@ if __name__ == '__main__':
         QVERIFY(!runScript("io.popen('echo x')", "q.lua", o, &e) && e.contains("io.popen is not available"));
     }
 
+    void luaPipeCloseAndFormats() {
+        // A pipe closed while its program still writes is closed as Lua's own pclose closes it: the program ends as a
+        // closed pipe ends it ("signal"), at once, rather than being read and waited for until Stop. What the program
+        // wrote before the close is let go without ending it. lines() takes 250 formats; read(-1) reads the rest;
+        // read("n") takes a numeral as Lua's own does and leaves what follows it. A program written to has its errors
+        // shown, not kept unread.
+        if (!scriptingAvailable()) QSKIP("built without Lua");
+        ScriptOptions o;
+        QStringList printed;
+        o.print = [&](const QString& line) { printed << line; };
+        o.noStdin = true;
+#ifdef Q_OS_WIN
+        const QString endless = "ping -t 127.0.0.1", once = "echo hi& ping -n 2 127.0.0.1 > nul", text = "echo 12abc 1-2";
+        const QString writeErr = ">&2 echo oops& findstr \"^\" > nul", many = "for /l %i in (1,1,600) do @echo %i";
+#else
+        const QString endless = "yes", once = "printf 'hi\\n'; sleep 1", text = "printf '12abc 1-2'";
+        const QString writeErr = "cat > /dev/null; echo oops 1>&2", many = "seq 1 600";
+#endif
+        o.args = {endless, once, text, writeErr, many};
+        QString e;
+        QElapsedTimer t;
+        t.start();
+        QVERIFY2(runScript("local f = io.popen(montage.args[1]); f:read('l'); print(f:close())", "forever.lua", o, &e), qPrintable(e));
+        QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY2(printed.value(0).startsWith("nil\tsignal"), qPrintable(printed.join('|')));
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[2]); print(f:read('l')); print(f:close())", "once.lua", o, &e), qPrintable(e));
+        QCOMPARE(printed.value(0).trimmed(), QStringLiteral("hi"));
+        QCOMPARE(printed.value(1), QStringLiteral("true\texit\t0"));
+        // A to-be-closed pipe of a program that never stops writing.
+        printed.clear();
+        QVERIFY2(runScript("do local f <close> = io.popen(montage.args[1]); f:read('l') end print('after')", "tbc.lua", o, &e), qPrintable(e));
+        QCOMPARE(printed, QStringList{"after"});
+        // lines() with 250 formats, each call 250 lines.
+        printed.clear();
+        QVERIFY2(runScript("local fmts = {} for i = 1, 250 do fmts[i] = 'l' end\n"
+                           "local calls, last = 0\n"
+                           "for a, b in io.popen(montage.args[5]):lines(table.unpack(fmts)) do calls = calls + 1; last = a end\n"
+                           "print(calls, last)",
+                           "lines.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0), QStringLiteral("3\t501"));
+        // read(-1) reads all of it; read("n") stops where the numeral does.
+        printed.clear();
+        QVERIFY2(runScript("print((io.popen(montage.args[3]):read(-1):gsub('%s+$', '')))\n"
+                           "local f = io.popen(montage.args[3])\n"
+                           "print(f:read('n'), f:read(3), f:read('n'), f:read('n'))\n"
+                           "f:close()",
+                           "formats.lua", o, &e),
+                 qPrintable(e));
+        QCOMPARE(printed.value(0), QStringLiteral("12abc 1-2"));
+        QCOMPARE(printed.value(1), QStringLiteral("12\tabc\t1\t-2"));
+        // Written to: its errors shown in the script's output.
+        printed.clear();
+        QVERIFY2(runScript("local f = io.popen(montage.args[4], 'w'); f:write('x\\n'); print(f:close())", "werr.lua", o, &e), qPrintable(e));
+        QVERIFY2(printed.contains("oops"), qPrintable(printed.join('|')));
+    }
+
     void luaPathsBeyondAscii() {
         // File names beyond ASCII reach Lua's file functions whole (on Windows through wide-character calls, which the
         // C library's own would not do): io.open, io.lines, os.rename, os.remove, dofile, loadfile and require, with a
@@ -25330,6 +25460,33 @@ print(json.dumps({"id": isinstance(t["id"], (int, str))}))
         QVERIFY(!runScript("while True:\n    try:\n        pass\n    except BaseException:\n        pass\n", "busy.py", o, &err));
         QCOMPARE(err, QStringLiteral("Stopped"));
 #endif
+    }
+
+    // A script's dependency names reach pip's command line, so only PEP 508 requirements are taken: pip's own options
+    // ("--index-url=...", "-e dir", "--target=..."), bare paths and empty names are refused before anything is asked,
+    // made or installed. Only the block's own "dependencies" count, not one under a [tool.x] table.
+    void pythonRequirementsAreNamesOnly() {
+        for (const char* ok : {"requests", "a[x]>=1", "numpy>=1.20,<2", "pkg[a, b] (>=1.0)", "b ; python_version >= \"3.8\"", "zope.interface~=5.4",
+                               "montage-test-first @ file:///tmp/w/montage_test_first-1.0-py3-none-any.whl", "x @ https://h/x.whl ; os_name == 'nt'"})
+            QVERIFY2(pythonRequirementValid(ok), ok);
+        for (const char* bad : {"--index-url=https://evil/simple", "-e", "-e .", "--target=/tmp/x", "-r req.txt", "./local", "/abs/path",
+                                "", " requests", "requests --pre", "a; b\nc", "x @ ", "x==1 --index-url=y"})
+            QVERIFY2(!pythonRequirementValid(bad), bad);
+        QCOMPARE(scriptRequirements("# /// script\n# dependencies = [\"a\"]\n# [tool.x]\n# dependencies = [\"--pre\"]\n# ///\n"), QStringList{"a"});
+        QVERIFY(scriptRequirements("# /// script\n# [tool.x]\n# dependencies = [\"b\"]\n# ///\n").isEmpty());
+        if (!pythonAvailable()) return;
+        QTemporaryDir dir;
+        const QByteArray oldEnvs = qgetenv("MONTAGE_SCRIPT_ENVS");
+        const auto restore = qScopeGuard([&] { oldEnvs.isNull() ? void(qunsetenv("MONTAGE_SCRIPT_ENVS")) : void(qputenv("MONTAGE_SCRIPT_ENVS", oldEnvs)); });
+        qputenv("MONTAGE_SCRIPT_ENVS", dir.filePath("envs").toUtf8());
+        ScriptOptions o;
+        int asks = 0;
+        o.allowInstall = [&](const QString&, const QStringList&) { return ++asks, true; };
+        QString err;
+        QVERIFY(!runScript("# /// script\n# dependencies = [\"--index-url=https://evil/simple\", \"requests\"]\n# ///\nprint(1)\n", "evil.py", o, &err));
+        QVERIFY2(err.contains("--index-url"), qPrintable(err));
+        QCOMPARE(asks, 0);
+        QVERIFY(!QFileInfo::exists(dir.filePath("envs")));
     }
 
     void pythonScriptEnvironments() {
@@ -26327,6 +26484,51 @@ print(path)
         QDir(plates).removeRecursively();
         QDir(QString::fromStdString(path("pmc-whole"))).removeRecursively();
         for (const char* f : {"pmc-lr.wav", "pmc-50%_take.mkv", "pmc-poly.wav"}) QFile::remove(QString::fromStdString(path(f)));
+    }
+
+    // A project saved before sequence patterns were FFmpeg's holds the names' own % as they are. Such a sequence
+    // still names its frames, opens through FFmpeg's image2 reader, and is the same run a fresh detection finds (so a
+    // watch folder does not bring it in again). A pattern already FFmpeg's is left as it is.
+    void savedFramePatternsWithPercent() {
+        const QString plates = QString::fromStdString(path("sfp-Grade 100%"));
+        QVERIFY(QDir().mkpath(plates));
+        for (int n = 1; n <= 4; ++n) {
+            QImage img(32, 18, QImage::Format_RGB32);
+            img.fill(QColor(40 * n, 90, 140));
+            QVERIFY(img.save(plates + QStringLiteral("/50%_wipe.%1.png").arg(n, 4, 10, QLatin1Char('0'))));
+        }
+        ImageSequence old;
+        old.pattern = (plates + "/50%_wipe.%04d.png").toStdString();  // (as earlier versions saved it)
+        old.first = 1, old.last = 4, old.fps = Rational{25, 1};
+        const std::string saved = imageSequencePath(old);
+        ImageSequence got;
+        QVERIFY(parseImageSequencePath(saved, got));
+        QCOMPARE(got.pattern, escapeFramePattern(plates.toStdString()) + "/50%%_wipe.%04d.png");
+        QCOMPARE(QString::fromStdString(imageSequenceFrame(got, 3)), plates + "/50%_wipe.0003.png");
+        QCOMPARE(QString::fromStdString(mediaFileOnDisk(saved)), plates + "/50%_wipe.0001.png");
+        ImageSequence found;
+        QVERIFY(detectImageSequence((plates + "/50%_wipe.0002.png").toStdString(), found));
+        QCOMPARE(found.pattern, got.pattern);
+        Project p = makeDefaultProject();
+        MediaItem m = probeOrFail(p, saved);
+        QVERIFY(m.hasVideo);
+        QCOMPARE(m.width, 32);
+        // printf's other readings: a "% d" in a folder, a %d of the name before the number, a written %% kept.
+        QCOMPARE(ffmpegFramePattern("/a/100% done/x.%04d.exr"), std::string("/a/100%% done/x.%04d.exr"));
+        QCOMPARE(ffmpegFramePattern("/a/50%d_cut.%03d.dpx"), std::string("/a/50%%d_cut.%03d.dpx"));
+        QCOMPARE(ffmpegFramePattern("/a/b%%c%_d.%d.png"), std::string("/a/b%%c%%_d.%d.png"));
+        // FFmpeg's own patterns, and a path with no number, come back as they are.
+        QCOMPARE(ffmpegFramePattern("/a/100%%/x_%06d.png"), std::string("/a/100%%/x_%06d.png"));
+        QCOMPARE(ffmpegFramePattern("/a/50%/x.png"), std::string("/a/50%/x.png"));
+        QDir(plates).removeRecursively();
+        // An export into a folder whose name holds a written "%%" (there as written, not as one %): its name, both of
+        // them kept, and not read as a pattern of a folder "Grade 100%".
+        const QString doubled = QString::fromStdString(path("sfp-Grade 100%%"));
+        QVERIFY(QDir().mkpath(doubled));
+        bool numbered = false;
+        QCOMPARE(numberedFramePattern((doubled + "/f_%04d.png").toStdString(), numbered), escapeFramePattern(doubled.toStdString()) + "/f_%04d.png");
+        QVERIFY(numbered);
+        QDir(doubled).removeRecursively();
     }
 
     void smartRendering() {
@@ -34078,6 +34280,29 @@ private slots:
         QVERIFY(motion && loud);
         QVERIFY2(total >= 6 && total <= 8.5, qPrintable(QString::number(total)));
         for (size_t i = 1; i < moments.size(); ++i) QVERIFY(moments[i].in >= moments[i - 1].out);
+        {
+            // The scores Simple mode's background analysis keeps with the media (through a project file and back) give
+            // exactly the same moments as listening and watching again; and they are what is used when kept.
+            const size_t windows = size_t(std::ceil(m.duration / kHighlightStep));
+            StoredAnalysis a;
+            a.loudness = highlightSoundScores(m.path, windows);
+            a.movement = highlightMotionScores(m.path, windows);
+            a.markDone(AnalysisKind::Liveliness);
+            Project kept = p;
+            kept.media[0].analysis = std::make_shared<const StoredAnalysis>(a);
+            Project reopened;
+            QVERIFY(projectFromJson(projectToJson(kept), reopened));
+            const std::vector<HighlightMoment> again = findHighlights(reopened, {m.id}, o, {}, nullptr, &err);
+            QCOMPARE(again.size(), moments.size());
+            for (size_t i = 0; i < again.size(); ++i)
+                QVERIFY(again[i].in == moments[i].in && again[i].out == moments[i].out && again[i].score == moments[i].score);
+            QVERIFY(highlightCurve(reopened, reopened.media[0]) == highlightCurve(p, p.media[0]));
+            StoredAnalysis flat = a;
+            std::fill(flat.loudness.begin(), flat.loudness.end(), 0.0);
+            std::fill(flat.movement.begin(), flat.movement.end(), 0.0);
+            kept.media[0].analysis = std::make_shared<const StoredAnalysis>(flat);
+            for (double v : highlightCurve(kept, kept.media[0])) QCOMPARE(v, 0.0);
+        }
         // Laid out in a new sequence, back to back with their sound.
         const Id seq = makeHighlightSequence(p, moments);
         QVERIFY(seq);
@@ -37702,6 +37927,500 @@ private slots:
         QCOMPARE(back.active()->name, std::string("Sequence 1 1:1"));
         QCOMPARE(back.active()->height, 360);
         QVERIFY(back.active()->videoTracks[0].clips.at(0).motion.params.at("pos_x").animated());
+    }
+
+    // Textured ground, 640 x 360 at 25 fps for `frames` frames, its brightness scaled by `light`, moved each frame by up
+    // to `shake` pixels each way (a fixed pseudo-random wobble); no sound. Written once per name.
+    std::string writeGroundVideo(const char* name, int frames, double light, double shake) {
+        const std::string file = path(name);
+        if (QFileInfo::exists(QString::fromStdString(file))) return file;
+        QImage bg(640, 360, QImage::Format_RGB32);
+        std::mt19937 rng(5);
+        std::normal_distribution<double> noise(0, 12);
+        for (int y = 0; y < 360; ++y)
+            for (int x = 0; x < 640; ++x) {
+                const double r = 90 + 60 * std::sin(x / 17.0) + 30 * std::cos(y / 11.0) + noise(rng);
+                const double g = 120 + 50 * std::sin((x + y) / 19.0) + noise(rng);
+                const double b = 128 + 60 * std::cos(x / 23.0) * std::sin(y / 13.0) + noise(rng);
+                bg.setPixel(x, y, qRgb(std::clamp(int(r * light), 0, 255), std::clamp(int(g * light), 0, 255), std::clamp(int(b * light), 0, 255)));
+            }
+        const QString png = QString::fromStdString(file + ".png");
+        bg.save(png);
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 640;
+        s.height = 360;
+        s.fps = {25, 1};
+        MediaItem m = probeOrFail(p, png.toStdString());
+        p.media.push_back(m);
+        Clip c = makeClip(p, m, TrackKind::Video, s);
+        c.duration = frames;
+        c.motion.params["scale"] = Param(shake > 0 ? 115 : 100);
+        uint32_t state = 12345;
+        auto next = [&] {
+            state = state * 1664525u + 1013904223u;
+            return double(state >> 8) / double(1u << 24) * 2 - 1;
+        };
+        if (shake > 0)
+            for (int i = 0; i < frames; ++i) {
+                c.motion.params["pos_x"].addKey(i, shake * next(), Interp::Hold);
+                c.motion.params["pos_y"].addKey(i, shake * next(), Interp::Hold);
+            }
+        edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+        ExportSettings st;
+        st.path = file;
+        st.audioCodec = "none";
+        st.crf = 12;
+        st.preset = "ultrafast";
+        std::string err;
+        if (!exportSequence(p, s, st, nullptr, nullptr, &err)) qWarning("export failed: %s", err.c_str());
+        return file;
+    }
+
+    // The polish fixture, 8 seconds at 25 fps: two shots of the ground on V1, each with its own sound on A1 (a voice
+    // with a transcript: "So, um, today we film [a pause of 1.7 seconds] the beach, uh, and the sea"), linked; music
+    // (clicks at 120 beats a minute, from a 20 second file) on A2 under the whole cut.
+    Project polishProject(bool music = true) {
+        struct PolishWords {
+            const char* text;
+            double start, end;
+        };
+        static const PolishWords words[] = {{"So,", 0.2, 0.5},  {"um,", 0.6, 0.9},    {"today", 1.0, 1.5}, {"we", 1.6, 1.8},
+                                            {"film", 1.9, 2.3}, {"the", 4.0, 4.2},    {"beach,", 4.3, 4.8}, {"uh,", 5.0, 5.3},
+                                            {"and", 5.4, 5.7},  {"the", 5.8, 6.0},    {"sea.", 6.1, 6.6}};
+        const std::string video = writeGroundVideo("polish-ground.mp4", 200, 1.0, 0);
+        const std::string voice = path("polish-voice.wav"), clicks = path("polish-music.wav");
+        if (!QFileInfo::exists(QString::fromStdString(voice)))
+            writeVoiceWav(voice, 8, 180, [&](double t) {
+                return std::any_of(std::begin(words), std::end(words), [&](const PolishWords& w) { return t >= w.start && t < w.end; });
+            }, [](double) { return false; });
+        if (!QFileInfo::exists(QString::fromStdString(clicks))) {
+            std::vector<float> x(size_t(44100 * 20), 0.0f);
+            for (int beat = 0; beat < 40; ++beat)
+                for (int i = 0; i < 2000; ++i) {
+                    const size_t at = size_t(beat * 22050 + i);
+                    if (at < x.size()) x[at] = float((beat % 4 == 0 ? 0.6 : 0.35) * std::exp(-i / 300.0) * std::sin(i * 0.25));
+                }
+            for (size_t i = 0; i < x.size(); ++i) x[i] += float(0.05 * std::sin(2 * M_PI * 220 * double(i) / 44100));  // a held note
+            writeMonoWav(clicks, x, 44100);
+        }
+        Project p = makeDefaultProject();
+        p.name = "Beach day";
+        Sequence& s = *p.active();
+        s.width = 640;
+        s.height = 360;
+        s.fps = {25, 1};
+        MediaItem v = probeOrFail(p, video), a = probeOrFail(p, voice), m = probeOrFail(p, clicks);
+        auto t = std::make_shared<Transcript>();
+        t->language = "en";
+        TranscriptSegment seg;
+        seg.start = 0.2, seg.end = 6.6;
+        for (const PolishWords& w : words) seg.words.push_back(TranscriptWord{w.start, w.end, w.text});
+        t->segments.push_back(seg);
+        a.transcript = t;
+        p.media.push_back(v);
+        p.media.push_back(a);
+        p.media.push_back(m);
+        while (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+        for (int shot = 0; shot < 2; ++shot) {
+            Clip pic = makeClip(p, v, TrackKind::Video, s), snd = makeClip(p, a, TrackKind::Audio, s);
+            pic.start = snd.start = shot * 100;
+            pic.duration = snd.duration = 100;
+            pic.sourceIn = snd.sourceIn = shot * 100;
+            pic.linkGroup = snd.linkGroup = p.newId();
+            edit::overwrite(p, s, {TrackKind::Video, 0}, pic);
+            edit::overwrite(p, s, {TrackKind::Audio, 0}, snd);
+        }
+        if (music) {
+            Clip bed = makeClip(p, m, TrackKind::Audio, s);
+            bed.start = 0;
+            bed.duration = 200;
+            bed.role = "Music";
+            edit::overwrite(p, s, {TrackKind::Audio, 1}, bed);
+        }
+        return p;
+    }
+
+    // Runs polish idea `id` on the fixture's cut and uses it: false (with why) unless the plan is the same from the same
+    // seed, has its card line, and once used the project differs from before only by the new version (made active), in
+    // one undo step. `was` and `now`: the cut and the new version.
+    bool polishUsed(Project& p, const std::string& id, const ideas::Settings& settings, Sequence& was, Sequence& now) {
+        const ideas::Recipe* recipe = nullptr;
+        for (const auto& r : ideas::builtinRecipes())
+            if (r->id() == id) recipe = r.get();
+        auto fail = [&](const std::string& why) {
+            qWarning("%s: %s", id.c_str(), why.c_str());
+            return false;
+        };
+        if (!recipe) return fail("no such recipe");
+        ideas::Material m;
+        m.project = &p;
+        const ideas::Outcome o = ideas::run(*recipe, m, settings, 7);
+        if (!o.ok()) return fail(o.cannot);
+        if (!o.plan.polished || o.why.empty() || o.plan.proposer != "ideas/" + id) return fail("not a polished plan with its why");
+        const ideas::Outcome again = ideas::run(*recipe, m, settings, 7);
+        if (!again.ok() || proposal::fingerprint(p, again.plan) != proposal::fingerprint(p, o.plan) ||
+            proposal::stateOf(again.plan.polished->cut) != proposal::stateOf(o.plan.polished->cut))
+            return fail("another plan from the same seed");
+        const std::string before = projectToJson(p);
+        was = *p.active();
+        History h;
+        h.push("Use idea", p);
+        std::string err;
+        const Id made = proposal::apply(p, o.plan, &err);
+        if (!made) return fail(err);
+        if (p.activeSequence != made) return fail("the new version is not active");
+        now = *p.findSequence(made);
+        Project undone = p;
+        if (!h.undo(undone) || projectToJson(undone) != before) return fail("undo did not give the project back");
+        Project rest = p;
+        std::erase_if(rest.sequences, [&](const Sequence& s) { return s.id == made; });
+        std::erase_if(rest.media, [&](const MediaItem& mi) { return mi.kind == MediaKind::Sequence && mi.sequenceId == made; });
+        rest.activeSequence = was.id;
+        rest.nextId = undone.nextId;
+        if (projectToJson(rest) != before) return fail("more changed than the new version");
+        return true;
+    }
+
+    void polishIdeas() {
+        // Each polish idea makes a new version of the cut that differs from it only in what the idea says it changes,
+        // in one undo step; everything else in the project is as it was. The same seed gives the same plan.
+        using Changes = std::set<QString>;
+        // A clip's saved fields with every "id" and its link left out (a new version's ids are its own), and the names
+        // of the fields that differ between two clips.
+        std::function<QJsonObject(QJsonObject)> withoutIds = [&](QJsonObject o) {
+            o.remove("id");
+            o.remove("link");
+            for (auto it = o.begin(); it != o.end(); ++it) {
+                if (it->isObject()) *it = withoutIds(it->toObject());
+                else if (it->isArray()) {
+                    QJsonArray arr = it->toArray();
+                    for (auto e = arr.begin(); e != arr.end(); ++e)
+                        if (e->isObject()) *e = withoutIds(e->toObject());
+                    *it = arr;
+                }
+            }
+            return o;
+        };
+        auto clipChanges = [&](const Clip& a, const Clip& b) {
+            const QJsonObject x = withoutIds(QJsonDocument::fromJson(QByteArray::fromStdString(clipToJsonString(a))).object());
+            const QJsonObject y = withoutIds(QJsonDocument::fromJson(QByteArray::fromStdString(clipToJsonString(b))).object());
+            std::set<QString> out;
+            for (const QString& k : x.keys() + y.keys())
+                if (x.value(k) != y.value(k)) out.insert(k);
+            return out;
+        };
+        auto sameTracks = [&](const Track& a, const Track& b, const Changes& allowed, Changes* seen = nullptr) {
+            if (a.clips.size() != b.clips.size()) return false;
+            for (size_t i = 0; i < a.clips.size(); ++i)
+                for (const QString& k : clipChanges(a.clips[i], b.clips[i])) {
+                    if (!allowed.count(k)) {
+                        qWarning("clip %d changed %s", int(i), qPrintable(k));
+                        return false;
+                    }
+                    if (seen) seen->insert(k);
+                }
+            return true;
+        };
+        auto allTracks = [&](const Sequence& a, const Sequence& b, const Changes& video, const Changes& audio, Changes* seen = nullptr) {
+            if (a.videoTracks.size() != b.videoTracks.size() || a.audioTracks.size() != b.audioTracks.size()) return false;
+            for (size_t i = 0; i < a.videoTracks.size(); ++i)
+                if (!sameTracks(a.videoTracks[i], b.videoTracks[i], video, seen) || a.videoTracks[i].transitions.size() != b.videoTracks[i].transitions.size())
+                    return false;
+            for (size_t i = 0; i < a.audioTracks.size(); ++i)
+                if (!sameTracks(a.audioTracks[i], b.audioTracks[i], audio, seen) || a.audioTracks[i].transitions.size() != b.audioTracks[i].transitions.size())
+                    return false;
+            return a.captionTracks.size() == b.captionTracks.size() && a.width == b.width && a.height == b.height && a.fps == b.fps;
+        };
+        const double fps = 25;
+
+        // Level the sound: only sound clips' volume (and the role each was levelled as).
+        {
+            Project p = polishProject();
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "level-sound", {}, was, now));
+            Changes seen;
+            QVERIFY(allTracks(was, now, {}, {"audio", "role"}, &seen));
+            QVERIFY(seen.count("audio"));
+        }
+        // Lower music under speech: only the music's volume, its duck kept up to date.
+        {
+            Project p = polishProject();
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "lower-music", {}, was, now));
+            QVERIFY(allTracks(was, now, {}, {"audio", "duck"}));
+            QVERIFY(sameTracks(was.audioTracks[0], now.audioTracks[0], {}));
+            const Clip& bed = now.audioTracks[1].clips.at(0);
+            QVERIFY(bed.duck.has_value());
+            QVERIFY(bed.audio.params.at("gain_db").animated());
+            // Dipped while someone speaks (2 seconds in), back up in the pause (3 seconds in).
+            QVERIFY(bed.audio.p("gain_db", FrameTime(2.0 * fps)) < bed.audio.p("gain_db", FrameTime(3.2 * fps)) - 6);
+            // Without music there is nothing to lower.
+            Project none = polishProject(false);
+            ideas::Material m;
+            m.project = &none;
+            const ideas::Outcome o = polish::recipes()[2]->make(m, {}, 1);
+            QCOMPARE(o.cannot, std::string("There is no music in the cut"));
+        }
+        // Fades: a fade at the very start and end of the picture and the sound, nothing else.
+        {
+            Project p = polishProject();
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "fades", {}, was, now));
+            for (size_t i = 0; i < was.videoTracks.size(); ++i) QVERIFY(sameTracks(was.videoTracks[i], now.videoTracks[i], {}));
+            for (size_t i = 0; i < was.audioTracks.size(); ++i) QVERIFY(sameTracks(was.audioTracks[i], now.audioTracks[i], {}));
+            const Track& v1 = now.videoTracks[0];
+            QCOMPARE(v1.transitions.size(), size_t(2));
+            for (const Transition& x : v1.transitions) {
+                QCOMPARE(x.duration, FrameTime(25));
+                QVERIFY((x.clipA == 0 && x.clipB == v1.clips.front().id) || (x.clipB == 0 && x.clipA == v1.clips.back().id));
+            }
+            QCOMPARE(now.audioTracks[0].transitions.size(), size_t(2));
+            QCOMPARE(now.audioTracks[1].transitions.size(), size_t(2));  // the music fades out with the picture
+            // Done once, there is nothing left to fade.
+            Project again = p;
+            ideas::Material m;
+            m.project = &again;
+            QCOMPARE(ideas::run(*polish::recipes()[6], m, {}, 1).cannot, std::string("The cut already fades in and out"));
+        }
+        // A title: one title clip over the start on the track above the cut, reading the project's name; refused when
+        // the cut already starts with one.
+        {
+            Project p = polishProject();
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "add-title", {}, was, now));
+            QCOMPARE(now.videoTracks.size(), was.videoTracks.size());  // (V2 was free over the start)
+            QVERIFY(was.videoTracks[1].clips.empty());
+            QCOMPARE(now.videoTracks[1].clips.size(), size_t(1));
+            QVERIFY(sameTracks(was.videoTracks[0], now.videoTracks[0], {}));
+            QVERIFY(sameTracks(was.videoTracks[2], now.videoTracks[2], {}));
+            for (size_t i = 0; i < was.audioTracks.size(); ++i) QVERIFY(sameTracks(was.audioTracks[i], now.audioTracks[i], {}));
+            const Clip& title = now.videoTracks[1].clips.at(0);
+            QCOMPARE(title.generator.s("text"), std::string("Beach day"));
+            QCOMPARE(title.start, FrameTime(0));
+            QCOMPARE(title.duration, FrameTime(75));
+            ideas::Material m;
+            m.project = &p;
+            ideas::Settings themed;
+            themed.subject = "The sea";
+            QCOMPARE(ideas::run(*polish::recipes()[5], m, themed, 1).cannot, std::string("The cut already starts with a title"));
+        }
+        // Trim pauses: the 1.7 second pause shortened to 0.3 and the two filler words taken out, on every track but
+        // the music's, which is fitted to the new end rather than cut where the pauses were.
+        {
+            Project p = polishProject();
+            const Sequence before = *p.active();
+            const std::vector<TranscriptWord> words = sequenceTranscriptWords(p, before);
+            FillerOptions fo;
+            fo.language = "en";
+            std::vector<FrameRange> expect = fillerWordRanges(words, fps, fo);
+            const std::vector<FrameRange> pauses = pauseRanges(words, fps, 0.8, 0.3);
+            QCOMPARE(pauses.size(), size_t(1));
+            expect.insert(expect.end(), pauses.begin(), pauses.end());
+            expect = mergeRanges(expect);
+            FrameTime removed = 0;
+            for (const FrameRange& r : expect) removed += r.second - r.first;
+            QVERIFY(removed > FrameTime(1.5 * fps));
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "trim-pauses", {}, was, now));
+            QCOMPARE(polish::cutEnd(p, now), FrameTime(200) - removed);
+            // The words left are the ones that are not fillers, in order, and no pause between them is over 0.8 s.
+            const std::vector<TranscriptWord> left = sequenceTranscriptWords(p, now);
+            QStringList said;
+            for (const TranscriptWord& w : left) said << QString::fromStdString(w.text);
+            QCOMPARE(said.join(' '), QString("So, today we film the beach, and the sea."));
+            for (size_t i = 1; i < left.size(); ++i) QVERIFY(left[i].start - left[i - 1].end < 0.8 + 1e-6);
+            // Each piece of picture and sound is the media it was, at the same speed, only shorter or later.
+            for (const auto* tracks : {&now.videoTracks[0], &now.audioTracks[0]})
+                for (const Clip& c : tracks->clips) {
+                    QCOMPARE(c.speed, 1.0);
+                    QVERIFY(c.mediaId == was.videoTracks[0].clips[0].mediaId || c.mediaId == was.audioTracks[0].clips[0].mediaId);
+                    QVERIFY(c.linkGroup != 0);
+                }
+            // The music: from the start to the new end, never cut where the pauses were taken out.
+            const Track& bed = now.audioTracks[1];
+            QVERIFY(!bed.clips.empty());
+            QCOMPARE(bed.clips.front().start, FrameTime(0));
+            QCOMPARE(bed.clips.front().sourceIn, 0.0);
+            QCOMPARE(bed.clips.back().end(), polish::cutEnd(p, now));
+            for (const Clip& c : bed.clips) QCOMPARE(c.role, std::string("Music"));
+            // Without a transcript it says so.
+            Project silent = polishProject();
+            for (MediaItem& mi : silent.media) mi.transcript.reset();
+            ideas::Material m;
+            m.project = &silent;
+            QCOMPARE(ideas::run(*polish::recipes()[0], m, {}, 1).cannot, std::string("Nothing in the cut has been transcribed yet"));
+        }
+        // Shorten: to 5 seconds, each shot's end taken off in proportion (not in the middle of a word), shots in order,
+        // the music fitted to the new end.
+        {
+            Project p = polishProject();
+            ideas::Settings five;
+            five.seconds = 5;
+            Sequence was, now;
+            QVERIFY(polishUsed(p, "shorten", five, was, now));
+            QVERIFY(polish::cutEnd(p, now) <= FrameTime(5 * fps));
+            QVERIFY(polish::cutEnd(p, now) >= FrameTime(4 * fps));
+            const std::vector<proposal::Moment> a = proposal::momentsOf(p, was), b = proposal::momentsOf(p, now);
+            QCOMPARE(b.size(), a.size());
+            for (size_t i = 0; i < a.size(); ++i) {
+                QCOMPARE(b[i].media, a[i].media);
+                QCOMPARE(b[i].in, a[i].in);
+                QVERIFY(b[i].out < a[i].out && b[i].out - b[i].in >= 1.0 - 1e-6);
+            }
+            for (const TranscriptWord& w : sequenceTranscriptWords(p, now))
+                QVERIFY2(w.end - w.start > 0.15, w.text.c_str());  // (no word cut short)
+            QCOMPARE(now.audioTracks[1].clips.front().start, FrameTime(0));
+            QCOMPARE(now.audioTracks[1].clips.back().end(), polish::cutEnd(p, now));
+            // Already that short: it says so.
+            ideas::Material m;
+            m.project = &p;
+            ideas::Settings long_;
+            long_.seconds = 30;
+            QCOMPARE(ideas::run(*polish::recipes()[7], m, long_, 1).cannot, std::string("The cut is already 30 seconds or shorter"));
+            // The lengths offered for the 8 second cut: only shorter ones.
+            m.sequence = was.id;
+            const std::vector<double> lengths = polish::recipes()[7]->choices(m).seconds;
+            QVERIFY(!lengths.empty() && *std::max_element(lengths.begin(), lengths.end()) < 8);
+        }
+        // Steady and brighten: only a shaky shot gets a Stabilize, only a dark shot a Color Correct that raises its
+        // exposure; nothing else changes.
+        {
+            Project p = polishProject(false);
+            const std::string shaky = writeGroundVideo("polish-shaky.mp4", 50, 1.0, 9);
+            const std::string dark = writeGroundVideo("polish-dark.mp4", 50, 0.18, 0);
+            MediaItem ms = probeOrFail(p, shaky), md = probeOrFail(p, dark);
+            p.media.push_back(ms);
+            p.media.push_back(md);
+            Sequence& s = *p.active();
+            for (const MediaItem* mi : {&ms, &md}) {
+                Clip c = makeClip(p, *mi, TrackKind::Video, s);
+                c.start = s.videoTracks[0].clips.back().end();
+                c.duration = 50;
+                edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+            }
+            QVERIFY(polish::shotBrightness(p, s, s.videoTracks[0].clips[3]) < polish::kDarkShot);
+            QVERIFY(polish::shotBrightness(p, s, s.videoTracks[0].clips[0]) > 0.3);
+            QVERIFY(polish::shotShake(p, s, s.videoTracks[0].clips[2]) > polish::kShakyShot);
+            QVERIFY(polish::shotShake(p, s, s.videoTracks[0].clips[0]) < polish::kShakyShot);
+            {
+                Project q = p;
+                Sequence was, now;
+                QVERIFY(polishUsed(q, "steady-shots", {}, was, now));
+                QVERIFY(allTracks(was, now, {"effects"}, {}));
+                for (size_t i = 0; i < 4; ++i) QCOMPARE(now.videoTracks[0].clips[i].effects.size(), size_t(i == 2 ? 1 : 0));
+                const Effect& e = now.videoTracks[0].clips[2].effects[0];
+                QCOMPARE(e.type, std::string("stabilize"));
+                QVERIFY(!e.s("motion").empty());
+            }
+            {
+                Project q = p;
+                Sequence was, now;
+                QVERIFY(polishUsed(q, "brighten-shots", {}, was, now));
+                QVERIFY(allTracks(was, now, {"effects"}, {}));
+                for (size_t i = 0; i < 4; ++i) QCOMPARE(now.videoTracks[0].clips[i].effects.size(), size_t(i == 3 ? 1 : 0));
+                const Effect& e = now.videoTracks[0].clips[3].effects[0];
+                QCOMPARE(e.type, std::string("color_correct"));
+                QVERIFY(e.p("exposure", 0) >= 1.0 && e.p("exposure", 0) <= 2.0);
+            }
+            // A cut with nothing shaky or dark says so.
+            Project plain = polishProject(false);
+            ideas::Material m;
+            m.project = &plain;
+            QCOMPARE(ideas::run(*polish::recipes()[3], m, {}, 1).cannot, std::string("No shot in the cut is shaky"));
+            QCOMPARE(ideas::run(*polish::recipes()[4], m, {}, 1).cannot, std::string("No shot in the cut is dark"));
+        }
+        // A plan for a cut that has changed since is refused when used.
+        {
+            Project p = polishProject();
+            ideas::Material m;
+            m.project = &p;
+            const ideas::Outcome o = ideas::run(*polish::recipes()[6], m, {}, 1);
+            QVERIFY(o.ok());
+            p.active()->videoTracks[0].clips[1].duration = 50;
+            std::string err;
+            QCOMPARE(proposal::apply(p, o.plan, &err), Id(0));
+            QVERIFY(err.find("changed since") != std::string::npos);
+        }
+    }
+
+    void simpleExportFiles() {
+        // One-button export: Phone 9:16, Widescreen 16:9 and Square 1:1, each file at its size, as long as the cut and
+        // levelled to -14 LUFS, measured from the file; the project is not changed. Large frames come down to at most
+        // 1920 x 1080 (either way round), in proportion and even.
+        QCOMPARE(exportShapeName(ExportShape::Phone), std::string("Phone"));
+        QCOMPARE(exportShapeOf(ExportShape::Phone).aspectW, 9);
+        QCOMPARE(exportShapeOf(ExportShape::Phone).aspectH, 16);
+        QCOMPARE(exportShapeOf(ExportShape::Square).aspectW, exportShapeOf(ExportShape::Square).aspectH);
+        QCOMPARE(exportShapeOf(ExportShape::Widescreen).aspectW, 16);
+        int w = 0, h = 0;
+        simpleExportSize(3840, 2160, w, h);
+        QCOMPARE(QSize(w, h), QSize(1920, 1080));
+        simpleExportSize(2160, 3840, w, h);
+        QCOMPARE(QSize(w, h), QSize(1080, 1920));
+        simpleExportSize(2160, 2160, w, h);
+        QCOMPARE(QSize(w, h), QSize(1080, 1080));
+        simpleExportSize(640, 360, w, h);
+        QCOMPARE(QSize(w, h), QSize(640, 360));  // never made larger
+        simpleExportSize(4097, 2161, w, h);
+        QVERIFY(w <= 1920 && h <= 1080 && w % 2 == 0 && h % 2 == 0 && std::abs(double(w) / h - 4097.0 / 2161) < 0.01);
+        Sequence named;
+        named.name = "Trip: \"day 1\"";
+        QCOMPARE(QString::fromStdString(simpleExportPath("/out", named, ExportShape::Square)), QString("/out/Trip- -day 1- - Square.mp4"));
+        named.width = 1920, named.height = 1080;
+        const ExportSettings st = simpleExportSettings(named, "/out/a.mp4");
+        QCOMPARE(st.loudnessTarget, kSimpleExportLoudness);
+        QCOMPARE(st.audioCodec, std::string("aac"));
+        QCOMPARE(st.videoCodec, std::string("libx264"));
+        QCOMPARE(QSize(st.width, st.height), QSize(1920, 1080));
+
+        // A 2 second cut: the ground with the ball on V1 and a steady tone (far louder than -14 LUFS) on A1.
+        const std::string video = path("simple-export-ball.mp4"), tone = path("simple-export-tone.wav");
+        writeBallVideo(video, 50);
+        writeVoiceWav(tone, 2, 440, [](double) { return true; }, [](double) { return false; });
+        Project p = makeDefaultProject();
+        p.name = "Simple export";
+        Sequence& s = *p.active();
+        s.name = "Trip";
+        s.width = 640;
+        s.height = 360;
+        s.fps = {25, 1};
+        MediaItem mv = probeOrFail(p, video), ma = probeOrFail(p, tone);
+        p.media.push_back(mv);
+        p.media.push_back(ma);
+        QVERIFY(edit::placeMedia(p, s, mv.id, 0, 0, 50, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        QVERIFY(edit::placeMedia(p, s, ma.id, 0, 0, 50, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false, false, true).ok);
+        const std::string before = projectToJson(p);
+        const struct {
+            ExportShape shape;
+            int w, h;
+        } cases[] = {{ExportShape::Phone, 360, 640}, {ExportShape::Widescreen, 640, 360}, {ExportShape::Square, 360, 360}};
+        for (const auto& c : cases) {
+            const std::string file = simpleExportPath(dir_.path().toStdString(), s, c.shape);
+            std::string err;
+            double last = 0;
+            bool rising = true;
+            QVERIFY2(simpleExport(p, s.id, c.shape, file, [&](double f) { rising = rising && f >= last - 1e-9; last = f; }, nullptr, &err), err.c_str());
+            QVERIFY(rising && last > 0.9);
+            QCOMPARE(projectToJson(p), before);
+            MediaItem out;
+            QVERIFY2(probeMedia(file, out, &err), err.c_str());
+            QCOMPARE(QSize(out.width, out.height), QSize(c.w, c.h));
+            QVERIFY2(std::abs(out.duration - 2.0) < 0.05, qPrintable(QString::number(out.duration)));
+            QVERIFY(out.hasAudio && out.hasVideo);
+            const AudioBufferPtr sound = decodeAudio(file, 48000, &err);
+            QVERIFY2(sound, err.c_str());
+            const LoudnessResult l = measureLoudness(*sound);
+            QVERIFY(l.valid);
+            QVERIFY2(std::abs(l.integrated - kSimpleExportLoudness) < 1.0, qPrintable(QString::number(l.integrated)));
+            QFile::remove(QString::fromStdString(file));
+        }
+        // An empty cut has nothing to export.
+        Project empty = makeDefaultProject();
+        std::string err;
+        QVERIFY(!simpleExport(empty, empty.active()->id, ExportShape::Phone, path("nothing.mp4"), {}, nullptr, &err));
+        QVERIFY(!err.empty());
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(path("nothing.mp4"))));
     }
 
     void exportVersions() {
@@ -54351,10 +55070,12 @@ private slots:
         QElapsedTimer t;
         t.start();
         AudioBufferPtr done;
+        // (read as often as it can be, each new value kept: wow and flutter takes under a tenth of a second on a fast
+        // machine, and a sleep between readings can outlast it on a busy one)
         while (!(done = cleanedAudio("progress-tape", tape, {&gain, &wf}, false)) && t.elapsed() < 60000) {
             const CleanupProgress p = cleanupProgress();
-            if (p.running > 0) seen.push_back(p.fraction);
-            QThread::msleep(5);
+            if (p.running > 0 && (seen.empty() || p.fraction != seen.back())) seen.push_back(p.fraction);
+            QThread::yieldCurrentThread();
         }
         QVERIFY(done);
         QVERIFY2(seen.size() >= 5, qPrintable(QString::number(seen.size())));
@@ -55262,6 +55983,41 @@ private slots:
         // A grammar that does not parse.
         r.grammar = "root ::= (";
         QVERIFY(lm->write(r, &err).empty());
+    }
+
+    void languageModelSeededVariety() {
+        // Seeded variety (Simple mode's titles): with none asked for, the answer is the greedy one every other feature
+        // gets; with variety, the same seed gives the same answer and other seeds give other answers.
+        if (!languageModelAvailable()) QSKIP("Built without llama.cpp");
+        std::string err;
+        auto lm = LanguageModel::load(MONTAGE_TEST_DATA_DIR "/llm/stories260K.gguf", &err);
+        QVERIFY2(lm, err.c_str());
+        WriteRequest r;
+        r.prompt = "Once upon a time";
+        r.maxTokens = 40;
+        const std::string greedy = lm->write(r, &err);
+        QVERIFY2(!greedy.empty(), err.c_str());
+        r.seed = 1234;  // a seed alone changes nothing
+        QCOMPARE(lm->write(r, &err), greedy);
+        r.variety = 0.9;
+        const std::string a = lm->write(r, &err);
+        QVERIFY2(!a.empty(), err.c_str());
+        QCOMPARE(lm->write(r, &err), a);
+        std::set<std::string> answers{a};
+        for (uint64_t seed : {1ull, 2ull, 3ull, 4ull, 0xffffffffull, 0xffffffffffffffffull}) {
+            r.seed = seed;
+            const std::string b = lm->write(r, &err);
+            QVERIFY2(!b.empty(), err.c_str());
+            QCOMPARE(lm->write(r, &err), b);
+            answers.insert(b);
+        }
+        QVERIFY(answers.size() >= 4);
+        // Held to a grammar, a varied answer still parses.
+        r.grammar = "root ::= word (\" \" word){0,3}\nword ::= [A-Za-z] [a-z']{0,13}";
+        r.maxTokens = 24;
+        const std::string name = lm->write(r, &err);
+        static const QRegularExpression form("^[A-Za-z][a-z']{0,13}( [A-Za-z][a-z']{0,13}){0,3}$");
+        QVERIFY2(form.match(QString::fromStdString(name)).hasMatch(), name.c_str());
     }
 
     void describesPictures() {

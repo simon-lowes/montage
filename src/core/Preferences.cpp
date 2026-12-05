@@ -318,9 +318,10 @@ std::vector<Setting> build() {
                                        "The folder your project and sequence templates are kept in; Montage's data folder "
                                        "unless one is chosen."),
                      "MONTAGE_PROJECT_TEMPLATES"));
-    v.push_back(path(Kind::Folder, "libraries/scripts", libraries, QT_TRANSLATE_NOOP("montage::Preferences", "Scripts"),
-                     QT_TRANSLATE_NOOP("montage::Preferences", "The folder scripts are kept in."),
-                     "MONTAGE_SCRIPTS_DIR"));
+    // (risky: the Scripts menu runs what is in it)
+    v.push_back(risky(path(Kind::Folder, "libraries/scripts", libraries, QT_TRANSLATE_NOOP("montage::Preferences", "Scripts"),
+                           QT_TRANSLATE_NOOP("montage::Preferences", "The folder scripts are kept in."),
+                           "MONTAGE_SCRIPTS_DIR")));
     v.push_back(path(Kind::Folder, "libraries/midiMaps", libraries,
                      QT_TRANSLATE_NOOP("montage::Preferences", "MIDI maps"),
                      QT_TRANSLATE_NOOP("montage::Preferences", "The folder MIDI controller maps are kept in."),
@@ -764,6 +765,7 @@ const QStringList& remembered() {
         QStringLiteral("playback/ambisonicBinaural"),
         QStringLiteral("playback/binauralHrtf"),
         QStringLiteral("playback/frameLines"),
+        QStringLiteral("playback/gpuKeptOff"),
         QStringLiteral("playback/gpuStarting"),
         QStringLiteral("playback/reviewDrawings"),
         QStringLiteral("playback/stereoView"),

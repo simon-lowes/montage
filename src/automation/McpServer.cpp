@@ -126,6 +126,7 @@
 #include "core/History.h"
 #include "core/Interchange.h"
 #include "core/MediaLog.h"
+#include "core/Preferences.h"
 #include "core/MidiMaps.h"
 #include "audio/Sampler.h"
 #include "core/ProjectIO.h"
@@ -4973,6 +4974,16 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             plugins::HostingSettings h = plugins::hosting();
             bool changed = false;
+            // A setting a facility's file locks, or the environment sets, is not changed (nor applied for the session).
+            for (const auto& [arg, key] : {std::pair<const char*, const char*>{"isolation", "plugins/hosting/isolation"},
+                                           {"missed_blocks", "plugins/hosting/missedBlocks"},
+                                           {"bypass", "plugins/hosting/bypassWithSilence"},
+                                           {"memory_limit_mb", "plugins/hosting/memoryLimitMb"},
+                                           {"export_timeout_s", "plugins/hosting/exportTimeoutMs"},
+                                           {"auto_restarts", "plugins/hosting/autoRestarts"}})
+                if (a.contains(QLatin1String(arg)))
+                    if (const QString why = prefs::fixedBy(QString::fromLatin1(key)); !why.isEmpty())
+                        return fail(QStringLiteral("%1 is not changed: %2").arg(QLatin1String(arg), why));
             if (a.contains("isolation")) {
                 const auto i = plugins::isolationFromName(str(a, "isolation").toStdString());
                 if (!i) return fail("isolation is plugin, instance, vendor, shared or off");
@@ -14417,7 +14428,7 @@ void McpServer::Impl::addTools() {
             }
             std::string err;
             LightLevels light;
-            const QString report = QString::fromStdString(loudnessReportBase(st.path)) + ".pdf";
+            const QString report = QString::fromStdString(loudnessReportBase(st.path, exportIsImageSequence(st))) + ".pdf";
             if (st.loudnessReport) QFile::remove(report);  // (one from before is not this one's)
             int copiedFrames = 0;
             HrdReport hrd;

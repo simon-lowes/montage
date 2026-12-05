@@ -268,6 +268,9 @@ private:
     FrameTime startFrame_ = 0;
     QElapsedTimer clock_;
     double lastElapsed_ = 0;  // (the clock as last read, in seconds)
+    // heardSample's: the device's played time as last seen and when on the clock it was first seen (its clock moves in
+    // steps, or stands still while the device stalls), and the time it last gave and when.
+    mutable double deviceSeen_ = -1, deviceSeenAt_ = 0, heardLast_ = -1, heardLastAt_ = 0;
     void restartClock();
     QTimer timer_;
     QThread* renderThread_ = nullptr;

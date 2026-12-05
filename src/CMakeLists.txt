@@ -12,6 +12,8 @@ add_library(montage_engine STATIC
   core/LinearSolve.h core/LinearSolve.cpp
   core/ObjectMask.h core/ObjectMask.cpp
   core/VisualIndex.h core/VisualIndex.cpp
+  core/StoredAnalysis.h core/StoredAnalysis.cpp
+  core/StarterPack.h core/StarterPack.cpp
   core/AutoTag.h core/AutoTag.cpp
   core/Transcript.h core/Transcript.cpp
   core/Captions.h core/Captions.cpp
@@ -81,7 +83,10 @@ add_library(montage_engine STATIC
   core/MidiMaps.h core/MidiMaps.cpp
   core/Preferences.h core/Preferences.cpp
   core/ProposedEdit.h core/ProposedEdit.cpp
+  core/Recipe.h core/Recipe.cpp
+  core/IdeaGenerator.h core/IdeaGenerator.cpp
   core/ProjectTemplates.h core/ProjectTemplates.cpp
+  core/SimpleStory.h core/SimpleStory.cpp
   core/Storyboard.h core/Storyboard.cpp
   automation/ScriptHost.h automation/ScriptHost.cpp
   automation/PythonHost.h automation/PythonHost.cpp
@@ -214,6 +219,8 @@ add_library(montage_engine STATIC
   render/FootageWords.h render/FootageWords.cpp
   render/MusicEdit.h render/MusicEdit.cpp
   render/Highlights.h render/Highlights.cpp
+  render/CutRecipes.h render/CutRecipes.cpp
+  render/IdeaTitles.h render/IdeaTitles.cpp
   render/Shorts.h render/Shorts.cpp
   render/Letterbox.h render/Letterbox.cpp
   render/LightLevel.h render/LightLevel.cpp
@@ -231,6 +238,8 @@ add_library(montage_engine STATIC
   control/NinePin.h control/NinePin.cpp
   control/DeckCapture.h control/DeckCapture.cpp
   render/Versions.h render/Versions.cpp
+  render/SimpleExport.h render/SimpleExport.cpp
+  render/PolishRecipes.h render/PolishRecipes.cpp
   render/ReviewExport.h render/ReviewExport.cpp
   render/DcpMxf.h render/DcpMxf.cpp
   render/Dcp.h render/Dcp.cpp
@@ -437,6 +446,11 @@ qt_add_resources(montage_engine "dictionaries" PREFIX "/montage/dict" BASE "${CM
 # The font DCP subtitles are drawn in (render/Dcp.h; SIL OFL 1.1, LICENSES/OFL-1.1-Liberation.txt).
 qt_add_resources(montage_engine "fonts" PREFIX "/montage/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts"
   FILES resources/fonts/LiberationSans-Regular.ttf)
+# The starter pack (core/StarterPack.h): CC0 music and sound effects, each listed with its source, author, licence and
+# SHA-256 in starter.json, and the titles and transitions listed there.
+qt_add_resources(montage_engine "starter" PREFIX "/montage/starter" BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/starter"
+  FILES resources/starter/starter.json resources/starter/media/bossa-nova.ogg resources/starter/media/chill-lofi.ogg
+        resources/starter/media/happy-lullaby.ogg resources/starter/media/door-close.ogg resources/starter/media/applause.ogg)
 
 if(MONTAGE_WITH_LV2)
   pkg_check_modules(LILV IMPORTED_TARGET GLOBAL lilv-0>=0.24)

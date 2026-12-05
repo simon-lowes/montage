@@ -1,0 +1,101 @@
+{
+  "montage-starter-pack": 1,
+  "media": [
+    {
+      "file": "media/bossa-nova.ogg",
+      "kind": "music",
+      "name": "Bossa nova",
+      "author": "Joth",
+      "source": "https://opengameart.org/content/bossa-nova",
+      "download": "https://opengameart.org/sites/default/files/8bit%20Bossa.mp3",
+      "originalSha256": "0ee835fd279ac5fa15f9346744cbafc2ba800c1c0671b78ca9abe2b4353402f7",
+      "changes": "The first 45 seconds, faded out over the last 3, as Ogg Vorbis",
+      "licence": "CC0-1.0",
+      "bytes": 308380,
+      "sha256": "a57f2b494b1bdc694ae5d421e360334600494d420621a86db8a1e4b48d5cc8d5"
+    },
+    {
+      "file": "media/chill-lofi.ogg",
+      "kind": "music",
+      "name": "Chill lofi",
+      "author": "omfgdude",
+      "source": "https://opengameart.org/content/chill-lofi-inspired",
+      "download": "https://opengameart.org/sites/default/files/ChillLofi.ogg",
+      "originalSha256": "7ea7fd1b7c95ed1ca5f6ebb796626570137bcb75c7f2ea87b6c61212c7a86694",
+      "changes": "The first 45 seconds, faded out over the last 3, as Ogg Vorbis at a lower bit rate",
+      "licence": "CC0-1.0",
+      "bytes": 329746,
+      "sha256": "a268f00dad9cda00b7ad6568e50ef8bf81de8228ca953db803d4fc745f492d79"
+    },
+    {
+      "file": "media/happy-lullaby.ogg",
+      "kind": "music",
+      "name": "Happy lullaby",
+      "author": "cynicmusic",
+      "source": "https://opengameart.org/content/happy-lullaby-song17",
+      "download": "https://opengameart.org/sites/default/files/song17.mp3",
+      "originalSha256": "9fa0b0e96860eace536fa36f4e9c2c1284db894a8df3cdaa19ddae429b1bfd42",
+      "changes": "Whole, as Ogg Vorbis at 44.1 kHz",
+      "licence": "CC0-1.0",
+      "bytes": 222460,
+      "sha256": "866d784c496278a9f3f5247ad06a991530deba84560a4cfb3174666efd95d600"
+    },
+    {
+      "file": "media/door-close.ogg",
+      "kind": "sound",
+      "name": "Door closing",
+      "author": "Kenney Vleugels (Kenney)",
+      "source": "https://kenney.nl/assets/rpg-audio",
+      "download": "https://kenney.nl/assets/rpg-audio",
+      "changes": "doorClose_1.ogg from the RPG Audio pack, unchanged",
+      "licence": "CC0-1.0",
+      "bytes": 18564,
+      "sha256": "834d29c60a8a8bfb50b158cdb6b7dfa8f02812a408a1ee9703d038dfab0b1aeb"
+    },
+    {
+      "file": "media/applause.ogg",
+      "kind": "sound",
+      "name": "Applause",
+      "author": "sandermotions",
+      "source": "https://commons.wikimedia.org/wiki/File:277021_sandermotions_applause-2.wav",
+      "download": "https://commons.wikimedia.org/wiki/File:277021_sandermotions_applause-2.wav",
+      "changes": "The first 4 seconds, mixed to mono with a half-second fade out, as Ogg Vorbis",
+      "licence": "CC0-1.0",
+      "bytes": 43092,
+      "sha256": "528128ef2507fb1f2be19c532cdbcebbea9ff5f91cf724febd14a7339c7e8752"
+    }
+  ],
+  "titles": [
+    {
+      "id": "starter_title_simple",
+      "name": "Simple title",
+      "params": {"size": 110, "bold": 1, "shadow": 4, "shadow_opacity": 50, "anim_in": 1, "anim_in_dur": 0.5, "anim_out": 1, "anim_out_dur": 0.5},
+      "strings": {"text": "Your title"}
+    },
+    {
+      "id": "starter_title_bold",
+      "name": "Big and bold",
+      "params": {"size": 170, "bold": 1, "tracking": 4, "outline": 6, "shadow": 0, "anim_in": 6, "anim_in_dur": 0.4, "anim_out": 1, "anim_out_dur": 0.4},
+      "strings": {"text": "BIG NEWS"}
+    },
+    {
+      "id": "starter_title_caption",
+      "name": "Caption at the bottom",
+      "params": {"size": 54, "bold": 0, "anchor": 2, "box_opacity": 65, "box_padding": 18, "shadow": 0, "anim_in": 1, "anim_in_dur": 0.3, "anim_out": 1, "anim_out_dur": 0.3},
+      "strings": {"text": "Where and when"}
+    },
+    {
+      "id": "starter_title_end",
+      "name": "The end",
+      "params": {"size": 120, "bold": 0, "italic": 1, "color.r": 1, "color.g": 0.93, "color.b": 0.8, "shadow": 3, "anim_in": 1, "anim_in_dur": 1.0, "anim_out": 1, "anim_out_dur": 1.0},
+      "strings": {"text": "The end"}
+    }
+  ],
+  "transitions": [
+    {"id": "starter_dissolve", "name": "Dissolve", "type": "cross_dissolve", "seconds": 0.5, "params": {}},
+    {"id": "starter_fade_black", "name": "Fade through black", "type": "dip_to_black", "seconds": 1.0, "params": {}},
+    {"id": "starter_fade_white", "name": "Fade through white", "type": "dip_to_white", "seconds": 0.6, "params": {}},
+    {"id": "starter_slide", "name": "Slide across", "type": "push", "seconds": 0.5, "params": {"direction": 0}},
+    {"id": "starter_soft_wipe", "name": "Soft wipe", "type": "wipe", "seconds": 0.8, "params": {"angle": 0, "softness": 0.3}}
+  ]
+}

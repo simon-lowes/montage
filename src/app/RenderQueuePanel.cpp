@@ -22,6 +22,7 @@
 #include "DialogJobs.h"
 #include "RenderQueue.h"
 #include "Settings.h"
+#include "core/Preferences.h"
 #include "render/BackgroundJobs.h"
 
 namespace montage {
@@ -75,7 +76,17 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     atOnce_->setToolTip(tr("How many jobs render side by side (each with its own progress and cancel); also how many\n"
                            "background calls MCP runs at once"));
     atOnce_->setValue(queue_->atOnce());
+    // (one a facility's file locks, or the environment sets, is not changed: the box is off, saying why)
+    if (const QString why = prefs::fixedBy(QStringLiteral("jobs/at_once")); !why.isEmpty()) {
+        atOnce_->setEnabled(false);
+        atOnce_->setToolTip(why);
+    }
     connect(atOnce_, &QSpinBox::valueChanged, this, [this](int v) {
+        if (!prefs::fixedBy(QStringLiteral("jobs/at_once")).isEmpty()) {
+            const QSignalBlocker block(atOnce_);
+            atOnce_->setValue(queue_->atOnce());
+            return;
+        }
         jobs::setAtOnce(v);
         queue_->setAtOnce(v);
     });

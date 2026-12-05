@@ -58,6 +58,40 @@ std::string whisperModelUrl(const std::string& name) {
     return base + "/ggml-" + name + ".bin";
 }
 
+const ModelPack& transcriptionModel() {
+    static const ModelPack pack = [] {
+        ModelPack p;
+        p.id = "transcription-base";
+        p.title = "speech model";
+        p.licence = "MIT";
+        p.directoryEnv = "MONTAGE_TRANSCRIPTION_MODEL";
+        p.urlEnv = "MONTAGE_TRANSCRIPTION_MODEL_URL";
+        p.files = {
+            {"ggml-base.bin",
+             "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin",
+             "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", 147951465},
+        };
+        return p;
+    }();
+    return pack;
+}
+
+std::string transcriptionModelPath() {
+    const ModelPack& pack = transcriptionModel();
+    if (pack.installed()) return pack.path(pack.files[0]);
+    const std::string other = whisperModelPath("base");
+    if (!other.empty() && QFileInfo(QString::fromStdString(other)).size() == pack.files[0].bytes) return other;
+    return {};
+}
+
+bool transcriberAvailable() {
+#ifdef MONTAGE_WITH_WHISPER
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool isWhisperModelFile(const std::string& path) {
     QFile f(QString::fromStdString(path));
     if (!f.open(QIODevice::ReadOnly)) return false;

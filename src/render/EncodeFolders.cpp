@@ -15,6 +15,13 @@
 #include "media/Decoder.h"
 #include "render/Exporter.h"
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace montage {
 
 namespace {
@@ -36,6 +43,37 @@ QString EncodeFolderScan::ledgerPath() const { return QDir(folder_.output).fileP
 
 namespace {
 QString entryKey(const QString& input, const QString& preset) { return input + QLatin1Char('\n') + preset; }
+#ifdef Q_OS_WIN
+// The path Windows itself opens a file by: through junctions and links, with long names for short ones (Qt's canonical
+// path keeps a junction, Windows' link to a folder, as it is). Empty when it cannot be told.
+QString finalPath(const QString& path) {
+    const std::wstring native = QDir::toNativeSeparators(path).toStdWString();
+    const HANDLE h = CreateFileW(native.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                 FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    std::wstring buf(32768, L'\0');
+    const DWORD n = GetFinalPathNameByHandleW(h, buf.data(), DWORD(buf.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle(h);
+    if (n == 0 || n >= buf.size()) return {};
+    QString p = QString::fromWCharArray(buf.data(), int(n));
+    if (p.startsWith(QStringLiteral("\\\\?\\UNC\\"))) p = QStringLiteral("\\\\") + p.mid(8);
+    else if (p.startsWith(QStringLiteral("\\\\?\\"))) p = p.mid(4);
+    return QDir::cleanPath(QDir::fromNativeSeparators(p));
+}
+#endif
+// A file's path as compared: through any link to the file itself, and without case where the file system has none.
+QString pathKey(const QString& path) {
+    const QFileInfo fi(path);
+    QString p = fi.exists() ? fi.canonicalFilePath() : QDir::cleanPath(fi.absoluteFilePath());
+#ifdef Q_OS_WIN
+    if (fi.exists())
+        if (const QString resolved = finalPath(fi.absoluteFilePath()); !resolved.isEmpty()) p = resolved;
+#endif
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    p = p.toCaseFolded();
+#endif
+    return p;
+}
 // The extension a preset's encodes have.
 QString presetExtension(const QString& preset) {
     const ExportPreset* p = findExportPreset(preset.toStdString());
@@ -43,12 +81,28 @@ QString presetExtension(const QString& preset) {
 }
 }  // namespace
 
+void EncodeFolderScan::readWiredOutputs() {
+    const QString path = QDir(folder_.input).filePath(QStringLiteral(".montage-encoded.json"));
+    const LedgerStamp now = stampOf(path);
+    if (now == wiredStamp_) return;
+    wiredStamp_ = now;
+    wiredOutputs_.clear();
+    if (pathKey(path) == pathKey(ledgerPath())) return;  // (this folder's own ledger: ledger_ has it)
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject all = QJsonDocument::fromJson(f.readAll()).object();
+    for (const QJsonValue& v : all.value("files").toObject()) wiredOutputs_.insert(pathKey(v.toObject().value("output").toString()));
+    for (const QJsonValue& v : all.value("encodes").toArray()) wiredOutputs_.insert(pathKey(v.toObject().value("output").toString()));
+}
+
 QString EncodeFolderScan::key(const QString& file) const {
     return entryKey(QDir::cleanPath(QDir(folder_.input).absoluteFilePath(file)), folder_.preset);
 }
 
-EncodeFolderScan::LedgerStamp EncodeFolderScan::ledgerStamp() const {
-    const QFileInfo fi(ledgerPath());
+EncodeFolderScan::LedgerStamp EncodeFolderScan::ledgerStamp() const { return stampOf(ledgerPath()); }
+
+EncodeFolderScan::LedgerStamp EncodeFolderScan::stampOf(const QString& path) {
+    const QFileInfo fi(path);
     if (!fi.exists()) return {};
     return {fi.size(), fi.lastModified().toMSecsSinceEpoch(), fi.birthTime().isValid() ? fi.birthTime().toMSecsSinceEpoch() : 0, true};
 }
@@ -107,6 +161,7 @@ std::vector<QString> EncodeFolderScan::ready(qint64 now) {
     // The ledger read again when another folder (or process) has written to it since: one sharing this output folder
     // may have just written an encode into this input folder, which is not to be encoded again.
     if (!(ledgerStamp() == stamp_)) reload();
+    readWiredOutputs();
     std::map<QString, Seen> next;
     waiting_ = 0;
     for (const QFileInfo& fi : dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot, QDir::Name)) {
@@ -133,8 +188,10 @@ std::vector<QString> EncodeFolderScan::ready(qint64 now) {
 }
 
 bool EncodeFolderScan::isOutput(const QString& path) const {
+    const QString key = pathKey(path);
+    if (wiredOutputs_.count(key)) return true;
     for (const auto& [name, done] : ledger_)
-        if (QFileInfo(done.output).absoluteFilePath() == path) return true;
+        if (pathKey(done.output) == key) return true;
     return false;
 }
 

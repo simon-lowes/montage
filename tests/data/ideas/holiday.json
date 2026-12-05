@@ -1,0 +1,150 @@
+{
+ "fps": 30,
+ "media": [
+  {
+   "name": "beach-01.mp4",
+   "kind": "video",
+   "duration": 8.5,
+   "created": "2026-07-04T10:00:00",
+   "liveliness_seed": 100,
+   "scene_cuts": [
+    4.25
+   ],
+   "loudness": -20
+  },
+  {
+   "name": "beach-02.mp4",
+   "kind": "video",
+   "duration": 12,
+   "created": "2026-07-04T10:13:00",
+   "liveliness_seed": 101,
+   "scene_cuts": [
+    6.0
+   ],
+   "loudness": -21
+  },
+  {
+   "name": "beach-03.mp4",
+   "kind": "video",
+   "duration": 6,
+   "created": "2026-07-04T10:26:00",
+   "liveliness_seed": 102,
+   "scene_cuts": [
+    3.0
+   ],
+   "loudness": -22
+  },
+  {
+   "name": "beach-04.mp4",
+   "kind": "video",
+   "duration": 15.5,
+   "created": "2026-07-04T10:39:00",
+   "liveliness_seed": 103,
+   "scene_cuts": [
+    7.75
+   ],
+   "loudness": -23
+  },
+  {
+   "name": "beach-05.mp4",
+   "kind": "video",
+   "duration": 9,
+   "created": "2026-07-04T11:52:00",
+   "liveliness_seed": 104,
+   "scene_cuts": [
+    4.5
+   ],
+   "loudness": -24
+  },
+  {
+   "name": "beach-06.mp4",
+   "kind": "video",
+   "duration": 11,
+   "created": "2026-07-04T11:05:00",
+   "liveliness_seed": 105,
+   "scene_cuts": [
+    5.5
+   ],
+   "loudness": -20
+  },
+  {
+   "name": "beach-07.mp4",
+   "kind": "video",
+   "duration": 7.5,
+   "created": "2026-07-04T11:18:00",
+   "liveliness_seed": 106,
+   "scene_cuts": [
+    3.75
+   ],
+   "loudness": -21
+  },
+  {
+   "name": "beach-08.mp4",
+   "kind": "video",
+   "duration": 18,
+   "created": "2026-07-04T11:31:00",
+   "liveliness_seed": 107,
+   "scene_cuts": [
+    9.0
+   ],
+   "loudness": -22
+  },
+  {
+   "name": "beach-09.mp4",
+   "kind": "video",
+   "duration": 10,
+   "created": "2026-07-04T12:44:00",
+   "liveliness_seed": 108,
+   "scene_cuts": [
+    5.0
+   ],
+   "loudness": -23
+  },
+  {
+   "name": "beach-10.mp4",
+   "kind": "video",
+   "duration": 13,
+   "created": "2026-07-04T12:57:00",
+   "liveliness_seed": 109,
+   "scene_cuts": [
+    6.5
+   ],
+   "loudness": -24
+  },
+  {
+   "name": "beach-11.mp4",
+   "kind": "video",
+   "duration": 6.5,
+   "created": "2026-07-04T12:10:00",
+   "liveliness_seed": 110,
+   "scene_cuts": [
+    3.25
+   ],
+   "loudness": -20
+  },
+  {
+   "name": "beach-12.mp4",
+   "kind": "video",
+   "duration": 14,
+   "created": "2026-07-04T12:23:00",
+   "liveliness_seed": 111,
+   "scene_cuts": [
+    7.0
+   ],
+   "loudness": -21
+  },
+  {
+   "name": "song.mp3",
+   "kind": "audio",
+   "duration": 96,
+   "tempo": 120,
+   "beat_offset": 0.25,
+   "loudness": -14
+  },
+  {
+   "name": "waves.wav",
+   "kind": "audio",
+   "duration": 8
+  }
+ ]
+}

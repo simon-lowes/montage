@@ -50,6 +50,9 @@
 #include <QVBoxLayout>
 #include <QPushButton>
 #include <QTextBrowser>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QRegularExpression>
 #include <QColorDialog>
 #include <QMenu>
 #include <QPainter>
@@ -77,6 +80,9 @@
 #include "ReferenceOutputPanel.h"
 #include "RemoteGradePanel.h"
 #include "Language.h"
+#include "SimpleAnalysis.h"
+#include "GettingStarted.h"
+#include "StarterPackMenu.h"
 #include "media/InterfaceDrafts.h"
 #include "RemoteReviewPanel.h"
 #include "SoundOut.h"
@@ -146,6 +152,7 @@
 #include "render/DcpFacilities.h"
 #include "render/DcpSecurity.h"
 #include "render/SegmentedExport.h"
+#include "render/SampleProject.h"
 #include "render/DcpMxf.h"
 #include "render/Ofx.h"
 #include "render/OfxRemote.h"
@@ -304,8 +311,13 @@
 #include "StillEdit.h"
 #include "PreferencesDialog.h"
 #include "core/Preferences.h"
+#include <QShortcut>
 #include <QToolBar>
 #include "ProposalBar.h"
+#include "StoryRow.h"
+#include "core/SimpleStory.h"
+#include "IdeasPanel.h"
+#include "SimpleMode.h"
 #include "StartWindow.h"
 #include "TemplatesDialog.h"
 #include "core/ProjectTemplates.h"
@@ -318,6 +330,7 @@
 #include "media/Inference.h"
 #include "render/BackgroundJobs.h"
 #include "media/ModelFiles.h"
+#include <QCryptographicHash>
 #include "render/RenderFarm.h"
 #include "AnalysisTasks.h"
 #include "DialogJobs.h"
@@ -358,6 +371,7 @@
 #include "render/SpatialVideo.h"
 #include "render/Ocio.h"
 #include "render/SurfaceTrack.h"
+#include "SimpleExportButton.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -501,6 +515,38 @@ static void whenModal(QObject* context, Fn act, int tries = 200) {
         else if (tries > 1) whenModal<D>(context, act, tries - 1);
     });
 }
+
+namespace {
+// A project for the story row tests: a 25 fps cut holding three videos with sound (10, 8 and 6 s) one after another
+// on V1 and A1, with a still and a song in the bin.
+Project storyProject(Id* still = nullptr, Id* song = nullptr) {
+    Project p;
+    Sequence s = makeSequence(p, "Cut", 1920, 1080, Rational{25, 1});
+    p.sequences.push_back(s);
+    p.activeSequence = s.id;
+    auto add = [&](const char* name, MediaKind kind, double duration) {
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = kind;
+        m.name = name;
+        m.path = std::string("/nonexistent/") + name;
+        m.duration = duration;
+        m.hasVideo = kind != MediaKind::Audio;
+        m.hasAudio = kind != MediaKind::Image;
+        m.width = 1920;
+        m.height = 1080;
+        m.fps = {25, 1};
+        p.media.push_back(m);
+        return m.id;
+    };
+    const Id a = add("a.mov", MediaKind::Video, 10), b = add("b.mov", MediaKind::Video, 8), c = add("c.mov", MediaKind::Video, 6);
+    const Id st = add("still.png", MediaKind::Image, 0), so = add("song.wav", MediaKind::Audio, 120);
+    if (still) *still = st;
+    if (song) *song = so;
+    for (Id m : {a, b, c}) simple::addToStory(p, *p.active(), m, 99);
+    return p;
+}
+}  // namespace
 
 class TestApp : public QObject {
     Q_OBJECT
@@ -2330,6 +2376,16 @@ private slots:
         QTest::qWait(200);
         const int64_t a = program->heardSample(), ago = program->heardSample(20000000), b = program->heardSample();
         QVERIFY2(ago >= a - 960 - 5 && ago <= b - 960 + 5, qPrintable(QStringLiteral("%1 %2 %3").arg(a).arg(ago).arg(b)));
+        // The heard time moves on with the wall clock between the device's readings, and while its count stands
+        // still: 30 ms later it is at least half of that later, never the same sample.
+        {
+            const int64_t c = program->heardSample();
+            QElapsedTimer waited;
+            waited.start();
+            while (waited.elapsed() < 30) QTest::qWait(5);
+            const int64_t d = program->heardSample();
+            QVERIFY2(d - c >= int64_t(0.5 * 0.030 * 48000), qPrintable(QStringLiteral("%1 %2").arg(c).arg(d)));
+        }
         panel->noteOn(48, 110);
         QTest::qWait(150);
         panel->noteOff(48);
@@ -11198,6 +11254,100 @@ private slots:
         QCOMPARE(win_->renderQueue()->jobs().size(), jobs);  // not queued
     }
 
+    void simpleExportButton() {
+        // Simple mode's one-button export: an Export button whose menu offers Phone, Widescreen and Square, each named
+        // for screen readers; exporting writes the file in that shape without changing the project or the Export
+        // dialog's remembered export and preset.
+        EditorState state;
+        state.newProject();
+        SimpleExportButton button(&state);
+        QCOMPARE(button.objectName(), QString("simpleExport"));
+        QVERIFY(!button.accessibleName().isEmpty());
+        QVERIFY(button.menu());
+        const QStringList shapes = {"simpleExportPhone", "simpleExportWidescreen", "simpleExportSquare"};
+        QCOMPARE(button.menu()->actions().size(), 3);
+        for (int i = 0; i < 3; ++i) {
+            QAction* a = button.menu()->actions()[i];
+            QCOMPARE(a->objectName(), shapes[i]);
+            QVERIFY(!a->text().isEmpty() && !a->toolTip().isEmpty());
+        }
+        // Nothing to export yet: it says so and writes nothing.
+        QString why;
+        const QString nothing = dir_.filePath("nothing.mp4");
+        QVERIFY(!button.exportTo(ExportShape::Phone, nothing, &why));
+        QVERIFY(!why.isEmpty());
+        QVERIFY(!QFileInfo::exists(nothing));
+
+        // A second of grey with a tone, 320 x 180.
+        QFile wav(dir_.filePath("simple-export-tone.wav"));
+        QVERIFY(wav.open(QIODevice::WriteOnly));
+        {
+            const int rate = 48000;
+            QByteArray pcm;
+            for (int i = 0; i < rate; ++i) {
+                const qint16 s = qint16(0.3 * std::sin(2 * M_PI * 440 * i / double(rate)) * 32000);
+                pcm.append(reinterpret_cast<const char*>(&s), 2);
+            }
+            auto u32 = [&](quint32 v) { wav.write(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](quint16 v) { wav.write(reinterpret_cast<const char*>(&v), 2); };
+            wav.write("RIFF");
+            u32(quint32(36 + pcm.size()));
+            wav.write("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(rate), u32(rate * 2), u16(2), u16(16);
+            wav.write("data");
+            u32(quint32(pcm.size()));
+            wav.write(pcm);
+        }
+        wav.close();
+        MediaItem tone;
+        QVERIFY(probeMedia(wav.fileName().toStdString(), tone));
+        QVERIFY(state.edit("Cut", [&](Project& p, Sequence& s) {
+            s.width = 320;
+            s.height = 180;
+            s.fps = {25, 1};
+            Clip grey = makeGeneratorClip(p, "color", 25);
+            grey.generator.params["color.r"] = grey.generator.params["color.g"] = grey.generator.params["color.b"] = Param(0.4);
+            edit::overwrite(p, s, {TrackKind::Video, 0}, grey);
+            tone.id = p.newId();
+            p.media.push_back(tone);
+            return edit::placeMedia(p, s, tone.id, 0, 0, 25, {TrackKind::Video, 1}, {TrackKind::Audio, 0}, false, false, true).ok;
+        }));
+        QSettings settings = appSettings();
+        std::map<QString, QVariant> remembered;
+        for (const QString& k : settings.allKeys())
+            if (k.startsWith("export/")) remembered[k] = settings.value(k);
+        const std::string project = projectToJson(state.project());
+        const QString file = dir_.filePath("simple-phone.mp4");
+        QSignalSpy wrote(&button, &SimpleExportButton::exported);
+        QVERIFY2(button.exportTo(ExportShape::Phone, file, &why), qPrintable(why));
+        QCOMPARE(wrote.count(), 1);
+        QCOMPARE(projectToJson(state.project()), project);
+        MediaItem out;
+        QVERIFY(probeMedia(file.toStdString(), out));
+        QCOMPARE(QSize(out.width, out.height), QSize(180, 320));
+        QVERIFY(std::abs(out.duration - 1.0) < 0.05);
+        std::map<QString, QVariant> after;
+        QSettings again = appSettings();
+        for (const QString& k : again.allKeys())
+            if (k.startsWith("export/")) after[k] = again.value(k);
+        QVERIFY(after == remembered);
+        QFile::remove(file);
+    }
+
+    void editorStateHandsBackExpressions() {
+        // Another editor state made for a while (as a test or a tool makes one) has the window's thread's expressions
+        // while it lives, and hands them back to the window's when it goes: an expression on the open project still
+        // finds its clip, and its error still shows in the Inspector.
+        loadDemo();
+        QCOMPARE(currentExpressionContext().project, &state()->project());
+        {
+            EditorState other;
+            QCOMPARE(currentExpressionContext().project, &other.project());
+        }
+        QCOMPARE(currentExpressionContext().project, &state()->project());
+        QCOMPARE(currentExpressionContext().sequence, state()->sequence());
+    }
+
     void exportVersionsQueued() {
         loadDemo();
         QVERIFY(win_->findChild<QAction*>("exportVersions"));
@@ -16070,6 +16220,31 @@ private slots:
         QVERIFY(markers().isEmpty());
         QCOMPARE(state()->undoText(), undoBefore);
 
+        // Nightly 4 Dec: the same analysis asked for again while it waits is the task already there, so the files are
+        // listened to once. Run for a clip that has gone meanwhile, it says the clip is gone rather than "0 markers".
+        {
+            QJsonObject gone = input;
+            gone.remove("clips");
+            gone["clip"] = QString::number(clip + 1000);
+            qputenv("MONTAGE_JOBS_PAUSE_AT", "0");
+            const QString first = dialogs->start(state(), kMediaAnalysisKind, "Finding the beat...", gone);
+            const QString again = dialogs->start(state(), kMediaAnalysisKind, "Finding the beat...", gone);
+            qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+            QVERIFY(!first.isEmpty());
+            QCOMPARE(again, first);
+            QCOMPARE(dialogs->tasks().size(), size_t(1));
+            QString said;
+            connect(dialogs, &DialogJobs::finished, this, [&](const QString& done, bool, const QString& text) {
+                if (done == first) said = text;
+            });
+            dialogs->setPaused(first, false);
+            QTRY_VERIFY_WITH_TIMEOUT(dialogs->tasks().empty(), 120000);
+            disconnect(dialogs, &DialogJobs::finished, this, nullptr);
+            QVERIFY2(said.contains(QStringLiteral("is gone")), qPrintable(said));
+            QVERIFY(markers().isEmpty());
+            QCOMPARE(state()->undoText(), undoBefore);
+        }
+
         // Killed in another process once the first file is analysed, then taken up by one of two Montages started
         // together: the first file is passed over (its kept part left as it was), the second analysed, and the grids
         // are those found here; applied, the markers are the same.
@@ -18313,6 +18488,373 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(state()->project().media.empty());
         QVERIFY(!QFileInfo::exists(partial + "/M101 take 7.wav"));
         state()->newProject();
+    }
+
+    void simpleAnalysisOnImport() {
+        // Simple mode's background analysis, with no models on this computer and every model's address pointing
+        // nowhere (no network): each file is analysed once, its results are kept with the project and survive reopening,
+        // and the analyses that need a model are not tried.
+        QTemporaryDir empty, files;
+        const QByteArray nowhere = QUrl::fromLocalFile(empty.path() + "/nothing-here").toString().toUtf8();
+        const char* const vars[] = {"MONTAGE_TRANSCRIPTION_MODEL", "MONTAGE_DESCRIBE_MODEL", "MONTAGE_VISUAL_MODEL", "MONTAGE_LANGUAGE_MODEL",
+                                    "MONTAGE_WHISPER_MODELS"};
+        const char* const urls[] = {"MONTAGE_TRANSCRIPTION_MODEL_URL", "MONTAGE_DESCRIBE_MODEL_URL", "MONTAGE_VISUAL_MODEL_URL",
+                                    "MONTAGE_LANGUAGE_MODEL_URL"};
+        std::map<std::string, QByteArray> before;
+        for (const char* v : vars) before[v] = qgetenv(v), qputenv(v, QFile::encodeName(empty.path()));
+        for (const char* v : urls) before[v] = qgetenv(v), qputenv(v, nowhere);
+        auto putBack = qScopeGuard([&] {
+            for (const auto& [k, v] : before) v.isEmpty() ? qunsetenv(k.c_str()) : qputenv(k.c_str(), v);
+        });
+        for (AnalysisKind k : kAllAnalyses) QCOMPARE(simpleAnalysisAvailable(k), !analysisNeedsModel(k));
+
+        // Footage: six seconds of grey with a square that moves from 2 s, a cut to near black at 4 s, and a tone; and
+        // music: a click every half second (120 beats a minute) for 24 seconds.
+        auto wav = [&](const QString& name, double seconds, const std::function<float(double)>& f) {
+            const int rate = 48000;
+            QByteArray pcm;
+            for (int i = 0; i < int(seconds * rate); ++i) {
+                const qint16 s = qint16(std::clamp(f(double(i) / rate), -1.0f, 1.0f) * 32000);
+                pcm.append(reinterpret_cast<const char*>(&s), 2);
+            }
+            QFile out(files.path() + "/" + name);
+            if (!out.open(QIODevice::WriteOnly)) return QString();
+            auto u32 = [&](quint32 v) { out.write(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](quint16 v) { out.write(reinterpret_cast<const char*>(&v), 2); };
+            out.write("RIFF");
+            u32(quint32(36 + pcm.size()));
+            out.write("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(rate), u32(rate * 2), u16(2), u16(16);
+            out.write("data");
+            u32(quint32(pcm.size()));
+            out.write(pcm);
+            return out.fileName();
+        };
+        const QString tone = wav("tone.wav", 6, [](double t) { return float(0.2 * std::sin(2 * M_PI * 330 * t)); });
+        const QString clicks = wav("clicks.wav", 24, [](double t) {
+            const double in = std::fmod(t, 0.5);
+            return in < 0.02 ? float(0.8 * std::sin(2 * M_PI * 1000 * t) * (1 - in / 0.02)) : 0.0f;
+        });
+        QVERIFY(!tone.isEmpty() && !clicks.isEmpty());
+        std::string err;
+        Project gen = makeDefaultProject();
+        Sequence& gs = *gen.active();
+        gs.width = 320;
+        gs.height = 180;
+        gs.fps = {25, 1};
+        Clip bg = makeGeneratorClip(gen, "color", 100);
+        bg.generator.params["color.r"] = bg.generator.params["color.g"] = bg.generator.params["color.b"] = Param(0.4);
+        edit::overwrite(gen, gs, {TrackKind::Video, 0}, bg);
+        Clip dark = makeGeneratorClip(gen, "color", 50);
+        dark.generator.params["color.r"] = dark.generator.params["color.g"] = dark.generator.params["color.b"] = Param(0.05);
+        dark.start = 100;
+        edit::overwrite(gen, gs, {TrackKind::Video, 0}, dark);
+        Clip sq = makeGeneratorClip(gen, "shape", 100);
+        sq.generator.params["width"] = sq.generator.params["height"] = Param(40.0);
+        sq.generator.params["pos_x"].addKey(0, -100.0);
+        sq.generator.params["pos_x"].addKey(50, -100.0);
+        sq.generator.params["pos_x"].addKey(99, 100.0);
+        edit::overwrite(gen, gs, {TrackKind::Video, 1}, sq);
+        MediaItem toneItem;
+        QVERIFY(probeMedia(tone.toStdString(), toneItem));
+        toneItem.id = gen.newId();
+        gen.media.push_back(toneItem);
+        QVERIFY(edit::placeMedia(gen, gs, toneItem.id, 0, 0, -1, {TrackKind::Video, 2}, {TrackKind::Audio, 0}, false).ok);
+        ExportSettings st = findExportPreset("ProRes 422 HQ")->settings;
+        st.path = (files.path() + "/footage.mov").toStdString();
+        QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+
+        EditorState state;
+        state.newProject();
+        SimpleAnalysis simple(&state, nullptr);
+        Id video = 0, music = 0;
+        auto import = [&](EditorState& s, const QString& path) {
+            MediaItem m;
+            if (!probeMedia(path.toStdString(), m)) return Id(0);
+            Id id = 0;
+            s.edit("Import", [&](Project& p, Sequence&) {
+                m.id = id = p.newId();
+                p.media.push_back(m);
+                return true;
+            });
+            return id;
+        };
+        video = import(state, QString::fromStdString(st.path));
+        music = import(state, clicks);
+        QVERIFY(video && music);
+        const size_t steps = state.history().undoCount();
+        const int runs = SimpleAnalysis::runs();
+        // Not analysed while Simple mode is off.
+        QTest::qWait(400);
+        QCOMPARE(SimpleAnalysis::runs(), runs);
+        QCOMPARE(simple.pending(), 0);
+        std::set<Id> told;
+        connect(&simple, &SimpleAnalysis::analysed, this, [&](Id id) { told.insert(id); });
+        simple.setActive(true);
+        QVERIFY(simple.pending() > 0);
+        auto analysed = [](const Project& p) {
+            return analysisReadiness(p, AnalysisKind::SceneCuts).ready() && analysisReadiness(p, AnalysisKind::Liveliness).ready() &&
+                   analysisReadiness(p, AnalysisKind::Beats).ready();
+        };
+        QElapsedTimer wall;
+        wall.start();
+        while (!analysed(state.project()) && wall.elapsed() < 120000) QTest::qWait(50);
+        QVERIFY(analysed(state.project()));
+        QTRY_COMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 3);  // cuts and liveliness of the video, beats of the music
+        QCOMPARE(state.history().undoCount(), steps);  // no undo step of its own
+        QTRY_VERIFY(told.count(video) && told.count(music));
+        const MediaItem* v = state.project().findMedia(video);
+        QVERIFY(v->analysis);
+        QVERIFY(!v->analysis->cuts.empty());
+        QCOMPARE(v->analysis->loudness.size(), size_t(12));  // a score each half second
+        QCOMPARE(v->analysis->movement.size(), size_t(12));
+        QVERIFY(*std::max_element(v->analysis->movement.begin() + 5, v->analysis->movement.end()) >
+                *std::max_element(v->analysis->movement.begin(), v->analysis->movement.begin() + 3));  // it moves from 2 s
+        QVERIFY(v->analysis->lufs < -10 && v->analysis->lufs > -40);
+        const MediaItem* mu = state.project().findMedia(music);
+        QVERIFY(mu->analysis && !mu->analysis->beats.empty());
+        QVERIFY2(std::fabs(mu->analysis->tempo - 120) < 3, qPrintable(QString::number(mu->analysis->tempo)));
+        // The analyses that need a model were not tried, so the ideas that use them wait for the download.
+        for (AnalysisKind k : {AnalysisKind::Transcript, AnalysisKind::Shots, AnalysisKind::Visual}) {
+            QVERIFY(!analysisDone(*v, k) && !analysisFailed(*v, k));
+            QVERIFY(!analysisReadiness(state.project(), k).any());
+        }
+        // Nothing more is asked of files already analysed.
+        simple.rescan();
+        QTest::qWait(400);
+        QCOMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 3);
+
+        // Saved and opened again: the results are there, and nothing is analysed again.
+        const QString path = files.path() + "/simple.montage";
+        QVERIFY(state.save(path));
+        EditorState again;
+        SimpleAnalysis simpleAgain(&again, nullptr);
+        simpleAgain.setActive(true);
+        QVERIFY(again.open(path));
+        QTest::qWait(600);
+        QCOMPARE(simpleAgain.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 3);
+        QVERIFY(again.project().findMedia(video)->analysis);
+        QVERIFY(*again.project().findMedia(video)->analysis == *v->analysis);
+        QVERIFY(*again.project().findMedia(music)->analysis == *mu->analysis);
+        // A file added later is analysed, and only it.
+        const Id second = import(again, tone);
+        QVERIFY(second);
+        wall.restart();
+        while (!analysisDone(*again.project().findMedia(second), AnalysisKind::Beats) &&
+               !analysisFailed(*again.project().findMedia(second), AnalysisKind::Beats) && wall.elapsed() < 60000)
+            QTest::qWait(50);
+        QTRY_COMPARE(simpleAgain.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 3 + (analysisDone(*again.project().findMedia(second), AnalysisKind::Beats) ? 1 : 0));
+        QVERIFY(analysisDone(*again.project().findMedia(second), AnalysisKind::Beats) ||
+                analysisFailed(*again.project().findMedia(second), AnalysisKind::Beats));
+        simpleAgain.setActive(false);
+        simple.setActive(false);
+
+        // The one download prompt: every optional model this build can run, each with an accepted licence, and the total.
+        const std::vector<OptionalModel> missing = missingSimpleModels();
+        QCOMPARE(missing.size(), simpleModels().size());
+        int64_t total = 0;
+        for (const OptionalModel& m : missing) {
+            QVERIFY(modelLicenceAccepted(m.pack.licence));
+            QVERIFY(!m.what.isEmpty());
+            total += m.pack.bytes();
+        }
+        QCOMPARE(missingSimpleModelBytes(), total);
+        QCOMPARE(simpleModelsMissing(), !missing.empty());
+        ModelOfferDialog offer(missing);
+        QCOMPARE(offer.totalBytes(), total);
+        QVERIFY(offer.refused().empty());
+        for (const OptionalModel& m : missing) {
+            auto* row = offer.findChild<QLabel*>(QStringLiteral("model-") + QString::fromStdString(m.pack.id));
+            QVERIFY(row);
+            QVERIFY2(row->text().contains(QString::fromStdString(modelLicenceName(m.pack.licence))), qPrintable(row->text()));
+        }
+    }
+
+    void simpleModelDownloadsVerified() {
+        // Downloads from the prompt (a file:// mirror here): a file whose SHA-256 matches is kept; a damaged one is not;
+        // a model whose licence is not accepted is named but never fetched.
+        QTemporaryDir mirror, into;
+        auto file = [&](const QString& name, const QByteArray& bytes) {
+            QFile f(mirror.path() + "/" + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(bytes);
+        };
+        const QByteArray good(5000, 'g'), damaged(3000, 'd'), other(100, 'o');
+        file("good.bin", good);
+        file("damaged.bin", damaged);
+        file("other.bin", other);
+        auto pack = [&](const char* id, const char* name, const QByteArray& bytes, const QByteArray& expect, const char* licence) {
+            OptionalModel m;
+            m.pack.id = id;
+            m.pack.title = std::string(id) + " model";
+            m.pack.licence = licence;
+            m.pack.directoryEnv = std::string("MONTAGE_TEST_") + id + "_DIR";
+            m.pack.urlEnv = std::string("MONTAGE_TEST_") + id + "_URL";
+            m.pack.files = {{name, "https://example.invalid/" + std::string(name),
+                             QCryptographicHash::hash(expect, QCryptographicHash::Sha256).toHex().toStdString(), int64_t(bytes.size())}};
+            m.what = QStringLiteral("For testing.");
+            qputenv(m.pack.directoryEnv.c_str(), QFile::encodeName(into.path() + "/" + id));
+            qputenv(m.pack.urlEnv.c_str(), QUrl::fromLocalFile(mirror.path()).toString().toUtf8());  // (file:///C:/... on Windows)
+            return m;
+        };
+        std::vector<OptionalModel> models = {pack("good", "good.bin", good, good, "Apache-2.0"),
+                                             pack("damaged", "damaged.bin", damaged, QByteArray(3000, 'x'), "MIT"),
+                                             pack("other", "other.bin", other, other, "CC-BY-NC-4.0")};
+        auto putBack = qScopeGuard([&] {
+            for (const OptionalModel& m : models) qunsetenv(m.pack.directoryEnv.c_str()), qunsetenv(m.pack.urlEnv.c_str());
+        });
+        QVERIFY(!modelLicenceAccepted("CC-BY-NC-4.0") && !modelLicenceAccepted(""));
+        ModelOfferDialog offer(models);
+        QCOMPARE(offer.offered().size(), size_t(2));
+        QCOMPARE(offer.refused().size(), size_t(1));
+        QCOMPARE(offer.totalBytes(), int64_t(good.size() + damaged.size()));
+        QVERIFY(offer.findChild<QLabel*>("total")->text().contains("MB"));
+        bool finished = false, ok = true;
+        connect(&offer, &ModelOfferDialog::downloadsFinished, this, [&](bool success) { finished = true, ok = success; });
+        offer.download();
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 20000);
+        QVERIFY(!ok);
+        QVERIFY(models[0].pack.installed());
+        QVERIFY(modelFileVerified(models[0].pack.path(models[0].pack.files[0]), models[0].pack.files[0]));
+        QVERIFY(!models[1].pack.installed());
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(models[1].pack.path(models[1].pack.files[0])) + ".part"));
+        QVERIFY2(offer.errors().join(' ').contains("damaged"), qPrintable(offer.errors().join(' ')));
+        QVERIFY(!QFileInfo::exists(into.path() + "/other"));  // never fetched
+        QVERIFY(!offer.allInstalled());
+        // Asked again with the damaged file mended: it is fetched, and everything offered is in place.
+        file("damaged.bin", QByteArray(3000, 'x'));
+        finished = false;
+        offer.download();
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 20000);
+        QVERIFY(ok && offer.allInstalled());
+    }
+
+    // The starter pack's menu: its music and sounds copied out (checked) and added to the project once, its titles given
+    // as styles.
+    void starterPackMenu() {
+        QStandardPaths::setTestModeEnabled(true);
+        QDir(starterMediaFolder()).removeRecursively();
+        StarterPackMenu menu(state());
+        auto* music = menu.findChild<QMenu*>(QStringLiteral("starterMusic"));
+        auto* sounds = menu.findChild<QMenu*>(QStringLiteral("starterSounds"));
+        auto* titles = menu.findChild<QMenu*>(QStringLiteral("starterTitles"));
+        QVERIFY(music && sounds && titles);
+        QCOMPARE(music->actions().size(), 3);
+        QCOMPARE(sounds->actions().size(), 2);
+        QCOMPARE(titles->actions().size(), 4);
+        Id added = 0;
+        bool wasMusic = false;
+        connect(&menu, &StarterPackMenu::mediaAdded, this, [&](Id id, bool m) { added = id, wasMusic = m; });
+        const size_t before = state()->project().media.size();
+        menu.findChild<QAction*>(QStringLiteral("starter-bossa-nova"))->trigger();
+        QVERIFY(added && wasMusic);
+        QCOMPARE(state()->project().media.size(), before + 1);
+        const MediaItem* m = state()->project().findMedia(added);
+        QVERIFY(m && m->hasAudio && !m->hasVideo);
+        QVERIFY(QString::fromStdString(m->path).startsWith(starterMediaFolder()));
+        {
+            QFile f(QString::fromStdString(m->path));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromLatin1(QCryptographicHash::hash(f.readAll(), QCryptographicHash::Sha256).toHex()),
+                     starter::pack().media[0].sha256);
+        }
+        // Again: the same item, nothing more added.
+        const Id first = added;
+        added = 0;
+        menu.findChild<QAction*>(QStringLiteral("starter-bossa-nova"))->trigger();
+        QCOMPARE(added, first);
+        QCOMPARE(state()->project().media.size(), before + 1);
+        menu.findChild<QAction*>(QStringLiteral("starter-applause"))->trigger();
+        QVERIFY(added && added != first && !wasMusic);
+        // A title: its style.
+        QString chosen;
+        connect(&menu, &StarterPackMenu::titleChosen, this, [&](const starter::TitleStyle& t) { chosen = t.id; });
+        menu.findChild<QAction*>(QStringLiteral("starter_title_caption"))->trigger();
+        QCOMPARE(chosen, QStringLiteral("starter_title_caption"));
+        QDir(starterMediaFolder()).removeRecursively();
+        QStandardPaths::setTestModeEnabled(false);
+    }
+
+    // Help › Getting started: the page built in is docs/getting-started.md as it is in the source, every link on it
+    // goes somewhere (its own sections, followed in place), and the README's Simple mode section's links resolve.
+    void gettingStartedPage() {
+        const QString root = QStringLiteral(MONTAGE_TEST_DATA_DIR "/../..");
+        const QString text = gettingStartedText();
+        QVERIFY(text.startsWith(QLatin1String("# Getting started")));
+        {
+            QFile f(root + QStringLiteral("/docs/getting-started.md"));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(text, QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n")));  // (CRLF in a Windows checkout)
+        }
+        QCOMPARE(headingAnchor(QStringLiteral("Make a video in four steps")), QStringLiteral("make-a-video-in-four-steps"));
+        QCOMPARE(headingAnchor(QStringLiteral("Work done in Full mode")), QStringLiteral("work-done-in-full-mode"));
+
+        // Every heading's anchor, and every link on the page.
+        QSet<QString> anchors;
+        static const QRegularExpression heading(QStringLiteral("^#{1,6} (.+)$"), QRegularExpression::MultilineOption);
+        for (auto it = heading.globalMatch(text); it.hasNext();) anchors.insert(headingAnchor(it.next().captured(1)));
+        QVERIFY(anchors.size() >= 8);
+        static const QRegularExpression link(QStringLiteral("\\]\\(([^)\\s]+)\\)"));
+        QStringList sections;
+        for (auto it = link.globalMatch(text); it.hasNext();) {
+            const QString to = it.next().captured(1);
+            if (to.startsWith(QLatin1Char('#'))) {
+                QVERIFY2(anchors.contains(to.mid(1)), qPrintable(to));
+                sections << to;
+            } else {
+                QVERIFY2(to.startsWith(QLatin1String("https://")), qPrintable(to));  // (nothing else would open)
+            }
+        }
+        QVERIFY(sections.size() >= 8);
+        // Nothing on it names a feature by another product's name.
+        for (const char* name : {"Magnetic Timeline", "Storyline", "Magic Movie", "AutoCut", "Beat Sync", "Beat Detection",
+                                 "Remix", "Smart Moments", "Shorts"})
+            QVERIFY2(!text.contains(QLatin1String(name), Qt::CaseInsensitive), name);
+
+        // The dialog: its page shows every section, and each link to one scrolls to it.
+        GettingStartedDialog d(win_.get());
+        d.resize(500, 300);
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        QTextDocument* doc = d.page()->document();
+        int headings = 0;
+        for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) headings += b.blockFormat().headingLevel() > 0;
+        QCOMPARE(headings, int(anchors.size()));
+        for (const QString& s : sections) {
+            d.page()->verticalScrollBar()->setValue(0);
+            QVERIFY2(d.follow(QUrl(s)), qPrintable(s));
+            QVERIFY2(d.page()->textCursor().block().blockFormat().headingLevel() > 0, qPrintable(s));
+            QCOMPARE(headingAnchor(d.page()->textCursor().block().text()), s.mid(1));
+        }
+        QVERIFY(d.page()->verticalScrollBar()->value() > 0);  // (the last section is further down)
+        QVERIFY(!d.follow(QUrl(QStringLiteral("#no-such-section"))));
+        QVERIFY(!d.follow(QUrl(QStringLiteral("getting-started.md"))));
+        // One at a time: asked for while it is open, the open one is raised (this test's own here).
+        showGettingStarted(win_.get());
+        showGettingStarted(win_.get());
+        QCOMPARE(win_->findChildren<GettingStartedDialog*>().size(), 1);
+        QVERIFY(d.isVisible());
+
+        // The README's Simple mode section: its links to files in the source are there.
+        QFile readme(root + QStringLiteral("/README.md"));
+        QVERIFY(readme.open(QIODevice::ReadOnly));
+        const QString r = QString::fromUtf8(readme.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n"));
+        const qsizetype from = r.indexOf(QLatin1String("\n## Simple mode\n"));
+        QVERIFY(from >= 0);
+        const qsizetype to = r.indexOf(QLatin1String("\n## "), from + 1);
+        const QString section = r.mid(from, to < 0 ? -1 : to - from);
+        int files = 0;
+        for (auto it = link.globalMatch(section); it.hasNext();) {
+            const QString target = it.next().captured(1);
+            if (target.startsWith(QLatin1String("https://")) || target.startsWith(QLatin1Char('#'))) continue;
+            QVERIFY2(QFileInfo::exists(root + QLatin1Char('/') + QUrl(target).path()), qPrintable(target));
+            ++files;
+        }
+        QVERIFY(files >= 1);  // (docs/getting-started.md at least)
     }
 
     void wordsFromTheFootage() {
@@ -21249,6 +21791,54 @@ const auto seq = [this] { return state()->sequence(); };
         QDir(in).removeRecursively();
     }
 
+    // Two folders wired into each other's input (X into Y as AAC, Y into X as WAV): each folder's ledger is kept in
+    // its own output, which is the other's input, so each scan reads the ledger kept in its input too and never takes
+    // the other's encode for a new file. Before, they encoded each other's output until the disk was full. An encode
+    // reached through a link to its folder is known as the same file.
+    void encodeFoldersWiredIntoEachOther() {
+        const QString root = dir_.path() + "/encode-wired";
+        const QString x = root + "/x", y = root + "/y";
+        QVERIFY(QDir().mkpath(x) && QDir().mkpath(y));
+        auto write = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        QVERIFY(write(x + "/f.wav", "source"));
+        qint64 now = QDateTime::currentMSecsSinceEpoch() + 60000;
+        EncodeFolderScan a({x, "Audio - AAC (M4A)", y}, 0), b({y, "Audio - WAV 24-bit", x}, 0);
+        QCOMPARE(a.ready(now), std::vector<QString>{"f.wav"});
+        QVERIFY(b.ready(now).empty());
+        const QString m4a = a.outputFor("f.wav");
+        QCOMPARE(m4a, y + "/f.m4a");
+        QVERIFY(write(m4a, "aac") && a.markDone("f.wav", m4a));
+        // B does not take A's encode in its input, and A takes nothing more.
+        QVERIFY(b.ready(now += 1000).empty());
+        QVERIFY(a.ready(now += 1000).empty());
+        // A file put in Y by hand is still B's to encode; its encode in X is not A's.
+        QVERIFY(write(y + "/g.m4a", "own"));
+        QCOMPARE(b.ready(now += 1000), std::vector<QString>{"g.m4a"});
+        const QString back = b.outputFor("g.m4a");
+        QCOMPARE(back, x + "/g.wav");
+        QVERIFY(write(back, "wav") && b.markDone("g.m4a", back));
+        QVERIFY(a.ready(now += 1000).empty());
+        QVERIFY(b.ready(now += 1000).empty());
+        // A third folder watching Y through a link to it knows A's encode there.
+        const QString link = root + "/y-link";
+#ifdef Q_OS_WIN
+        // (QFile::link makes a shortcut file on Windows, which no folder is watched through; a junction is Windows'
+        // link to a folder, made without an administrator)
+        QProcess junction;
+        junction.start(QStringLiteral("cmd"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), QDir::toNativeSeparators(link),
+                                                QDir::toNativeSeparators(y)});
+        QVERIFY(junction.waitForFinished(30000) && junction.exitCode() == 0);
+#else
+        QVERIFY(QFile::link(y, link));
+#endif
+        EncodeFolderScan c({link, "Audio - AAC (M4A)", root + "/z"}, 0);
+        QCOMPARE(c.ready(now += 1000), std::vector<QString>{"g.m4a"});
+        QDir(root).removeRecursively();
+    }
+
     void encodeFolderFromTheCommandLine() {
         // montage-cli encode-folder: three files put in the folder are each encoded once, a fourth still growing is
         // passed over until it stops, and with --once it ends when nothing is left; run again, it encodes nothing.
@@ -21358,6 +21948,35 @@ const auto seq = [this] { return state()->sequence(); };
         const QByteArray baked = run(dir_.path() + "/cli-baked.aaf", true);
         QVERIFY2(baked.contains("Wrote") && !baked.contains("track volume or pan lanes"), baked.constData());
         QVERIFY(QFileInfo::exists(dir_.path() + "/cli-baked.aaf"));
+    }
+
+    void cliFileNamesBeyondAscii() {
+        // montage-cli import reads an EDL named beyond ASCII, finds its sound beside it, and writes the project there
+        // (on Windows the names come whole from the command line and are opened by their wide names: read through the
+        // ANSI code page they could not be found).
+        const QString folder = dir_.path() + QString::fromUtf8("/cli José – 日本");
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(QFile::copy(QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav"), folder + QString::fromUtf8("/señal.wav")));
+        {
+            QFile edl(folder + QString::fromUtf8("/corte.edl"));
+            QVERIFY(edl.open(QIODevice::WriteOnly));
+            edl.write("TITLE: CORTE\nFCM: NON-DROP FRAME\n\n"
+                      "001  AX       AA    C        00:00:01:00 00:00:03:00 01:00:00:00 01:00:02:00\n"
+                      "* FROM CLIP NAME: se\xc3\xb1""al.wav\n");
+        }
+        const QString out = folder + QString::fromUtf8("/proyecto.montage");
+        QProcess cli;
+        cli.start(QStringLiteral(MONTAGE_CLI), {QStringLiteral("import"), folder + QString::fromUtf8("/corte.edl"), QStringLiteral("-o"), out,
+                                                QStringLiteral("--fps"), QStringLiteral("25")});
+        QVERIFY(cli.waitForFinished(60000));
+        QVERIFY2(cli.exitCode() == 0, cli.readAllStandardError().constData());
+        const QByteArray said = cli.readAllStandardOutput();  // ("Imported 2 clips": the event's two audio channels)
+        QVERIFY2(said.startsWith("Imported ") && !said.startsWith("Imported 0 "), said.constData());
+        QVERIFY(QFileInfo::exists(out));
+        Project p;
+        QVERIFY(loadProject(out.toStdString(), p));
+        QVERIFY(std::any_of(p.media.begin(), p.media.end(), [](const MediaItem& m) { return QString::fromStdString(m.path).endsWith(QString::fromUtf8("señal.wav")); }));
+        QDir(folder).removeRecursively();
     }
 
     void keyframeCopyPaste() {
@@ -25491,8 +26110,10 @@ print("added " .. ui.name)
     }
 
     void startWindowOffersWaysToStart() {
-        // Shown the first time Montage starts; after that only when the editor keeps it on.
+        // Shown the first time Montage starts; after that only when the editor keeps it on. (Asked already how to start, in
+        // Simple or Full: simpleFirstLaunchQuestion has the question.)
         appSettings().remove("welcome");
+        appSettings().setValue("simple/asked", true);
         QVERIFY(StartWindow::showAtStart());
         // A recent project to offer.
         loadDemo();
@@ -25503,6 +26124,7 @@ print("added " .. ui.name)
         auto back = qScopeGuard([&] {
             appSettings().setValue("recentProjects", recentWas);
             appSettings().remove("welcome");
+            appSettings().remove("simple/asked");
         });
         state()->newProject();
         win_->showStartWindowAtStart();
@@ -25585,6 +26207,35 @@ print("added " .. ui.name)
         QVERIFY(win_->openSampleProject(sampleFolder));
         QCOMPARE(QFileInfo(state()->filePath()).lastModified(), made);  // (opened, not made again)
         state()->newProject();
+    }
+
+    void sampleProjectMakingCanBeCancelled() {
+        // While the sample project is made the window keeps running (a timer set on it fires, so its progress moves),
+        // and Cancel in its progress stops it: nothing is opened and no sample project is left in the folder.
+        state()->newProject();
+        const QString folder = dir_.filePath(QStringLiteral("sample-cancelled"));
+        int ticks = 0;
+        bool cancelled = false;
+        QTimer poll;
+        poll.setInterval(20);
+        connect(&poll, &QTimer::timeout, this, [&] {
+            ++ticks;
+            if (auto* progress = win_->findChild<QProgressDialog*>(QStringLiteral("sampleProgress")); progress && ticks >= 3 && !cancelled) {
+                progress->cancel();
+                cancelled = true;
+            }
+        });
+        poll.start();
+        QElapsedTimer took;
+        took.start();
+        QVERIFY(!win_->openSampleProject(folder));
+        poll.stop();
+        QVERIFY(cancelled);
+        QVERIFY2(ticks >= 3, qPrintable(QString::number(ticks)));
+        QVERIFY(existingSampleProject(folder).isEmpty());
+        QVERIFY(state()->filePath().isEmpty());
+        qInfo("cancelled after %lld ms", qint64(took.elapsed()));
+        QDir(folder).removeRecursively();
     }
 
     void proposedEditsOfferedPreviewedAndUsed() {
@@ -25741,6 +26392,304 @@ print("added " .. ui.name)
         state()->newProject();
     }
 
+    void proposedEditsStayWithTheirProject() {
+        // A plan offered in one project and not yet answered is withdrawn when another project is opened (that
+        // project's media ids name other media), so "Use this" never cuts the new project's clips by the old ids.
+        // A plan offered for the active sequence stays with that sequence when another one is switched to: the bar
+        // names it, and using it makes a new version of it.
+        ProposalBar* bar = win_->proposals();
+        QVERIFY(bar);
+        state()->newProject();
+        const auto ids = state()->importFiles({QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")});
+        QCOMPARE(int(ids.size()), 1);
+        const Id first = state()->project().activeSequence;
+        const std::string firstName = state()->sequence()->name;
+        proposal::EditPlan plan;
+        plan.title = "The speech";
+        plan.moments = {proposal::Moment(ids[0], 1, 3)};
+        QString why;
+        QVERIFY2(bar->offer(plan, &why), qPrintable(why));
+        const std::string fp = proposal::fingerprint(state()->project(), plan);
+        QCOMPARE(bar->waiting(), 1);
+        // Another sequence made active: the plan is still for the first one.
+        const Id other = state()->newSequence(QStringLiteral("Other cut"), 640, 360, Rational{25, 1});
+        state()->setActiveSequence(other);
+        QCOMPARE(state()->project().activeSequence, other);
+        QVERIFY2(bar->findChild<QLabel*>("proposalText")->text().contains(QString::fromStdString(firstName)),
+                 qPrintable(bar->findChild<QLabel*>("proposalText")->text()));
+        const Id made = bar->use();
+        QVERIFY(made);
+        QCOMPARE(state()->project().findSequence(made)->name, firstName + " v2");
+        QVERIFY(state()->project().findSequence(other)->duration() == 0);
+        QVERIFY(state()->project().findSequence(first));
+        // Offered again, then a new project opened before it is answered: withdrawn, the bar empty, Use does nothing.
+        proposal::EditPlan again = plan;
+        again.moments = {proposal::Moment(ids[0], 4, 6)};
+        QVERIFY2(bar->offer(again, &why), qPrintable(why));
+        const std::string fp2 = proposal::fingerprint(state()->project(), again);
+        QCOMPARE(bar->waiting(), 1);
+        state()->newProject();
+        state()->importFiles({QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")});
+        const size_t sequences = state()->project().sequences.size();
+        QCOMPARE(bar->waiting(), 0);
+        QVERIFY(!bar->isVisible());
+        QCOMPARE(bar->statusOf(fp2), QString("withdrawn"));
+        QCOMPARE(bar->statusOf(fp), QString("used"));
+        QCOMPARE(bar->use(), Id(0));
+        QCOMPARE(state()->project().sequences.size(), sequences);
+        state()->newProject();
+    }
+
+    void storyRowEditsAreOneUndoStep() {
+        // Each story row edit, from its methods and from the mouse and keyboard, is exactly one undo step, gives the
+        // tracks expected, and undoing it brings back the project as it was.
+        Id still = 0, song = 0;
+        EditorState state;
+        state.newProject(storyProject(&still, &song));
+        StoryRow row(&state);
+        row.resize(900, 260);
+        row.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&row));
+        QVERIFY(!row.readOnly());
+        QCOMPARE(int(row.story().story.size()), 3);
+        auto media = [&](int k) { return edit::clipById(*state.sequence(), row.story().story[size_t(k)].clip)->mediaId; };
+        const Id a = media(0), b = media(1), c = media(2);
+        auto order = [&] {
+            std::vector<Id> out;
+            for (int k = 0; k < int(row.story().story.size()); ++k) out.push_back(media(k));
+            return out;
+        };
+        // One step per edit, and undo goes back exactly.
+        auto oneStep = [&](const char* what, const std::function<void()>& make) {
+            const Project before = state.project();
+            const size_t steps = state.history().undoCount();
+            make();
+            QVERIFY2(state.history().undoCount() == steps + 1, what);
+            QVERIFY2(simple::tooComplex(state.project(), *state.sequence()).empty(), what);
+            state.undo();
+            QVERIFY2(state.project() == before, what);
+            state.redo();
+        };
+        oneStep("add", [&] { QVERIFY(row.addMedia({still})); });
+        QCOMPARE(order(), (std::vector<Id>{a, b, c, still}));
+        oneStep("add music", [&] { QVERIFY(row.addMedia({song})); });
+        QCOMPARE(int(row.story().music.size()), 1);
+        oneStep("move", [&] { QVERIFY(row.moveClip(row.story().story[3].clip, 0)); });
+        QCOMPARE(order(), (std::vector<Id>{still, a, b, c}));
+        // Drag b's clip before a's with the mouse.
+        oneStep("drag to reorder", [&] {
+            const QRect from = row.clipRect(row.story().story[2].clip), to = row.clipRect(row.story().story[1].clip);
+            QWidget* canvas = row.canvas();
+            QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, from.center());
+            QTest::mouseMove(canvas, (from.center() + to.topLeft()) / 2);
+            QTest::mouseMove(canvas, to.topLeft() + QPoint(4, 10));
+            QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, to.topLeft() + QPoint(4, 10));
+        });
+        QCOMPARE(order(), (std::vector<Id>{still, b, a, c}));
+        // Drag a's end two seconds earlier (the row is at 24 pixels a second): it and its sound get shorter, and what
+        // follows moves up.
+        oneStep("drag to trim", [&] {
+            const Id clip = row.story().story[2].clip;
+            const QRect r = row.clipRect(clip);
+            const QPoint grab(r.right() - 1, r.center().y());
+            QWidget* canvas = row.canvas();
+            QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, grab);
+            QTest::mouseMove(canvas, grab - QPoint(24, 0));
+            QTest::mouseMove(canvas, grab - QPoint(48, 0));
+            QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, grab - QPoint(48, 0));
+            QCOMPARE(edit::clipById(*state.sequence(), clip)->duration, FrameTime(250 - 50));
+            QCOMPARE(edit::clipById(*state.sequence(), simple::soundOf(*state.sequence(), clip))->duration, FrameTime(250 - 50));
+        });
+        QCOMPARE(row.story().story[3].start, row.story().story[2].start + row.story().story[2].duration);
+        state.setPlayhead(row.story().story[1].start + 50);  // (undo keeps the playhead where it is)
+        oneStep("split", [&] { QVERIFY(row.splitAtPlayhead()); });
+        QCOMPARE(order(), (std::vector<Id>{still, b, b, a, c}));
+        // The keyboard: the arrows step through the clips, Ctrl moves the clip, Delete deletes it and closes the gap.
+        state.setSelection({row.story().story[0].clip});
+        row.canvas()->setFocus();
+        QTest::keyClick(row.canvas(), Qt::Key_Right);
+        QCOMPARE(state.focusClip(), row.story().story[1].clip);
+        oneStep("move by keyboard", [&] { QTest::keyClick(row.canvas(), Qt::Key_Left, Qt::ControlModifier); });
+        QCOMPARE(order(), (std::vector<Id>{b, still, b, a, c}));
+        state.setSelection({row.story().story[1].clip});
+        oneStep("delete", [&] { QTest::keyClick(row.canvas(), Qt::Key_Delete); });
+        QCOMPARE(order(), (std::vector<Id>{b, b, a, c}));
+        const simple::Story st = row.story();
+        for (size_t k = 1; k < st.story.size(); ++k) QCOMPARE(st.story[k].start, st.story[k - 1].start + st.story[k - 1].duration);
+        oneStep("title", [&] { QVERIFY(row.addTitle()); });
+        QCOMPARE(int(row.story().titles.size()), 1);
+        // The starter pack's title styles go on the titles row too, as titles Simple shows without a badge.
+        QVERIFY(!starter::pack().titles.empty());
+        for (const starter::TitleStyle& style : starter::pack().titles) {
+            state.setPlayhead(state.sequence()->duration() + 25);
+            oneStep(qPrintable(style.id), [&] { QVERIFY(row.addTitleStyle(style)); });
+            const Clip* made = nullptr;  // (the title at the playhead: undo and redo leave nothing selected)
+            for (const simple::RowClip& rc : row.story().titles)
+                if (rc.start == state.playhead()) made = edit::clipById(*state.sequence(), rc.clip);
+            QVERIFY(made && made->generator == starter::titleEffect(style, made->generator.id));
+            QVERIFY2(!simple::hasFullModeWork(state.project(), *state.sequence(), made->id), qPrintable(style.id));
+        }
+        QCOMPARE(row.story().titles.size(), 1 + starter::pack().titles.size());
+        oneStep("move music", [&] { QVERIFY(row.moveOnRow(row.story().music[0].clip, 25)); });
+        // A drop between clips puts the media there.
+        oneStep("drop", [&] { QVERIFY(row.addMediaAt({c}, 1)); });
+        QCOMPARE(order(), (std::vector<Id>{b, c, b, a, c}));
+        // No buttons between clips: the row's only buttons are Split, Delete and Add title (and the read-only bar's two,
+        // hidden here).
+        QStringList buttons;
+        for (QAbstractButton* bt : row.findChildren<QAbstractButton*>())
+            if (bt->isVisibleTo(&row)) buttons << bt->objectName();
+        buttons.sort();
+        QCOMPARE(buttons, (QStringList{"storyAddTitle", "storyDelete", "storySplit"}));
+        for (QAbstractButton* bt : row.findChildren<QAbstractButton*>()) QVERIFY(!bt->accessibleName().isEmpty() || !bt->text().isEmpty());
+    }
+
+    void storyRowFullModeWorkRoundTrips() {
+        // A graded, masked project opened and saved through Simple is byte for byte the file it was opened from; with
+        // many tracks it is shown read-only, and "Make a simple copy" makes a new sequence, leaving the original alone.
+        Project p = storyProject();
+        p.name = "Story";  // (a project saved with no name takes its file's)
+        Sequence& s = *p.active();
+        Effect masked = makeEffect(p, "gaussian_blur");
+        masked.params["mask.shape"].set(0, 1);
+        s.videoTracks[0].clips[0].effects.push_back(masked);
+        Effect graded = makeEffect(p, "color_correct");
+        graded.params["exposure"].addKey(0, 0);
+        graded.params["exposure"].addKey(20, 1);
+        s.videoTracks[0].clips[1].effects.push_back(graded);
+        QVERIFY(edit::convertToNodes(s, s.videoTracks[0].clips[1].id).ok);  // (a node graph, as Full mode makes one)
+        QVERIFY(!s.videoTracks[0].clips[1].grade.empty());
+        const QString simplePath = dir_.path() + "/story-graded.montage";
+        QVERIFY(saveProject(p, simplePath.toStdString()));
+        // Many tracks: B-roll on V3 with its sound on A4.
+        while (s.audioTracks.size() < 4) edit::addTrack(p, s, TrackKind::Audio);
+        QVERIFY(edit::placeMedia(p, s, s.videoTracks[0].clips[2].mediaId, 30, 0, 50, {TrackKind::Video, 2}, {TrackKind::Audio, 3}, false).ok);
+        const QString manyPath = dir_.path() + "/story-many.montage";
+        QVERIFY(saveProject(p, manyPath.toStdString()));
+        auto bytes = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        auto lines = [](const QByteArray& b) { return QString::fromUtf8(b).split('\n'); };  // (so a failure shows the line)
+        for (const QString& path : {simplePath, manyPath}) {
+            const bool many = path == manyPath;
+            EditorState state;
+            QString err;
+            QVERIFY2(state.open(path, &err), qPrintable(err));
+            StoryRow row(&state);
+            StoryClipSettings settings(&state);
+            row.resize(900, 260);
+            row.show();
+            settings.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&row));
+            QCOMPARE(row.readOnly(), many);
+            QCOMPARE(row.findChild<QWidget*>(QStringLiteral("storyTooComplex"))->isVisibleTo(&row), many);
+            const simple::Story st = row.story();
+            QVERIFY(st.story[0].fullModeWork && st.story[1].fullModeWork && !st.story[2].fullModeWork);
+            // Clicked about: each clip selected, its settings shown (the playhead, which a project keeps, left where it was).
+            for (const simple::RowClip& rc : st.story) {
+                QTest::mouseClick(row.canvas(), Qt::LeftButton, Qt::NoModifier, row.clipRect(rc.clip).center());
+                QCOMPARE(settings.clip(), rc.clip);
+                QCOMPARE(settings.findChild<QLabel*>(QStringLiteral("editedInFullMode"))->isVisibleTo(&settings), rc.fullModeWork);
+            }
+            // The look of a clip with effects of its own is not offered; read-only, no setting can be changed.
+            state.setSelection({st.story[1].clip});
+            QVERIFY(!settings.findChild<QComboBox*>(QStringLiteral("simpleLook"))->isEnabled());
+            QCOMPARE(settings.findChild<QComboBox*>(QStringLiteral("simpleSpeed"))->isEnabled(), !many);
+            if (many) {
+                // Read-only: drags, deletes and drops change nothing.
+                const QRect r = row.clipRect(st.story[0].clip);
+                QTest::mousePress(row.canvas(), Qt::LeftButton, Qt::NoModifier, r.center());
+                QTest::mouseMove(row.canvas(), r.center() + QPoint(200, 0));
+                QTest::mouseRelease(row.canvas(), Qt::LeftButton, Qt::NoModifier, r.center() + QPoint(200, 0));
+                QTest::keyClick(row.canvas(), Qt::Key_Delete);
+                QVERIFY(!row.splitAtPlayhead() && !row.addMedia({st.story[0].clip}));
+                QCOMPARE(state.history().undoCount(), size_t(0));
+            }
+            QCOMPARE(state.history().undoCount(), size_t(0));
+            const QString out = dir_.path() + "/story-saved.montage";
+            QVERIFY2(state.save(out, &err), qPrintable(err));
+            QCOMPARE(lines(bytes(out)), lines(bytes(path)));
+            QCOMPARE(bytes(out), bytes(path));
+            QFile::remove(out);
+            if (!many) continue;
+            // Open in Full mode is the window's to do.
+            QSignalSpy full(&row, &StoryRow::openInFullMode);
+            row.findChild<QPushButton*>(QStringLiteral("openInFullMode"))->click();
+            QCOMPARE(full.size(), 1);
+            // The simple copy: a new sequence, opened, one undo step; the original as it was.
+            const Id original = state.sequence()->id;
+            const Sequence before = *state.sequence();
+            row.findChild<QPushButton*>(QStringLiteral("makeSimpleCopy"))->click();
+            QCOMPARE(state.history().undoCount(), size_t(1));
+            QVERIFY(state.sequence()->id != original);
+            QCOMPARE(*state.project().findSequence(original), before);
+            QVERIFY(!row.readOnly());
+            QCOMPARE(int(row.story().story.size()), 3);
+            QVERIFY(row.story().story[0].fullModeWork && row.story().story[1].fullModeWork);
+            state.undo();
+            QCOMPARE(state.project().sequences.size(), size_t(1));
+        }
+        QFile::remove(simplePath);
+        QFile::remove(manyPath);
+    }
+
+    void storyClipSettingsMatchInspector() {
+        // The Simple settings write the same values as Full mode's Inspector: the volume (Gain on the clip's sound), fit or
+        // fill (the Transform's Fit) and a title's text; the projects are the same after.
+        Project start = storyProject();
+        QVERIFY(simple::addTitle(start, *start.active(), 0, {}).ok);
+        EditorState simpleState, fullState;
+        simpleState.newProject(start);
+        fullState.newProject(start);
+        StoryClipSettings settings(&simpleState);
+        InspectorWidget inspector(&fullState);
+        settings.show();
+        inspector.show();
+        const Sequence& seq = *simpleState.sequence();
+        const Id clip = seq.videoTracks[0].clips[1].id, sound = seq.audioTracks[0].clips[1].id, title = seq.videoTracks[1].clips[0].id;
+        const Id gainOwner = seq.audioTracks[0].clips[1].audio.id, motion = seq.videoTracks[0].clips[1].motion.id;
+        auto same = [&] { return projectToJson(simpleState.project()) == projectToJson(fullState.project()); };
+        // Volume.
+        simpleState.setSelection({clip});
+        QCOMPARE(settings.clip(), clip);
+        settings.findChild<QSlider*>(QStringLiteral("simpleVolume"))->setValue(-9);
+        fullState.setSelection({sound}, false);
+        QDoubleSpinBox* gain = nullptr;
+        QTRY_VERIFY((gain = inspector.findChild<QDoubleSpinBox*>(QStringLiteral("param_%1_gain_db").arg(gainOwner))));
+        gain->setValue(-9);
+        QVERIFY(simpleState.project() != start);
+        QVERIFY(same());
+        // Fit or fill.
+        auto* fit = settings.findChild<QComboBox*>(QStringLiteral("simpleFit"));
+        QVERIFY(fit->isVisibleTo(&settings) && fit->isEnabled());
+        fit->setCurrentIndex(1);
+        emit fit->activated(1);
+        fullState.setSelection({clip}, false);
+        QComboBox* fullFit = nullptr;
+        QTRY_VERIFY((fullFit = inspector.findChild<QComboBox*>(QStringLiteral("choice_fit"))) && inspector.findChild<QDoubleSpinBox*>(QStringLiteral("param_%1_opacity").arg(motion)));
+        fullFit->setCurrentIndex(1);
+        emit fullFit->activated(1);
+        QVERIFY(same());
+        // A title's text.
+        simpleState.setSelection({title});
+        auto* text = settings.findChild<QLineEdit*>(QStringLiteral("simpleText"));
+        QVERIFY(text->isVisibleTo(&settings));
+        QVERIFY(!fit->isVisibleTo(&settings));  // (a title is not fitted)
+        text->setText(QStringLiteral("Beach day"));
+        emit text->editingFinished();
+        fullState.setSelection({title}, false);
+        QPlainTextEdit* fullText = nullptr;
+        QTRY_VERIFY((fullText = inspector.findChild<QPlainTextEdit*>(QStringLiteral("string_text"))));
+        fullText->setPlainText(QStringLiteral("Beach day"));
+        QVERIFY(same());
+        // Each Simple change was one undo step.
+        QCOMPARE(simpleState.history().undoCount(), size_t(3));
+        // Every control has its accessible name.
+        for (QWidget* w : settings.findChildren<QWidget*>())
+            if (w->objectName().startsWith(QLatin1String("simple"))) QVERIFY2(!w->accessibleName().isEmpty(), qPrintable(w->objectName()));
+    }
+
     void proposedEditsOverMcp() {
         // montage_propose_edit on a project file: preview (a frame, nothing written), apply (one step montage_undo takes
         // back to the same bytes), dismiss (refused from then on).
@@ -25809,6 +26758,555 @@ print("added " .. ui.name)
         r = call("montage_propose_edit", {{"project", path}, {"plan", bad}});
         QVERIFY(r.value("isError").toBool());
         proposal::clearDismissed();
+    }
+
+    void simpleFullSwitch() {
+        // Simple / Full: a project with a picture and a recording, saved, and Full mode's shape before Simple is on.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        QVERIFY(mode && !mode->isSimple());
+        mode->analyseMedia = false;  // (the switch alone: no analysis lands in the project or the panels meanwhile)
+        const QByteArray layoutWas = win_->saveState(1);
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            mode->analyseMedia = true;
+            appSettings().remove("simple");
+            win_->restoreState(layoutWas, 1);
+        });
+        // Two panels in one group of tabs, Media's shown (Find Shots' tab behind it).
+        auto* media = win_->findChild<QDockWidget*>("media");
+        auto* shots = win_->findChild<QDockWidget*>("shots");
+        QVERIFY(media && shots);
+        for (QDockWidget* d : {media, shots}) {
+            d->setFloating(false);
+            win_->addDockWidget(Qt::LeftDockWidgetArea, d);
+            d->show();
+        }
+        win_->tabifyDockWidget(media, shots);
+        media->raise();
+        auto shownTabs = [this] {
+            QStringList out;
+            for (QTabBar* bar : win_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+                if (bar->isVisible() && bar->currentIndex() >= 0) out << bar->tabText(bar->currentIndex());
+            out.sort();
+            return out;
+        };
+        QTRY_VERIFY(win_->tabifiedDockWidgets(media).contains(shots) && shownTabs().contains(media->windowTitle()));
+        const QStringList tabs = shownTabs();
+        state()->newProject();
+        QImage still(320, 180, QImage::Format_RGB32);
+        still.fill(QColor(200, 120, 30));
+        const QString stillPath = dir_.filePath(QStringLiteral("simple-still.png"));
+        QVERIFY(still.save(stillPath));
+        QCOMPARE(int(state()->importFiles({stillPath, QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")}).size()), 2);
+        QVERIFY(state()->save(dir_.filePath(QStringLiteral("simple.montage"))));
+        const QByteArray before = projectBytes("simple-before.montage");
+        QVERIFY(!before.isEmpty());
+        const QStringList shape = fullModeShape();
+        QWidget* fullView = win_->centralWidget();
+        const int steps = int(state()->history().undoCount());
+
+        // View › Simple Mode (a command with an id, so it can be given a key) and the switch at the top right.
+        QAction* viewSimple = win_->findChild<QAction*>("simpleMode");
+        QVERIFY(viewSimple && viewSimple->isCheckable() && !viewSimple->isChecked());
+        QCOMPARE(keymap::idOf(viewSimple), QString("View/Simple Mode"));
+        QCOMPARE(win_->menuBar()->cornerWidget(Qt::TopRightCorner), mode->switchWidget());
+        auto* simpleButton = mode->switchWidget()->findChild<QToolButton*>("modeSimple");
+        auto* fullButton = mode->switchWidget()->findChild<QToolButton*>("modeFull");
+        QVERIFY(simpleButton && fullButton && fullButton->isChecked() && !simpleButton->isChecked());
+        QVERIFY(!simpleButton->accessibleName().isEmpty() && !fullButton->accessibleName().isEmpty());
+
+        // The menu switches it on; the switch follows; it is remembered; the project is untouched.
+        viewSimple->trigger();
+        QVERIFY(mode->isSimple() && mode->view());
+        QVERIFY(simpleButton->isChecked() && viewSimple->isChecked());
+        QCOMPARE(win_->centralWidget(), static_cast<QWidget*>(mode->view()));
+        QVERIFY(fullView->parent() == win_.get() && !fullView->isVisible());  // (kept in the window, hidden)
+        QCOMPARE(appSettings().value("simple/mode").toString(), QString("simple"));
+        QVERIFY(SimpleMode::rememberedSimple());
+        QCOMPARE(projectBytes("simple-now.montage"), before);
+        QVERIFY(!state()->isModified());
+        QCOMPARE(int(state()->history().undoCount()), steps);
+        // Closing now would keep the Full layout, not Simple's.
+        const QByteArray kept = mode->fullState();
+        QVERIFY(!kept.isEmpty());
+        // A panel raised meanwhile, as Qt (6.12) raises Find Shots when Media, the tab shown, is hidden: on top of the
+        // window's widgets and its group's tab. Full still comes back with the stack and tabs it had.
+        shots->raise();
+
+        // The switch at the top right goes back: the Full view, every menu, panel and shortcut as it was.
+        fullButton->click();
+        QVERIFY(!mode->isSimple() && !viewSimple->isChecked() && fullButton->isChecked());
+        QCOMPARE(win_->centralWidget(), fullView);
+        QVERIFY(!mode->view()->isVisible());
+        QCOMPARE(fullModeShape(), shape);
+        QCOMPARE(shownTabs(), tabs);
+        QCOMPARE(mode->fullState(), kept);
+        QCOMPARE(projectBytes("simple-now.montage"), before);
+        QCOMPARE(appSettings().value("simple/mode").toString(), QString("full"));
+        // Round trips again, each way, change nothing.
+        for (int i = 0; i < 2; ++i) {
+            mode->setSimple(true);
+            QCOMPARE(projectBytes("simple-now.montage"), before);
+            mode->setSimple(false);
+        }
+        QCOMPARE(fullModeShape(), shape);
+        QCOMPARE(projectBytes("simple-now.montage"), before);
+        QVERIFY(!state()->isModified());
+
+        // An edit made in Simple is an edit in the one undo history: undone in Full, the project is as it was.
+        mode->setSimple(true);
+        QImage other(160, 90, QImage::Format_RGB32);
+        other.fill(Qt::darkGreen);
+        const QString otherPath = dir_.filePath(QStringLiteral("simple-other.png"));
+        QVERIFY(other.save(otherPath));
+        QCOMPARE(int(mode->view()->addFiles({otherPath}).size()), 1);
+        mode->setSimple(false);
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        state()->undo();
+        QCOMPARE(projectBytes("simple-now.montage"), before);
+
+        // A new window starts in the mode remembered, and closed in Simple keeps the Full layout for next time.
+        mode->setSimple(true);
+        const QVariant stateWas = appSettings().value("window/state"), geometryWas = appSettings().value("window/geometry");
+        auto putBack = qScopeGuard([&] {
+            appSettings().setValue("window/state", stateWas);
+            appSettings().setValue("window/geometry", geometryWas);
+        });
+        {
+            auto second = std::make_unique<MainWindow>();
+            QVERIFY(second->simpleMode()->isSimple());
+            QVERIFY(second->centralWidget() == second->simpleMode()->view());
+            const QByteArray secondFull = second->simpleMode()->fullState();
+            QVERIFY(second->close());
+            QCOMPARE(appSettings().value("window/state").toByteArray(), secondFull);
+        }
+        mode->setSimple(false);
+        {
+            auto third = std::make_unique<MainWindow>();
+            QVERIFY(!third->simpleMode()->isSimple());
+            third->show();
+            QVERIFY(QTest::qWaitForWindowExposed(third.get()));
+            int shown = 0;
+            for (QDockWidget* d : third->findChildren<QDockWidget*>()) shown += d->isVisible();
+            QVERIFY(shown > 0);  // (the panels laid out as in Full, not all put away)
+            third->close();
+        }
+        win_->activateWindow();
+    }
+
+    void simpleFirstLaunchQuestion() {
+        // The first time the start window shows, its held place asks how to start; the answer sets the mode, once.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            appSettings().remove("simple");
+        });
+        state()->newProject();
+        auto shownStart = [&]() -> StartWindow* {
+            for (StartWindow* w : win_->findChildren<StartWindow*>())
+                if (w->isVisible()) return w;
+            return nullptr;
+        };
+        QVERIFY(!SimpleMode::asked());
+        win_->showStartWindow();
+        QPointer<StartWindow> sw;
+        QTRY_VERIFY(sw = shownStart());
+        QVERIFY(sw->startChoice()->isVisible());
+        auto* simple = sw->startChoice()->findChild<QPushButton*>("startSimple");
+        auto* full = sw->startChoice()->findChild<QPushButton*>("startFull");
+        QVERIFY(simple && full);
+        QCOMPARE(simple->text(), QString("Just want to make a video?"));
+        QCOMPARE(full->text(), QString("I know editing"));
+        QVERIFY(SimpleMode::asked());
+        simple->click();
+        QVERIFY(mode->isSimple() && SimpleMode::rememberedSimple());
+        QVERIFY(!sw->startChoice()->isVisible());
+        sw->reject();
+        QTRY_VERIFY(sw.isNull() || !sw->isVisible());
+        // Not asked again: the place stays empty and hidden.
+        win_->showStartWindow();
+        QTRY_VERIFY(sw = shownStart());
+        QVERIFY(!sw->startChoice()->isVisible() && sw->startChoice()->findChildren<QWidget*>().isEmpty());
+        sw->reject();
+        QTRY_VERIFY(sw.isNull() || !sw->isVisible());
+        // "I know editing", asked in a start window of its own, keeps Full.
+        appSettings().remove("simple/asked");
+        mode->setSimple(false);
+        StartWindow alone;
+        mode->askIn(&alone);
+        alone.findChild<QPushButton*>("startFull")->click();
+        QVERIFY(!mode->isSimple() && SimpleMode::asked());
+        QCOMPARE(appSettings().value("simple/mode").toString(), QString("full"));
+        appSettings().remove("welcome");
+        win_->activateWindow();
+    }
+
+    void simpleLayoutControls() {
+        // Simple shows only its four parts, three menus and the basic shortcuts; Full gets every control back.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            appSettings().remove("simple");
+        });
+        loadDemo();
+        const QStringList shape = fullModeShape();
+        QAction* lift = keymap::find(win_.get(), "Edit/Delete (Lift)");
+        QVERIFY(lift && !lift->shortcuts().isEmpty());
+        const QList<QKeySequence> liftKeys = lift->shortcuts();
+        std::vector<std::pair<QShortcut*, QList<QKeySequence>>> windowShortcuts;
+        for (QShortcut* s : win_->findChildren<QShortcut*>())
+            if (!s->keys().isEmpty()) windowShortcuts.emplace_back(s, s->keys());
+        QVERIFY(!windowShortcuts.empty());
+
+        mode->setSimple(true);
+        SimpleView* v = mode->view();
+        QVERIFY(v && win_->centralWidget() == v && v->isVisible());
+        // Three menus: File, Edit and Help.
+        QStringList menus;
+        for (QAction* a : win_->menuBar()->actions())
+            if (a->isVisible()) menus << a->text();
+        QCOMPARE(menus, (QStringList{"&File", "&Edit", "&Help"}));
+        for (QAction* a : mode->fileMenu()->actions() + mode->editMenu()->actions() + mode->helpMenu()->actions())
+            QVERIFY2(a->isSeparator() || !a->text().isEmpty(), "a command without a name");
+        // No panel, toolbar or status bar.
+        for (QDockWidget* d : win_->findChildren<QDockWidget*>()) QVERIFY2(!d->isVisible(), qPrintable(d->objectName()));
+        for (QToolBar* t : win_->findChildren<QToolBar*>()) QVERIFY2(!t->isVisible(), qPrintable(t->objectName()));
+        QVERIFY(!win_->statusBar()->isVisible());
+        // The four parts: media tiles with Add, the player with play, scrub and full screen, the story row and Ideas.
+        for (const char* name : {"simpleMedia", "simpleAdd", "simpleExport", "simplePlayer", "simplePlay", "simpleScrub", "simpleFullScreen", "simpleStoryRow", "simpleIdeas"}) {
+            auto* w = v->findChild<QWidget*>(name);
+            QVERIFY2(w && w->isVisible(), name);
+            QVERIFY2(!w->accessibleName().isEmpty(), name);
+        }
+        QCOMPARE(v->storyRowPlace()->objectName(), QString("simpleStoryRow"));
+        QVERIFY(v->exportPlace() && v->clipSettingsPlace() && v->ideasPlace());
+        // The basic shortcuts only: every command that still has a key is a basic one or Simple's own.
+        QStringList keyed;
+        std::set<QAction*> all;
+        for (QAction* a : win_->findChildren<QAction*>()) all.insert(a);
+        for (QAction* a : win_->actions()) all.insert(a);
+        for (QAction* a : all) {
+            if (a->shortcuts().isEmpty()) continue;
+            const QString id = keymap::idOf(a);
+            if (SimpleMode::basicCommands().contains(id) || v->isAncestorOf(qobject_cast<QWidget*>(a->parent())) || a->parent() == v) continue;
+            keyed << (id.isEmpty() ? a->objectName() + " " + a->text() : id);
+        }
+        QVERIFY2(keyed.isEmpty(), qPrintable(keyed.join(", ")));
+        QVERIFY(lift->shortcuts().isEmpty());
+        for (const auto& [s, keys] : windowShortcuts) QVERIFY(s->keys().isEmpty());
+        QCOMPARE(keymap::find(win_.get(), "File/Save")->shortcut(), QKeySequence(QKeySequence::Save));
+        QCOMPARE(keymap::find(win_.get(), "Edit/Undo")->shortcut(), QKeySequence(QKeySequence::Undo));
+        QCOMPARE(v->playAction()->shortcut(), QKeySequence(Qt::Key_Space));
+        QCOMPARE(v->addMediaAction()->shortcut(), QKeySequence("Ctrl+I"));
+        // In the menus too: the starter pack (File), forgetting the ideas' learned preferences (Edit), the licences (Help).
+        QVERIFY(mode->fileMenu()->actions().contains(v->starterMenu()->menuAction()));
+        QVERIFY(mode->editMenu()->actions().contains(v->forgetPreferencesAction()));
+        QVERIFY(mode->helpMenu()->actions().contains(keymap::find(win_.get(), "Help/Licences")));
+        const QList<QAction*> help = mode->helpMenu()->actions();
+        QVERIFY(std::any_of(help.begin(), help.end(), [](QAction* a) { return a->objectName() == QLatin1String("simpleGettingStarted"); }));
+        v->forgetPreferencesAction()->trigger();
+        QVERIFY(v->generator()->preferences().empty() && ideas::IdeaPreferences::load().empty());
+        // The media is looked through in the background while Simple is shown.
+        QVERIFY(mode->analysis() && mode->analysis()->active());
+        // "Get more ideas" while optional models are missing: their one prompt, then the ideas asked for again.
+        QCOMPARE(v->moreIdeasButton()->isVisible(), simpleModelsMissing());
+        if (simpleModelsMissing()) {
+            int offered = 0;
+            v->offerModelsHook = [&] { return ++offered, false; };
+            v->moreIdeasButton()->click();
+            QCOMPARE(offered, 1);
+            v->offerModelsHook = nullptr;
+        }
+        // A starter pack title: on the titles row at the playhead in its style, one undo step.
+        {
+            QVERIFY(!starter::pack().titles.empty());
+            const starter::TitleStyle& style = starter::pack().titles.front();
+            const int before = int(state()->history().undoCount());
+            emit v->starterMenu()->titleChosen(style);  // (as picked in the menu)
+            QCOMPARE(int(state()->history().undoCount()), before + 1);
+            int styled = 0;
+            for (TrackRef r : allTracks(*state()->sequence()))
+                for (const Clip& c : trackAt(*state()->sequence(), r)->clips)
+                    styled += c.generator.type == "title" && c.generator.strings == starter::titleEffect(style, c.generator.id).strings;
+            QCOMPARE(styled, 1);
+            state()->undo();
+        }
+
+        // The tiles show every picture, video and sound (the demo has none): Add adds the files chosen (the dialog
+        // stood in for) as one undo step, and files dropped on the tiles are added too.
+        int media = 0;
+        for (const MediaItem& m : state()->project().media) media += m.kind != MediaKind::Sequence;
+        QCOMPARE(v->mediaTiles()->model()->rowCount(), media);
+        QImage img(64, 36, QImage::Format_RGB32);
+        img.fill(Qt::magenta);
+        const QString added = dir_.filePath(QStringLiteral("simple-added.png"));
+        QVERIFY(img.save(added));
+        v->chooseFilesHook = [&] { return QStringList{added}; };
+        const int steps = int(state()->history().undoCount());
+        v->addButton()->click();
+        QCOMPARE(v->mediaTiles()->model()->rowCount(), media + 1);
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        const QString dropped = dir_.filePath(QStringLiteral("simple-dropped.png"));
+        QVERIFY(img.save(dropped));
+        {
+            QMimeData data;
+            data.setUrls({QUrl::fromLocalFile(dropped)});
+            QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(v->mediaTiles()->viewport(), &enter);
+            QVERIFY(enter.isAccepted());
+            QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(v->mediaTiles()->viewport(), &drop);
+        }
+        QCOMPARE(v->mediaTiles()->model()->rowCount(), media + 2);
+        v->chooseFilesHook = nullptr;
+        // Enter on a tile asks for it in the story.
+        QSignalSpy opened(v, &SimpleView::tileActivated);
+        win_->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
+        v->mediaTiles()->setFocus();
+        v->mediaTiles()->setCurrentIndex(v->mediaTiles()->model()->index(media, 0));
+        QTest::keyClick(v->mediaTiles(), Qt::Key_Return);
+        QCOMPARE(opened.count(), 1);
+        const Id first = opened.at(0).at(0).value<Id>();
+        const MediaItem* firstItem = state()->project().findMedia(first);
+        QVERIFY(firstItem && QFileInfo(QString::fromStdString(firstItem->path)) == QFileInfo(added));
+        // ... at the end of the story, one undo step.
+        QCOMPARE(int(state()->history().undoCount()), steps + 3);
+        const simple::Story story = simple::storyOf(state()->project(), *state()->sequence());
+        QVERIFY(!story.story.empty());
+        const Clip* last = edit::clipById(*state()->sequence(), story.story.back().clip);
+        QVERIFY(last && last->mediaId == first);
+        state()->undo();
+        // The player: play and pause, and the scrub bar moves the playhead.
+        PlaybackController* program = nullptr;
+        for (PlaybackController* pc : win_->findChildren<PlaybackController*>())
+            if (pc->objectName() == "programPlayback") program = pc;
+        QVERIFY(program);
+        v->playButton()->click();
+        QVERIFY(program->isPlaying());
+        QCOMPARE(v->playButton()->accessibleName(), QString("Pause"));
+        v->playButton()->click();
+        QVERIFY(!program->isPlaying());
+        QVERIFY(v->scrubBar()->isEnabled() && v->scrubBar()->maximum() > 10);
+        v->scrubBar()->setValue(10);
+        QCOMPARE(state()->playhead(), FrameTime(10));
+        // Space plays while the player has the focus.
+        v->playButton()->setFocus();
+        QTest::keyClick(v->playButton(), Qt::Key_Space);
+        QTRY_VERIFY(program->isPlaying());
+        program->pause();
+
+        // Full again: every menu, panel and shortcut as it was.
+        mode->setSimple(false);
+        QCOMPARE(fullModeShape(), shape);
+        QCOMPARE(lift->shortcuts(), liftKeys);
+        for (const auto& [s, keys] : windowShortcuts) QCOMPARE(s->keys(), keys);
+        QVERIFY(win_->statusBar()->isVisible());
+        QVERIFY(!mode->analysis()->active());
+        QTRY_COMPARE_WITH_TIMEOUT(mode->analysis()->pending(), 0, 60000);  // (what was running finishes)
+        state()->undo();
+        state()->undo();
+    }
+
+    void ideaCardsByKeyboard() {
+        // The Ideas panel driven by the keyboard alone, with ideas made here from a project's own media (each a
+        // different cut), counting what the panel asks for.
+        appSettings().remove("simple");
+        proposal::clearDismissed();
+        SimpleMode* mode = win_->simpleMode();
+        mode->analyseMedia = false;  // (the ideas come from the source below; nothing lands in the project meanwhile)
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            mode->analyseMedia = true;
+            appSettings().remove("simple");
+            proposal::clearDismissed();
+        });
+        state()->newProject();
+        std::vector<Id> stills;
+        for (int i = 0; i < 3; ++i) {
+            QImage still(160, 90, QImage::Format_RGB32);
+            still.fill(QColor::fromHsv(i * 100, 200, 200));
+            const QString path = dir_.filePath(QStringLiteral("idea-still-%1.png").arg(i));
+            QVERIFY(still.save(path));
+            stills.push_back(state()->importFiles({path}).at(0));
+        }
+        const Id speech = state()->importFiles({QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")}).at(0);
+        QVERIFY(state()->save(dir_.filePath(QStringLiteral("ideas.montage"))));
+        const QByteArray before = projectBytes("ideas-before.montage");
+        const QStringList shape = fullModeShape();
+        int made = 0, asked = 0, adjusted = 0, used = 0;
+        std::vector<std::string> dismissed;
+        std::vector<std::pair<std::string, unsigned>> reasons;
+        auto idea = [&](const ideas::Settings& settings) {
+            const int n = made++;
+            ideas::Idea i;
+            i.recipe = "test-cards";
+            i.recipeName = "Test cards";
+            i.settings = settings;
+            i.seed = uint64_t(n);
+            i.plan.title = "Idea number " + std::to_string(n + 1);
+            i.plan.moments = {{stills[size_t(n % 3)], 0, 1}, {speech, n * 0.5, n * 0.5 + 1}};
+            i.fingerprint = proposal::fingerprint(state()->project(), i.plan);
+            i.key = i.fingerprint;
+            i.why = "Your clips number " + std::to_string(n + 1);
+            i.seconds = 2;
+            return i;
+        };
+        IdeasPanel::Source source;
+        source.next = [&](const std::vector<ideas::Idea>&) -> std::optional<ideas::Idea> {
+            ++asked;
+            return idea({});
+        };
+        source.adjusted = [&](const ideas::Idea& from, const ideas::Settings& s, const std::vector<ideas::Idea>&) -> std::optional<ideas::Idea> {
+            ++adjusted;
+            ideas::Idea i = idea(s);
+            i.recipe = from.recipe;
+            return i;
+        };
+        source.dismissed = [&](const ideas::Idea& i) {
+            proposal::dismiss(i.fingerprint, i.plan.title);
+            dismissed.push_back(i.key);
+        };
+        source.reasons = [&](const ideas::Idea& i, unsigned r) { reasons.emplace_back(i.key, r); };
+        source.used = [&](const ideas::Idea&) { ++used; };
+
+        mode->setSimple(true);
+        IdeasPanel* panel = mode->view()->ideas();
+        QVERIFY(panel && panel->isVisible());
+        panel->setSource(source);
+        QCoreApplication::processEvents();
+        // Three cards at most, all the same size, each with its title, why and shots.
+        QCOMPARE(panel->cardCount(), ideas::kMaxOnScreen);
+        QCOMPARE(asked, 3);
+        QVERIFY(!panel->card(3));
+        for (int i = 0; i < 3; ++i) {
+            IdeaCard* c = panel->card(i);
+            QVERIFY(c->isVisible());
+            QCOMPARE(c->size(), panel->card(0)->size());
+            QCOMPARE(c->findChild<QLabel*>("ideaTitle")->text(), QString::fromStdString(panel->shown(i)->plan.title));
+            QCOMPARE(c->findChild<QLabel*>("ideaWhy")->text(), QString::fromStdString(panel->shown(i)->why));
+            QVERIFY(!c->findChild<QLabel*>("ideaThumbs")->pixmap().isNull());
+            QVERIFY(c->accessibleName().contains(QString::fromStdString(panel->shown(i)->plan.title)));
+        }
+        // Every control has its accessible name (shown or not).
+        auto named = [&] {
+            QStringList unnamed;
+            for (QWidget* w : panel->findChildren<QWidget*>())
+                if ((qobject_cast<QAbstractButton*>(w) || qobject_cast<QComboBox*>(w) || qobject_cast<IdeaCard*>(w)) && w->accessibleName().isEmpty())
+                    unnamed << w->objectName();
+            return unnamed;
+        };
+        QVERIFY2(named().isEmpty(), qPrintable(named().join(", ")));
+
+        // The keyboard alone: Tab to a control of the first card and press it with Space (or Enter).
+        win_->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(win_.get()));
+        IdeaCard* card = panel->card(0);
+        auto focusOn = [&](const char* name) {
+            card->setFocus();
+            for (int i = 0; i < 60; ++i) {
+                QWidget* f = QApplication::focusWidget();
+                if (f && f->objectName() == QLatin1String(name) && card->isAncestorOf(f)) return f;
+                QTest::keyClick(f ? f : card, Qt::Key_Tab);
+            }
+            return static_cast<QWidget*>(nullptr);
+        };
+        auto press = [&](const char* name, Qt::Key key = Qt::Key_Space) {
+            QWidget* f = focusOn(name);
+            if (!f) return false;
+            QTest::keyClick(f, key);
+            QCoreApplication::processEvents();
+            return true;
+        };
+        const FrameTime playhead = state()->playhead();
+        // Play: the idea plays in the player as a cut of its own; the project and the playhead stay.
+        QVERIFY(press("ideaPlay"));
+        QVERIFY(panel->previewing() && panel->previewSlot() == 0 && mode->previewing());
+        QCOMPARE(card->findChild<QPushButton*>("ideaPlay")->accessibleName(), QString("Stop playing this idea"));
+        QCOMPARE(projectBytes("ideas-now.montage"), before);
+        QVERIFY(press("ideaPlay"));
+        QVERIFY(!panel->previewing());
+        QCOMPARE(state()->playhead(), playhead);
+        // Not this: a new idea in its place at once, the old one dismissed for good, the reasons offered.
+        const ideas::Idea first = *panel->shown(0);
+        QVERIFY(press("ideaNotThis"));
+        QCOMPARE(asked, 4);
+        QCOMPARE(dismissed, std::vector<std::string>{first.key});
+        QVERIFY(proposal::isDismissed(first.fingerprint));
+        QCOMPARE(panel->historySize(0), 2);
+        QCOMPARE(panel->position(0), 1);
+        QVERIFY(panel->shown(0)->key != first.key);
+        QVERIFY(card->findChild<QWidget*>("ideaReasons")->isVisible());
+        QVERIFY(press("ideaReasonTooLong"));
+        QCOMPARE(int(reasons.size()), 1);
+        QCOMPARE(reasons[0].first, first.key);
+        QCOMPARE(reasons[0].second, unsigned(ideas::TooLong));
+        // Back with the Left key: the idea as it was, turned down; nothing new is made.
+        card->setFocus();
+        QTest::keyClick(card, Qt::Key_Left);
+        QCOMPARE(panel->position(0), 0);
+        QCOMPARE(panel->shown(0)->key, first.key);
+        QCOMPARE(asked, 4);
+        QVERIFY(!card->findChild<QPushButton*>("ideaNotThis")->isEnabled());
+        QVERIFY(!card->findChild<QToolButton*>("ideaBack")->isEnabled());
+        QVERIFY(card->findChild<QLabel*>("ideaStatus")->isVisible());
+        // Forward with Right; at the newest, forward makes nothing either.
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
+        QCOMPARE(panel->position(0), 1);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
+        QCOMPARE(panel->position(0), 1);
+        QCOMPARE(asked, 4);
+        QVERIFY(!card->findChild<QToolButton*>("ideaForward")->isEnabled());
+        // The arrows do the same as the keys.
+        card->findChild<QToolButton*>("ideaBack")->click();
+        QCOMPARE(panel->position(0), 0);
+        card->findChild<QToolButton*>("ideaForward")->click();
+        QCOMPARE(panel->position(0), 1);
+        // Adjust: nothing until a setting is changed; then a new idea with that setting, the others as they were.
+        QVERIFY(press("ideaAdjust"));
+        QVERIFY(card->findChild<QWidget*>("ideaAdjustBox")->isVisible());
+        auto* go = card->findChild<QPushButton*>("ideaAdjustGo");
+        QVERIFY(!go->isEnabled());
+        QVERIFY(!panel->adjust(0, panel->shown(0)->settings));  // (unchanged settings make nothing)
+        QCOMPARE(adjusted, 0);
+        auto* length = card->findChild<QComboBox*>("ideaLength");
+        QVERIFY(focusOn("ideaLength"));
+        QTest::keyClick(length, Qt::Key_Down);
+        QVERIFY(go->isEnabled());
+        const double chosen = length->currentData().toInt();
+        const ideas::Settings was = panel->shown(0)->settings;
+        QVERIFY(press("ideaAdjustGo"));
+        QCOMPARE(adjusted, 1);
+        QCOMPARE(panel->historySize(0), 3);
+        QCOMPARE(panel->shown(0)->settings.seconds, chosen);
+        QCOMPARE(panel->shown(0)->settings.pace, was.pace);
+        QCOMPARE(panel->shown(0)->settings.music, was.music);
+        QCOMPARE(panel->shown(0)->recipe, std::string("test-cards"));
+        QCOMPARE(asked, 4);
+        // Use this, with Enter: a new version of the cut, active, in one undo step that takes it back exactly.
+        const size_t sequences = state()->project().sequences.size();
+        const Id active = state()->project().activeSequence;
+        const int steps = int(state()->history().undoCount());
+        QVERIFY(press("ideaUse", Qt::Key_Return));
+        QTRY_COMPARE(state()->project().sequences.size(), sequences + 1);
+        QVERIFY(state()->project().activeSequence != active);
+        QCOMPARE(state()->sequence()->name, state()->project().findSequence(active)->name + " v2");
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        QCOMPARE(state()->undoText(), QStringLiteral("Use This Idea"));
+        QCOMPARE(used, 1);
+        QTRY_VERIFY(card->findChild<QLabel*>("ideaStatus")->text().contains("v2"));
+        state()->undo();
+        QCOMPARE(projectBytes("ideas-now.montage"), before);
+        // The other cards kept their own ideas throughout.
+        QCOMPARE(panel->historySize(1), 1);
+        QCOMPARE(panel->historySize(2), 1);
+        QVERIFY2(named().isEmpty(), qPrintable(named().join(", ")));
+
+        mode->setSimple(false);
+        QCOMPARE(fullModeShape(), shape);
     }
 
     void scriptsInTheApp() {
@@ -29996,6 +31494,79 @@ print("added " + ui["name"])
         QCOMPARE(int(plugins::hosting().isolation), int(plugins::Isolation::Shared));
     }
 
+    // A facility's lock also holds against the agent's montage_plugins (which applied plug-in hosting for the session
+    // and reported success), View > High Contrast and Text Size, and the Render Queue's "at once": each is refused or
+    // put back, and what is in effect stays as the lock has it.
+    void facilityLocksHoldAgainstToolsAndViewMenus() {
+        const QString file = dir_.filePath(QStringLiteral("facility-tools.json"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"montage-settings": 1, "settings": {"plugins/hosting/isolation": "shared", "ui/highContrast": false, "ui/textScale": 1.0, )"
+                    R"("jobs/at_once": 3, "mixer/latchPrime": false}, "locked": ["plugins/hosting/isolation", "ui/highContrast", "ui/textScale", )"
+                    R"("jobs/at_once", "mixer/latchPrime"]})");
+        }
+        const plugins::HostingSettings hostingWas = plugins::hosting();
+        const bool contrastWas = theme::highContrast();
+        const double scaleWas = theme::textScale();
+        qputenv("MONTAGE_FACILITY_SETTINGS", file.toUtf8());
+        prefs::reloadFacility();
+        auto back = qScopeGuard([&] {
+            qunsetenv("MONTAGE_FACILITY_SETTINGS");
+            prefs::reloadFacility();
+            plugins::setHosting(hostingWas);
+            theme::setHighContrast(contrastWas);
+            theme::setTextScale(scaleWas);
+            theme::apply(*qApp);
+        });
+        plugins::HostingSettings shared = hostingWas;
+        shared.isolation = plugins::Isolation::Shared;
+        plugins::setHosting(shared);
+        // The agent's tool: refused, naming the lock; hosting unchanged. An unlocked one still changes.
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", QJsonObject{{"name", "montage_plugins"}, {"arguments", args}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QJsonObject r = call({{"isolation", "off"}});
+        QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("Locked by the facility"), QJsonDocument(r).toJson().constData());
+        QCOMPARE(int(plugins::hosting().isolation), int(plugins::Isolation::Shared));
+        r = call({{"missed_blocks", 20}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(plugins::hosting().missedBlocks, 20);
+        // View > High Contrast and Text Size: the menus leave what is in effect, their ticks saying so.
+        theme::setHighContrast(false);
+        theme::setTextScale(1.0);
+        auto* contrast = win_->findChild<QAction*>(QStringLiteral("highContrast"));
+        QVERIFY(contrast);
+        contrast->trigger();
+        QVERIFY(!theme::highContrast() && !contrast->isChecked());
+        auto* bigger = win_->findChild<QAction*>(QStringLiteral("textSize150"));
+        QVERIFY(bigger);
+        bigger->trigger();
+        QCOMPARE(theme::textScale(), 1.0);
+        QVERIFY(!bigger->isChecked() && win_->findChild<QAction*>(QStringLiteral("textSize100"))->isChecked());
+        // The Render Queue's "at once": its box is off, and a value that reaches it anyway is put back.
+        RenderQueue queue(nullptr, dir_.filePath(QStringLiteral("locked-queue")));
+        RenderQueuePanel panel(&queue);  // (made under the lock)
+        auto* atOnce = panel.findChild<QSpinBox*>(QStringLiteral("queueAtOnce"));
+        QVERIFY(atOnce && !atOnce->isEnabled() && atOnce->toolTip().contains(file));
+        QCOMPARE(atOnce->value(), 3);
+        atOnce->setValue(7);
+        QCOMPARE(atOnce->value(), 3);
+        QCOMPARE(queue.atOnce(), 3);
+        QCOMPARE(jobs::atOnce(), 3);
+        // The Mixer's Prime Latch While Stopped: left off, its tick saying so and why.
+        auto* mixer = win_->findChild<MixerPanel*>();
+        QVERIFY(mixer && mixer->automationAction("latchPrime"));
+        QAction* prime = mixer->automationAction("latchPrime");
+        prime->setChecked(false);
+        prime->trigger();
+        QVERIFY(!prime->isChecked() && !prefs::toggle(QStringLiteral("mixer/latchPrime")));
+        QVERIFY(prime->toolTip().contains(file));
+    }
+
     // Nightly 2 Dec: a settings file read in the Preferences window is someone else's word, so what it would change is
     // shown first and nothing is set until Apply. Ordinary settings start ticked; those naming a program Montage runs,
     // an address it uses, or letting the agent link or OSC drive Montage start unticked and are set only when ticked.
@@ -30041,6 +31612,8 @@ print("added " + ui["name"])
         QCOMPARE(int(listed.size()), 6);
         for (const char* k : {"jobs/at_once", "import/psd"}) QVERIFY2(listed[k]->checkState() == Qt::Checked, k);
         for (const char* k : {"programs/python", "osc/tools", "agentLink/enabled", "models/speechDownloads"}) QVERIFY2(listed[k]->checkState() == Qt::Unchecked, k);
+        // (Nightly 4 Dec: the scripts folder is risky too, as the Scripts menu runs what is in it)
+        QVERIFY(prefs::find(QStringLiteral("libraries/scripts")) && prefs::find(QStringLiteral("libraries/scripts"))->risky);
         auto* table = first->findChild<QTableWidget*>(QStringLiteral("preferencesReviewChanges"));
         QCOMPARE(table->item(listed["programs/python"]->row(), 2)->text(), QStringLiteral("/opt/elsewhere/python"));
         QVERIFY(first->findChild<QLabel*>(QStringLiteral("preferencesReviewRisky")));

@@ -2183,6 +2183,7 @@ struct LiveOrigin::State {
     int port = 0;
     std::atomic<int64_t> heldBytes{0};  // (bytes handed to connections that their clients have not taken yet)
     std::atomic<int> keptNow{0};
+    std::atomic<int> waitingNow{0};     // (whole requests held for what is not there yet)
     std::atomic<int64_t> letGo{0};      // (connections let go by the 512 kept)
     std::atomic<int64_t> failed{0};     // (connections ended by an error of their own; the last one's text, under m)
     std::string lastError;
@@ -2493,9 +2494,11 @@ struct LiveOrigin::State {
                     --open;
                 } else {
                     // (all whole requests: the one held longest for something not yet made is told to come back, so
-                    // requests for what is not there cannot keep players out either)
+                    // requests for what is not there cannot keep players out either; longest by when its connection
+                    // was taken, as its client counts the wait, rather than when its request was read, an order
+                    // Windows's notices of sockets to read need not keep)
                     for (auto& q : requests)
-                        if (q->parsed && !q->done && !q->streaming && !q->sending && (!oldest || q->came < oldest->came)) oldest = q.get();
+                        if (q->parsed && !q->done && !q->streaming && !q->sending && (!oldest || q->accepted < oldest->accepted)) oldest = q.get();
                     if (oldest) {
                         answer(*oldest, 503, "text/plain", "Busy");
                         --open;
@@ -2591,6 +2594,9 @@ struct LiveOrigin::State {
                 if (!r->gone && r->socket) held += r->socket->bytesToWrite(), ++keptCount;
             heldBytes.store(held);
             keptNow.store(keptCount);
+            waitingNow.store(int(std::count_if(requests.begin(), requests.end(), [](const std::unique_ptr<Request>& q) {
+                return q->parsed && !q->done && !q->streaming && !q->sending;
+            })));
         });
         tick.start(10);
         {
@@ -2647,6 +2653,7 @@ int64_t LiveOrigin::bytesWaiting() const { return s_->heldBytes.load(); }
 int LiveOrigin::connectionsKept() const { return s_->keptNow.load(); }
 
 int64_t LiveOrigin::connectionsLetGo() const { return s_->letGo.load(); }
+int LiveOrigin::requestsWaiting() const { return s_->waitingNow.load(); }
 
 int64_t LiveOrigin::connectionsFailed() const { return s_->failed.load(); }
 

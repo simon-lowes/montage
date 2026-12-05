@@ -67,6 +67,9 @@ struct TaskKind {
     // When it ends without a result, stopped or failed (not when Montage stops under it: it is taken up again from
     // there), on the interface thread: removes what it left outside the job's folder. May be empty.
     std::function<void(const QJsonObject& input, const QString& folder)> discard;
+    // The same input on the same project is worked on once at a time: asked for again while it runs or waits (as
+    // media being analysed already, from another panel), the task already there is the one started.
+    bool onceAtATime = false;
 };
 
 struct TaskOutcome {

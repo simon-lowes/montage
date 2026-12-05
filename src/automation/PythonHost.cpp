@@ -520,7 +520,10 @@ QStringList scriptRequirements(const QString& code) {
         if (line.isEmpty()) continue;
         toml += line.mid(line.startsWith(QLatin1String("# ")) ? 2 : 1) + QLatin1Char('\n');
     }
-    // Its "dependencies": an array of strings (which may hold "[" and "]" themselves, and comments between them).
+    // Its "dependencies": an array of strings (which may hold "[" and "]" themselves, and comments between them), a key
+    // of the block itself (one under a table such as [tool.x] is that tool's own).
+    static const QRegularExpression table(QStringLiteral("(?m)^\\s*\\["));
+    if (const QRegularExpressionMatch t = table.match(toml); t.hasMatch()) toml.truncate(t.capturedStart());
     static const QRegularExpression key(QStringLiteral("(?m)^\\s*dependencies\\s*=\\s*\\["));
     const QRegularExpressionMatch k = key.match(toml);
     if (!k.hasMatch()) return {};
@@ -540,6 +543,19 @@ QStringList scriptRequirements(const QString& code) {
         }
     }
     return out;
+}
+
+bool pythonRequirementValid(const QString& requirement) {
+    // A requirement as PEP 508 writes one: a project name, its extras, then version specifiers or "@ <url>", and an
+    // environment marker. Never one of pip's options ("-e", "--index-url=...") or a bare path.
+    static const QString name = QStringLiteral("[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?");
+    static const QString op = QStringLiteral("(?:~=|===|==|!=|<=|>=|<|>)\\s*[A-Za-z0-9_.*+!-]+");
+    static const QString marker = QStringLiteral(";[A-Za-z0-9_.'\" <>=!~(),-]*");
+    static const QRegularExpression valid(QStringLiteral("^%1\\s*(?:\\[\\s*(?:%1(?:\\s*,\\s*%1)*)?\\s*\\])?\\s*"
+                                                         "(?:@\\s*[A-Za-z][A-Za-z0-9+.-]*:\\S+(?:\\s+%3)?"
+                                                         "|(?:\\(?\\s*%2(?:\\s*,\\s*%2)*\\s*\\)?)?\\s*(?:%3)?)$")
+                                              .arg(name, op, marker));
+    return requirement.size() <= 2000 && valid.match(requirement).hasMatch();
 }
 
 QString scriptEnvironmentFolder(const QString& name, const QString& file) {
@@ -609,6 +625,11 @@ bool runStep(const QString& exe, const QStringList& args, const ScriptOptions& o
 // The Python of the script's own environment, made with `python -m venv` and with `needs` installed into it when it
 // first needs them (and the host has allowed it); empty with why when it cannot be had.
 QString environmentFor(const QString& python, const QStringList& needs, const QString& name, const ScriptOptions& o, QString* why) {
+    for (const QString& n : needs)
+        if (!pythonRequirementValid(n)) {
+            *why = QStringLiteral("%1 names \"%2\" as a package it needs, which is not a package's name (with any version it needs)").arg(name, n);
+            return {};
+        }
     const QString folder = scriptEnvironmentFolder(name, o.file);
     const QString record = folder + QStringLiteral("/montage-environment.json");
     QJsonObject kept;
@@ -643,7 +664,8 @@ QString environmentFor(const QString& python, const QStringList& needs, const QS
         }
     }
     if (o.print) o.print(QStringLiteral("Installing %1…").arg(missing.join(QStringLiteral(", "))));
-    if (!runStep(exe, QStringList{QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("install"), QStringLiteral("--disable-pip-version-check"), QStringLiteral("--no-input")} + missing, o,
+    if (!runStep(exe, QStringList{QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("install"), QStringLiteral("--disable-pip-version-check"), QStringLiteral("--no-input"),
+                             QStringLiteral("--")} + missing, o,
                  why))
         return {};
     installed += missing;

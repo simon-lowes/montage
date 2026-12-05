@@ -7,6 +7,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 namespace montage {
@@ -34,6 +35,7 @@ TemplatesDialog::TemplatesDialog(bool forSequence, QWidget* parent) : QDialog(pa
     about_ = new QLabel(this);
     about_->setObjectName(QStringLiteral("templateAbout"));
     about_->setWordWrap(true);
+    about_->setTextFormat(Qt::PlainText);  // (a template's own words are text, never markup)
     about_->setMinimumHeight(about_->fontMetrics().lineSpacing() * 3);
     v->addWidget(about_);
     auto* where = new QLabel(tr("Your templates are kept in %1 (Edit › Preferences › Libraries).").arg(QDir::toNativeSeparators(templates::userFolder())), this);
@@ -60,7 +62,7 @@ void TemplatesDialog::reload() {
     list_->clear();
     for (const templates::Template& t : all_) {
         auto* item = new QListWidgetItem(t.shipped ? shownName(t) : tr("%1 (yours)").arg(t.name), list_);
-        item->setToolTip(shownDescription(t));
+        item->setToolTip(Qt::convertFromPlainText(shownDescription(t)));  // (its words as text, never markup)
     }
     list_->setCurrentRow(all_.empty() ? -1 : 0);
     showPicked();
@@ -95,7 +97,7 @@ void TemplatesDialog::showPicked() {
 bool TemplatesDialog::deletePicked(bool ask) {
     const templates::Template* t = picked();
     if (!t || t->shipped) return false;
-    if (ask && QMessageBox::question(this, tr("Delete Template"), tr("Delete the template “%1”?").arg(t->name)) != QMessageBox::Yes) return false;
+    if (ask && QMessageBox::question(this, tr("Delete Template"), Qt::convertFromPlainText(tr("Delete the template “%1”?").arg(t->name))) != QMessageBox::Yes) return false;
     QString why;
     if (!templates::remove(*t, &why)) {
         QMessageBox::warning(this, tr("Delete Template"), why);

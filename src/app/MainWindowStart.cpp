@@ -2,12 +2,14 @@
 // the sample project (render/SampleProject.h), and the bar where proposed edits wait (app/ProposalBar.h).
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QStatusBar>
+#include <QTextDocument>
 #include <QTimer>
 #include <QtConcurrent>
 #include <atomic>
@@ -18,6 +20,7 @@
 #include "PlaybackController.h"
 #include "ProposalBar.h"
 #include "Settings.h"
+#include "SimpleMode.h"
 #include "StartWindow.h"
 #include "TemplatesDialog.h"
 #include "core/ProjectTemplates.h"
@@ -98,7 +101,7 @@ void MainWindow::saveAsTemplateDialog(bool sequenceOnly) {
     if (!ok || name.isEmpty()) return;
     for (const templates::Template& t : templates::userTemplates())
         if (t.name.compare(name, Qt::CaseInsensitive) == 0 &&
-            QMessageBox::question(this, title, tr("A template called “%1” exists. Replace it?").arg(t.name)) != QMessageBox::Yes)
+            QMessageBox::question(this, title, Qt::convertFromPlainText(tr("A template called “%1” exists. Replace it?").arg(t.name))) != QMessageBox::Yes)
             return;
     QString why;
     if (saveAsTemplate(sequenceOnly, name, {}, &why).isEmpty()) QMessageBox::warning(this, title, why);
@@ -120,6 +123,7 @@ void MainWindow::showStartWindow() {
     connect(w, &StartWindow::openSample, this, [this] { openSampleProject(); });
     connect(w, &StartWindow::openOther, this, [this] { openDialog(); });
     connect(w, &StartWindow::newEmpty, this, [this] { newProject(); });
+    simple_->askIn(w);  // (the first time: Simple or Full)
     w->show();
     w->raise();
 }
@@ -144,12 +148,21 @@ bool MainWindow::openSampleProject(const QString& folder) {
         QFuture<bool> run = QtConcurrent::run([&] {
             return makeSampleProject(where, &made, [&](double f) { done = int(f * 1000); }, &cancel, &why);
         });
-        while (!run.isFinished()) {
-            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        // The window stays alive while it is made: its progress moves, and Cancel stops it.
+        QFutureWatcher<bool> watcher;
+        QEventLoop loop;
+        QTimer tick;
+        tick.setInterval(50);
+        connect(&tick, &QTimer::timeout, &progress, [&] {
             progress.setValue(std::min(999, done.load()));
             if (progress.wasCanceled()) cancel = true;
-            run.waitForFinished();  // (returns at once when finished; the loop above keeps the window alive)
-        }
+        });
+        connect(&watcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
+        watcher.setFuture(run);
+        tick.start();
+        if (!run.isFinished()) loop.exec();
+        tick.stop();
+        if (progress.wasCanceled()) cancel = true;
         progress.reset();
         if (!run.result()) {
             if (!cancel) QMessageBox::warning(this, tr("Sample Project"), why);

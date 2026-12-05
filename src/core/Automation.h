@@ -64,6 +64,7 @@ bool surroundAnimated(const Track& t);
 SurroundPan trackSurroundAt(const Track& t, double frame);
 
 // Reduces a lane to the keys needed to stay within `tolerance` of it (Ramer–Douglas–Peucker on linear segments).
+// The work stays in proportion to the keys times their logarithm, however the lane zigzags.
 void thinKeys(std::vector<Keyframe>& keys, double tolerance);
 
 // ---- Trim ----

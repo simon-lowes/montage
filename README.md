@@ -4,7 +4,7 @@
 > It covers editing, colour grading, sound mixing, visual effects, captions and final delivery in one app.
 > Its AI tools run on your own computer. No account, subscription or cloud is needed.
 > It is built for editors, colourists and sound mixers, and for anyone moving over from a commercial editor.
-> All of its professional depth is always there. A simpler view, when it arrives, will be an optional switch on top, never a cut-down version.
+> All of its professional depth is always there. Simple mode, a simpler view for making a video quickly, is an optional switch on top, never a cut-down version.
 > It runs on macOS and Windows, and builds from source on Linux.
 
 A professional non-linear video editor written in **C++20** with **Qt 6** and **FFmpeg**.
@@ -12,6 +12,36 @@ A professional non-linear video editor written in **C++20** with **Qt 6** and **
 It covers editing, colour, audio, captions, multicam, interchange and delivery in one application,
 with on-device AI tools, a command-line renderer and an MCP server for AI agents. Open-source editors
 such as Kdenlive, Shotcut and Olive also build on C++, Qt and FFmpeg.
+
+## Simple mode
+
+**Simple mode** is a second way to work on the same project: one window for making a video quickly. Switch with the
+Simple / Full switch at the top right, or View › Simple Mode. Nothing is converted and nothing is lost: both modes
+work on the same project file, with the same undo history, and export with the same renderer. Full mode is exactly
+as it is without it: the same menus, panels, shortcuts and project bytes. Help › Getting started
+([`docs/getting-started.md`](docs/getting-started.md)) walks through it.
+
+- **The story row**: your clips as pictures, in order, each with its own sound, and rows for music, voice and titles.
+  Drag to reorder (the gap closes), drag an edge to trim, split at the playhead, delete. A clip's settings are its
+  volume, speed, fit or fill, text, look, fades and whether it cuts or dissolves into the next.
+- **Ideas**: up to three whole edits made from your own clips and music: the best moments, cut to the music's beat, a
+  story from what is said, a theme, a vertical short; and, for a cut you have, a tidier one (pauses trimmed, the sound
+  levelled, the music lowered under speech, shaky shots steadied, dark ones brightened, a title, fades, shorter). Play
+  one without touching your cut, use it as a new version (one undo puts things back), turn it down (with a reason,
+  which is remembered on this computer) or adjust its length, pace and music. Each idea is new, never one you turned
+  down; Left and Right go back and forward through the ideas already shown, and Edit › Forget My Idea Preferences
+  clears what was learned.
+- **Looked through in the background** when media is added, on this computer, once per file and kept with the
+  project: where shots change, how lively and loud each moment is, and a music file's beats and bars. With the
+  optional models, what is said, a sentence for each shot and the visual search index too. One prompt offers every
+  optional model with what it is for, its size, its licence and the total; each download is checked against its
+  SHA-256. Without them, the ideas that need no model work at once and titles come from templates.
+- **Export** in one step: Phone (9:16, framed on what matters), Widescreen or Square, at up to 1920 x 1080 with the
+  loudness levelled to -14 LUFS. Full mode's Export dialog and its settings are left as they were.
+- **A starter pack**: a little music and a few sound effects (recordings their makers released as CC0, each listed
+  with its source, author and SHA-256), ready-made titles and transitions.
+- Work done in Full mode keeps playing and exporting in Simple mode, marked with a small badge; a cut with more tracks
+  than the story row shows opens read-only, with *Make a simple copy* and *Open in Full mode*.
 
 ## Features
 

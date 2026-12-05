@@ -531,6 +531,13 @@ QString DialogJobs::notTheProject(const ProjectMark& mark, const EditorState* st
 
 QString DialogJobs::startOn(const Project& project, EditorState* state, const QString& kind, const QString& title, const QJsonObject& input) {
     if (!hasKind(kind)) return {};
+    if (TaskKind k; kindOf(kind, &k) && k.onceAtATime) {
+        const ProjectMark mark = markOf(state ? state : state_.data());
+        for (const auto& t : tasks_)
+            if (t->kind == kind && t->input == input && t->project.known == mark.known && t->project.thisSession == mark.thisSession &&
+                t->project.generation == mark.generation && t->project.path == mark.path)
+                return t->id;
+    }
     auto t = std::make_unique<Task>();
     t->kind = kind;
     t->title = title;

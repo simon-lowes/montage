@@ -1078,12 +1078,14 @@ std::vector<ConformShot> conformShotsFromJson(const QJsonValue& v) {
 
 void registerEncodeFolderTaskKind();  // (EncodeFoldersDialog.cpp)
 void registerMediaAnalysisTaskKind();  // (AnalysisTasks.cpp)
+void registerSimpleAnalysisTaskKind();  // (SimpleAnalysis.cpp)
 
 void registerDialogTaskKinds() {
     static std::once_flag once;
     std::call_once(once, [] {
         registerEncodeFolderTaskKind();
         registerMediaAnalysisTaskKind();
+        registerSimpleAnalysisTaskKind();
         DialogJobs::registerKind(QStringLiteral("auto-duck"), {runDuck, applyDuck, false, nullptr});
         DialogJobs::registerKind(QStringLiteral("scene-detect"), {runSceneCuts, applySceneCuts, false, nullptr});
         DialogJobs::registerKind(QStringLiteral("auto-mix"), {runMix, applyMixPlan, true, nullptr});

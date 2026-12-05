@@ -4604,7 +4604,13 @@ private slots:
         QCOMPARE(e.status().standInRetries, int64_t(0));
         for (int seek = 0; seek < 3; ++seek) {
             e.removeOutput(out);
-            QThread::msleep(10);
+            // The window's own work between letting the output go and adding it again, about 10 ms, timed on the wall
+            // clock: a sleep can overshoot by far more on a busy machine (macOS CI's slept past the 50 ms the engine
+            // waits, so the try started and the new output waited 795 ms for it).
+            QElapsedTimer between;
+            between.start();
+            while (between.elapsed() < 10) {
+            }
             QElapsedTimer adding;
             adding.start();
             out = e.addOutput(&tone, 48000, 2, render);
@@ -4623,6 +4629,50 @@ private slots:
         QCOMPARE(e.status().standInRetries, int64_t(1));
         QVERIFY(e.status().standIn);
         QVERIFY(e.isOpen());
+    }
+
+    void playFromStoppedDuringAStandInRetry() {
+        // Nightly 4 Dec: with the device chosen away and nothing playing, the engine's thread asks for it again
+        // (closing the stand-in, a 300 ms open that does not find it, and the stand-in's own 300 ms open). Play
+        // pressed while that runs adds its output at once rather than waiting the retry out, and the output is heard
+        // through the stand-in the retry opens.
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.output = s.input = "loopback";
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QVERIFY(e.status().standIn);
+        away.openMs = 300;
+        audiodev::setLoopbackOptions(away);
+        // (the retry is due three seconds after the stand-in opened: it has begun once the stand-in is closed)
+        QElapsedTimer waited;
+        waited.start();
+        while (audiodev::loopbackCounts().frames == 0 && waited.elapsed() < 2000) QThread::msleep(2);
+        QVERIFY2(audiodev::loopbackCounts().frames > 0, "the stand-in did not run");
+        while (audiodev::loopbackCounts().frames > 0 && waited.elapsed() < 8000) QThread::msleep(2);
+        QVERIFY2(audiodev::loopbackCounts().frames == 0, "the retry did not begin");
+        TonePump tone;
+        QElapsedTimer adding;
+        adding.start();
+        const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        const qint64 took = adding.elapsed();
+        QVERIFY(out >= 0);
+        QVERIFY2(took < 250, qPrintable(QStringLiteral("waited %1 ms").arg(took)));
+        QElapsedTimer heard;
+        heard.start();
+        while (audiodev::loopbackCounts().sounding == 0 && heard.elapsed() < 6000) QThread::msleep(20);
+        QVERIFY2(audiodev::loopbackCounts().sounding > 0, "the output was not heard through the stand-in");
+        QCOMPARE(e.status().standInRetries, int64_t(1));
+        QVERIFY(e.status().standIn);
+        QVERIFY(tone.pos.load() > 0);
+        e.removeOutput(out);
     }
 
     void loopbackFollowsRateChanges() {

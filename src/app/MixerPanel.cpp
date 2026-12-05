@@ -1982,16 +1982,23 @@ void MixerPanel::makeAutomationMenu(QWidget* parent) {
         tr("Add the copied movement to what is there instead of replacing it"), [this] { pasteAutomation(true); });
     menu->addSeparator();
     add(menu, QStringLiteral("coalesceTrim"), tr("Coalesce Trim"), tr("Fold every trim into the volume automation"), [this] { coalesceTrim(); });
+    // (a setting a facility file locks, or the environment overrides, is left as it is: the tick shows what is in effect)
+    const auto setting = [this](const char* name, const QString& key) {
+        return [this, name, key](bool on) {
+            if (prefs::fixedBy(key).isEmpty()) prefs::set(key, on);
+            if (QAction* a = automationAction(QString::fromLatin1(name))) {
+                a->setChecked(prefs::toggle(key));
+                if (const QString fixed = prefs::fixedBy(key); !fixed.isEmpty()) a->setToolTip(tr("Not changed: %1 sets it").arg(fixed));
+            }
+        };
+    };
     QAction* after = add(menu, QStringLiteral("coalesceTrimAfterPass"), tr("Coalesce Trim After Each Pass"),
-                         tr("Fold a pass's trims in as playback stops"), [](bool on) {
-                             prefs::set(QStringLiteral("mixer/coalesceTrim"), on);
-                         });
+                         tr("Fold a pass's trims in as playback stops"), setting("coalesceTrimAfterPass", QStringLiteral("mixer/coalesceTrim")));
     after->setCheckable(true);
     after->setChecked(prefs::toggle(QStringLiteral("mixer/coalesceTrim")));
     QAction* prime = add(menu, QStringLiteral("latchPrime"), tr("Prime Latch While Stopped"),
-                         tr("A Latch track's control moved while stopped writes from the first frame played"), [](bool on) {
-                             prefs::set(QStringLiteral("mixer/latchPrime"), on);
-                         });
+                         tr("A Latch track's control moved while stopped writes from the first frame played"),
+                         setting("latchPrime", QStringLiteral("mixer/latchPrime")));
     prime->setCheckable(true);
     prime->setChecked(prefs::toggle(QStringLiteral("mixer/latchPrime")));
     automationMenu_->setMenu(menu);

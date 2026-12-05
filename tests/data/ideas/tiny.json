@@ -1,0 +1,16 @@
+{
+ "fps": 30,
+ "media": [
+  {
+   "name": "one.mp4",
+   "kind": "video",
+   "duration": 20,
+   "liveliness_seed": 3
+  },
+  {
+   "name": "two.mp4",
+   "kind": "video",
+   "duration": 16
+  }
+ ]
+}

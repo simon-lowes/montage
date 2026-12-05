@@ -36,4 +36,10 @@ TaskOutcome runMediaAnalysis(EditorState* state, const QJsonObject& input, const
 
 void registerMediaAnalysisTaskKind();
 
+// One file analysed as such a task analyses it (`analysis` as above), off the interface thread: its result as the
+// task keeps it, or false with `error`. (Simple mode's background analysis runs the same analyses.)
+bool analyseMediaFile(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options,
+                      const std::function<void(double)>& progress, const std::atomic<bool>* cancel, QJsonValue* out,
+                      std::string* error);
+
 }  // namespace montage

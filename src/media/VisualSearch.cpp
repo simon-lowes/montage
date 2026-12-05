@@ -33,6 +33,7 @@ const ModelPack& visualModel() {
         ModelPack p;
         p.id = "clip-vit-b32";
         p.title = "visual search model";
+        p.licence = "MIT";
         p.directoryEnv = "MONTAGE_VISUAL_MODEL";
         p.urlEnv = "MONTAGE_VISUAL_MODEL_URL";
         p.files = {

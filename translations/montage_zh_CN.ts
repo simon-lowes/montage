@@ -7599,6 +7599,10 @@ Download it now?</source>
         <source>SMPTE ST 2110 streams (from their SDP files)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Cannot add %1</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>TangentControl</name>
@@ -13612,6 +13616,13 @@ Grabbed %4
     </message>
 </context>
 <context>
+    <name>montage::GettingStartedDialog</name>
+    <message>
+        <source>Getting started</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::GradeNodePanel</name>
     <message>
         <source>Select a picture clip to see its colour nodes.</source>
@@ -14008,6 +14019,226 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>The Wayland compositor went away</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::IdeaCard</name>
+    <message>
+        <source>Previous idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The idea shown here before (Left)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Next idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The idea shown here after this one (Right)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shots in this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation type="unfinished">播放</translation>
+    </message>
+    <message>
+        <source>Play this idea in the player; your video stays as it is</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make this idea a new version of your video, beside the one you have (you can undo it)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not this</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show another idea here; this one will not be suggested again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Adjust this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change the length, pace or music, then get a new idea with those settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What was wrong with the last one?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Too long</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wrong music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wrong people</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Pace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Get a new idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Get a new idea with these settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change the length, pace or music first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Idea %1 of %2 shown here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Idea %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">停下来</translation>
+    </message>
+    <message>
+        <source>Stop playing this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play this idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>You turned this one down. You can still use it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Made as “%1”.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The music this idea uses</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A new idea with these settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n shot(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>montage::IdeasPanel</name>
+    <message numerus="yes">
+        <source>%n second(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n minute(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Calm</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lively</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Steady</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ideas for your video appear here once you add photos, videos or music.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use This Idea</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This idea could not be made</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your idea is now “%1”: Edit › Undo takes it back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No new idea right now: try Adjust, or add more photos, videos or music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Thanks: later ideas will take that into account</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No idea with these settings yet: try another length, pace or music</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -24182,6 +24413,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
             <numerusform></numerusform>
         </translation>
     </message>
+    <message>
+        <source>The beats were found at %1 BPM, but the clip they were for is gone: no markers were added</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>kept off because Montage closed while starting it, though %1 asks for it on</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -26028,6 +26267,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Glide Automation</source>
         <translation type="unfinished">滑动自动</translation>
     </message>
+    <message>
+        <source>Not changed: %1 sets it</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ModelDownload</name>
@@ -26050,6 +26293,73 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Cannot save %1</source>
         <translation type="unfinished">无法保存 %1</translation>
+    </message>
+</context>
+<context>
+    <name>montage::ModelOfferDialog</name>
+    <message>
+        <source>Get more ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ideas that need nothing more work now. These optional models add more ideas. They run on this computer, and nothing you make is uploaded.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;%1&lt;/b&gt; (%2, %3 licence): %4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 is not offered: its licence (%2) is not one Montage accepts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>not stated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In all: a one-time download of %1. Each file is checked before it is used.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download progress</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">停下来</translation>
+    </message>
+    <message>
+        <source>The %1&apos;s licence is not one Montage accepts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1…</source>
+        <translation type="unfinished">正在下载 # %1…</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">关闭</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Done: the new ideas appear as your media is looked through.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopped. What was downloaded is kept.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -32591,6 +32901,300 @@ of a frame (180° is open for half of it)</source>
     </message>
 </context>
 <context>
+    <name>montage::SimpleAnalysis</name>
+    <message>
+        <source>%1 GB</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Looking through media for ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns what is said into words, for ideas that tell the story.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Describes each shot in a sentence, for themes and titles.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Finds shots by what they show, for ideas on one theme.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Names ideas and suggests themes in words.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::SimpleExportButton</name>
+    <message>
+        <source>Export</source>
+        <translation type="unfinished">导出</translation>
+    </message>
+    <message>
+        <source>Save the video as a file for a phone, a wide screen or a square frame</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Phone (vertical)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Widescreen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Square</source>
+        <translation type="unfinished">平方块</translation>
+    </message>
+    <message>
+        <source>A tall 9:16 video, framed round each shot&apos;s subject</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A wide 16:9 video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A square 1:1 video, framed round each shot&apos;s subject</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is nothing in the story to export yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save the video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Video (*.mp4)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saving the video...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The video could not be saved</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The video could not be saved: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saved %1</source>
+        <translation type="unfinished">保存 # %1</translation>
+    </message>
+</context>
+<context>
+    <name>montage::SimpleMode</name>
+    <message>
+        <source>&amp;View</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Simple Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple: your media, a player, the story row and ideas. Full: every panel and command.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple or Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full</source>
+        <translation type="unfinished">满</translation>
+    </message>
+    <message>
+        <source>Simple mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your media, a player, the story row and ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every panel and command</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How would you like to start? You can switch at any time at the top right.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Just want to make a video?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Simple: your media, a player, the story row and ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>I know editing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full: every panel and command</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;File</source>
+        <translation type="unfinished">&amp;文件</translation>
+    </message>
+    <message>
+        <source>&amp;Edit</source>
+        <translation type="unfinished">&amp;编辑</translation>
+    </message>
+    <message>
+        <source>&amp;Help</source>
+        <translation type="unfinished">&amp;帮助</translation>
+    </message>
+    <message>
+        <source>&amp;Getting Started</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::SimpleView</name>
+    <message>
+        <source>Your media</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag a tile to the story row, or press Enter to add it to the end of the story</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add photos, videos and music, or drag them here from your computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add photos, videos and music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose files to add (Ctrl+I); you can also drag them onto your media</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Player</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Position</source>
+        <translation type="unfinished">职位</translation>
+    </message>
+    <message>
+        <source>Drag to move through the video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play full screen (Esc to come back)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Story row</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play / Pause</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Photos, Videos and Music…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation type="unfinished">播放</translation>
+    </message>
+    <message>
+        <source>Pause (Space)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play (Space)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Photos, Videos and Music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Added %n file(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Photos, videos and music (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mts *.m2ts *.mpg *.mpeg *.wmv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.heic *.tif *.tiff *.bmp *.webp);;All files (*)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starter pack</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Free music, sounds and title styles to use in your video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download the optional models (what is said, what each shot shows, titles in words) for more ideas</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forget My Idea Preferences</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What Montage learned from your choices of ideas is forgotten</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Get more ideas (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Get more ideas: download %1 of models</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::SmartBinDialog</name>
     <message>
         <source>New Smart Bin</source>
@@ -33288,6 +33892,29 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
 </context>
 <context>
+    <name>montage::StarterPackMenu</name>
+    <message>
+        <source>Starter pack</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Music</source>
+        <translation type="unfinished">音乐</translation>
+    </message>
+    <message>
+        <source>Sounds</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Titles</source>
+        <translation type="unfinished">标题</translation>
+    </message>
+    <message>
+        <source>By %1 (public domain, CC0)</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::StemsDialog</name>
     <message>
         <source>Separate Stems</source>
@@ -33382,6 +34009,266 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Choose Application for Stills…</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::StoryClipSettings</name>
+    <message>
+        <source>Edited in Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation type="unfinished">数量</translation>
+    </message>
+    <message>
+        <source>%1 dB</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Half</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation type="unfinished">普通的</translation>
+    </message>
+    <message>
+        <source>Double</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation type="unfinished">速度</translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation type="unfinished">适合</translation>
+    </message>
+    <message>
+        <source>Fill</source>
+        <translation type="unfinished">填充</translation>
+    </message>
+    <message>
+        <source>Fit shows the whole picture; Fill fills the frame, cropping the edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation type="unfinished">图片</translation>
+    </message>
+    <message>
+        <source>Fit or Fill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation type="unfinished">文本 :</translation>
+    </message>
+    <message>
+        <source>Title Text</source>
+        <translation type="unfinished">标题文字</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation type="unfinished">无</translation>
+    </message>
+    <message>
+        <source>Warm</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vivid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faded</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Black and white</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Look</source>
+        <translation type="unfinished">看着</translation>
+    </message>
+    <message>
+        <source>Fade in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation type="unfinished">开始</translation>
+    </message>
+    <message>
+        <source>Fade In</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fade out</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>End</source>
+        <translation type="unfinished">结束</translation>
+    </message>
+    <message>
+        <source>Fade Out</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation type="unfinished">剪切( C)</translation>
+    </message>
+    <message>
+        <source>Dissolve</source>
+        <translation type="unfinished">解析</translation>
+    </message>
+    <message>
+        <source>To the next clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pick a clip in the story row to change it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Made in Full mode and kept as it is: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::StoryRow</name>
+    <message>
+        <source>Story row</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Titles</source>
+        <translation type="unfinished">标题</translation>
+    </message>
+    <message>
+        <source>Story</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Music</source>
+        <translation type="unfinished">音乐</translation>
+    </message>
+    <message>
+        <source>Voice</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edited in Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full</source>
+        <translation type="unfinished">满</translation>
+    </message>
+    <message>
+        <source>Edited in Full mode: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Voice</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a simple copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a new version of this cut that Simple mode can edit; this one is left as it is</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open in Full mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Split</source>
+        <translation type="unfinished">拆分</translation>
+    </message>
+    <message>
+        <source>Split the clip at the playhead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation type="unfinished">删除</translation>
+    </message>
+    <message>
+        <source>Delete the selected clip; the clips after it close the gap</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add a title at the playhead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This cut is too complex to show simply, so it is shown as it plays and cannot be changed here. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add to Story</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing could be added to the story</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Split Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation type="unfinished">标题</translation>
+    </message>
+    <message>
+        <source>Move Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Trim Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a Simple Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Made a simple copy; %n clip(s) Simple cannot show were left out of it</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Made a simple copy</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

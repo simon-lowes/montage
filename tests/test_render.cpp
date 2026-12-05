@@ -105,6 +105,7 @@
 #include "media/DescribePicture.h"
 #include "media/LanguageModel.h"
 #include "render/FootageWords.h"
+#include "render/IdeaTitles.h"
 #include "core/TranscriptEdit.h"
 #include "render/Exporter.h"
 #include "render/EncodeCompare.h"
@@ -209,6 +210,9 @@
 #include "render/RenderCache.h"
 #include "render/Shapes.h"
 #include "render/Shorts.h"
+#include "render/CutRecipes.h"
+#include "core/ProposedEdit.h"
+#include "core/Recipe.h"
 #include "core/Transcript.h"
 #include "render/TemporalFx.h"
 #include "render/VideoDenoise.h"
@@ -1335,6 +1339,77 @@ private:
     AVFrame* pic_ = nullptr;
     AVFrame* snd_ = nullptr;
 };
+
+// ---- Fixtures for the whole-cut recipes (render/CutRecipes.h) ---------------------------------------------------------
+
+// A video with sound in a project (not on disk: plans are made from project data), recorded at `created`.
+Id addFootage(Project& p, const std::string& name, double seconds, const std::string& created = {}) {
+    MediaItem m;
+    m.id = p.newId();
+    m.kind = MediaKind::Video;
+    m.name = name;
+    m.path = "/nowhere/" + name;
+    m.duration = seconds;
+    m.width = 1920, m.height = 1080, m.fps = {30, 1};
+    m.hasVideo = m.hasAudio = true;
+    m.created = created;
+    p.media.push_back(m);
+    return m.id;
+}
+
+// Sentences said one after another from `at` seconds: a word every 0.4 s, 0.7 s between sentences.
+std::shared_ptr<Transcript> spoken(const std::vector<std::string>& said, double at = 1) {
+    auto t = std::make_shared<Transcript>();
+    t->language = "en";
+    for (const std::string& sentence : said) {
+        TranscriptSegment seg;
+        for (const QString& w : QString::fromStdString(sentence).split(' ')) {
+            seg.words.push_back({at, at + 0.3, w.toStdString(), 0.9f});
+            at += 0.4;
+        }
+        seg.start = seg.words.front().start, seg.end = seg.words.back().end;
+        seg.text = sentence;
+        at += 0.7;
+        t->segments.push_back(seg);
+    }
+    return t;
+}
+
+// A beat grid at `bpm` from `first` seconds for `seconds`, four beats to the bar.
+BeatGrid steadyBeat(double bpm, double first, double seconds) {
+    BeatGrid g;
+    g.tempo = bpm;
+    g.duration = seconds;
+    for (int i = 0; first + i * 60.0 / bpm < seconds; ++i) {
+        g.beats.push_back(first + i * 60.0 / bpm);
+        if (i % 4 == 0) g.downbeats.push_back(g.beats.back());
+    }
+    return g;
+}
+
+// Where each moment of a plan starts in the cut, and where the cut ends, in frames at `fps`.
+std::vector<FrameTime> cutFrames(const proposal::EditPlan& plan, double fps) {
+    std::vector<FrameTime> out{0};
+    for (const proposal::Moment& m : plan.moments) out.push_back(out.back() + std::max<FrameTime>(1, std::llround(m.out * fps - m.in * fps)));
+    return out;
+}
+
+// Every moment of a used plan is placed with its own sound, linked to its picture, and nothing else is on V1 and A1.
+bool placedWithItsSound(const Project& before, const proposal::EditPlan& plan) {
+    Project p = before;
+    std::string err;
+    const Id made = proposal::apply(p, plan, &err);
+    if (!made) return false;
+    const Sequence& s = *p.findSequence(made);
+    if (s.videoTracks[0].clips.size() != plan.moments.size() || s.audioTracks[0].clips.size() != plan.moments.size()) return false;
+    for (size_t i = 0; i < plan.moments.size(); ++i) {
+        const Clip& v = s.videoTracks[0].clips[i];
+        const Clip& a = s.audioTracks[0].clips[i];
+        if (v.mediaId != plan.moments[i].media || a.mediaId != v.mediaId || a.start != v.start || !v.linkGroup || v.linkGroup != a.linkGroup)
+            return false;
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -17324,6 +17399,392 @@ colorspaces:
         QVERIFY(QString::fromStdString(err).startsWith("Transcribe"));
     }
 
+    // ---- The whole-cut recipes of edit ideas (render/CutRecipes.h) -------------------------------------------------
+
+    void ideaRecipeCutToTheMusic() {
+        // Cuts land on the music's beats or bars to the frame; how many there are comes from the tempo and the length
+        // and pace asked for, never from the number of clips; only a song the user added is used, under the cut.
+        using namespace ideas;
+        auto project = [](int clips) {
+            Project p = makeDefaultProject();
+            for (int i = 0; i < clips; ++i) addFootage(p, "clip" + std::to_string(i) + ".mov", 120.0 / clips, "2026-01-0" + std::to_string(i % 9 + 1));
+            MediaItem song;
+            song.id = p.newId();
+            song.kind = MediaKind::Audio;
+            song.name = "song.wav";
+            song.path = "/nowhere/song.wav";
+            song.duration = 60;
+            song.hasAudio = true;
+            p.media.push_back(song);
+            return p;
+        };
+        const Project four = project(4), eight = project(8);  // the same two minutes of footage in four clips or eight
+        const Id song = four.media.back().id;
+        const BeatGrid grid = steadyBeat(120, 0.32, 60);
+        auto material = [&](const Project& p, const BeatGrid& g) {
+            Material m;
+            m.project = &p;
+            m.analysis[p.media.back().id].beats = g;
+            m.analysis[p.media.back().id].analysed = true;
+            return m;
+        };
+        const Recipe* recipe = nullptr;
+        for (const auto& r : builtinRecipes())
+            if (r->id() == "music-cut") recipe = r.get();
+        QVERIFY(recipe);
+        QCOMPARE(recipe->name(), std::string("Cut to the music"));
+        Settings s;
+        s.seconds = 30;
+        s.pace = Pace::Lively;
+        s.music = song;
+        const Material m4 = material(four, grid);
+        const Outcome a = run(*recipe, m4, s, 7);
+        QVERIFY2(a.ok(), a.cannot.c_str());
+        QCOMPARE(a.plan.polish.music, song);
+        QCOMPARE(a.plan.proposer, std::string("ideas/music-cut"));
+        const double fps = 30;
+        const std::vector<FrameTime> cuts = cutFrames(a.plan, fps);
+        QVERIFY(planSeconds(four, a.plan) <= 30 * (1 + kLengthTolerance) + 0.5);
+        QVERIFY(planSeconds(four, a.plan) >= 25);
+        // At this tempo and pace a shot lasts a bar (four beats, two seconds): every cut is on a downbeat.
+        const BeatCuts bc = beatCutPoints(grid, 60, 30, Pace::Lively);
+        QVERIFY(bc.bars);
+        QCOMPARE(bc.every, 1);
+        for (size_t i = 1; i < cuts.size(); ++i)
+            QVERIFY2(std::any_of(grid.downbeats.begin(), grid.downbeats.end(), [&](double b) { return std::llround(b * fps) == cuts[i]; }),
+                     qPrintable(QString::number(cuts[i])));
+        // Twice as many clips with the same footage: the same cuts at the same times.
+        Settings s8 = s;
+        s8.music = eight.media.back().id;
+        const Outcome b = run(*recipe, material(eight, grid), s8, 7);
+        QVERIFY2(b.ok(), b.cannot.c_str());
+        QCOMPARE(cutFrames(b.plan, fps), cuts);
+        QVERIFY(b.plan.moments.size() == a.plan.moments.size());
+        // The same seed gives the same plan, other seeds other pieces at the same cuts; the pieces never overlap
+        // within a clip.
+        QCOMPARE(run(*recipe, m4, s, 7).plan, a.plan);
+        const Outcome other = run(*recipe, m4, s, 8);
+        QVERIFY(other.ok() && other.plan != a.plan);
+        QCOMPARE(cutFrames(other.plan, fps), cuts);
+        for (size_t i = 0; i < a.plan.moments.size(); ++i)
+            for (size_t j = 0; j < i; ++j)
+                if (a.plan.moments[i].media == a.plan.moments[j].media)
+                    QVERIFY(a.plan.moments[i].in >= a.plan.moments[j].out || a.plan.moments[i].out <= a.plan.moments[j].in);
+        // A calmer pace or a slower song spaces the cuts further apart: fewer of them, on bars still.
+        Settings calm = s;
+        calm.pace = Pace::Calm;
+        const Outcome c = run(*recipe, m4, calm, 7);
+        QVERIFY2(c.ok(), c.cannot.c_str());
+        QVERIFY(c.plan.moments.size() < a.plan.moments.size());
+        for (FrameTime f : cutFrames(c.plan, fps))
+            QVERIFY(f == 0 || std::any_of(grid.downbeats.begin(), grid.downbeats.end(), [&](double x) { return std::llround(x * fps) == f; }));
+        const BeatGrid slow = steadyBeat(80, 0.5, 60);
+        const Outcome d = run(*recipe, material(four, slow), s, 7);
+        QVERIFY2(d.ok(), d.cannot.c_str());
+        QVERIFY(d.plan.moments.size() != a.plan.moments.size());
+        // A step shorter than a bar (a slow song at a lively pace) cuts on beats, every one of them a beat of the grid.
+        const BeatGrid fast = steadyBeat(60, 0.2, 60);
+        const BeatCuts fc = beatCutPoints(fast, 60, 30, Pace::Lively);
+        QVERIFY(!fc.bars && fc.every == 2);
+        for (size_t i = 1; i < fc.points.size(); ++i) QVERIFY(std::find(fast.beats.begin(), fast.beats.end(), fc.points[i]) != fast.beats.end());
+        // Straight cuts: the cut used has no transitions; each picture keeps its own sound; the song is under it all.
+        QVERIFY(placedWithItsSound(four, a.plan));
+        Project used = four;
+        std::string err;
+        const Id made = proposal::apply(used, a.plan, &err);
+        QVERIFY2(made, err.c_str());
+        for (const auto* list : {&used.findSequence(made)->videoTracks, &used.findSequence(made)->audioTracks})
+            for (const Track& t : *list) QVERIFY(t.transitions.empty());
+        QCOMPARE(used.findSequence(made)->audioTracks[1].clips.at(0).mediaId, song);
+        // Placed, each shot starts on its beat to the frame.
+        const Track& pictures = used.findSequence(made)->videoTracks[0];
+        QCOMPARE(pictures.clips.size() + 1, cuts.size());
+        for (size_t i = 0; i < pictures.clips.size(); ++i) QCOMPARE(pictures.clips[i].start, cuts[i]);
+        QCOMPARE(pictures.clips.back().end(), cuts.back());
+        // Never a song it was not given, nor one that is not a sound the user added, nor one with no beat found.
+        Settings none = s;
+        none.music = 0;
+        QVERIFY(!run(*recipe, m4, none, 7).ok());
+        none.music = four.media.front().id;
+        QVERIFY(!run(*recipe, m4, none, 7).ok());
+        QVERIFY(QString::fromStdString(run(*recipe, material(four, BeatGrid{}), s, 7).cannot).contains("beat"));
+        // The recipe offers the user's songs to choose from, and nothing when there are none.
+        QCOMPARE(recipe->choices(m4).music, std::vector<Id>{song});
+        Project silent = makeDefaultProject();
+        addFootage(silent, "a.mov", 30);
+        Material ms;
+        ms.project = &silent;
+        QVERIFY(recipe->choices(ms).music.empty());
+        QCOMPARE(recipe->suits(ms), 0.0);
+    }
+
+    void ideaRecipeBestMoments() {
+        // The liveliest stretches from the analysis kept with the project, within the length, in the order shot (or
+        // the strongest first); nothing without the analysis.
+        using namespace ideas;
+        Project p = makeDefaultProject();
+        const Id late = addFootage(p, "late.mov", 20, "2026-03-01T10:00:00");
+        const Id early = addFootage(p, "early.mov", 20, "2026-03-01T09:00:00");
+        const Id quiet = addFootage(p, "quiet.mov", 20, "2026-03-01T11:00:00");
+        auto bump = [](double peak, size_t centre) {
+            std::vector<double> v(40, 0.01);
+            for (size_t w = 0; w < v.size(); ++w) v[w] = std::max(v[w], peak * std::max(0.0, 1 - std::fabs(double(w) - double(centre)) / 5));
+            return v;
+        };
+        Material m;
+        m.project = &p;
+        m.analysis[late].liveliness = bump(1.0, 10);   // the liveliest: 5 s in
+        m.analysis[early].liveliness = bump(0.8, 30);  // 15 s in
+        m.analysis[quiet].liveliness = std::vector<double>(40, 0.01);  // still and quiet throughout
+        Settings s;
+        s.seconds = 10;
+        s.pace = Pace::Steady;
+        auto covers = [](const proposal::Moment& mo, Id media, double t) { return mo.media == media && mo.in < t && mo.out > t; };
+        std::set<std::string> plans;
+        int lateSeen = 0, earlySeen = 0;
+        for (uint64_t seed = 1; seed <= 8; ++seed) {
+            const Outcome x = bestMomentsPlan(m, s, seed);
+            QVERIFY2(x.ok(), x.cannot.c_str());
+            QVERIFY(planSeconds(p, x.plan) <= s.seconds * (1 + kLengthTolerance) + 0.5);
+            QCOMPARE(bestMomentsPlan(m, s, seed).plan, x.plan);
+            plans.insert(proposal::fingerprint(p, x.plan));
+            // In the order shot (the early clip before the late one), nothing from the still, quiet clip.
+            for (size_t i = 0; i < x.plan.moments.size(); ++i) {
+                const proposal::Moment& b = x.plan.moments[i];
+                QVERIFY(b.media != quiet);
+                if (i) {
+                    const proposal::Moment& a = x.plan.moments[i - 1];
+                    QVERIFY((a.media == early && b.media == late) || (a.media == b.media && a.out <= b.in));
+                }
+            }
+            lateSeen += std::any_of(x.plan.moments.begin(), x.plan.moments.end(), [&](const proposal::Moment& mo) { return covers(mo, late, 5); });
+            earlySeen += std::any_of(x.plan.moments.begin(), x.plan.moments.end(), [&](const proposal::Moment& mo) { return covers(mo, early, 15); });
+            // The strongest first: the same moments (the order setting only orders them), one of them moved to the
+            // front, the rest still in the order shot.
+            Settings first = s;
+            first.order = Order::StrongestFirst;
+            const Outcome y = bestMomentsPlan(m, first, seed);
+            QVERIFY(y.ok());
+            QCOMPARE(y.plan.moments.size(), x.plan.moments.size());
+            std::vector<proposal::Moment> rest(y.plan.moments.begin() + 1, y.plan.moments.end());
+            std::vector<proposal::Moment> expected = x.plan.moments;
+            expected.erase(std::find(expected.begin(), expected.end(), y.plan.moments.front()));
+            QCOMPARE(rest, expected);
+        }
+        // The peaks are taken most of the time, and other seeds give other cuts.
+        QVERIFY2(lateSeen >= 5 && earlySeen >= 4, qPrintable(QStringLiteral("%1 %2").arg(lateSeen).arg(earlySeen)));
+        QVERIFY(plans.size() >= 3);
+        const Outcome o = bestMomentsPlan(m, s, 1);
+        QVERIFY(placedWithItsSound(p, o.plan));
+        // Through the generator's way of running it: a valid plan with its title.
+        const Recipe* recipe = nullptr;
+        for (const auto& r : builtinRecipes())
+            if (r->id() == "best-moments") recipe = r.get();
+        QVERIFY(recipe);
+        const Outcome run1 = run(*recipe, m, s, 1);
+        QVERIFY2(run1.ok(), run1.cannot.c_str());
+        QVERIFY(QString::fromStdString(run1.plan.title).startsWith("Best moments, "));
+        // Not analysed yet, or no videos: it says it cannot, and why.
+        Material bare;
+        bare.project = &p;
+        QVERIFY(QString::fromStdString(bestMomentsPlan(bare, s, 1).cannot).contains("still being found"));
+        Project empty = makeDefaultProject();
+        Material none;
+        none.project = &empty;
+        QVERIFY(!bestMomentsPlan(none, s, 1).cannot.empty());
+    }
+
+    void ideaRecipeStoryFromWhatIsSaid() {
+        // The clearest sentences, whole, in the order they were said, each with its own picture and sound, within the
+        // length; without a transcript it asks for one.
+        using namespace ideas;
+        Project p = makeDefaultProject();
+        const Id first = addFootage(p, "first.mov", 60, "2026-04-01T09:00:00");
+        const Id second = addFootage(p, "second.mov", 60, "2026-04-01T10:00:00");
+        p.findMedia(first)->transcript = spoken({"Welcome back, it is good to be here today.", "So we spent the morning sorting boxes in the garage.",
+                                                 "Did you know that most people price their work completely wrong?",
+                                                 "They charge for hours when clients actually pay for results.",
+                                                 "um so uh we uh um then uh went um back uh to the um garage."});
+        p.findMedia(second)->transcript = spoken({"Here's the one thing that doubled our pricing overnight.",
+                                                  "We stopped quoting days and started quoting outcomes.", "Then we had some tea and called it a day."});
+        Material m;
+        m.project = &p;
+        Settings s;
+        s.seconds = 20;
+        s.order = Order::AsSaid;
+        const Outcome o = storyPlan(m, s, 4);
+        QVERIFY2(o.ok(), o.cannot.c_str());
+        QVERIFY(o.plan.moments.size() >= 2);
+        QVERIFY(planSeconds(p, o.plan) <= s.seconds * (1 + kLengthTolerance) + 0.5);
+        QVERIFY(planSeconds(p, o.plan) >= 8);
+        for (size_t i = 0; i < o.plan.moments.size(); ++i) {
+            const proposal::Moment& mo = o.plan.moments[i];
+            // Never through a word, and starting at the start of a sentence.
+            const Transcript& t = *p.findMedia(mo.media)->transcript;
+            bool startsSentence = false;
+            for (const TranscriptSegment& seg : t.segments) {
+                for (const TranscriptWord& w : seg.words) QVERIFY(!(w.start < mo.in && mo.in < w.end) && !(w.start < mo.out && mo.out < w.end));
+                startsSentence |= mo.in <= seg.words.front().start && seg.words.front().start - mo.in < 0.5;
+            }
+            QVERIFY(startsSentence);
+            // As said: by clip in the order shot, then by time.
+            if (i) {
+                const proposal::Moment& prev = o.plan.moments[i - 1];
+                QVERIFY(prev.media == first ? (mo.media == second || mo.in >= prev.out) : (mo.media == second && mo.in >= prev.out));
+            }
+        }
+        QCOMPARE(storyPlan(m, s, 4).plan, o.plan);
+        QVERIFY(placedWithItsSound(p, o.plan));
+        p.findMedia(first)->transcript.reset();
+        p.findMedia(second)->transcript.reset();
+        QVERIFY(QString::fromStdString(storyPlan(m, s, 4).cannot).startsWith("Transcribe"));
+    }
+
+    void ideaRecipeTheme() {
+        // A theme takes the shots matching its words, by description or by the visual index, never a shot that only
+        // looks like a matching shot, and keeps them in the order shot.
+        using namespace ideas;
+        Project p = makeDefaultProject();
+        const Id later = addFootage(p, "later.mov", 12, "2026-02-01");
+        const Id earlier = addFootage(p, "earlier.mov", 9, "2026-01-01");
+        const Id looked = addFootage(p, "looked.mov", 10, "2026-03-01");
+        p.findMedia(later)->shots = {{0, 4, "A dog runs along the beach"}, {4, 8, "A cat sleeps on a sofa"}, {8, 12, "The dog jumps into the sea"}};
+        p.findMedia(earlier)->shots = {{2, 5, "Dogs playing in the park"}, {5, 9, "Sunset over the sea"}};
+        // The third clip has no descriptions, only a visual index: two samples match the words "the dog" a little
+        // (0.3), one looks very like them but not like the words, the rest are something else.
+        std::vector<float> q(512, 0.0f), dog(512, 0.0f), alike(512, 0.0f), other(512, 0.0f);
+        q[0] = 1;
+        dog[0] = 0.3f, dog[1] = 0.954f;
+        alike[0] = 0.1f, alike[1] = 0.995f;
+        other[2] = 1;
+        auto unit = [](std::vector<float> v) {
+            double n = 0;
+            for (float x : v) n += double(x) * x;
+            for (float& x : v) x = float(x / std::sqrt(n));
+            return v;
+        };
+        auto index = std::make_shared<VisualIndex>();
+        index->model = "test";
+        index->step = 1;
+        for (int t = 0; t < 10; ++t) index->add(t + 0.5, unit(t == 2 || t == 3 ? dog : t == 6 ? alike : other));
+        QVERIFY(index->similarity(6, unit(dog)) > 0.9f);  // the look-alike is close to the matching samples
+        p.findMedia(looked)->visual = index;
+        Material m;
+        m.project = &p;
+        Settings s;
+        s.seconds = 30;
+        s.subject = "the dog";
+        // By description alone: the three dog shots, the earlier clip's first.
+        Outcome o = themePlan(m, s, 2);
+        QVERIFY2(o.ok(), o.cannot.c_str());
+        QCOMPARE(o.plan.moments.size(), size_t(3));
+        QCOMPARE(o.plan.moments[0].media, earlier);
+        QVERIFY(o.plan.moments[0].in >= 2 && o.plan.moments[0].out <= 5);
+        QCOMPARE(o.plan.moments[1].media, later);
+        QVERIFY(o.plan.moments[1].out <= 4);
+        QCOMPARE(o.plan.moments[2].media, later);
+        QVERIFY(o.plan.moments[2].in >= 8);
+        QVERIFY(QString::fromStdString(o.plan.title).startsWith("The dog, "));
+        // With the words' embedding the indexed clip's matching stretch joins, last as it was shot last; the
+        // look-alike sample (6 s) does not.
+        o = themePlan(m, s, 2, unit(q));
+        QVERIFY2(o.ok(), o.cannot.c_str());
+        QCOMPARE(o.plan.moments.size(), size_t(4));
+        const proposal::Moment& seen = o.plan.moments[3];
+        QCOMPARE(seen.media, looked);
+        QVERIFY(seen.in >= 1.9 && seen.out <= 4.1);
+        // Always in the order shot, whatever the order asked for and the seed.
+        const std::vector<Id> footage = m.footage();
+        for (uint64_t seed : {1, 2, 3, 99})
+            for (Order order : {Order::AsShot, Order::StrongestFirst, Order::AsSaid}) {
+                Settings t = s;
+                t.order = order;
+                t.seconds = 6;  // too short for all of them: the weaker ones are left out, the rest stay in order
+                const Outcome x = themePlan(m, t, seed, unit(q));
+                QVERIFY2(x.ok(), x.cannot.c_str());
+                QVERIFY(planSeconds(p, x.plan) <= t.seconds * (1 + kLengthTolerance) + 0.5);
+                for (size_t i = 1; i < x.plan.moments.size(); ++i) {
+                    const auto at = [&](const proposal::Moment& mo) { return std::find(footage.begin(), footage.end(), mo.media) - footage.begin(); };
+                    const proposal::Moment &a = x.plan.moments[i - 1], &b = x.plan.moments[i];
+                    QVERIFY(at(a) < at(b) || (at(a) == at(b) && a.out <= b.in));
+                }
+            }
+        QVERIFY(placedWithItsSound(p, o.plan));
+        // Words nothing matches, no words, or nothing to match against: it says it cannot.
+        s.subject = "giraffe";
+        std::vector<float> giraffe(512, 0.0f);
+        giraffe[3] = 1;
+        QVERIFY(QString::fromStdString(themePlan(m, s, 2, giraffe).cannot).contains("matches"));
+        s.subject = "";
+        QVERIFY(!themePlan(m, s, 2).ok());
+        Project plain = makeDefaultProject();
+        addFootage(plain, "a.mov", 10);
+        Material mp;
+        mp.project = &plain;
+        s.subject = "the dog";
+        QVERIFY(QString::fromStdString(themePlan(mp, s, 2).cannot).contains("describing"));
+        // The themes offered come from the words most shots are described with.
+        QCOMPARE(themeWords(p, footage).at(0), std::string("dog"));
+    }
+
+    void ideaRecipeVerticalShort() {
+        // A vertical short: the best stretch of what is said, its fillers out and its pauses shortened, in a 9:16
+        // frame with captions, within the length.
+        using namespace ideas;
+        Project p = makeDefaultProject();
+        const Id talk = addFootage(p, "talk.mov", 30);
+        p.findMedia(talk)->transcript = spoken({"Here is the one thing that changed how we work.", "We um stopped um quoting days.",
+                                                "We started quoting outcomes and clients loved it."});
+        Material m;
+        m.project = &p;
+        Settings s;
+        s.seconds = 15;
+        const Outcome o = verticalPlan(m, s, 3, false);
+        QVERIFY2(o.ok(), o.cannot.c_str());
+        QCOMPARE(o.plan.shapeW, 9);
+        QCOMPARE(o.plan.shapeH, 16);
+        QCOMPARE(o.plan.polish.captions, std::string("creator_pop"));
+        QVERIFY(planSeconds(p, o.plan) <= s.seconds * (1 + kLengthTolerance) + 0.5);
+        QVERIFY(o.plan.moments.size() >= 3);  // cut round the fillers and at the pauses
+        for (const TranscriptSegment& seg : p.findMedia(talk)->transcript->segments)
+            for (const TranscriptWord& w : seg.words) {
+                const double mid = (w.start + w.end) / 2;
+                const bool kept = std::any_of(o.plan.moments.begin(), o.plan.moments.end(), [&](const proposal::Moment& mo) { return mo.in < mid && mid < mo.out; });
+                QCOMPARE(kept, w.text != "um");
+            }
+        for (size_t i = 1; i < o.plan.moments.size(); ++i) QVERIFY(o.plan.moments[i].in >= o.plan.moments[i - 1].out);
+        QCOMPARE(verticalPlan(m, s, 3, false).plan, o.plan);
+        // Used: a tall version, every picture filling it, with captions of what is said.
+        Project used = p;
+        std::string err;
+        const Id made = proposal::apply(used, o.plan, &err);
+        QVERIFY2(made, err.c_str());
+        const Sequence& cut = *used.findSequence(made);
+        QVERIFY(cut.height > cut.width);
+        QCOMPARE(cut.width * 16, cut.height * 9);
+        QVERIFY(!cut.captionTracks.empty() && !cut.captionTracks.back().captions.empty());
+        for (const Clip& c : cut.videoTracks[0].clips) QCOMPARE(c.motion.p("fit", 0, 0), 1.0);
+        QVERIFY(placedWithItsSound(p, o.plan));
+        // Framed on the subject when the footage can be read: here it cannot, so each picture is centred.
+        QVERIFY(verticalPlan(m, s, 3, true).ok());
+        p.findMedia(talk)->transcript.reset();
+        QVERIFY(QString::fromStdString(verticalPlan(m, s, 3, false).cannot).startsWith("Transcribe"));
+    }
+
+    void ideaRecipesListed() {
+        // The five whole-cut recipes are offered, each says what it needs, and each makes a valid plan on footage that
+        // suits it, the same plan for the same seed.
+        using namespace ideas;
+        std::set<std::string> ids;
+        for (const auto& r : builtinRecipes()) ids.insert(r->id());
+        for (const char* id : {"best-moments", "music-cut", "story", "theme", "vertical"}) QVERIFY2(ids.count(id), id);
+        for (const auto& r : builtinRecipes())
+            if (r->id() == "story" || r->id() == "vertical") QVERIFY(r->needs() & NeedTranscript);
+            else if (r->id() == "music-cut") QVERIFY(r->needs() & NeedBeats);
+            else if (r->id() == "best-moments") QVERIFY(r->needs() & NeedLiveliness);
+            else if (r->id() == "theme") QVERIFY(r->needs() & NeedShots);
+    }
+
     void titleTextAnimations() {
         // "HELLO" coming on a letter at a time across one second of a three-second title at 30 fps.
         Project p;
@@ -27639,8 +28100,9 @@ colorspaces:
         };
         std::string why;
         {
-            // Sixteen viewers' bridges, each carrying, on one thread: counted by the bridges and, on Linux, by the
-            // system. When the last is let go the thread ends.
+            // Sixteen viewers' bridges, each carrying, on four threads (one for every four bridges): counted by the
+            // bridges and, on Linux, by the system. Each carries a review's rate (about 8 Mbit/s) at once, measured.
+            // When the last is let go its thread ends.
             FakeRelay::Config config;
             config.tcp = true;
             config.user = "reviewer";
@@ -27668,6 +28130,10 @@ colorspaces:
                     list->back()->setProxy(QNetworkProxy::NoProxy);
                     QVERIFY(list->back()->bind(QHostAddress::LocalHost, 0));
                 }
+                // (Nightly 4 Dec: a viewer here is read by this one thread for all sixteen, which a busy machine holds
+                // up for longer than a socket's default room for 8 Mbit/s lasts; each is given the room the bridge's
+                // own sockets have, so that what is counted is what the bridges carried)
+                viewers.back()->setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 2 << 20);
             }
             QCOMPARE(relay.allocations.load(), 16);
             QCOMPARE(RelayBridge::threads(), 4);
@@ -27880,7 +28346,9 @@ colorspaces:
             const int releasedBefore = relay.released.load();
             for (const auto& b : bridges) b->letGo();
             bridges.clear();
-            QCOMPARE(relay.released.load(), releasedBefore + 8);
+            // (each bridge waits a quarter second for the relay's answer and then goes; on a busy machine the relay
+            // can read a giving back after that, so it is told of every one, but not always before the bridges end)
+            QTRY_COMPARE_WITH_TIMEOUT(relay.released.load(), releasedBefore + 8, 5000);
         }
         {
             // A relay that refuses to keep an address once and then takes the asking again: the bridge says the
@@ -28229,6 +28697,50 @@ colorspaces:
         relay.madeUpChallenge = 0;
         relay.slowRefreshMs = 0;
         QVERIFY(bridge.answersRefused() > refusedBefore);
+        QCOMPARE(relay.loginsRefused.load(), 0);
+    }
+
+    // Nightly 4 Dec: more made-up challenges than the bridge tries at once do not end the address either. Twelve 438s
+    // with nonces of their own come ahead of each of the relay's answers, and the relay's nonce is renewed twice. The
+    // relay names its own nonce in answer to every sending and each made-up one is named once, so the relay's is
+    // tried next once a sending under a made-up nonce has been answered, and the address is kept with no login
+    // refused.
+    void reviewRelayMoreInjectedChallengesThanTried() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        // (the bridges' protocol clock ten times as fast: an address for two seconds, a Refresh every second)
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        FakeRelay::Config config;
+        config.udp = true;
+        config.user = "reviewer";
+        config.password = "relay-password-03";
+        config.lifetime = 20;
+        const TurnLogin login{"reviewer", "relay-password-03"};
+        FakeRelay relay(config);
+        std::string why;
+        QVERIFY2(relay.start(&why), why.c_str());
+        RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+        QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+        relay.madeUpRealm = false;
+        relay.madeUpNonce = true;
+        relay.madeUpEach = 12;
+        relay.madeUpChallenge = 438;
+        for (int renewal = 1; renewal <= 2; ++renewal) {
+            const int refreshesBefore = relay.refreshes, staleBefore = relay.staleNonces, madeBefore = relay.challengesMadeUp;
+            relay.nonceAge = renewal;
+            QElapsedTimer run;
+            run.start();
+            while (run.elapsed() < 10000 && !bridge.ended() && bridge.lastError().empty()) QThread::msleep(20);
+            const QString row = QStringLiteral("renewal %1").arg(renewal);
+            QVERIFY2(!bridge.ended(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(bridge.lastError().empty(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(relay.refreshes >= refreshesBefore + 4, qPrintable(row + "; " + relay.told()));
+            QVERIFY2(relay.staleNonces > staleBefore, qPrintable(row));
+            QVERIFY2(relay.challengesMadeUp >= madeBefore + 48, qPrintable(row));
+            QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+        }
+        relay.madeUpChallenge = 0;
         QCOMPARE(relay.loginsRefused.load(), 0);
     }
 
@@ -29500,6 +30012,25 @@ colorspaces:
                 report(i % 2 == 0, i % 2 == 0 ? videoSsrc[0] : audioSsrc[0], ntp, aTs, 3);
             }
             if (i % 300 == 0) QThread::msleep(5);
+        }
+        // (Nightly 4 Dec: the flood fills the endpoint's socket, which on a busy machine is not read empty for a while;
+        // the next group is sent once it has been, or it would be lost in the full socket before the endpoint saw it.
+        // A filler packet, sent after the flood and again until the endpoint counts it, is counted once everything
+        // before it in the socket has been read.)
+        {
+            const uint8_t fillerNal[4] = {0x0C, 0xFF, 0xFF, 0x80};
+            const int64_t packetsBefore = ep.status().packets;
+            QElapsedTimer waited;
+            waited.start();
+            bool taken = false;
+            while (!taken && waited.elapsed() < 30000) {
+                send(vt, rtp(kVideoPt, false, vSeq++, vTs - 3600, videoSsrc[0], fillerNal, sizeof fillerNal));
+                for (int i = 0; i < 10 && !taken; ++i) {
+                    taken = ep.status().packets > packetsBefore;
+                    if (!taken) QThread::msleep(10);
+                }
+            }
+            QVERIFY2(taken, "the endpoint did not read what the flood left in its socket");
         }
         QVERIFY2((problem = withinCaps("a flood of reports")).isEmpty(), qPrintable(problem));
         QVERIFY2((problem = groupDecodes("a flood of reports")).isEmpty(), qPrintable(problem));
@@ -36311,7 +36842,8 @@ colorspaces:
                 qInfo("%s: not in this FFmpeg", name);
                 continue;
             }
-            for (const char* preset : {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"}) {
+            // (Nightly 4 Dec: a preset by its number, as x264 and x265 take it, is judged as the encoder takes it too)
+            for (const char* preset : {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "0", "1", "2", "5"}) {
                 const auto [ok, skips] = encoderSkips(name, preset);
                 QVERIFY2(ok, qPrintable(QString("%1 at %2 did not encode").arg(name, preset)));
                 QVERIFY2(skips == !presetSkipsRegions(name, preset).empty(),
@@ -36321,6 +36853,8 @@ colorspaces:
         putBack.dismiss();
         av_log_set_callback(av_log_default_callback);
         QVERIFY(presetSkipsRegions("libx264", "Ultrafast") != "" && presetSkipsRegions("libvpx-vp9", "ultrafast").empty());
+        QVERIFY(presetSkipsRegions("libx264", "0") != "" && presetSkipsRegions("libx264", "1").empty() && presetSkipsRegions("libx265", "1") != "" &&
+                presetSkipsRegions("libx265", "2").empty() && presetSkipsRegions("libx264", "10").empty() && presetSkipsRegions("libvpx-vp9", "0").empty());
 
         QTemporaryDir dir;
         Project p = makeDefaultProject();
@@ -36473,6 +37007,58 @@ colorspaces:
         QVERIFY2(regionCodingReport(p, s, es, given, rr, nullptr, &err), err.c_str());
         QVERIFY2(rr.psnrInsideWithout > 60 && rr.psnrOutsideWithout > 60, rr.summary().c_str());
         qInfo("At CRF 0: %s", rr.summary().c_str());
+    }
+    void regionReportOfATrimPassAndOfPlates() {
+        // Nightly 4 Dec: the picture a report measures against is the one the export was coded from. An HDR sequence
+        // delivered as its SDR trim pass (half the gain on its clip there), and a moving square whose motion blur is
+        // left out (plates for a VFX pull), each exported lossless (CRF 0) with a box coded finer: the export without
+        // regions measures over 60 dB inside and outside, as it can only against the trim pass and the sharp square.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {25, 1};
+        s.colorSpace = "rec2100pq";
+        QVERIFY(edit::addTrimTarget(s, TrimTarget{"", "", "rec709", 100}).ok);
+        const std::string sdr = s.trimTargets.back().id;
+        Clip c = makeGeneratorClip(p, "color", 8);
+        c.effects.push_back(makeEffect(p, "film_grain"));
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        QVERIFY(edit::setTrim(s, s.videoTracks[0].clips[0].id, sdr, {{"gain", 0.5}}, 0).ok);
+        CodingRegion box;
+        box.kind = "box", box.x = 0, box.y = 0, box.w = 0.5, box.h = 1;
+        std::vector<std::vector<CodedRegion>> given(8);
+        auto measured = [&](ExportSettings es, const char* name) {
+            es.videoCodec = "libx264", es.audioCodec = "none", es.crf = 0, es.preset = "superfast", es.regions = {box};
+            es.path = dir.filePath(name).toStdString();
+            es.regionsGiven = [&](FrameTime f, const std::vector<CodedRegion>& g) { given[size_t(f)] = g; };
+            std::string err;
+            RegionReport rr;
+            if (!exportSequence(p, s, es, {}, nullptr, &err)) return QString::fromStdString(err);
+            es.regionsGiven = {};
+            if (!regionCodingReport(p, s, es, given, rr, nullptr, &err)) return QString::fromStdString(err);
+            qInfo("%s: %s", name, rr.summary().c_str());
+            return rr.psnrInsideWithout > 60 && rr.psnrOutsideWithout > 60 ? QString() : QString::fromStdString(rr.summary());
+        };
+        ExportSettings trim;
+        trim.trimTarget = sdr;
+        QCOMPARE(measured(trim, "trim.mp4"), QString());
+        // The square: 20 px, moving 40 px a frame with its motion blur on at 180 degrees.
+        s.colorSpace.clear();
+        s.trimTargets.clear();
+        s.videoTracks[0].clips.clear();
+        Clip sq = makeGeneratorClip(p, "shape", 8);
+        sq.generator.params["width"] = Param(20.0);
+        sq.generator.params["height"] = Param(20.0);
+        sq.generator.params["fill_color.r"] = sq.generator.params["fill_color.g"] = sq.generator.params["fill_color.b"] = Param(1.0);
+        Param move;
+        move.addKey(0, -140.0);
+        move.addKey(7, 140.0);
+        sq.motion.params["pos_x"] = move;
+        sq.motion.params["motion_blur"] = Param(1.0);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, sq).ok);
+        ExportSettings plates;
+        plates.motionBlur = false;
+        QCOMPARE(measured(plates, "plates.mp4"), QString());
     }
     void codingRegionsReadWithBounds() {
         // Regions as MCP and saved settings give them: a clip or effect id that is negative, fractional or past what a
@@ -38160,7 +38746,8 @@ colorspaces:
             waiting.push_back(ask("/v1/seg00016.m4s"));
             QVERIFY(waiting.back()->state() == QAbstractSocket::ConnectedState);
         }
-        QTest::qWait(300);
+        // (every one read by the origin and held, however busy the machine: one not yet read would be the one let go)
+        QTRY_COMPARE_WITH_TIMEOUT(origin.requestsWaiting(), 256, 10000);
         QCOMPARE(status(*waiting.back(), 100), 0);
         QCOMPARE(get("/v1/seg00010.m4s"), 200);
         QCOMPARE(status(*waiting.front(), 3000), 503);
@@ -40416,6 +41003,10 @@ colorspaces:
         QVERIFY(edit::setCompositeNode(p, s, id, m).ok);
         QVERIFY(edit::setCompositeNodeParams(s, id, merge, {{"opacity", 60.0}}).ok);
         compare("a track screened at 60%");
+        // A track input node's own effect (inverted) is run on the GPU too, as the CPU runs it, not dropped.
+        node(top).effects.push_back(makeEffect(p, "invert"));
+        compare("a track input node with an effect of its own");
+        node(top).effects.clear();
         int merge2 = 0, bin = 0, colour = 0;
         QVERIFY(edit::addCompositeNode(p, s, id, "merge", merge, &merge2).ok);
         QVERIFY(edit::addCompositeNode(p, s, id, "input", merge2, &bin).ok);
@@ -41336,6 +41927,114 @@ colorspaces:
         QCOMPARE(n.metadata["description"], std::string("A short shot."));
     }
 
+    void ideaTitlesAndThemes() {
+        // Titles from templates (no model): in the form "<name>, <length>, <pace>", the same for the same seed, varied
+        // across seeds, never empty, and never naming other products.
+        IdeaTitleRequest r;
+        r.recipe = "best-moments";
+        r.name = "Best moments";
+        r.seconds = 45;
+        r.pace = "Lively";
+        r.footage = {"A dog runs along a sandy beach.", "Waves break on the beach at sunset.", "A dog shakes off water."};
+        std::set<std::string> names;
+        for (uint64_t seed = 0; seed < 40; ++seed) {
+            r.seed = seed;
+            const IdeaTitle t = templateIdeaTitle(r);
+            QVERIFY(!t.fromModel);
+            IdeaTitleParts parts;
+            QVERIFY2(parseIdeaTitle(t.text, &parts), t.text.c_str());
+            QCOMPARE(parts.name, t.name);
+            QCOMPARE(parts.length, std::string("45 seconds"));
+            QCOMPARE(parts.pace, std::string("lively"));
+            QCOMPARE(templateIdeaTitle(r).text, t.text);
+            QCOMPARE(ideaTitle(r).text, t.text);  // with no model, the template's
+            names.insert(t.name);
+        }
+        QVERIFY(names.size() >= 3);
+        QVERIFY(names.count("Dog day") || names.count("Beach day"));  // from the footage's commonest subject
+        r.seed = 7;
+        r.recipe = "theme";
+        r.subject = "the dog";
+        r.seconds = 90;
+        r.pace = {};
+        r.shape = "Phone";
+        const IdeaTitle theme = templateIdeaTitle(r);
+        IdeaTitleParts parts;
+        QVERIFY2(parseIdeaTitle(theme.text, &parts), theme.text.c_str());
+        QVERIFY(QString::fromStdString(theme.name).contains("dog", Qt::CaseInsensitive));
+        QCOMPARE(parts.length, std::string("1 minute 30 seconds"));
+        QVERIFY(QString::fromStdString(theme.text).endsWith(", vertical"));
+        // A recipe these templates do not know uses its own name; an empty request still has a title.
+        IdeaTitleRequest bare;
+        bare.name = "trim the pauses";
+        QCOMPARE(templateIdeaTitle(bare).text, std::string("Trim the pauses"));
+        QVERIFY(parseIdeaTitle(templateIdeaTitle(IdeaTitleRequest{}).text));
+        QCOMPARE(lengthWords(1), std::string("1 second"));
+        QCOMPARE(lengthWords(60), std::string("1 minute"));
+        QCOMPARE(lengthWords(125), std::string("2 minutes 5 seconds"));
+        QVERIFY(!parseIdeaTitle("beach, 45 seconds"));
+        QVERIFY(!parseIdeaTitle(""));
+
+        // Themes from what the footage shows and says: the commonest subjects first, each a word the footage uses.
+        Project p = makeDefaultProject();
+        MediaItem a;
+        a.id = p.newId();
+        a.kind = MediaKind::Video;
+        a.path = "/footage/a.mp4";
+        a.shots = {{0, 2, "A dog runs along a sandy beach."}, {2, 4, "A dog jumps into the sea."}, {4, 6, "A red car parked by the beach."}};
+        MediaItem b;
+        b.id = p.newId();
+        b.kind = MediaKind::Video;
+        b.path = "/footage/b.mp4";
+        auto t = std::make_shared<Transcript>();
+        t->segments.push_back({0, 2, "Look at the dog on the beach!", {}, -1});
+        b.transcript = t;
+        p.media = {a, b};
+        const std::vector<std::string> lines = footageLines(p);
+        QCOMPARE(lines.size(), size_t(4));
+        QCOMPARE(lines.back(), std::string("Look at the dog on the beach!"));
+        const std::vector<std::string> themes = suggestThemes(p, {}, 1, 3);
+        QCOMPARE(themes.size(), size_t(3));
+        QVERIFY(themes[0] == "dog" || themes[0] == "beach");  // met three times each
+        QCOMPARE(suggestThemes(p, {}, 1, 3), themes);
+        std::set<std::string> firsts;
+        for (uint64_t seed = 0; seed < 20; ++seed) firsts.insert(suggestThemes(p, {}, seed, 1).at(0));
+        QVERIFY(firsts == (std::set<std::string>{"dog", "beach"}));  // the seed chooses among the commonest
+        QVERIFY(suggestThemes(p, {b.id}, 1, 5).size() <= 3);       // "look", "dog", "beach"
+        QVERIFY(suggestThemes(makeDefaultProject(), {}, 1, 3).empty());
+
+        // With the tiny story model (it writes nonsense): titles still parse, the same seed gives the same title, and
+        // themes it offers are kept only when the footage uses their words.
+        if (!languageModelAvailable()) QSKIP("Built without llama.cpp");
+        std::string err;
+        auto lm = LanguageModel::load(MONTAGE_TEST_DATA_DIR "/llm/stories260K.gguf", &err);
+        QVERIFY2(lm, err.c_str());
+        r = IdeaTitleRequest{};
+        r.recipe = "music-cut";
+        r.seconds = 30;
+        r.pace = "Steady";
+        r.music = true;
+        r.footage = lines;
+        std::set<std::string> modelNames;
+        for (uint64_t seed : {11ull, 12ull, 13ull}) {
+            r.seed = seed;
+            const IdeaTitle m = ideaTitle(r, lm.get());
+            QVERIFY2(parseIdeaTitle(m.text, &parts), m.text.c_str());
+            QCOMPARE(parts.length, std::string("30 seconds"));
+            QCOMPARE(ideaTitle(r, lm.get()).text, m.text);
+            modelNames.insert(m.name);
+        }
+        QVERIFY(!modelNames.empty());
+        std::atomic<bool> cancel{true};
+        QCOMPARE(ideaTitle(r, lm.get(), &cancel).text, templateIdeaTitle(r).text);  // stopped: the template's
+        const std::vector<std::string> modelThemes = suggestThemes(p, {}, 5, 3, lm.get());
+        QCOMPARE(modelThemes.size(), size_t(3));
+        for (const std::string& th : modelThemes)
+            for (const QString& w : QString::fromStdString(th).split(' '))
+                QVERIFY2(QString::fromStdString(lines[0] + lines[1] + lines[2] + lines[3]).contains(w, Qt::CaseInsensitive), th.c_str());
+        QCOMPARE(suggestThemes(p, {}, 5, 3, lm.get()), modelThemes);
+    }
+
     void footageWordsWithATinyModel() {
         // The plumbing, with the tiny story model llama.cpp tests with (it writes nonsense, held to the grammars).
         if (!languageModelAvailable()) QSKIP("Built without llama.cpp");
@@ -42016,8 +42715,42 @@ colorspaces:
     }
 };
 
+// Run by ctest in two parts (tests/CMakeLists.txt), each its own process with its own time limit: with
+// MONTAGE_TEST_PART=review, the live review, relay, WHIP and live package tests, which wait in real time on relays,
+// players and the lifetimes they are given (about half the run, at little work); with MONTAGE_TEST_PART=rest, every
+// other test. Without it every test runs, as before.
+#define main montageTestRenderMain
 QTEST_MAIN(TestRender)
+#undef main
 #include "test_render.moc"
+
+int main(int argc, char* argv[]) {
+    const QByteArray part = qgetenv("MONTAGE_TEST_PART");
+    if (part.isEmpty()) return montageTestRenderMain(argc, argv);
+    if (part != "review" && part != "rest") {
+        std::fprintf(stderr, "MONTAGE_TEST_PART is review or rest, not %s\n", part.constData());
+        return 2;
+    }
+    auto review = [](const QByteArray& name) {
+        for (const char* start : {"browserReview", "review", "whip", "captureFromWhip", "live"})
+            if (name.startsWith(start)) return true;
+        return false;
+    };
+    // (the test functions as Qt Test finds them: private slots without arguments, in the order they are written)
+    std::vector<QByteArray> names;
+    const QMetaObject& meta = TestRender::staticMetaObject;
+    for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+        const QMetaMethod m = meta.method(i);
+        const QByteArray name = m.name();
+        if (m.methodType() != QMetaMethod::Slot || m.access() != QMetaMethod::Private || m.parameterCount() != 0) continue;
+        if (name == "initTestCase" || name == "cleanupTestCase" || name == "init" || name == "cleanup" || name.endsWith("_data")) continue;
+        if (review(name) == (part == "review")) names.push_back(name);
+    }
+    std::vector<char*> args(argv, argv + argc);
+    for (QByteArray& name : names) args.push_back(name.data());
+    args.push_back(nullptr);
+    return montageTestRenderMain(int(args.size()) - 1, args.data());
+}
 
 // (AI models run on the processor in tests, so results do not depend on the machine's GPU: media/Inference.h.)
 [[maybe_unused]] static const bool kCpuInference = (qputenv("MONTAGE_INFERENCE", "cpu"), true);

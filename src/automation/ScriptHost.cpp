@@ -12,7 +12,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <vector>
 
 #include "automation/McpServer.h"
 #include "automation/PythonHost.h"
@@ -20,6 +22,12 @@
 #ifndef Q_OS_WIN
 #include <signal.h>
 #include <unistd.h>
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <tlhelp32.h>
 #endif
 
 #ifdef MONTAGE_WITH_LUA
@@ -388,10 +396,51 @@ QIODevice::OpenMode pipeMode() {
 #endif
 }
 
-// Ends the program and what it started (on Unix its process group, when it leads one; on Windows the program itself).
+#ifdef Q_OS_WIN
+// Ends what the program `p` started, and what they started in turn (Windows keeps no process group: the programs are
+// found by who started them, each started after its starter, so a number used again by a later program is not taken
+// for one of them). The shell's program would otherwise outlive it: "ping -t" run through cmd /c went on writing.
+void endStarted(const QProcess& p) {
+    const qint64 root = p.processId();
+    if (root <= 0) return;
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    std::vector<std::pair<DWORD, DWORD>> all;  // (program, its starter)
+    PROCESSENTRY32W e{};
+    e.dwSize = sizeof e;
+    for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e)) all.emplace_back(e.th32ProcessID, e.th32ParentProcessID);
+    CloseHandle(snap);
+    auto started = [](DWORD pid) -> ULONGLONG {
+        const HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!h) return 0;
+        FILETIME made, ended, kernel, user;
+        ULONGLONG at = 0;
+        if (GetProcessTimes(h, &made, &ended, &kernel, &user)) at = (ULONGLONG(made.dwHighDateTime) << 32) | made.dwLowDateTime;
+        CloseHandle(h);
+        return at;
+    };
+    std::vector<DWORD> tree{DWORD(root)};
+    for (size_t i = 0; i < tree.size(); ++i) {
+        const ULONGLONG starterAt = started(tree[i]);
+        for (const auto& [pid, starter] : all)
+            if (starter == tree[i] && pid != tree[i] && std::find(tree.begin(), tree.end(), pid) == tree.end() && started(pid) >= starterAt)
+                tree.push_back(pid);
+    }
+    for (size_t i = tree.size(); i-- > 1;)
+        if (const HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, tree[i])) {
+            TerminateProcess(h, 1);
+            CloseHandle(h);
+        }
+}
+#endif
+
+// Ends the program and what it started (on Unix its process group, when it leads one; on Windows every program it
+// started).
 void endProgram(QProcess& p) {
 #ifndef Q_OS_WIN
     if (const qint64 pid = p.processId(); pid > 0 && ::getpgid(pid_t(pid)) == pid_t(pid)) ::kill(-pid_t(pid), SIGKILL);
+#else
+    endStarted(p);
 #endif
     p.kill();
     p.waitForFinished(5000);
@@ -510,7 +559,8 @@ void fill(lua_State* L, Pipe& p, const std::function<bool(const QByteArray&)>& e
 // One of read's formats: pushes what it read and returns true, or pushes fail (nothing left) and returns false.
 bool readOne(lua_State* L, Pipe& p, int arg) {
     if (lua_type(L, arg) == LUA_TNUMBER) {
-        const lua_Integer n = luaL_checkinteger(L, arg);
+        lua_Integer n = luaL_checkinteger(L, arg);
+        if (n < 0) n = std::numeric_limits<lua_Integer>::max();  // (as Lua's own: a count that big reads it all)
         fill(L, p, [n](const QByteArray& b) { return b.size() >= std::max<lua_Integer>(n, 1); });
         if (p.in.isEmpty()) {  // (at its end; 0 asks only whether there is more)
             luaL_pushfail(L);
@@ -550,8 +600,31 @@ bool readOne(lua_State* L, Pipe& p, int arg) {
             });
             qsizetype i = 0;
             while (i < p.in.size() && std::isspace(static_cast<unsigned char>(p.in[i]))) ++i;
+            // As Lua's own reads one: a sign, "0x" for hexadecimal, digits, a point and digits, an exponent ("e", or
+            // "p" after "0x") with its sign and digits, at most 200 characters; what follows is left to be read.
             qsizetype j = i;
-            while (j < p.in.size() && j - i < 200 && (std::isxdigit(static_cast<unsigned char>(p.in[j])) || (p.in[j] && std::strchr("xX.+-pP", p.in[j])))) ++j;
+            auto at = [&](const char* set) {
+                if (j < p.in.size() && j - i < 200 && p.in[j] && std::strchr(set, p.in[j])) return ++j, true;
+                return false;
+            };
+            auto digits = [&](bool hex) {
+                int n = 0;
+                while (j < p.in.size() && j - i < 200 && (hex ? std::isxdigit(static_cast<unsigned char>(p.in[j])) : std::isdigit(static_cast<unsigned char>(p.in[j])))) ++j, ++n;
+                return n;
+            };
+            at("+-");
+            bool hex = false;
+            int count = 0;
+            if (at("0")) {
+                if (at("xX")) hex = true;
+                else count = 1;
+            }
+            count += digits(hex);
+            if (at(".")) count += digits(hex);
+            if (count > 0 && at(hex ? "pP" : "eE")) {
+                at("+-");
+                digits(false);
+            }
             const QByteArray text = p.in.mid(i, j - i);
             p.in.remove(0, j);
             if (text.isEmpty() || lua_stringtonumber(L, text.constData()) == 0) {
@@ -588,6 +661,7 @@ int pipeLinesNext(lua_State* L) {
     if (!p->proc) return luaL_error(L, "file is already closed");
     const int formats = int(lua_tointeger(L, lua_upvalueindex(2)));
     const int base = lua_gettop(L);
+    luaL_checkstack(L, formats, "too many arguments");
     for (int i = 0; i < formats; ++i) lua_pushvalue(L, lua_upvalueindex(3 + i));
     return readFormats(L, *p, base + 1, base + formats);
 }
@@ -596,6 +670,7 @@ int pipeLines(lua_State* L) {
     pipeOf(L);
     const int formats = lua_gettop(L) - 1;
     luaL_argcheck(L, formats <= 250, 252, "too many arguments");
+    luaL_checkstack(L, formats + 2, "too many arguments");
     lua_pushvalue(L, 1);
     lua_pushinteger(L, formats);
     for (int i = 2; i <= formats + 1; ++i) lua_pushvalue(L, i);
@@ -628,10 +703,26 @@ int pipeWrite(lua_State* L) {
 int pipeClose(lua_State* L) {
     Pipe* p = pipeOf(L);
     if (p->writing) p->proc->closeWriteChannel();
+    // A pipe being read is closed as Lua's own pclose closes it: what the program wrote before is let go, and a program
+    // that writes to it after is ended as a closed pipe ends it (SIGPIPE: "yes", "tail -f"), never waited for forever.
+    bool ended = false;
+    if (!p->writing) {
+        for (int i = 0; i < 16 && p->proc->waitForReadyRead(0); ++i) p->proc->readAllStandardOutput();  // (in the pipe now)
+        p->proc->readAllStandardOutput();
+        p->in.clear();
+    }
     while (p->proc->state() != QProcess::NotRunning) {
         pump(L, *p->proc);
-        if (p->writing) showOther(L, *p, false);
-        else p->proc->readAllStandardOutput(), showOther(L, *p, false);  // (what the script did not read is let go)
+        showOther(L, *p, false);
+        if (!p->writing && !p->proc->readAllStandardOutput().isEmpty() && !ended) {
+            ended = true;
+#ifdef Q_OS_WIN
+            endStarted(*p->proc);
+            p->proc->kill();
+#else
+            if (const qint64 pid = p->proc->processId(); pid > 0) ::kill(::getpgid(pid_t(pid)) == pid_t(pid) ? -pid_t(pid) : pid_t(pid), SIGPIPE);
+#endif
+        }
     }
     showOther(L, *p, true);
     const int n = processResult(L, *p->proc);
@@ -644,6 +735,9 @@ int pipeGc(lua_State* L) {
     auto* p = static_cast<Pipe*>(luaL_checkudata(L, 1, kPipeMeta));
     if (p->proc) {
         if (p->proc->state() != QProcess::NotRunning) endProgram(*p->proc);
+        // (what it wrote that the script did not read is shown all the same, as when the pipe is closed: a pipe the
+        // script let go is collected whenever Lua gets to it, after its program wrote its errors or before)
+        showOther(L, *p, true);
         delete p->proc;
         p->proc = nullptr;
     }
@@ -700,9 +794,12 @@ int ioPopen(lua_State* L) {
     p->proc = new QProcess;
     shellCommand(*p->proc, QString::fromUtf8(cmd), o.noStdin);
     if (!o.noStdin) {
-        // (montage-cli: what the script does not take goes to the terminal, as Lua's own popen leaves it)
-        p->proc->setProcessChannelMode(p->writing ? QProcess::ForwardedOutputChannel : QProcess::ForwardedErrorChannel);
+        // (montage-cli: what the script does not take goes to the terminal, as Lua's own popen leaves it: a program
+        // written to has both its outputs there, one read has its errors there)
+        p->proc->setProcessChannelMode(p->writing ? QProcess::ForwardedChannels : QProcess::ForwardedErrorChannel);
         if (!p->writing) p->proc->setInputChannelMode(QProcess::ForwardedInputChannel);
+    } else if (p->writing) {
+        p->proc->setProcessChannelMode(QProcess::MergedChannels);  // (both shown as they come: neither kept unread)
     }
     p->proc->start(pipeMode());
     if (!p->proc->waitForStarted(10000)) {
