@@ -28744,6 +28744,47 @@ colorspaces:
         QCOMPARE(relay.loginsRefused.load(), 0);
     }
 
+    // Nightly 6 Dec: one on the way names 63 nonces of its own in answer to every sending, as the relay names its own,
+    // all ahead of the relay's answer, and once the last of them is tried, a new one ahead of those. Before, the
+    // relay's nonce, then the only one left untried, made way for the new one, which was tried in its place as the
+    // last of the 64, and the address ran out; now a nonce named in answer to an earlier sending never makes way, so
+    // the relay's is tried once the 63 have been, and the address is kept with no login refused.
+    void reviewRelayInjectedChallengesNamedEverySending() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        FakeRelay::Config config;
+        config.udp = true;
+        config.user = "reviewer";
+        config.password = "relay-password-04";
+        config.lifetime = 20;
+        const TurnLogin login{"reviewer", "relay-password-04"};
+        FakeRelay relay(config);
+        std::string why;
+        QVERIFY2(relay.start(&why), why.c_str());
+        RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+        QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+        relay.madeUpRealm = false;
+        relay.madeUpNonce = true;
+        relay.madeUpEach = 64;
+        relay.madeUpKept = 63;
+        relay.madeUpNewAfter = 63 - 8 + 1;  // (from the answer that frees a place once the last kept one is tried)
+        relay.madeUpChallenge = 438;
+        const int refreshesBefore = relay.refreshes, staleBefore = relay.staleNonces;
+        relay.nonceAge = 1;
+        QElapsedTimer run;
+        run.start();
+        while (run.elapsed() < 10000 && !bridge.ended() && bridge.lastError().empty()) QThread::msleep(20);
+        QVERIFY2(!bridge.ended(), bridge.lastError().c_str());
+        QVERIFY2(bridge.lastError().empty(), bridge.lastError().c_str());
+        QVERIFY2(relay.refreshes >= refreshesBefore + 4, qPrintable(relay.told()));
+        QVERIFY(relay.staleNonces >= staleBefore + 63);  // (each kept nonce tried, and called stale by the relay)
+        QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+        relay.madeUpChallenge = 0;
+        QCOMPARE(relay.loginsRefused.load(), 0);
+    }
+
     // Phase 16: a review only through a relay that is reached over TCP, over TLS, or on ::1 alone, played in Chrome
     // (and Firefox where there is one and the relay's certificate does not stand in its way). The "fake" rows use the
     // test's own relay, which counts what it carries: every picture Montage sends goes to it over that transport,
