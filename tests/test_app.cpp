@@ -317,6 +317,7 @@
 #include "StoryRow.h"
 #include "core/SimpleStory.h"
 #include "IdeasPanel.h"
+#include "IdeaSource.h"
 #include "SimpleMode.h"
 #include "StartWindow.h"
 #include "TemplatesDialog.h"
@@ -27387,6 +27388,110 @@ print("added " .. ui.name)
         QTRY_COMPARE_WITH_TIMEOUT(mode->analysis()->pending(), 0, 60000);  // (what was running finishes)
         state()->undo();
         state()->undo();
+    }
+
+    void ideasOffTheWindowThread() {
+        // Simple mode's ideas are made off the window's thread: while the generator works the window goes on (a timer
+        // fires) and the card says a new idea is being found; the idea comes with its template title at once (a title
+        // from the language model, when one comes, replaces it); and an idea being made when another project opens is
+        // stopped and dropped. The card's status line is plain text (it can name a sequence).
+        appSettings().remove("simple");
+        proposal::clearDismissed();
+        SimpleMode* mode = win_->simpleMode();
+        mode->analyseMedia = false;  // (the ideas come from the shot descriptions set below)
+        std::atomic<bool> hold{false};
+        std::atomic<int> started{0};
+        std::mutex threadsMutex;
+        std::set<Qt::HANDLE> threads;
+        auto back = qScopeGuard([&] {
+            hold = false;
+            if (mode->view()) mode->view()->ideaSource()->workHook = {};
+            mode->setSimple(false);
+            mode->analyseMedia = true;
+            appSettings().remove("simple");
+            proposal::clearDismissed();
+        });
+        auto waitFor = [](const std::function<bool()>& done, int ms) {
+            QElapsedTimer t;
+            t.start();
+            while (!done() && t.elapsed() < ms) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                QThread::msleep(5);
+            }
+            return done();
+        };
+        state()->newProject();
+        const char* said[] = {"a dog on the beach", "the dog in the park", "sunset on the beach",
+                              "a dog asleep on the sofa", "waves on the beach", "the park at noon"};
+        std::vector<Id> stills;
+        for (int i = 0; i < 6; ++i) {
+            QImage still(160, 90, QImage::Format_RGB32);
+            still.fill(QColor::fromHsv(i * 50, 200, 200));
+            const QString path = dir_.filePath(QStringLiteral("idea-theme-%1.png").arg(i));
+            QVERIFY(still.save(path));
+            stills.push_back(state()->importFiles({path}).at(0));
+        }
+        for (int i = 0; i < 6; ++i) state()->mutableProject().findMedia(stills[size_t(i)])->shots = {{0, 1, said[i]}};
+
+        mode->setSimple(true);
+        IdeasPanel* panel = mode->view()->ideas();
+        IdeaSource* source = mode->view()->ideaSource();
+        QVERIFY(panel && panel->isVisible() && source);
+        source->workHook = [&] {
+            {
+                std::lock_guard lock(threadsMutex);
+                threads.insert(QThread::currentThreadId());
+            }
+            ++started;
+            while (hold.load()) QThread::msleep(2);
+        };
+        QVERIFY(waitFor([&] { return panel->cardCount() == ideas::kMaxOnScreen && !panel->waiting(); }, 60000));
+        auto titleOf = [&](int slot) { return panel->card(slot)->findChild<QLabel*>("ideaTitle")->text(); };
+        for (int i = 0; i < panel->cardCount(); ++i) {
+            QCOMPARE(panel->shown(i)->kind, ideas::Kind::Theme);
+            QCOMPARE(titleOf(i), QString::fromStdString(IdeaSource::templateTitle(state()->project(), *panel->shown(i))));
+            QVERIFY(!titleOf(i).isEmpty());
+        }
+
+        // Not this, with the generator held at work: the card waits and says so, the window goes on.
+        hold = true;
+        const int before = started;
+        const std::string firstKey = panel->shown(0)->key;
+        QVERIFY(panel->notThis(0));
+        QVERIFY(waitFor([&] { return started > before; }, 20000));
+        QVERIFY(panel->waiting(0) && source->busy());
+        QLabel* status = panel->card(0)->findChild<QLabel*>("ideaStatus");
+        QCOMPARE(status->textFormat(), Qt::PlainText);
+        QVERIFY(status->isVisible() && status->text().startsWith(QStringLiteral("Finding")));
+        bool fired = false;
+        QTimer::singleShot(10, [&] { fired = true; });
+        QVERIFY(waitFor([&] { return fired; }, 5000));
+        QVERIFY(panel->waiting(0));  // (still held)
+        {
+            std::lock_guard lock(threadsMutex);
+            QVERIFY(!threads.empty());
+            QVERIFY(!threads.count(QThread::currentThreadId()));
+        }
+        hold = false;
+        QVERIFY(waitFor([&] { return !panel->waiting(); }, 60000));
+        QVERIFY(panel->shown(0)->key != firstKey);
+        QCOMPARE(titleOf(0), QString::fromStdString(IdeaSource::templateTitle(state()->project(), *panel->shown(0))));
+        // A better title (the language model's) replaces it on its card.
+        panel->retitle(panel->shown(1)->key, "Dogs, all day");
+        QCOMPARE(titleOf(1), QStringLiteral("Dogs, all day"));
+
+        // Held again, then another project: the ask is stopped and what it made is not shown.
+        hold = true;
+        const int again = started;
+        QVERIFY(panel->notThis(2));
+        QVERIFY(waitFor([&] { return started > again; }, 20000));
+        state()->newProject();
+        QVERIFY(!source->busy());
+        hold = false;
+        QVERIFY(waitFor([&] { return !panel->waiting(); }, 60000));
+        QThreadPool::globalInstance()->waitForDone(30000);
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 0);
     }
 
     void ideaCardsByKeyboard() {

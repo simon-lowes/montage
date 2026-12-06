@@ -38,6 +38,7 @@
 #include "Accessibility.h"
 #include "EditorState.h"
 #include "GettingStarted.h"
+#include "IdeaSource.h"
 #include "IdeasPanel.h"
 #include "Keymap.h"
 #include "MediaBinModel.h"
@@ -329,25 +330,18 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     refreshScrub();
 
     // Ideas from the recipes over the open project; what the editor turns down or uses is learned for this user.
-    generator_ = std::make_unique<ideas::IdeaGenerator>(ideas::builtinRecipes(), QRandomGenerator::global()->generate64());
-    generator_->setPreferences(ideas::IdeaPreferences::load(), true);
-    IdeasPanel::Source source;
-    source.next = [this](const std::vector<ideas::Idea>& onScreen) { return generator_->next(ideas::materialOf(state_->project()), onScreen); };
-    source.adjusted = [this](const ideas::Idea& from, const ideas::Settings& settings, const std::vector<ideas::Idea>& onScreen) {
-        return generator_->adjusted(ideas::materialOf(state_->project()), from, settings, onScreen);
-    };
-    source.dismissed = [this](const ideas::Idea& idea) { generator_->dismiss(ideas::materialOf(state_->project()), idea); };
-    source.reasons = [this](const ideas::Idea& idea, unsigned reasons) {
-        generator_->learnReasons(ideas::materialOf(state_->project()), idea, reasons);
-    };
-    source.used = [this](const ideas::Idea& idea) { generator_->used(ideas::materialOf(state_->project()), idea); };
-    ideas_->setSource(std::move(source));
+    // (made off the window's thread, on a copy of the generator and a snapshot of the project; app/IdeaSource)
+    ideaSource_ = new IdeaSource(state_, QRandomGenerator::global()->generate64(), this);
+    connect(ideaSource_, &IdeaSource::retitled, ideas_, [this](const QString& key, const QString& title) {
+        ideas_->retitle(key.toStdString(), title.toStdString());
+    });
+    ideas_->setSource(ideaSource_->source());
     forget_ = new QAction(tr("Forget My Idea Preferences"), this);
     forget_->setObjectName(QStringLiteral("forgetIdeaPreferences"));
     forget_->setProperty(kOwn, true);
     connect(forget_, &QAction::triggered, this, [this] {
         ideas::IdeaPreferences::forget();
-        generator_->setPreferences({}, true);
+        ideaSource_->generator()->setPreferences({}, true);
         access::announce(this, tr("What Montage learned from your choices of ideas is forgotten"));
     });
     refreshModelsOffer();
@@ -364,6 +358,8 @@ void SimpleView::refreshModelsOffer() {
 }
 
 SimpleView::~SimpleView() = default;
+
+ideas::IdeaGenerator* SimpleView::generator() const { return ideaSource_->generator(); }
 
 std::vector<Id> SimpleView::shownMedia() const {
     std::vector<Id> ids;

@@ -18,6 +18,7 @@
 #include <QByteArray>
 #include <QPointer>
 #include <QString>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -49,6 +50,18 @@ public:
         std::function<void(const ideas::Idea&)> dismissed;                  // Not this
         std::function<void(const ideas::Idea&, unsigned reasons)> reasons;  // ideas::Reason bits, after Not this
         std::function<void(const ideas::Idea&)> used;                       // Use this
+
+        // Off the window's thread (the app's source): what next() or adjusted() would give, answered later through
+        // `done`, on the window's thread and never from within the call. When set it is used in their place: the card
+        // waits ("Finding a new idea…") while the window goes on. The panel asks one thing at a time.
+        struct Ask {
+            std::vector<ideas::Idea> onScreen;
+            std::optional<ideas::Idea> from;  // Adjust: the idea adjusted, with `settings`
+            ideas::Settings settings;
+        };
+        std::function<void(const Ask& ask, std::function<void(std::optional<ideas::Idea>)> done)> ask;
+        // Stops the ask running (another project or sequence, or the panel goes); an answer that still comes is dropped.
+        std::function<void()> cancel;
     };
 
     // `restoreProgram` puts the player back on the open sequence after a preview.
@@ -83,6 +96,13 @@ public:
     int previewSlot() const { return previewSlot_; }
     void stopPreview();
 
+    // An asynchronous source's ask still running, or one waiting its turn (for a card, or for any).
+    bool waiting(int slot = -1) const;
+    // A better title for an idea (the language model's, when it comes): every card's entry with that key takes it.
+    void retitle(const std::string& key, const std::string& title);
+    // The most ideas a card keeps (the oldest let go).
+    static constexpr int kMostKept = 50;
+
 signals:
     void previewChanged(bool on);
 
@@ -105,6 +125,21 @@ private:
     void showSlot(int slot);
     void equalise();
     bool valid(int slot) const { return slot >= 0 && slot < int(slots_.size()); }
+    void added(Slot& s, ideas::Idea idea);  // a new idea after the newest, shown
+    // The asynchronous source's asks.
+    enum class AskFor { Fill, NotThis, Adjust };
+    struct Wanted {
+        int slot = 0;
+        AskFor kind = AskFor::Fill;
+        std::optional<ideas::Idea> from;
+        ideas::Settings settings;
+        int token = 0;
+        QByteArray material;  // what the project was when asked
+    };
+    void want(Wanted w);
+    void pump();
+    void answered(int token, std::optional<ideas::Idea> idea);
+    void stopAsking(bool again);
 
     EditorState* state_;
     PlaybackController* program_;
@@ -116,6 +151,9 @@ private:
     int previewSlot_ = -1;
     bool stale_ = false;  // (refreshed when next shown: ideas are only made while the panel shows)
     QByteArray triedFor_;  // the media (and what is known of them) when filling last left a card empty
+    std::optional<Wanted> asking_;
+    std::deque<Wanted> wanted_;
+    int askToken_ = 0;
 };
 
 // One card (its controls are found by their object names: ideaBack, ideaForward, ideaPosition, ideaTitle, ideaWhy,
@@ -134,7 +172,7 @@ protected:
 
 private:
     friend class IdeasPanel;
-    void present(const IdeasPanel::Entry* entry, int at, int count, bool reasons, bool previewing);
+    void present(const IdeasPanel::Entry* entry, int at, int count, bool reasons, bool previewing, bool waiting);
     void drawThumbs();
     void adjustChanged();
 
