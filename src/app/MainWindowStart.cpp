@@ -162,7 +162,9 @@ bool MainWindow::openSampleProject(const QString& folder) {
         tick.start();
         if (!run.isFinished()) loop.exec();
         tick.stop();
-        if (progress.wasCanceled()) cancel = true;
+        // (the wait ended before the making did: Montage is quitting, which ends every loop; it is stopped, not waited
+        // out)
+        if (progress.wasCanceled() || !run.isFinished()) cancel = true;
         progress.reset();
         if (!run.result()) {
             if (!cancel) QMessageBox::warning(this, tr("Sample Project"), why);

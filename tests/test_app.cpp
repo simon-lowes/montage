@@ -30644,6 +30644,40 @@ print("added " + ui["name"])
         if (gpuAction->isChecked() != was) gpuAction->trigger();
     }
 
+    void gpuKeptOffUnderALockTurnedOnAgain() {
+        // Nightly 6 Dec: a facility file keeps GPU rendering on, and a launch that closed while starting it kept it off.
+        // Turned on from the Playback menu (as the lock asks), it is tried again and no longer kept off at the next
+        // launch; before, the menu refused it as locked, and it stayed off for good.
+        auto* gpuAction = win_->findChild<QAction*>(QStringLiteral("gpuRendering"));
+        QVERIFY(gpuAction);
+        const bool was = gpuAction->isChecked();
+        if (was) gpuAction->trigger();  // (off first, while nothing locks it)
+        QVERIFY(!gpuAction->isChecked());
+        const QString file = dir_.filePath(QStringLiteral("facility-gpu.json"));
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"montage-settings": 1, "settings": {"playback/gpuRendering": true}, "locked": ["playback/gpuRendering"]})");
+        }
+        qputenv("MONTAGE_FACILITY_SETTINGS", file.toUtf8());
+        prefs::reloadFacility();
+        auto back = qScopeGuard([&] {
+            qunsetenv("MONTAGE_FACILITY_SETTINGS");
+            prefs::reloadFacility();
+            appSettings().remove("playback/gpuKeptOff");
+            if (gpuAction->isChecked() != was) gpuAction->trigger();
+        });
+        appSettings().setValue("playback/gpuKeptOff", true);
+        gpuAction->trigger();
+        QVERIFY(!appSettings().contains("playback/gpuKeptOff"));
+        QVERIFY2(!win_->statusBar()->currentMessage().contains(QStringLiteral("is not changed")), qPrintable(win_->statusBar()->currentMessage()));
+        if (gpuAction->isChecked()) {
+            loadDemo();
+            state()->setPlayhead(5);
+            QTRY_VERIFY_WITH_TIMEOUT(!appSettings().contains("playback/gpuStarting"), 10000);
+        }
+    }
+
     void objectMaskFromViewer() {
         // A red ball crossing textured ground, 320 x 180 at 25 fps.
         QImage bg(320, 180, QImage::Format_RGB32), ball(320, 180, QImage::Format_ARGB32);
@@ -32525,6 +32559,18 @@ print("added " + ui["name"])
         prime->trigger();
         QVERIFY(!prime->isChecked() && !prefs::toggle(QStringLiteral("mixer/latchPrime")));
         QVERIFY(prime->toolTip().contains(file));
+        // Nightly 6 Dec: a locked text size that is none of the menu's (110 %) leaves no size ticked, not the one clicked.
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(R"({"montage-settings": 1, "settings": {"ui/textScale": 1.1}, "locked": ["ui/textScale"]})");
+        }
+        prefs::reloadFacility();
+        theme::setTextScale(1.1);  // (as it is read at start)
+        bigger->trigger();
+        QCOMPARE(theme::textScale(), 1.1);
+        for (const int percent : {100, 125, 150, 175, 200})
+            QVERIFY2(!win_->findChild<QAction*>(QStringLiteral("textSize%1").arg(percent))->isChecked(), qPrintable(QString::number(percent)));
     }
 
     // Nightly 2 Dec: a settings file read in the Preferences window is someone else's word, so what it would change is
