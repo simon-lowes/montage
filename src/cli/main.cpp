@@ -1763,7 +1763,10 @@ int cmdCaptions(const std::vector<std::string>& args) {
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
         }
-        addTrack(std::move(caps), utf8Of(utf8Path(import).stem()));
+        // (composed, as Qt names a file in the app: macOS hands a program its arguments decomposed, "i" and a
+        // combining accent, and the track would otherwise not match the same name typed or imported in the app)
+        addTrack(std::move(caps),
+                 QString::fromStdString(utf8Of(utf8Path(import).stem())).normalized(QString::NormalizationForm_C).toStdString());
     }
     const CaptionTrack* t = captionTrackFor(s);
     if (!t && !s.captionTracks.empty()) t = &s.captionTracks.front();
