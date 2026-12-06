@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
@@ -14,12 +15,37 @@ namespace montage::ideas {
 
 namespace {
 
-// A media item as preferences remember it across projects: its file (cleaned), or its name when it has none.
+// A media item as preferences remember it across projects: a hash of its file (cleaned), or of its name when it has
+// none, never the path itself (the user's settings need not list their footage).
+std::string hashedKey(const std::string& text) {
+    const QByteArray h = QCryptographicHash::hash(QByteArray("montage-idea-preference 1\n") + QByteArray::fromStdString(text), QCryptographicHash::Sha256);
+    return "h:" + h.toHex().left(32).toStdString();
+}
+
+bool isHashedKey(const QString& k) {
+    static const QRegularExpression form(QStringLiteral("^h:[0-9a-f]{32}$"));
+    return form.match(k).hasMatch();
+}
+
 std::string fileKey(const Project& p, Id id) {
     const MediaItem* m = p.findMedia(id);
     if (!m) return {};
-    if (!m->path.empty()) return QDir::cleanPath(QString::fromStdString(m->path)).toStdString();
-    return m->name;
+    const std::string what = !m->path.empty() ? QDir::cleanPath(QString::fromStdString(m->path)).toStdString() : m->name;
+    return what.empty() ? std::string() : hashedKey(what);
+}
+
+// The most files the preferences remember for each reason; past it, those named least often are let go (never one in
+// `keep`, just named again).
+constexpr size_t kMostFiles = 64;
+
+void prune(std::map<std::string, int>& files, const std::set<std::string>& keep = {}) {
+    while (files.size() > kMostFiles) {
+        auto least = files.end();
+        for (auto it = files.begin(); it != files.end(); ++it)
+            if (!keep.count(it->first) && (least == files.end() || it->second < least->second)) least = it;
+        if (least == files.end()) break;
+        files.erase(least);
+    }
 }
 
 // The target sequence of the material.
@@ -174,7 +200,10 @@ void IdeaPreferences::learnDismissed(const Idea& idea, unsigned reasons, const P
         musicScore_ = std::max(musicScore_ - 1, -6);
         const Id music = idea.plan.polish.music ? idea.plan.polish.music : idea.settings.music;
         if (music)
-            if (const std::string k = fileKey(p, music); !k.empty()) ++musicFiles_[k];
+            if (const std::string k = fileKey(p, music); !k.empty()) {
+                musicFiles_[k] = std::min(musicFiles_[k] + 1, 8);
+                prune(musicFiles_, {k});
+            }
     }
     if (reasons & Boring) {
         score -= 0.5;
@@ -184,6 +213,7 @@ void IdeaPreferences::learnDismissed(const Idea& idea, unsigned reasons, const P
         std::set<std::string> seen;
         for (const proposal::Moment& m : idea.plan.moments)
             if (const std::string k = fileKey(p, m.media); !k.empty() && seen.insert(k).second) people_[k] = std::min(people_[k] + 1, 8);
+        prune(people_, seen);
     }
     score = std::clamp(score, -6.0, 8.0);
     if (score == 0) recipe_.erase(idea.recipe);
@@ -272,12 +302,19 @@ QJsonObject IdeaPreferences::toJson() const {
 IdeaPreferences IdeaPreferences::fromJson(const QJsonObject& o) {
     IdeaPreferences p;
     const QJsonObject recipes = o.value("recipes").toObject(), music = o.value("music_files").toObject(), people = o.value("people").toObject();
-    for (auto it = recipes.begin(); it != recipes.end(); ++it)
+    for (auto it = recipes.begin(); it != recipes.end() && p.recipe_.size() < kMostFiles; ++it)
         if (const double v = it.value().toDouble(); std::isfinite(v) && v != 0) p.recipe_[it.key().toStdString()] = std::clamp(v, -6.0, 8.0);
-    for (auto it = music.begin(); it != music.end(); ++it)
-        if (const int v = it.value().toInt(); v > 0) p.musicFiles_[it.key().toStdString()] = std::min(v, 8);
-    for (auto it = people.begin(); it != people.end(); ++it)
-        if (const int v = it.value().toInt(); v > 0) p.people_[it.key().toStdString()] = std::min(v, 8);
+    // (a file named by its path, as earlier versions kept it, is hashed now and saved so from then on)
+    auto files = [](const QJsonObject& o, std::map<std::string, int>& out) {
+        for (auto it = o.begin(); it != o.end(); ++it)
+            if (const int v = it.value().toInt(); v > 0 && !it.key().isEmpty()) {
+                int& n = out[isHashedKey(it.key()) ? it.key().toStdString() : hashedKey(it.key().toStdString())];
+                n = std::min(std::max(n, v), 8);
+            }
+        prune(out);
+    };
+    files(music, p.musicFiles_);
+    files(people, p.people_);
     for (const QJsonValue& v : o.value("too_long").toArray())
         if (v.toDouble() > 0) pushCapped(p.tooLong_, v.toDouble(), 32);
     for (const QJsonValue& v : o.value("used_lengths").toArray())
@@ -437,10 +474,14 @@ std::optional<Idea> IdeaGenerator::next(const Material& m, const std::vector<Ide
     }
     if (rs.empty()) return std::nullopt;
     std::vector<int> cannot(rs.size(), 0);
+    // The recipes whose plan the seed does not change, with the settings they have already run with in this call (run
+    // again, they would make the same plan, or say again that they cannot).
+    std::set<std::string> ranUnseeded;
 
     // Most of what is tried turned away: widen. Still nothing after all the tries: nothing new can be made (yet).
     constexpr int kNarrowTries = 24, kTries = 160;
     for (int attemptNo = 0; attemptNo < kTries; ++attemptNo) {
+        if (m.cancelled()) return std::nullopt;
         const bool wide = attemptNo >= kNarrowTries;
         if (wide && !widened_) {
             widened_ = true;
@@ -452,8 +493,13 @@ std::optional<Idea> IdeaGenerator::next(const Material& m, const std::vector<Ide
         if (i < 0) break;
         const Settings s = pickSettings(m, *rs[size_t(i)], choices[size_t(i)], wide);
         const uint64_t seed = rng_.next();
+        if (!rs[size_t(i)]->seeded() && !ranUnseeded.insert(rs[size_t(i)]->id() + '\n' + settingsKey(s)).second) {
+            if (++cannot[size_t(i)] >= 6) weights[size_t(i)] = 0;  // (and when that is all it can be, it is left out)
+            continue;
+        }
         ++lastTries_;
         std::optional<Idea> idea = attempt(m, *rs[size_t(i)], s, seed);
+        if (m.cancelled()) return std::nullopt;  // (a plan made while it was stopped is not one)
         if (!idea) {
             // A recipe that keeps saying it cannot run on this material is left out for the rest of this call.
             if (++cannot[size_t(i)] >= 6) weights[size_t(i)] = 0;
@@ -493,10 +539,14 @@ std::optional<Idea> IdeaGenerator::adjusted(const Material& m, const Idea& from,
     lastTries_ = 0;
     widened_ = false;
     for (int attemptNo = 0; attemptNo < 40; ++attemptNo) {
+        if (m.cancelled()) return std::nullopt;
         ++lastTries_;
         std::optional<Idea> idea = attempt(m, *r, settings, rng_.next());
+        if (m.cancelled()) return std::nullopt;
+        // (these settings do not run on this material; nor, for a recipe the seed does not change, make anything else)
+        if (!r->seeded() && (!idea || !fresh(*idea, others, dismissedKeys))) break;
         if (!idea) {
-            if (attemptNo >= 5) break;  // (these settings do not run on this material)
+            if (attemptNo >= 5) break;
             continue;
         }
         if (!fresh(*idea, others, dismissedKeys)) continue;
@@ -504,6 +554,15 @@ std::optional<Idea> IdeaGenerator::adjusted(const Material& m, const Idea& from,
         return idea;
     }
     return std::nullopt;
+}
+
+void IdeaGenerator::adopt(const IdeaGenerator& ran) {
+    rng_ = ran.rng_;
+    offered_.insert(ran.offered_.begin(), ran.offered_.end());
+    for (const std::string& t : ran.extraThemes_)
+        if (std::find(extraThemes_.begin(), extraThemes_.end(), t) == extraThemes_.end()) extraThemes_.push_back(t);
+    widened_ = ran.widened_;
+    lastTries_ = ran.lastTries_;
 }
 
 std::optional<Idea> IdeaGenerator::remake(const Material& m, const std::string& recipe, const Settings& s, uint64_t seed) const {
@@ -514,7 +573,7 @@ std::optional<Idea> IdeaGenerator::remake(const Material& m, const std::string& 
 
 void IdeaGenerator::dismiss(const Material& m, const Idea& idea, unsigned reasons) {
     proposal::dismiss(idea.key, idea.plan.title);
-    dismissedIdeas_.push_back(idea);
+    pushCapped(dismissedIdeas_, idea, kMostDismissedKept);
     prefs_.learnDismissed(idea, reasons, m.p());
     if (persist_) prefs_.save();
 }

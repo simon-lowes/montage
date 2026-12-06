@@ -50,7 +50,7 @@ Step steadyShots(Project& p, Sequence& s, double shake = kShakyShot, const std::
 // A Color Correct effect raising the exposure of each picture clip whose average brightness (shotBrightness) is below
 // `dark`, enough to bring it towards the middle.
 constexpr double kDarkShot = 0.22;
-Step brightenShots(Project& p, Sequence& s, double dark = kDarkShot);
+Step brightenShots(Project& p, Sequence& s, double dark = kDarkShot, const std::atomic<bool>* cancel = nullptr);
 // A title reading `text` over the first `seconds` of the cut, on the first track above the cut free there (a new one
 // when none is). Refused when the cut already starts with a title.
 Step addTitle(Project& p, Sequence& s, const std::string& text, double seconds = 3);
@@ -73,6 +73,10 @@ double shotShake(const Project& p, const Sequence& s, const Clip& c, std::string
 // A picture clip's average brightness, 0 (black) to 1 (white), from frames across what it shows; -1 when it cannot be
 // read.
 double shotBrightness(const Project& p, const Sequence& s, const Clip& c);
+// Both measures are read from the footage once per file (as it is now) and part of it shown, then kept for the session
+// (the idea generator runs these recipes again for every idea it looks for); and each polish idea's outcome is kept by
+// the cut, media and settings it was made from. How many times footage has been read to measure a shot (for tests).
+int footageReads();
 
 // The plan for sequence `target` of `p` holding `cut` (that sequence changed): its moments the ones the cut plays.
 proposal::EditPlan polishedPlan(const Project& p, Id target, const Sequence& cut);

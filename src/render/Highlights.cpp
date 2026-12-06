@@ -196,8 +196,10 @@ std::vector<HighlightMoment> pickHighlights(const Project& p, const std::vector<
         if (m.out - m.in < o.minLength) continue;
         const MediaItem* mi = p.findMedia(s.media);
         const Transcript* tr = mi && mi->transcript ? mi->transcript.get() : nullptr;
-        m.in = offWords(tr, m.in, true);
-        m.out = offWords(tr, m.out, false);
+        // (a word may run on past either end of the media as transcribed; the moment stays within it)
+        m.in = std::max(0.0, offWords(tr, m.in, true));
+        m.out = std::min(s.duration, offWords(tr, m.out, false));
+        if (m.out <= m.in) continue;
         m.score = best;
         picked.push_back(m);
         total += m.out - m.in;

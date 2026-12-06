@@ -134,7 +134,7 @@ bool storedAnalysisFromJson(const std::string& json, StoredAnalysis& out) {
     if (!a.beats.empty()) {
         a.tempo = o.value("tempo").toDouble();
         a.downbeats = numbers(o.value("downbeats"));
-        a.beatsPerBar = std::max(1, o.value("beatsPerBar").toInt(4));
+        a.beatsPerBar = std::clamp(o.value("beatsPerBar").toInt(4), 1, 16);  // (as many as a bar has)
         a.beatsDuration = o.value("beatsDuration").toDouble();
     }
     out = std::move(a);

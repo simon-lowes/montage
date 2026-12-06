@@ -148,6 +148,9 @@
 #include "render/ReviewExport.h"
 #include "render/Versions.h"
 #include "render/PolishRecipes.h"
+#include "render/CutRecipes.h"
+#include "core/IdeaGenerator.h"
+#include "core/VisualIndex.h"
 #include "render/SimpleExport.h"
 #include "render/RateConversion.h"
 #include "media/Pulldown.h"
@@ -38409,6 +38412,106 @@ private slots:
             std::string err;
             QCOMPARE(proposal::apply(p, o.plan, &err), Id(0));
             QVERIFY(err.find("changed since") != std::string::npos);
+        }
+    }
+
+    void ideasFromRealMedia() {
+        // Edit ideas over real footage: the polish ideas measure each shot of the polish fixture once however many times
+        // the generator picks them; a vertical short is framed round the subject found in real frames; and a theme is
+        // found by the look of the footage (its visual index).
+        QTemporaryDir own;
+        QVERIFY(own.isValid());
+        // A copy of the ground under a new name: no measure of it is kept yet.
+        Project p = polishProject();
+        const std::string ground = path("polish-ground.mp4"), fresh = own.filePath("ground.mp4").toStdString();
+        QVERIFY(QFile::copy(QString::fromStdString(ground), QString::fromStdString(fresh)));
+        for (MediaItem& mi : p.media)
+            if (mi.path == ground) mi.path = fresh;
+        const ideas::Material m = ideas::materialOf(p);
+        const int before = polish::footageReads();
+        for (const auto& r : polish::recipes()) ideas::run(*r, m, {}, 1);
+        const int first = polish::footageReads() - before;
+        // Two shots, each measured for shake and for brightness at most once.
+        QVERIFY2(first > 0 && first <= 4, qPrintable(QString::number(first)));
+        std::set<std::string> offered;
+        for (uint64_t seed = 1; seed <= 3; ++seed) {
+            ideas::IdeaGenerator gen(ideas::builtinRecipes(), seed);
+            for (int n = 0; n < 6; ++n) {
+                const std::optional<ideas::Idea> idea = gen.next(m);
+                if (!idea) break;
+                QVERIFY2(proposal::check(p, idea->plan).empty(), idea->recipe.c_str());
+                if (idea->kind == ideas::Kind::Polish) offered.insert(idea->recipe);
+            }
+        }
+        QVERIFY(offered.size() >= 2);
+        QCOMPARE(polish::footageReads(), before + first);
+
+        // A vertical short from a video with its own sound and transcript: framed round the subject in its frames.
+        {
+            Project talk = polishProject(false);
+            const auto transcript = talk.media.at(1).transcript;
+            QVERIFY(transcript);
+            ExportSettings st;
+            st.path = own.filePath("talk.mp4").toStdString();
+            st.preset = "ultrafast";
+            std::string err;
+            QVERIFY2(exportSequence(talk, *talk.active(), st, nullptr, nullptr, &err), err.c_str());
+            Project vp = makeDefaultProject();
+            MediaItem v = probeOrFail(vp, st.path);
+            QVERIFY(v.hasAudio && v.hasVideo);
+            v.transcript = transcript;
+            vp.media.push_back(v);
+            ideas::Material vm = ideas::materialOf(vp);
+            ideas::Settings s;
+            s.seconds = 15;
+            const ideas::Outcome o = ideas::run(*std::find_if(ideas::builtinRecipes().begin(), ideas::builtinRecipes().end(),
+                                                              [](const auto& r) { return r->id() == "vertical"; })->get(),
+                                                vm, s, 1);
+            QVERIFY2(o.ok(), o.cannot.c_str());
+            QCOMPARE(o.plan.shapeW, 9);
+            QCOMPARE(o.plan.shapeH, 16);
+            for (const proposal::Moment& mo : o.plan.moments) {
+                QVERIFY(!mo.subject.empty());
+                for (const proposal::Framing& f : mo.subject) {
+                    QVERIFY(f.t >= mo.in - 1e-6 && f.t <= mo.out + 1e-6);
+                    QVERIFY(f.x >= 0 && f.x <= 1 && f.y >= 0 && f.y <= 1);
+                }
+            }
+            // The same again (the subject's path kept), and nothing framed once stopped.
+            QCOMPARE(ideas::verticalPlan(vm, s, 1).plan.moments, o.plan.moments);
+            std::atomic<bool> stop{true};
+            vm.cancel = &stop;
+            QCOMPARE(ideas::verticalPlan(vm, s, 1).cannot, std::string("Cancelled"));
+            Project used = vp;
+            const Id made = proposal::apply(used, o.plan, &err);
+            QVERIFY2(made, err.c_str());
+            QVERIFY(used.findSequence(made)->height > used.findSequence(made)->width);
+        }
+
+        // A theme by look: the ground matches the theme's words, a darker ground does not; only the ground is used.
+        {
+            Project tp = makeDefaultProject();
+            MediaItem light = probeOrFail(tp, fresh), dark = probeOrFail(tp, writeGroundVideo("polish-dark.mp4", 50, 0.18, 0));
+            std::vector<float> near(8, 0.0f), far(8, 0.0f);
+            near[0] = 1;
+            far[1] = 1;
+            for (auto [item, look] : {std::pair{&light, &near}, std::pair{&dark, &far}}) {
+                VisualIndex index;
+                index.model = "clip-vit-b32";
+                index.step = 1;
+                for (double t = 0.5; t < item->duration; t += 1) index.add(t, *look);
+                item->visual = std::make_shared<const VisualIndex>(index);
+                tp.media.push_back(*item);
+            }
+            ideas::Settings s;
+            s.subject = "the ground";
+            s.seconds = 15;
+            const ideas::Material tm = ideas::materialOf(tp);
+            QVERIFY(ideas::themePlan(tm, s, 1).cannot.find("visual search model") != std::string::npos);
+            const ideas::Outcome o = ideas::themePlan(tm, s, 1, near);
+            QVERIFY2(o.ok(), o.cannot.c_str());
+            for (const proposal::Moment& mo : o.plan.moments) QCOMPARE(mo.media, light.id);
+            QVERIFY(proposal::check(tp, o.plan).empty());
         }
     }
 

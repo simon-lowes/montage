@@ -1,8 +1,12 @@
 #include "CutRecipes.h"
 
+#include <QDateTime>
+#include <QFileInfo>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <map>
+#include <mutex>
 #include <set>
 
 #include "core/Captions.h"
@@ -122,6 +126,60 @@ std::set<std::string> keysOf(const std::string& text) {
 
 bool hasTranscript(const MediaItem& m) { return m.transcript && m.transcript->wordCount() > 0; }
 
+// What the generator would otherwise work out again for every idea it looks for, kept for the session (bounded: the
+// oldest let go; shared between threads): a theme's words as the visual search model reads them, and where the
+// subject of a stretch of footage is.
+template <class T>
+class Kept {
+public:
+    explicit Kept(size_t most) : most_(most) {}
+    bool find(const std::string& key, T& out) {
+        std::lock_guard lock(mutex_);
+        const auto it = map_.find(key);
+        if (it == map_.end()) return false;
+        out = it->second;
+        return true;
+    }
+    void keep(const std::string& key, T value) {
+        std::lock_guard lock(mutex_);
+        if (map_.insert_or_assign(key, std::move(value)).second) order_.push_back(key);
+        while (order_.size() > most_) {
+            map_.erase(order_.front());
+            order_.pop_front();
+        }
+    }
+
+private:
+    std::mutex mutex_;
+    std::map<std::string, T> map_;
+    std::deque<std::string> order_;
+    size_t most_;
+};
+
+std::vector<float> textQuery(const std::string& subject) {
+    static auto* kept = new Kept<std::vector<float>>(64);
+    std::vector<float> q;
+    if (kept->find(subject, q)) return q;
+    if (std::shared_ptr<ClipModel> model = ClipModel::load()) q = model->text(subject);
+    if (!q.empty()) kept->keep(subject, q);
+    return q;
+}
+
+// The subject's smoothed path through media seconds `in` to `out` of a file, looked at every half second (it is
+// smoothed over 0.8 seconds, so closer looks change little and cost a decode each), kept by the file as it is now.
+std::vector<SubjectPoint> subjectPath(const std::string& path, double in, double out, const std::atomic<bool>* cancel) {
+    static auto* kept = new Kept<std::vector<SubjectPoint>>(256);
+    const QFileInfo fi(QString::fromStdString(path));
+    const std::string key = path + '\n' + std::to_string(static_cast<long long>(fi.size())) + '\n' +
+                            std::to_string(static_cast<long long>(fi.lastModified().toMSecsSinceEpoch())) + '\n' +
+                            std::to_string(std::llround(in * 1000)) + '\n' + std::to_string(std::llround(out * 1000));
+    std::vector<SubjectPoint> found;
+    if (kept->find(key, found)) return found;
+    found = smoothSubjectPath(findSubject(path, in, out, 0.5, {}, cancel), 0.8);
+    if (!(cancel && cancel->load())) kept->keep(key, found);  // (stopped part way: not kept)
+    return found;
+}
+
 // Videos with something said in them, in the order shot.
 std::vector<Id> spokenFootage(const Material& m) {
     std::vector<Id> out;
@@ -231,8 +289,7 @@ public:
         bool indexed = false;
         for (Id id : m.footage())
             if (const MediaItem* mi = m.p().findMedia(id); mi && mi->visual && !mi->visual->samples.empty()) indexed = true;
-        if (indexed && !s.subject.empty() && visualSearchAvailable())
-            if (std::shared_ptr<ClipModel> model = ClipModel::load()) query = model->text(s.subject);
+        if (indexed && !s.subject.empty() && visualSearchAvailable()) query = textQuery(s.subject);
         return themePlan(m, s, seed, query);
     }
 };
@@ -317,9 +374,10 @@ BeatCuts beatCutPoints(const BeatGrid& g, double musicSeconds, double seconds, P
     // How long a shot should stay: the pace's, a little longer for a long cut and shorter for a short one.
     const double want = shotSeconds(pace) * std::clamp(std::sqrt(seconds / 30.0), 0.8, 1.25);
     const double n = want / beat;  // beats a shot would last
-    const int perBar = std::max(1, g.beatsPerBar);
+    // (a bar of more than 16 beats is no bar: a grid read from a file is held to that, so the steps never overflow)
+    const int perBar = std::clamp(g.beatsPerBar, 1, 16);
     std::vector<int> steps = {1, 2};
-    for (int k = perBar; k <= perBar * 8; k *= 2) steps.push_back(k);
+    for (int k = perBar, bars = 0; bars < 4; k *= 2, ++bars) steps.push_back(k);  // one, two, four and eight bars
     std::sort(steps.begin(), steps.end());
     steps.erase(std::unique(steps.begin(), steps.end()), steps.end());
     int step = 1;
@@ -393,14 +451,18 @@ Outcome musicCutPlan(const Material& m, const Settings& s, uint64_t seed) {
     auto take = [&](Source& src, double len) -> double {
         if (src.media->kind == MediaKind::Image) return 0;
         const double d = src.media->duration;
-        if (len > d) return -1;
+        if (len > d || !std::isfinite(d)) return -1;
         auto free = [&](double at) {
             return std::none_of(src.used.begin(), src.used.end(), [&](const auto& u) { return at < u.second + kGap && u.first < at + len + kGap; });
         };
-        const size_t count = size_t((d - len) / kStep) + 1;
+        // Every kStep, but at most kMostPlaces places on a long recording (spaced wider), so an hour's take, or a length
+        // a project file claims, costs no more than about eight minutes' worth.
+        constexpr size_t kMostPlaces = 2000;
+        const double step = std::max(kStep, (d - len) / double(kMostPlaces - 1));
+        const size_t count = std::min(kMostPlaces, size_t((d - len) / step) + 1);
         double best = -1, bestScore = -1;
         for (size_t k = 0; k < count; ++k) {
-            const double at = std::min(d - len, double(k) * kStep);
+            const double at = std::min(d - len, double(k) * step);
             if (!free(at)) continue;
             double score = 0;
             if (src.lively) {
@@ -670,8 +732,8 @@ Outcome verticalPlan(const Material& m, const Settings& s, uint64_t seed, bool f
     if (v.empty()) return cannot("Nothing said fits a vertical short");
     if (frame)
         for (Scored& x : v) {
-            const std::vector<SubjectPoint> path = smoothSubjectPath(findSubject(mi->path, x.m.in, x.m.out, 0.2), 0.8);
-            for (const SubjectPoint& q : path) x.m.subject.push_back({q.t, q.x, q.y});
+            if (m.cancelled()) return cannot("Cancelled");
+            for (const SubjectPoint& q : subjectPath(mi->path, x.m.in, x.m.out, m.cancel)) x.m.subject.push_back({q.t, q.x, q.y});
         }
     Settings tall = s;
     tall.shape = Shape::Vertical;

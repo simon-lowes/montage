@@ -91,6 +91,8 @@
 #include "core/ProjectTemplates.h"
 #include "core/ProposedEdit.h"
 #include "IdeaHarness.h"
+#include "render/CutRecipes.h"
+#include "render/Highlights.h"
 #include "core/SimpleStory.h"
 #include "media/Decoder.h"
 #include "render/Compositor.h"
@@ -221,7 +223,29 @@ struct SimpleFixture {
 
 class TestCore : public QObject {
     Q_OBJECT
+    QTemporaryDir settingsDir_;  // (this run's own settings: initTestCase)
+
 private slots:
+    void initTestCase() {
+        // Settings of their own, in a file in a folder of this run's own: nothing the tests save (the dismissed ideas,
+        // idea preferences) reaches the user's settings, nor do the user's settings change what the tests find. The
+        // system's own store on Windows and macOS is not moved by setPath, so the default format is a file.
+        QVERIFY(settingsDir_.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        for (auto format : {QSettings::NativeFormat, QSettings::IniFormat})
+            QSettings::setPath(format, QSettings::UserScope, settingsDir_.filePath(QStringLiteral("settings")));
+    }
+
+    void coreSettingsOwn() {
+        // The settings Montage keeps (organisation and application "Montage") are read from this run's own folder.
+        QSettings s(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Montage"), QStringLiteral("Montage"));
+        QVERIFY2(s.fileName().startsWith(settingsDir_.path()), qPrintable(s.fileName()));
+        s.setValue(QStringLiteral("test/own"), 1);
+        s.sync();
+        QVERIFY(QFileInfo::exists(s.fileName()));
+        s.remove(QStringLiteral("test/own"));
+    }
+
     void xlsxRoundTrip() {
         XlsxSheet a;
         a.name = "Music Cue Sheet";
@@ -9151,6 +9175,307 @@ private slots:
 
         if (kept.isValid()) settings.setValue("ideas/preferences", kept);
         else settings.remove("ideas/preferences");
+    }
+
+    void ideasBeatsPerBarBounded() {
+        // A beat grid read from a project file that claims a bar of 134217728 beats is held to 16: read back, the stored
+        // analysis says 16, Cut to the music finds the same cut points as for a bar of 16, and a music cut is made (the
+        // steps once doubled past what an int holds and the search never ended).
+        using namespace montage::ideas;
+        StoredAnalysis stored;
+        stored.tempo = 120;
+        stored.beats = {0, 0.5, 1, 1.5};
+        stored.downbeats = {0};
+        stored.beatsDuration = 2;
+        stored.markDone(AnalysisKind::Beats);
+        for (const auto& [claimed, held] : {std::pair{134217728, 16}, std::pair{-7, 1}, std::pair{3, 3}}) {
+            stored.beatsPerBar = claimed;
+            StoredAnalysis back;
+            QVERIFY(storedAnalysisFromJson(storedAnalysisToJson(stored), back));
+            QCOMPARE(back.beatsPerBar, held);
+        }
+        const BeatGrid sixteen = [] {
+            BeatGrid g = ideatest::makeBeats(96, 120, 0.25);
+            g.beatsPerBar = 16;
+            g.downbeats.clear();
+            for (size_t i = 0; i < g.beats.size(); i += 16) g.downbeats.push_back(g.beats[i]);
+            return g;
+        }();
+        BeatGrid crafted = sixteen;
+        crafted.beatsPerBar = 134217728;
+        for (Pace pace : {Pace::Calm, Pace::Steady, Pace::Lively})
+            for (double seconds : {10.0, 30.0, 90.0}) {
+                const BeatCuts a = beatCutPoints(crafted, 96, seconds, pace), b = beatCutPoints(sixteen, 96, seconds, pace);
+                QVERIFY(!a.points.empty());
+                QCOMPARE(a.points, b.points);
+                QCOMPARE(a.every, b.every);
+                QCOMPARE(a.bars, b.bars);
+            }
+        // The holiday fixture's song with that grid still makes a music cut.
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        const Id song = holiday.byName("song.mp3");
+        QVERIFY(holiday.material.analysis.count(song));
+        holiday.material.analysis[song].beats.beatsPerBar = 134217728;
+        Settings s;
+        s.music = song;
+        s.seconds = 30;
+        const Outcome o = run(*std::find_if(builtinRecipes().begin(), builtinRecipes().end(),
+                                            [](const auto& r) { return r->id() == "music-cut"; })->get(),
+                              holiday.material, s, 1);
+        QVERIFY2(o.ok(), o.cannot.c_str());
+    }
+
+    void ideasMusicCutLongFootage() {
+        // Cut to the music over footage a project says is ten million seconds long: each piece is looked for in at most
+        // 2000 places, so the plan comes at once (it once looked every quarter second, forty million places a piece).
+        using namespace montage::ideas;
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        for (MediaItem& m : holiday.project->media)
+            if (m.kind == MediaKind::Video) m.duration = 1e7;
+        Settings s;
+        s.music = holiday.byName("song.mp3");
+        s.seconds = 30;
+        for (bool lively : {true, false}) {
+            if (!lively)
+                for (auto& [id, a] : holiday.material.analysis) a.liveliness.clear();
+            QElapsedTimer t;
+            t.start();
+            const Outcome o = musicCutPlan(holiday.material, s, 3);
+            const qint64 ms = t.elapsed();
+            QVERIFY2(o.ok(), o.cannot.c_str());
+            QVERIFY(o.plan.moments.size() >= 4);
+            for (const proposal::Moment& mo : o.plan.moments) QVERIFY(mo.in >= 0 && mo.out <= 1e7 && mo.out > mo.in);
+            QVERIFY2(ms < 3000, qPrintable(QStringLiteral("%1 ms").arg(ms)));
+        }
+    }
+
+    void ideasHighlightsWithinMedia() {
+        // Best moments' cuts moved off words stay within the media: a word transcribed as running past either end of a
+        // ten-second clip does not take a moment's in before 0 or its out past 10 s.
+        Project p = makeDefaultProject();
+        MediaItem m;
+        m.id = p.newId();
+        m.name = "talk.mp4";
+        m.kind = MediaKind::Video;
+        m.duration = 10;
+        m.hasVideo = m.hasAudio = true;
+        auto tr = std::make_shared<Transcript>();
+        TranscriptSegment seg;
+        seg.start = -0.3;
+        seg.end = 10.3;
+        seg.words = {{-0.3, 0.2, "Hello"}, {9.7, 10.3, "there"}};
+        seg.text = "Hello there";
+        tr->segments.push_back(seg);
+        m.transcript = tr;
+        p.media.push_back(m);
+        HighlightCurve c;
+        c.media = m.id;
+        c.duration = 10;
+        c.score.assign(20, 1.0);
+        HighlightOptions o;
+        o.seconds = 30;
+        const std::vector<HighlightMoment> picked = pickHighlights(p, {c}, o);
+        QVERIFY(picked.size() >= 2);
+        bool start = false, end = false;
+        for (const HighlightMoment& h : picked) {
+            QVERIFY2(h.in >= 0 && h.out <= 10 && h.out > h.in, qPrintable(QStringLiteral("%1 to %2").arg(h.in).arg(h.out)));
+            start = start || h.in == 0;
+            end = end || h.out == 10;
+        }
+        QVERIFY(start && end);
+    }
+
+    void ideasGeneratorCancelAndCopies() {
+        // The generator stopped from another thread tries nothing more, and a plan made while it was being stopped does
+        // not count; a copy that runs an ask and is taken back (adopt) gives the ideas running in place gives; and a
+        // recipe whose plan the seed does not change is run once per settings in each call, not six times.
+        using namespace montage::ideas;
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        std::atomic<bool> stop{true};
+        Material stopped = holiday.material;
+        stopped.cancel = &stop;
+        IdeaGenerator g(ideatest::testRecipes(), 7);
+        QVERIFY(!g.next(stopped));
+        QCOMPARE(g.lastTries(), 0);
+        struct StopsRecipe : ideatest::OrderShotRecipe {
+            std::atomic<bool>* flag = nullptr;
+            Outcome make(const Material& m, const Settings& s, uint64_t seed) const override {
+                flag->store(true);
+                return OrderShotRecipe::make(m, s, seed);
+            }
+        };
+        std::atomic<bool> late{false};
+        auto stops = std::make_shared<StopsRecipe>();
+        stops->flag = &late;
+        Material lateMaterial = holiday.material;
+        lateMaterial.cancel = &late;
+        IdeaGenerator g2({stops}, 7);
+        QVERIFY(!g2.next(lateMaterial));
+        QCOMPARE(g2.lastTries(), 1);
+
+        // Run on copies and taken back: the same ideas as in place. Not taken back (stopped): the window's generator is
+        // as it was, and its next copy gives the same idea again.
+        IdeaGenerator inPlace(ideatest::testRecipes(), 13), window(ideatest::testRecipes(), 13);
+        std::vector<std::string> a, b;
+        for (int n = 0; n < 12; ++n) {
+            const std::optional<Idea> x = inPlace.next(holiday.material);
+            IdeaGenerator dropped(window);
+            const std::optional<Idea> d = dropped.next(holiday.material);
+            IdeaGenerator copy(window);
+            const std::optional<Idea> y = copy.next(holiday.material);
+            window.adopt(copy);
+            QVERIFY(x && y && d);
+            QCOMPARE(d->key, y->key);
+            a.push_back(x->key);
+            b.push_back(y->key);
+        }
+        QCOMPARE(a, b);
+        QCOMPARE(window.lastTries(), inPlace.lastTries());
+
+        struct Counting : Recipe {
+            bool bySeed = true, can = false;
+            mutable int made = 0;
+            std::string id() const override { return bySeed ? "test-counted-seeded" : "test-counted-unseeded"; }
+            std::string name() const override { return "Counted"; }
+            Kind kind() const override { return Kind::Moments; }
+            bool seeded() const override { return bySeed; }
+            Choices choices(const Material&) const override { return {}; }
+            Outcome make(const Material& m, const Settings&, uint64_t) const override {
+                ++made;
+                Outcome o;
+                if (!can) o.cannot = "It cannot";
+                else o.plan.moments = {{m.footage().front(), 0, 2}};
+                return o;
+            }
+        };
+        auto seededCannot = std::make_shared<Counting>();
+        IdeaGenerator s1({seededCannot}, 3);
+        QVERIFY(!s1.next(holiday.material));
+        QCOMPARE(seededCannot->made, 6);
+        auto unseededCannot = std::make_shared<Counting>();
+        unseededCannot->bySeed = false;
+        IdeaGenerator s2({unseededCannot}, 3);
+        QVERIFY(!s2.next(holiday.material));
+        QCOMPARE(unseededCannot->made, 1);
+        QVERIFY(!s2.next(holiday.material));
+        QCOMPARE(unseededCannot->made, 2);
+        // One that can: offered once, then run once more in the next call (already offered, it has nothing new).
+        auto unseededCan = std::make_shared<Counting>();
+        unseededCan->bySeed = false;
+        unseededCan->can = true;
+        IdeaGenerator s3({unseededCan}, 3);
+        QVERIFY(s3.next(holiday.material));
+        QCOMPARE(unseededCan->made, 1);
+        QVERIFY(!s3.next(holiday.material));
+        QCOMPARE(unseededCan->made, 2);
+    }
+
+    void ideasPreferencesBounded() {
+        // What the idea preferences remember of footage is bounded and names no file: two hundred files dismissed as the
+        // wrong people and the wrong music leave at most 64 of each, as hashes, never a path; preferences an earlier
+        // version kept by path are read and hashed. The dismissed store keeps the newest 2000. A music setting that is
+        // not a whole number from 1 names no media.
+        using namespace montage::ideas;
+        Project p = makeDefaultProject();
+        IdeaPreferences prefs;
+        Id last = 0;
+        for (int i = 0; i < 200; ++i) {
+            MediaItem m;
+            m.id = p.newId();
+            m.name = "clip-" + std::to_string(i) + ".mp4";
+            m.path = "/home/someone/private-footage/" + m.name;
+            m.kind = MediaKind::Video;
+            m.duration = 10;
+            p.media.push_back(m);
+            Idea idea;
+            idea.recipe = "test-order-shot";
+            idea.kind = Kind::Moments;
+            idea.settings.music = m.id;
+            idea.plan.moments = {{m.id, 0, 4}};
+            idea.seconds = 4;
+            prefs.learnDismissed(idea, WrongPeople | WrongMusic, p);
+            last = m.id;
+        }
+        const QJsonObject o = prefs.toJson();
+        QVERIFY(o.value("people").toObject().size() <= 64 && !o.value("people").toObject().isEmpty());
+        QVERIFY(o.value("music_files").toObject().size() <= 64 && !o.value("music_files").toObject().isEmpty());
+        const QString text = QString::fromUtf8(QJsonDocument(o).toJson());
+        QVERIFY(!text.contains("private-footage") && !text.contains("clip-"));
+        for (const QString& k : o.value("people").toObject().keys()) QVERIFY2(k.startsWith("h:") && k.size() == 34, qPrintable(k));
+        // The newest is remembered.
+        QVERIFY(prefs.ideaWeight(p, proposal::EditPlan{.moments = {{last, 0, 4}}}) < 1);
+        QVERIFY(prefs.musicWeight(p, last) < prefs.musicWeight(p, 0));
+        QVERIFY(IdeaPreferences::fromJson(o) == prefs);
+        // Kept by path, as before: read as its hash, and it still names that file.
+        const std::string oldPath = p.media.front().path;
+        QJsonObject older{{"people", QJsonObject{{QString::fromStdString(oldPath), 3}}}};
+        const IdeaPreferences read = IdeaPreferences::fromJson(older);
+        const QJsonObject people = read.toJson().value("people").toObject();
+        QCOMPARE(people.size(), 1);
+        QVERIFY(people.keys().front().startsWith("h:"));
+        QVERIFY(read.ideaWeight(p, proposal::EditPlan{.moments = {{p.media.front().id, 0, 4}}}) < 1);
+
+        // The dismissed store: 2100 lines in the settings read as the newest 2000, and one more dismissed keeps 2000.
+        QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, "Montage", "Montage");
+        const QVariant kept = settings.value("proposals/dismissed");
+        QStringList lines;
+        for (int i = 0; i < 2100; ++i)
+            lines << QStringLiteral("{\"fingerprint\":\"fp-%1\",\"title\":\"Idea %1\",\"when\":\"2026-12-01T10:00:00Z\"}").arg(i);
+        settings.setValue("proposals/dismissed", lines);
+        settings.sync();
+        QCOMPARE(proposal::dismissed().size(), size_t(2000));
+        QVERIFY(proposal::isDismissed("fp-1999") && !proposal::isDismissed("fp-2000"));
+        proposal::dismiss("fp-new", "New");
+        const std::vector<proposal::Dismissed> after = proposal::dismissed();
+        QCOMPARE(after.size(), size_t(2000));
+        QCOMPARE(after.front().fingerprint, std::string("fp-new"));
+        QVERIFY(!proposal::isDismissed("fp-1999"));
+        settings.sync();
+        QCOMPARE(settings.value("proposals/dismissed").toStringList().size(), 2000);
+        if (kept.isValid()) settings.setValue("proposals/dismissed", kept);
+        else settings.remove("proposals/dismissed");
+
+        for (const auto& [value, id] : {std::pair{-1.0, Id(0)}, std::pair{2.5, Id(0)}, std::pair{1e30, Id(0)}, std::pair{0.0, Id(0)},
+                                        std::pair{7.0, Id(7)}})
+            QCOMPARE(settingsFromJson(QJsonObject{{"music", value}}).music, id);
+    }
+
+    void proposedEditShapeBounded() {
+        // A plan's shape is at most four times as wide as it is tall or as tall as it is wide (100:1 once made a
+        // sequence a hundred times as long the other way), and a moment's subject path has at most 2000 keys.
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        const Project& p = *holiday.project;
+        proposal::EditPlan plan;
+        plan.moments = {{holiday.byName("beach-01.mp4"), 0, 4}};
+        for (const auto& [w, h, ok] : {std::tuple{100, 1, false}, std::tuple{1, 100, false}, std::tuple{5, 1, false}, std::tuple{4, 1, true},
+                                       std::tuple{1, 4, true}, std::tuple{9, 16, true}, std::tuple{16, 9, true}, std::tuple{0, 0, true}}) {
+            plan.shapeW = w;
+            plan.shapeH = h;
+            QVERIFY2(proposal::check(p, plan).empty() == ok, qPrintable(QStringLiteral("%1:%2").arg(w).arg(h)));
+        }
+        plan.shapeW = 9;
+        plan.shapeH = 16;
+        for (int i = 0; i < 2000; ++i) plan.moments[0].subject.push_back({i * 0.002, 0.5, 0.5});
+        QVERIFY(proposal::check(p, plan).empty());
+        plan.moments[0].subject.push_back({4, 0.5, 0.5});
+        QVERIFY(!proposal::check(p, plan).empty());
+        // Read from a script's JSON too.
+        proposal::EditPlan read;
+        QString why;
+        const QJsonObject wide{{"moments", QJsonArray{QJsonObject{{"media", "beach-01.mp4"}, {"in", 0}, {"out", 4}}}}, {"shape", "100:1"}};
+        QVERIFY(!proposal::planFromJson(wide, p, read, &why));
+        QVERIFY2(why.contains("four times"), qPrintable(why));
+        QJsonObject tall = wide;
+        tall["shape"] = "9:16";
+        QVERIFY2(proposal::planFromJson(tall, p, read, &why), qPrintable(why));
     }
 
     void surroundPositionLanes() {

@@ -128,7 +128,10 @@ Settings settingsFromJson(const QJsonObject& o) {
     s.shape = shape == "vertical" ? Shape::Vertical : shape == "square" ? Shape::Square : Shape::Widescreen;
     s.pace = pace == "calm" ? Pace::Calm : pace == "lively" ? Pace::Lively : Pace::Steady;
     s.order = order == "strongest-first" ? Order::StrongestFirst : order == "as-said" ? Order::AsSaid : Order::AsShot;
-    s.music = Id(o.value("music").toDouble(0));
+    // (a whole number from 1 to 2^53 only: a negative, fractional or huge one names no media, and making an id of it is
+    // undefined)
+    const double music = o.value("music").toDouble(0);
+    s.music = music >= 1 && music <= 9007199254740992.0 && music == std::floor(music) ? Id(music) : 0;
     s.subject = o.value("subject").toString().toStdString();
     return s;
 }
