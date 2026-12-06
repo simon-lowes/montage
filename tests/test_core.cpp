@@ -3629,6 +3629,65 @@ private slots:
         }
     }
 
+    void storedAnalysisForCopiesAndRelinks() {
+        // A video analysed over 10 s, with sound, and a music file's beats.
+        StoredAnalysis v;
+        for (AnalysisKind k : {AnalysisKind::SceneCuts, AnalysisKind::Liveliness, AnalysisKind::Visual, AnalysisKind::Transcript}) v.markDone(k);
+        v.markFailed(AnalysisKind::Shots, "The picture description model failed");
+        v.cuts = {1.0, 3.0, 5.0, 8.0};
+        v.loudness = std::vector<double>(20, 0.5);
+        v.movement = std::vector<double>(20, 0.25);
+        v.lufs = -20;
+        StoredAnalysis music;
+        music.markDone(AnalysisKind::Beats);
+        music.tempo = 120;
+        music.beats = {0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5};
+        music.downbeats = {0.0, 2.0};
+        music.beatsDuration = 4;
+
+        // Copied from 2.5 s for 4 s: shot changes and beats move to the copy's time and those outside are left out; the
+        // liveliness scores (each half second from the file's start) and the visual index (dropped by the copy) are made
+        // again; the transcript's note and what failed stay.
+        auto part = storedAnalysisForPart(v, 2.5, 4.0, true);
+        QVERIFY(part);
+        QCOMPARE(part->cuts, (std::vector<double>{0.5, 2.5}));
+        QVERIFY(!part->has(AnalysisKind::Liveliness) && part->loudness.empty() && part->movement.empty() && part->lufs == 0);
+        QVERIFY(!part->tried(AnalysisKind::Visual));
+        QVERIFY(part->has(AnalysisKind::SceneCuts) && part->has(AnalysisKind::Transcript));
+        QVERIFY(part->failed.count("shots"));
+        auto beats = storedAnalysisForPart(music, 1.0, 2.0, true);
+        QVERIFY(beats);
+        QCOMPARE(beats->beats, (std::vector<double>{0.0, 0.5, 1.0, 1.5}));
+        QCOMPARE(beats->downbeats, (std::vector<double>{1.0}));
+        QCOMPARE(beats->beatsDuration, 2.0);
+        QCOMPARE(beats->tempo, 120.0);
+        // The whole file with its sound as it was keeps its scores (a shot change at the very start is no change);
+        // with the sound mixed as the clips played it, they are made again.
+        auto whole = storedAnalysisForPart(v, 0, 10, true);
+        QVERIFY(whole && whole->has(AnalysisKind::Liveliness) && whole->loudness == v.loudness && whole->lufs == -20);
+        QCOMPARE(whole->cuts, v.cuts);
+        auto mixed = storedAnalysisForPart(v, 0, 10, false);
+        QVERIFY(mixed && !mixed->has(AnalysisKind::Liveliness));
+        // Nothing left: no analysis.
+        StoredAnalysis onlyVisual;
+        onlyVisual.markDone(AnalysisKind::Visual);
+        QVERIFY(!storedAnalysisForPart(onlyVisual, 0, 10, true));
+
+        // The same footage found again: what failed is tried again, and the all-zero liveliness an unreadable file left
+        // is made again; real scores are kept.
+        auto relinked = storedAnalysisRelinked(v);
+        QVERIFY(relinked && relinked->failed.empty() && relinked->has(AnalysisKind::Liveliness) && relinked->cuts == v.cuts);
+        StoredAnalysis unread;
+        unread.markDone(AnalysisKind::SceneCuts);
+        unread.markDone(AnalysisKind::Liveliness);
+        unread.loudness = unread.movement = std::vector<double>(4, 0.0);
+        auto again = storedAnalysisRelinked(unread);
+        QVERIFY(again && again->has(AnalysisKind::SceneCuts) && !again->tried(AnalysisKind::Liveliness) && again->loudness.empty());
+        StoredAnalysis failedOnly;
+        failedOnly.markFailed(AnalysisKind::SceneCuts, "It could not be read");
+        QVERIFY(!storedAnalysisRelinked(failedOnly));
+    }
+
     void starterPackFilesAndLicences() {
         // The starter pack built in, and its source in the repository: every media file is listed with its source,
         // author, CC0 licence and SHA-256, and matches them; no file is unlisted; titles and transitions use only

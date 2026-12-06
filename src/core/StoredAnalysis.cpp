@@ -195,4 +195,58 @@ std::vector<AnalysisKind> analysesWanted(const MediaItem& m, bool withModels) {
     return out;
 }
 
+namespace {
+
+void forget(StoredAnalysis& a, AnalysisKind k) {
+    std::erase(a.done, std::string(analysisName(k)));
+    a.failed.erase(analysisName(k));
+}
+
+std::shared_ptr<const StoredAnalysis> keptOrNull(StoredAnalysis a) {
+    if (a.done.empty() && a.failed.empty()) return nullptr;
+    return std::make_shared<const StoredAnalysis>(std::move(a));
+}
+
+}  // namespace
+
+std::shared_ptr<const StoredAnalysis> storedAnalysisForPart(const StoredAnalysis& in, double shift, double span, bool sameSound) {
+    StoredAnalysis a = in;
+    const double end = shift + span;
+    auto moved = [&](const std::vector<double>& times, bool keepStart) {
+        std::vector<double> out;
+        for (double t : times)
+            if ((keepStart ? t >= shift : t > shift) && t < end) out.push_back(t - shift);
+        return out;
+    };
+    a.cuts = moved(a.cuts, false);  // (a shot change at the copy's first frame is no change)
+    if (!a.beats.empty()) {
+        a.beats = moved(a.beats, true);
+        a.downbeats = moved(a.downbeats, true);
+        a.beatsDuration = std::clamp(a.beatsDuration - shift, 0.0, span);
+    }
+    // Each score covers a half second from the file's start: a copy from elsewhere, or with other sound, is scored again.
+    const size_t windows = std::max(a.loudness.size(), a.movement.size());
+    const bool whole = shift <= 1e-6 && (windows == 0 || span > (double(windows) - 1) * kAnalysisStep - 1e-6);
+    if (!whole || !sameSound) {
+        a.loudness.clear();
+        a.movement.clear();
+        a.lufs = 0;
+        forget(a, AnalysisKind::Liveliness);
+    }
+    forget(a, AnalysisKind::Visual);  // (the copy's index is made again)
+    return keptOrNull(std::move(a));
+}
+
+std::shared_ptr<const StoredAnalysis> storedAnalysisRelinked(const StoredAnalysis& in) {
+    StoredAnalysis a = in;
+    a.failed.clear();
+    auto zero = [](const std::vector<double>& v) { return std::all_of(v.begin(), v.end(), [](double x) { return x == 0; }); };
+    if (a.has(AnalysisKind::Liveliness) && zero(a.loudness) && zero(a.movement) && a.lufs == 0) {
+        a.loudness.clear();
+        a.movement.clear();
+        forget(a, AnalysisKind::Liveliness);
+    }
+    return keptOrNull(std::move(a));
+}
+
 }  // namespace montage

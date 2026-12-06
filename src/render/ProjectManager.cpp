@@ -30,6 +30,7 @@
 #include "media/ContentCredentials.h"
 #include "core/Effects.h"
 #include "core/ProjectMerge.h"
+#include "core/StoredAnalysis.h"
 #include "audio/DialogueAlign.h"
 #include "core/GraphicsTemplate.h"
 #include "core/Interpretation.h"
@@ -1035,6 +1036,8 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             }
             std::erase_if(m.shots, [&](const ShotDescription& d) { return d.end <= shift || d.start >= shift + span; });
             for (ShotDescription& d : m.shots) d.start = std::max(0.0, d.start - shift), d.end = std::min(shift + span, d.end) - shift;
+            // (and what Simple mode found in it: its shot changes and beats moved too, the rest made again)
+            if (m.analysis) m.analysis = storedAnalysisForPart(*m.analysis, shift, span, soundAsItWas);
             for (Sequence& s : q.sequences)
                 for (TrackRef r : allTracks(s))
                     for (Clip& c : trackAt(s, r)->clips) {

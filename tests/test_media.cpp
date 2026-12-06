@@ -23955,6 +23955,15 @@ if __name__ == '__main__':
         QVERIFY(!relinkMedia(p, a.id, path("relink/nowhere.mp4"), RelinkCheck::Strict, &why));
         QVERIFY(isOffline(*p.findMedia(a.id)));
 
+        // What Simple mode found in `a`, with an analysis that failed while its card was gone.
+        {
+            StoredAnalysis an;
+            an.markDone(AnalysisKind::SceneCuts);
+            an.cuts = {0.4};
+            an.markFailed(AnalysisKind::Liveliness, "Its pictures could not be read");
+            for (MediaItem& m : p.media)
+                if (m.id == a.id) m.analysis = std::make_shared<const StoredAnalysis>(an);
+        }
         // Searching the folder above finds all three a level down; the subclip follows; the logging stays.
         Project found = p;
         QCOMPARE(relinkFromFolder(found, path("relink/moved")), (std::vector<Id>{a.id, b.id, voice.id}));
@@ -23963,6 +23972,10 @@ if __name__ == '__main__':
         QCOMPARE(found.findMedia(subItem.id)->path, card + "a.mp4");
         QCOMPARE(found.findMedia(subItem.id)->subclipIn, 0.2);
         QCOMPARE(found.findMedia(a.id)->rating, 4);
+        // The same footage keeps what was found in it, and what failed is tried again.
+        QVERIFY(found.findMedia(a.id)->analysis);
+        QCOMPARE(found.findMedia(a.id)->analysis->cuts, std::vector<double>{0.4});
+        QVERIFY(found.findMedia(a.id)->analysis->failed.empty());
         const Image back = renderSequenceFrame(found, *found.active(), 5, {});
         QVERIFY(px(back, 2, 2, 1) > 0.3f && px(back, 2, 2, 0) < 0.1f);
         // Too deep a search finds nothing; a transcode is found by its name with another extension.
@@ -23980,6 +23993,7 @@ if __name__ == '__main__':
         QVERIFY2(relinkMedia(replaced, a.id, path("relink/c.mp4"), RelinkCheck::Replace, &why), why.c_str());
         QCOMPARE(replaced.findMedia(a.id)->width, 32);
         QCOMPARE(replaced.findMedia(a.id)->name, std::string("c.mp4"));
+        QVERIFY(!replaced.findMedia(a.id)->analysis);  // (what was found was in the old footage)
         QCOMPARE(replaced.findMedia(subItem.id)->path, path("relink/c.mp4"));
         QCOMPARE(replaced.active()->videoTracks[0].clips.size(), size_t(1));
     }
@@ -25677,6 +25691,15 @@ print(path)
         seg.words = {{0.5, 0.8, "one"}, {1.5, 1.8, "two"}, {3.2, 3.5, "three"}};
         t->segments.push_back(seg);
         a.transcript = t;
+        // What Simple mode found in A: shot changes at 1, 2 and 3 s and a liveliness score each half second.
+        {
+            StoredAnalysis an;
+            an.markDone(AnalysisKind::SceneCuts);
+            an.markDone(AnalysisKind::Liveliness);
+            an.cuts = {1.0, 2.0, 3.0};
+            an.loudness = an.movement = std::vector<double>(8, 0.5);
+            a.analysis = std::make_shared<const StoredAnalysis>(an);
+        }
         p.media.push_back(a), p.media.push_back(b), p.media.push_back(c);
         // The cut uses A's second second, then the still; another sequence uses A from 3 s.
         QVERIFY(edit::placeMedia(p, s, a.id, 0, 25, 50, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
@@ -25706,6 +25729,7 @@ print(path)
         QCOMPARE(collected.media.size(), size_t(2));
         QCOMPARE(collected.sequences.size(), size_t(2));
         for (const MediaItem& m : collected.media) QVERIFY2(QString::fromStdString(m.path).contains("/collected/Media/"), m.path.c_str());
+        QVERIFY(collected.findMedia(a.id)->analysis && *collected.findMedia(a.id)->analysis == *a.analysis);  // (copied whole)
         QVERIFY(frame(collected, 10).px == before.px);
         // The copy keeps what it started as, so it can be merged back: the original's own media paths and B are
         // the original's side, the copy's new marker theirs, and nothing conflicts.
@@ -25742,6 +25766,11 @@ print(path)
         QVERIFY(ta && QString::fromStdString(ta->path).endsWith("_trim.mov"));
         QVERIFY2(std::fabs(ta->duration - 2.0) < 0.1, qPrintable(QString::number(ta->duration)));
         QCOMPARE(trimmed.active()->videoTracks[0].clips[0].sourceIn, 12.5);
+        // Simple mode's shot changes moved to the copy's time; its liveliness, scored from the old file's start, is
+        // made again.
+        QVERIFY(ta->analysis);
+        QCOMPARE(ta->analysis->cuts, (std::vector<double>{0.5, 1.5}));
+        QVERIFY(!ta->analysis->tried(AnalysisKind::Liveliness) && ta->analysis->loudness.empty());
         const Clip& aligned = trimmed.active()->videoTracks[0].clips[0];
         QVERIFY(!aligned.effects.empty() && aligned.effects.back().s("span") == "12.500:62.500" && dialogueAlignmentApplies(aligned.effects.back(), aligned));
         const Image after = frame(trimmed, 10);
