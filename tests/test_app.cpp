@@ -18753,6 +18753,512 @@ const auto seq = [this] { return state()->sequence(); };
         }
     }
 
+    // --- Simple mode's background analysis (nightly 6 Dec) ---
+
+    // Every model's folder and address pointed somewhere empty for as long as the guard lives, so only the analyses
+    // that need no model run.
+    static std::shared_ptr<void> noSimpleModels(const QString& empty) {
+        const QByteArray nowhere = QUrl::fromLocalFile(empty + "/nothing-here").toString().toUtf8();
+        auto before = std::make_shared<std::map<std::string, QByteArray>>();
+        for (const char* v : {"MONTAGE_TRANSCRIPTION_MODEL", "MONTAGE_DESCRIBE_MODEL", "MONTAGE_VISUAL_MODEL", "MONTAGE_LANGUAGE_MODEL",
+                              "MONTAGE_WHISPER_MODELS"})
+            (*before)[v] = qgetenv(v), qputenv(v, QFile::encodeName(empty));
+        for (const char* v : {"MONTAGE_TRANSCRIPTION_MODEL_URL", "MONTAGE_DESCRIBE_MODEL_URL", "MONTAGE_VISUAL_MODEL_URL", "MONTAGE_LANGUAGE_MODEL_URL"})
+            (*before)[v] = qgetenv(v), qputenv(v, nowhere);
+        return std::shared_ptr<void>(nullptr, [before](void*) {
+            for (const auto& [k, v] : *before) v.isEmpty() ? qunsetenv(k.c_str()) : qputenv(k.c_str(), v);
+        });
+    }
+
+    // Footage for Simple mode to look through: `seconds` of grey with a square moving across it from the middle, and a
+    // tone (ProRes, 160 x 90 at 25 frames a second). Its path, "" when it could not be made.
+    static QString simpleFootage(const QString& folder, double seconds = 3) {
+        const QString tone = folder + "/footage-tone.wav";
+        {
+            const int rate = 48000;
+            QByteArray pcm;
+            for (int i = 0; i < int(seconds * rate); ++i) {
+                const qint16 v = qint16(0.2 * std::sin(2 * M_PI * 330 * i / double(rate)) * 32000);
+                pcm.append(reinterpret_cast<const char*>(&v), 2);
+            }
+            QFile out(tone);
+            if (!out.open(QIODevice::WriteOnly)) return {};
+            auto u32 = [&](quint32 v) { out.write(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](quint16 v) { out.write(reinterpret_cast<const char*>(&v), 2); };
+            out.write("RIFF");
+            u32(quint32(36 + pcm.size()));
+            out.write("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(rate), u32(rate * 2), u16(2), u16(16);
+            out.write("data");
+            u32(quint32(pcm.size()));
+            out.write(pcm);
+        }
+        Project gen = makeDefaultProject();
+        Sequence& gs = *gen.active();
+        gs.width = 160;
+        gs.height = 90;
+        gs.fps = {25, 1};
+        const FrameTime frames = FrameTime(seconds * 25);
+        Clip bg = makeGeneratorClip(gen, "color", frames);
+        bg.generator.params["color.r"] = bg.generator.params["color.g"] = bg.generator.params["color.b"] = Param(0.4);
+        edit::overwrite(gen, gs, {TrackKind::Video, 0}, bg);
+        Clip sq = makeGeneratorClip(gen, "shape", frames);
+        sq.generator.params["width"] = sq.generator.params["height"] = Param(20.0);
+        sq.generator.params["pos_x"].addKey(0, -50.0);
+        sq.generator.params["pos_x"].addKey(frames / 2, -50.0);
+        sq.generator.params["pos_x"].addKey(frames - 1, 50.0);
+        edit::overwrite(gen, gs, {TrackKind::Video, 1}, sq);
+        MediaItem toneItem;
+        if (!probeMedia(tone.toStdString(), toneItem)) return {};
+        toneItem.id = gen.newId();
+        gen.media.push_back(toneItem);
+        if (!edit::placeMedia(gen, gs, toneItem.id, 0, 0, -1, {TrackKind::Video, 2}, {TrackKind::Audio, 0}, false).ok) return {};
+        ExportSettings st = findExportPreset("ProRes 422 HQ")->settings;
+        st.path = (folder + "/footage.mov").toStdString();
+        std::string err;
+        if (!exportSequence(gen, gs, st, nullptr, nullptr, &err)) return {};
+        return QString::fromStdString(st.path);
+    }
+
+    // The media item `path` probes as, added to the project in an undo step of its own (at `as`, when given, in
+    // place of its own path). Its id, 0 when it could not be read.
+    static Id importAsMedia(EditorState& state, const QString& path, const QString& as = {}) {
+        MediaItem m;
+        if (!probeMedia(path.toStdString(), m)) return 0;
+        if (!as.isEmpty()) m.path = as.toStdString();
+        Id id = 0;
+        state.edit("Import", [&](Project& p, Sequence&) {
+            m.id = id = p.newId();
+            p.media.push_back(m);
+            return true;
+        });
+        return id;
+    }
+
+    static bool waitFor(const std::function<bool()>& done, int ms) {
+        QElapsedTimer wall;
+        wall.start();
+        while (!done() && wall.elapsed() < ms) QTest::qWait(50);
+        return done();
+    }
+
+    void simpleAnalysisKeptThroughUndo() {
+        // What the background analysis found in a file is a fact about the file: undoing an edit made before it came
+        // in (nightly 6 Dec: the import itself, or anything after it) keeps it, and so does redoing; a file changed on
+        // disk loses it in every state undo can bring back, and it is found again.
+        QTemporaryDir empty, files;
+        const auto guard = noSimpleModels(empty.path());
+        const QString footage = simpleFootage(files.path());
+        QVERIFY(!footage.isEmpty());
+        EditorState state;
+        state.newProject();
+        SimpleAnalysis simple(&state, nullptr);
+        const Id video = importAsMedia(state, footage);
+        QVERIFY(video);
+        state.edit("Marker", [](Project&, Sequence& s) {
+            s.markers.push_back(Marker{10, 0, "Before the results", "", 1});
+            return true;
+        });
+        const size_t steps = state.history().undoCount();
+        const int runs = SimpleAnalysis::runs();
+        auto done = [&] {
+            const MediaItem* m = state.project().findMedia(video);
+            return m && analysisDone(*m, AnalysisKind::SceneCuts) && analysisDone(*m, AnalysisKind::Liveliness);
+        };
+        simple.setActive(true);
+        QVERIFY(waitFor(done, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 2);
+        QCOMPARE(state.history().undoCount(), steps);
+        const StoredAnalysis found = *state.project().findMedia(video)->analysis;
+        // The marker undone, and redone: the analysis stays.
+        state.undo();
+        QVERIFY(state.sequence()->markers.empty());
+        QVERIFY(done());
+        state.redo();
+        QVERIFY(done());
+        // The import undone and redone: the item comes back with what was found in it, and nothing is analysed again.
+        state.undo();
+        state.undo();
+        QVERIFY(!state.project().findMedia(video));
+        state.redo();
+        QVERIFY(state.project().findMedia(video));
+        QVERIFY(state.project().findMedia(video)->analysis && *state.project().findMedia(video)->analysis == found);
+        state.redo();
+        QTest::qWait(500);
+        QCOMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 2);
+        // Its file changed on disk: what was found is gone from every state, and found again.
+        emit state.mediaFileChanged(video);
+        QVERIFY(!state.project().findMedia(video)->analysis);
+        state.undo();
+        QVERIFY(!state.project().findMedia(video)->analysis);
+        state.redo();
+        QVERIFY(waitFor(done, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 4);
+        state.undo();
+        QVERIFY(done());
+        simple.setActive(false);
+    }
+
+    void simpleAnalysisOfflineAndUnreadable() {
+        // A file on a drive that is not plugged in is not analysed (nightly 6 Dec: it was kept as analysed, every score
+        // zero, for good), and is once the drive is back. A file that cannot be decoded is noted as not analysable,
+        // with why, never as lively nowhere.
+        QTemporaryDir empty, files;
+        const auto guard = noSimpleModels(empty.path());
+        const QString footage = simpleFootage(files.path());
+        QVERIFY(!footage.isEmpty());
+        const QString card = files.path() + "/card";
+        const QString broken = files.path() + "/broken.mov";
+        {
+            QFile f(broken);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QByteArray junk(200000, '\0');
+            for (int i = 0; i < junk.size(); ++i) junk[i] = char((i * 7919) % 251);
+            f.write(junk);
+        }
+        EditorState state;
+        state.newProject();
+        SimpleAnalysis simple(&state, nullptr);
+        const Id away = importAsMedia(state, footage, card + "/footage.mov");
+        const Id bad = importAsMedia(state, footage, broken);
+        QVERIFY(away && bad);
+        QVERIFY(state.isMediaOffline(away));
+        const int runs = SimpleAnalysis::runs();
+        auto tried = [&](Id id, AnalysisKind k) {
+            const MediaItem* m = state.project().findMedia(id);
+            return m && m->analysis && m->analysis->tried(k);
+        };
+        simple.setActive(true);
+        QVERIFY(waitFor([&] { return tried(bad, AnalysisKind::Liveliness) && tried(bad, AnalysisKind::SceneCuts); }, 60000));
+        QTRY_COMPARE(simple.pending(), 0);
+        const MediaItem* b = state.project().findMedia(bad);
+        QVERIFY(analysisFailed(*b, AnalysisKind::Liveliness));
+        QVERIFY(b->analysis->loudness.empty() && b->analysis->movement.empty());
+        QVERIFY(!b->analysis->failed.at("liveliness").empty());
+        QVERIFY(analysisFailed(*b, AnalysisKind::SceneCuts));
+        // The offline one was passed over: nothing noted, made or failed.
+        for (AnalysisKind k : {AnalysisKind::SceneCuts, AnalysisKind::Liveliness}) QVERIFY(!tried(away, k));
+        QCOMPARE(SimpleAnalysis::runs(), runs);
+        // The drive plugged in: it is found again by itself, and analysed with real scores.
+        QVERIFY(QDir().mkpath(card));
+        QVERIFY(QFile::copy(footage, card + "/footage.mov"));
+        QVERIFY(waitFor([&] { return analysisDone(*state.project().findMedia(away), AnalysisKind::Liveliness); }, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        const MediaItem* a = state.project().findMedia(away);
+        QVERIFY(analysisDone(*a, AnalysisKind::SceneCuts));
+        QVERIFY(*std::max_element(a->analysis->movement.begin(), a->analysis->movement.end()) > 0);
+        QVERIFY(a->analysis->lufs < -10 && a->analysis->lufs > -40);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 2);
+        // The unreadable one is not tried again by itself.
+        QVERIFY(analysisFailed(*state.project().findMedia(bad), AnalysisKind::Liveliness));
+        simple.setActive(false);
+    }
+
+    void simpleAnalysisStopsWithProjectAndMode() {
+        // Nobody asked for the background analysis, so it stops when another project is opened and when Simple mode is
+        // left (nightly 6 Dec: it went on, and ended saying another project was open), and nothing is said of it.
+        QTemporaryDir empty, files;
+        const auto guard = noSimpleModels(empty.path());
+        const QString footage = simpleFootage(files.path());
+        QVERIFY(!footage.isEmpty());
+        DialogJobs* jobs = DialogJobs::of(nullptr);
+        QStringList said;
+        const auto heard = connect(jobs, &DialogJobs::finished, this, [&](const QString&, bool, const QString& text) { said << text; });
+        auto cleanup = qScopeGuard([&] {
+            disconnect(heard);
+            qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+        });
+        auto ours = [&] {
+            int n = 0;
+            for (const DialogJobs::TaskInfo& t : jobs->tasks()) n += t.kind == QLatin1String(kSimpleAnalysisKind) ? 1 : 0;
+            return n;
+        };
+        EditorState state;
+        state.newProject();
+        SimpleAnalysis simple(&state, nullptr);
+        simple.setActive(true);
+        const int runs = SimpleAnalysis::runs();
+        // Held at its start, and another project opened.
+        qputenv("MONTAGE_JOBS_PAUSE_AT", "0");
+        QVERIFY(importAsMedia(state, footage));
+        QTRY_VERIFY(simple.pending() > 0);
+        qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+        QCOMPARE(ours(), 1);
+        state.newProject();
+        QTRY_COMPARE(ours(), 0);
+        QCOMPARE(simple.pending(), 0);
+        // Held again in the new project, and Simple mode left.
+        qputenv("MONTAGE_JOBS_PAUSE_AT", "0");
+        const Id video = importAsMedia(state, footage);
+        QVERIFY(video);
+        QTRY_VERIFY(simple.pending() > 0);
+        qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+        simple.setActive(false);
+        QTRY_COMPARE(ours(), 0);
+        QCOMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs);
+        // Shown again: asked for again, and made.
+        simple.setActive(true);
+        QVERIFY(waitFor([&] { return analysisDone(*state.project().findMedia(video), AnalysisKind::Liveliness); }, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        QCOMPARE(SimpleAnalysis::runs(), runs + 2);
+        simple.setActive(false);
+        QVERIFY2(said.isEmpty(), qPrintable(said.join('|')));
+    }
+
+    void backgroundTasksGiveWay() {
+        // Work nobody asked for (a background kind, as Simple mode's analysis) never keeps a task someone started
+        // waiting: those count only each other against how many may run at once, background work runs only in a place
+        // left over, and its result for another project is let go without a word (nightly 6 Dec). A Cancel in the
+        // dialog of a task started again while it ran leaves the task to the one who started it.
+        const int atOnce = jobs::atOnce();
+        jobs::setAtOnce(2);
+        auto putBack = qScopeGuard([atOnce] { jobs::setAtOnce(atOnce); });
+        auto release = std::make_shared<std::atomic<bool>>(false);
+        auto hold = [release](TaskRun& r) {
+            while (!release->load() && !r.cancelled()) {
+                r.progress(0.5);
+                QThread::msleep(10);
+            }
+            r.result = QJsonObject{{"made", true}};
+            return !r.cancelled();
+        };
+        auto applyNothing = [](EditorState*, const QJsonObject&, const QJsonObject&) { return QJsonObject{{"message", "Applied"}}; };
+        TaskKind background{hold, applyNothing, false, {}};
+        background.background = true;
+        DialogJobs::registerKind(QStringLiteral("test-background"), background);
+        DialogJobs::registerKind(QStringLiteral("test-asked"), TaskKind{hold, applyNothing, false, {}});
+        TaskKind once{hold, applyNothing, false, {}, true};
+        DialogJobs::registerKind(QStringLiteral("test-once"), once);
+        DialogJobs jobsHere;
+        auto running = [&](const QString& id) {
+            for (const auto& t : jobsHere.tasks())
+                if (t.id == id) return t.running && !t.paused;
+            return false;
+        };
+        const QString b1 = jobsHere.start(nullptr, "test-background", "Background 1", {});
+        const QString b2 = jobsHere.start(nullptr, "test-background", "Background 2", {});
+        const QString b3 = jobsHere.start(nullptr, "test-background", "Background 3", {});
+        QVERIFY(running(b1) && running(b2) && !running(b3));
+        // Asked for: started at once beside them, up to the limit of their own.
+        const QString a1 = jobsHere.start(nullptr, "test-asked", "Asked 1", {});
+        const QString a2 = jobsHere.start(nullptr, "test-asked", "Asked 2", {});
+        const QString a3 = jobsHere.start(nullptr, "test-asked", "Asked 3", {});
+        QVERIFY(running(a1) && running(a2) && !running(a3));
+        // A place freed goes to the one asked for, not to the background work that waited longer.
+        jobsHere.stop(b1);
+        QTRY_COMPARE(jobsHere.tasks().size(), size_t(5));
+        QVERIFY(!running(b3));
+        jobsHere.stop(a1);
+        QTRY_VERIFY(running(a3));
+        QVERIFY(!running(b3));
+        for (const QString& id : {a2, a3, b2}) jobsHere.stop(id);
+        QTRY_VERIFY(running(b3));  // (and once nothing asked for waits, background work goes on)
+        jobsHere.stop(b3);
+        QTRY_VERIFY(jobsHere.tasks().empty());
+
+        // Begun on one project and ended with another open: the one asked for is offered and said, the background
+        // work let go without a word.
+        EditorState state;
+        state.newProject();
+        jobsHere.setState(&state);
+        QStringList said, offered;
+        connect(&jobsHere, &DialogJobs::finished, this, [&](const QString&, bool, const QString& text) { said << text; });
+        connect(&jobsHere, &DialogJobs::offered, this, [&](const QString& id, const QString&, const QString&) { offered << id; });
+        const QString bg = jobsHere.start(&state, "test-background", "Background", {});
+        const QString asked = jobsHere.start(&state, "test-asked", "Asked", {});
+        state.newProject();
+        release->store(true);
+        QTRY_VERIFY(jobsHere.tasks().empty());
+        QCOMPARE(offered, QStringList{asked});
+        QCOMPARE(said.size(), 1);
+        QVERIFY2(said[0].contains("another project is open"), qPrintable(said[0]));
+        QVERIFY(jobsHere.offeredNote(bg).isEmpty());
+
+        // The same task started twice: one task. Cancel in the second one's dialog leaves it running for the first.
+        release->store(false);
+        const QString first = jobsHere.start(&state, "test-once", "Once", QJsonObject{{"media", "1"}});
+        QTimer cancelIt;
+        connect(&cancelIt, &QTimer::timeout, this, [&] {
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (w->objectName() == QLatin1String("jobProgress") && w->isVisible())
+                    if (auto* c = w->findChild<QPushButton*>("jobCancel")) {
+                        cancelIt.stop();
+                        c->click();
+                    }
+        });
+        cancelIt.start(20);
+        const TaskOutcome second = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", "1"}}, nullptr);
+        cancelIt.stop();
+        QCOMPARE(second.id, first);
+        QCOMPARE(second.how, TaskOutcome::Cancelled);
+        QVERIFY(running(first));
+        // A Cancel from its only asker stops it.
+        cancelIt.start(20);
+        const TaskOutcome only = jobsHere.watch(first, nullptr);
+        cancelIt.stop();
+        QCOMPARE(only.how, TaskOutcome::Cancelled);
+        QTRY_VERIFY(jobsHere.tasks().empty());
+    }
+
+    void simpleAnalysisTakenUpAfterRestart() {
+        // Montage stopped half-way through looking at a file: the next Montage takes the task up and Simple mode makes
+        // it its own, so each analysis runs once (nightly 6 Dec: a fresh task analysed the file again beside it).
+        QTemporaryDir empty, files, store;
+        const auto guard = noSimpleModels(empty.path());
+        const QString footage = simpleFootage(files.path());
+        QVERIFY(!footage.isEmpty());
+        const QString project = files.path() + "/restart.montage";
+        auto cleanup = qScopeGuard([] { qunsetenv("MONTAGE_JOBS_PAUSE_AT"); });
+        const int runs = SimpleAnalysis::runs();
+        QString id;
+        {
+            QWidget window;
+            auto* jobsThen = new DialogJobs(&window, store.path());
+            EditorState state;
+            state.newProject();
+            const Id video = importAsMedia(state, footage);
+            QVERIFY(video);
+            QVERIFY(state.save(project));
+            jobsThen->setState(&state);
+            auto simple = std::make_unique<SimpleAnalysis>(&state, &window);
+            // Held once the shot changes are made, part-way through the liveliness.
+            qputenv("MONTAGE_JOBS_PAUSE_AT", "0.55");
+            simple->setActive(true);
+            qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+            QTRY_VERIFY_WITH_TIMEOUT(!jobsThen->tasks().empty() && jobsThen->tasks().front().paused, 120000);
+            id = jobsThen->tasks().front().id;
+            QCOMPARE(SimpleAnalysis::runs(), runs + 1);
+            // Montage stops as a crash stops it: the task left as it was, its process gone.
+            simple.reset();
+            jobsThen->suspend();
+            delete jobsThen;
+        }
+        jobs::Record r;
+        QVERIFY(jobs::load(id, r, store.path()));
+        r.pid = 0x3ffffff0;
+        r.process = QStringLiteral("gone");
+        QVERIFY(jobs::save(r, store.path()));
+        QVERIFY(jobs::load(id, r, store.path()));
+        QCOMPARE(r.status, QStringLiteral("interrupted"));
+
+        QWidget window;
+        auto* jobsNow = new DialogJobs(&window, store.path());
+        EditorState state;
+        QVERIFY(state.open(project));
+        jobsNow->setState(&state);
+        QCOMPARE(jobsNow->resume(), 1);
+        SimpleAnalysis simple(&state, &window);
+        simple.setActive(true);
+        const Id video = state.project().media.front().id;
+        QVERIFY(waitFor([&] { return analysisDone(*state.project().findMedia(video), AnalysisKind::Liveliness); }, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        QVERIFY(analysisDone(*state.project().findMedia(video), AnalysisKind::SceneCuts));
+        QCOMPARE(SimpleAnalysis::runs(), runs + 2);  // the shot changes before the stop, the liveliness after it
+        int analyses = 0;
+        for (const jobs::Record& j : jobs::all("app", store.path())) analyses += j.kind == QLatin1String(kSimpleAnalysisKind) ? 1 : 0;
+        QCOMPARE(analyses, 1);
+        simple.setActive(false);
+        jobsNow->suspend();
+    }
+
+    void analysesSharedOnce() {
+        // The same analysis of the same file asked for by two tasks at once is worked out once and given to both (4 Dec
+        // item 19: Simple mode's own analyses, a file in two selections, the beats of two clips of one file); not
+        // waited for when the one working on it is paused or stopped; and a waiter stopped returns at once.
+        std::atomic<int> works{0};
+        std::atomic<bool> go{false};
+        auto slow = [&](QJsonValue* v, std::string*) {
+            ++works;
+            while (!go.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            *v = 42;
+            return true;
+        };
+        auto quick = [&](QJsonValue* v, std::string*) {
+            ++works;
+            *v = 7;
+            return true;
+        };
+        const std::string key = "test\nshared-" + std::to_string(QDateTime::currentMSecsSinceEpoch());
+        QJsonValue va, vb;
+        std::string ea, eb;
+        bool okA = false, okB = false;
+        std::thread a([&] { okA = analyseShared(key, nullptr, nullptr, slow, &va, &ea); });
+        QVERIFY(waitFor([&] { return works.load() == 1; }, 10000));
+        std::thread b([&] { okB = analyseShared(key, nullptr, nullptr, slow, &vb, &eb); });
+        QTest::qWait(100);
+        QCOMPARE(works.load(), 1);
+        go = true;
+        a.join();
+        b.join();
+        QVERIFY(okA && okB);
+        QCOMPARE(va.toInt(), 42);
+        QCOMPARE(vb.toInt(), 42);
+        QCOMPARE(works.load(), 1);
+        // Asked again once it is done: worked out again (nothing is kept).
+        QVERIFY(analyseShared(key, nullptr, nullptr, quick, &va, &ea) && va.toInt() == 7);
+        QCOMPARE(works.load(), 2);
+
+        // The one working on it is paused: the other works it out itself.
+        go = false;
+        std::atomic<bool> paused{true};
+        std::thread c([&] { okA = analyseShared(key, nullptr, &paused, slow, &va, &ea); });
+        QVERIFY(waitFor([&] { return works.load() == 3; }, 10000));
+        QVERIFY(analyseShared(key, nullptr, nullptr, quick, &vb, &eb));
+        QCOMPARE(vb.toInt(), 7);
+        QCOMPARE(works.load(), 4);
+        go = true;
+        c.join();
+
+        // The one working on it is stopped: the waiter works it out.
+        std::atomic<bool> stopA{false};
+        auto stoppable = [&](QJsonValue*, std::string* e) {
+            ++works;
+            while (!stopA.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            *e = "stopped";
+            return false;
+        };
+        std::thread d([&] { okA = analyseShared(key, &stopA, nullptr, stoppable, &va, &ea); });
+        QVERIFY(waitFor([&] { return works.load() == 5; }, 10000));
+        std::thread e([&] { okB = analyseShared(key, nullptr, nullptr, quick, &vb, &eb); });
+        QTest::qWait(100);
+        QCOMPARE(works.load(), 5);
+        stopA = true;
+        d.join();
+        e.join();
+        QVERIFY(!okA && okB);
+        QCOMPARE(vb.toInt(), 7);
+        QCOMPARE(works.load(), 6);
+
+        // A failure is the waiter's too; a waiter stopped returns at once.
+        go = false;
+        auto failing = [&](QJsonValue*, std::string* e) {
+            ++works;
+            while (!go.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            *e = "It could not be read";
+            return false;
+        };
+        std::thread f([&] { okA = analyseShared(key, nullptr, nullptr, failing, &va, &ea); });
+        QVERIFY(waitFor([&] { return works.load() == 7; }, 10000));
+        std::atomic<bool> stopB{true};
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(!analyseShared(key, &stopB, nullptr, quick, &vb, &eb));
+        QVERIFY(t.elapsed() < 2000);
+        eb.clear();
+        std::thread g([&] { okB = analyseShared(key, nullptr, nullptr, quick, &vb, &eb); });
+        QTest::qWait(100);
+        go = true;
+        f.join();
+        g.join();
+        QVERIFY(!okA && !okB);
+        QCOMPARE(eb, std::string("It could not be read"));
+        QCOMPARE(works.load(), 7);
+    }
+
     void simpleModelDownloadsVerified() {
         // Downloads from the prompt (a file:// mirror here): a file whose SHA-256 matches is kept; a damaged one is not;
         // a model whose licence is not accepted is named but never fetched.

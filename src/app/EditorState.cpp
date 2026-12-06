@@ -275,6 +275,19 @@ bool EditorState::amend(const std::function<bool(Project&, Sequence&)>& fn) {
     return true;
 }
 
+bool EditorState::amendFacts(const std::function<bool(Project&)>& fn) {
+    // (as applyProbedFacts: undoing an edit made before the facts were found must not take them away)
+    const bool changed = fn(project_);
+    bool any = changed;
+    history_.forEachState([&](Project& p) { any = fn(p) || any; });
+    if (gesture_) any = fn(gesture_->origin) || any;
+    if (!any) return false;
+    if (!readOnly_) history_.touch();
+    if (changed) emit projectChanged();
+    emit fileStateChanged();
+    return changed;
+}
+
 bool EditorState::apply(const QString& label, const std::function<edit::Result(Project&, Sequence&)>& fn) {
     QString err;
     bool ok = edit(label, [&](Project& p, Sequence& s) {

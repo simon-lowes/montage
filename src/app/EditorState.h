@@ -51,6 +51,11 @@ public:
     // latest edit (a segmentation that finished in the background): undoing
     // that edit takes them away with it.
     bool amend(const std::function<bool(Project&, Sequence&)>& fn);
+    // Sets a fact about the media files (what an analysis found in them, not an edit) in the project and in every
+    // state undo, redo or a gesture's start can bring back: `fn` is given each, and says whether it changed it. Saved
+    // with the project (not in a read-only one, where it is kept for this session only). True when the project
+    // itself changed.
+    bool amendFacts(const std::function<bool(Project&)>& fn);
     // Convenience for EditOps that return a Result; reports errors to the status bar.
     bool apply(const QString& label, const std::function<edit::Result(Project&, Sequence&)>& fn);
 
