@@ -29301,10 +29301,12 @@ colorspaces:
                     ++where[{k.protocol, k.from, k.to}];
                 }
             }
-            qInfo("Captured: %zu packets, %d from Montage to the relay over %s, %d from Montage elsewhere (%d lookups from its numbers to the "
-                  "system's resolver, not its)",
-                  packets.size(), toRelay, qPrintable(transport), elsewhere, lookups);
-            QVERIFY(toRelay > 40);
+            const QByteArray captured = QStringLiteral("Captured: %1 packets, %2 from Montage to the relay over %3, %4 from Montage elsewhere (%5 "
+                                                       "lookups from its numbers to the system's resolver, not its)")
+                                            .arg(packets.size()).arg(toRelay).arg(transport).arg(elsewhere).arg(lookups).toUtf8();
+            qInfo("%s", captured.constData());
+            // (the counts in the failure's message too: the relay's own messages may have used up the warnings shown)
+            QVERIFY2(toRelay > 40, captured.constData());
             // (for a failure's message: Montage's ports, and each way the packets that went elsewhere took)
             std::string went = "Montage's ports:";
             for (uint16_t p : ours) went += " " + std::to_string(p) + (overTcp.count(p) ? "/tcp" : "/udp");

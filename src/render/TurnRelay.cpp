@@ -1176,6 +1176,10 @@ struct RelayBridge::Impl {
         if (connected || ended) return;
         connected = true;
         connectBy = 0;
+        // Over TCP or TLS each packet is written as it comes: Nagle's algorithm would hold a small one (audio, a
+        // receiver report, a check) until what went before is acknowledged, adding a round trip to live pictures, and
+        // would merge them under load.
+        if (stream && outer) outer->setSocketOption(QAbstractSocket::LowDelayOption, 1);
         if (outer && outer->localPort()) {
             std::lock_guard lock(m);
             ports.push_back(outer->localPort());
