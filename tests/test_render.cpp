@@ -29200,17 +29200,27 @@ colorspaces:
             if (transport != "udp")
                 for (const auto& k : packets)
                     if (k.loopback && k.protocol == 6 && ours.count(k.from) && k.to == uint16_t(turnPort)) overTcp.insert(k.from);
-            int toRelay = 0, elsewhere = 0;
+            // A lookup sent to the system's resolver (systemd-resolved, at 127.0.0.53 and 127.0.0.54) is another
+            // program's, from a port the system handed it before Montage had that number or after Montage let it go:
+            // Montage's ends and bridges send only to 127.0.0.1 and ::1. (One did, from one of Montage's numbers, on
+            // a Linux runner on 5 December 2026.)
+            int toRelay = 0, elsewhere = 0, lookups = 0;
             std::map<std::tuple<int, uint16_t, uint16_t>, int> where;
             for (const auto& k : packets) {
                 if (!k.loopback || !ours.count(k.from) || k.protocol != (overTcp.count(k.from) ? 6 : 17)) continue;
+                if (k.protocol == 17 && k.to == 53 && (k.to4 == 0x7f000035u || k.to4 == 0x7f000036u)) {
+                    ++lookups;
+                    continue;
+                }
                 if (k.to == uint16_t(turnPort)) toRelay += k.protocol == (transport == "udp" ? 17 : 6);
                 else if (!ours.count(k.to)) {
                     ++elsewhere;
                     ++where[{k.protocol, k.from, k.to}];
                 }
             }
-            qInfo("Captured: %zu packets, %d from Montage to the relay over %s, %d from Montage elsewhere", packets.size(), toRelay, qPrintable(transport), elsewhere);
+            qInfo("Captured: %zu packets, %d from Montage to the relay over %s, %d from Montage elsewhere (%d lookups from its numbers to the "
+                  "system's resolver, not its)",
+                  packets.size(), toRelay, qPrintable(transport), elsewhere, lookups);
             QVERIFY(toRelay > 40);
             // (for a failure's message: Montage's ports, and each way the packets that went elsewhere took)
             std::string went = "Montage's ports:";
