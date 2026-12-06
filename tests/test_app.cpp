@@ -32241,6 +32241,15 @@ print("added " + ui["name"])
         QVERIFY2(why.contains(file), qPrintable(why));
         jobs::setAtOnce(6);
         QCOMPARE(jobs::atOnce(), 3);
+        // Nightly 6 Dec: the agent's montage_job at_once is refused too, naming the file.
+        {
+            McpServer server;
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_job"}, {"arguments", QJsonObject{{"action", "at_once"}, {"jobs", 6}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            const QJsonObject r = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains(file.toUtf8()), QJsonDocument(r).toJson().constData());
+        }
         QVERIFY(prefs::set(QStringLiteral("osc/port"), 9400));  // (a default, not locked: the user's own wins)
         QCOMPARE(prefs::whole(QStringLiteral("osc/port")), 9400);
         PreferencesDialog* d = PreferencesDialog::open(win_.get());

@@ -308,6 +308,13 @@ struct ArgError {
     QString message;
 };
 
+// An id given as a JSON number: 0 (no id) unless it is whole and from 1 to 2^53 (a double past that, negative or not
+// whole has no id's value, and turning it into one is undefined).
+Id jsonId(const QJsonValue& v) {
+    const double d = v.toDouble();
+    return d >= 1 && d <= 9007199254740992.0 && d == std::floor(d) ? Id(d) : 0;
+}
+
 QString str(const QJsonObject& a, const char* key, const QString& def = {}) {
     const QJsonValue v = a.value(key);
     return v.isString() ? v.toString() : def;
@@ -534,8 +541,8 @@ void check(const edit::Result& r) {
 Clip& clipArg(Loaded& l, const QJsonObject& a, const char* key = "clip") {
     const QJsonValue v = a.value(key);
     if (!v.isDouble()) throw ArgError{QStringLiteral("\"%1\" must be a clip id (see montage_project_info)").arg(key)};
-    Clip* c = edit::clipById(l.seq(), Id(v.toDouble()));
-    if (!c) throw ArgError{QStringLiteral("No clip %1 in the active sequence").arg(qulonglong(v.toDouble()))};
+    Clip* c = edit::clipById(l.seq(), jsonId(v));
+    if (!c) throw ArgError{QStringLiteral("No clip %1 in the active sequence").arg(v.toDouble())};
     return *c;
 }
 
@@ -544,7 +551,7 @@ ParamAddress paramAddressArg(const Clip& c, const QJsonObject& a, bool needParam
     ParamAddress out;
     if (needParam && !a.value("param").isString()) throw ArgError{"\"param\" names the setting (as pos_x or opacity)"};
     out.param = a.value("param").toString().toStdString();
-    const Id effect = Id(a.value("effect").toDouble(0));
+    const Id effect = jsonId(a.value("effect"));
     if (effect == 0 || effect == c.motion.id) return out;
     if (effect == c.audio.id) out.slot = ParamSlot::Audio;
     else if (effect == c.timing.id) out.slot = ParamSlot::Timing;
@@ -1778,7 +1785,7 @@ McpServer::Impl::CloneVoice McpServer::Impl::cloneVoiceArg(const QJsonObject& a,
     double from = 0, to = 0;
     const Clip* c = nullptr;
     if (a.contains("voice_clip")) {
-        c = edit::clipById(const_cast<Sequence&>(s), Id(a.value("voice_clip").toDouble()));
+        c = edit::clipById(const_cast<Sequence&>(s), jsonId(a.value("voice_clip")));
         if (!c) throw ArgError{"No such voice_clip"};
     } else if (a.contains("voice_media")) {
         const QString name = a.value("voice_media").toString();
@@ -2753,7 +2760,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             std::vector<Id> ids;
-            for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(jsonId(v));
             if (ids.empty()) throw ArgError{"\"clips\" must list clip ids"};
             check(edit::removeClips(l.project, l.seq(), ids, a.value("ripple").toBool()));
             save(l);
@@ -2810,7 +2817,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             std::vector<Id> ids;
-            for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(jsonId(v));
             if (ids.empty()) throw ArgError{"\"clips\" must list clip ids"};
             const QString by = str(a, "by", "source_time");
             if (by != QLatin1String("source_time") && by != QLatin1String("timecode")) throw ArgError{"\"by\" is source_time or timecode"};
@@ -2846,7 +2853,7 @@ void McpServer::Impl::addTools() {
             Loaded l = open(a);
             const Sequence& s = l.seq();
             std::vector<Id> given, clips;
-            for (const QJsonValue& v : a.value("clips").toArray()) given.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) given.push_back(jsonId(v));
             if (a.contains("clips")) {
                 if (given.empty()) throw ArgError{"\"clips\" must list clip ids"};
                 for (Id id : given)
@@ -2897,7 +2904,7 @@ void McpServer::Impl::addTools() {
             std::map<Id, std::vector<std::pair<FrameTime, FrameTime>>> keep;
             QStringList left;
             for (const QJsonValue& v : a.value("clips").toArray()) {
-                const Id id = Id(v.toDouble());
+                const Id id = jsonId(v);
                 const Clip* c = edit::clipById(s, id);
                 const auto where = edit::locate(s, id);
                 if (!c || !where || where->track.kind != TrackKind::Audio) throw ArgError{QStringLiteral("No audio clip %1").arg(double(id))};
@@ -2957,7 +2964,7 @@ void McpServer::Impl::addTools() {
             const FrameTime from = a.contains("to") ? at : gap.start;
             const FrameTime end = a.contains("to") ? std::min(timeArg(a.value("to"), s, "to"), gap.end) : gap.end;
             if (end <= from) throw ArgError{"\"to\" comes after \"at\""};
-            const Id sourceId = a.contains("source") ? Id(a.value("source").toDouble()) : (gap.before ? gap.before : gap.after);
+            const Id sourceId = a.contains("source") ? jsonId(a.value("source")) : (gap.before ? gap.before : gap.after);
             const Clip* source = sourceId ? edit::clipById(s, sourceId) : nullptr;
             if (!source) return fail("There is no clip to learn the room from");
             const QString sourceName = QString::fromStdString(source->name);  // placing the fill can move the track's clips
@@ -3068,7 +3075,7 @@ void McpServer::Impl::addTools() {
             QJsonArray keyed;
             std::string err;
             for (const QJsonValue& v : a.value("clips").toArray()) {
-                const Id id = Id(v.toDouble());
+                const Id id = jsonId(v);
                 if (keyScreen(l.project, s, id, at, &err)) {
                     const Clip* c = edit::clipById(s, id);
                     const auto it = std::find_if(c->effects.begin(), c->effects.end(), [](const Effect& e) { return e.type == "screen_key"; });
@@ -3140,7 +3147,7 @@ void McpServer::Impl::addTools() {
                 after += learn::psnr(learn::applyNet(trainer.net(), p.before), p.after) / double(trainer.pairs().size());
             }
             std::vector<Id> targets;
-            for (const QJsonValue& v : a.value("apply_to").toArray()) targets.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("apply_to").toArray()) targets.push_back(jsonId(v));
             if (!a.contains("apply_to")) targets = {examples.id};
             const int given = applyLearnedNetwork(l.project, s, targets, file, examples.id, a.value("replace").toBool(true));
             save(l);
@@ -3407,7 +3414,7 @@ void McpServer::Impl::addTools() {
             };
             auto sharedArg = [&] {
                 if (!a.value("shared").isDouble()) throw ArgError{"\"shared\" must be a shared node's id (see action list)"};
-                return Id(a.value("shared").toDouble());
+                return jsonId(a.value("shared"));
             };
             Id id = 0;
             const bool needsClip = action != "rename_shared" && action != "remove_shared" && !(action == "list" && !a.contains("clip"));
@@ -3463,7 +3470,7 @@ void McpServer::Impl::addTools() {
                 }
             } else if (action == "move_effect") {
                 if (!a.value("effect").isDouble()) throw ArgError{"\"effect\" must be an effect id on the clip"};
-                r = edit::moveEffectToNode(l.project, s, id, Id(a.value("effect").toDouble()), a.value("node").toInt());
+                r = edit::moveEffectToNode(l.project, s, id, jsonId(a.value("effect")), a.value("node").toInt());
             } else if (action == "share") {
                 r = edit::shareGradeNode(l.project, s, id, nodeArg(), str(a, "name").toStdString(), &madeShared);
             } else if (action == "use_shared") {
@@ -3611,7 +3618,7 @@ void McpServer::Impl::addTools() {
                 if (a.contains("x")) changed.x = a.value("x").toDouble();
                 if (a.contains("y")) changed.y = a.value("y").toDouble();
                 if (a.contains("source")) changed.source = str(a, "source").toStdString();
-                if (a.contains("media")) changed.media = Id(a.value("media").toDouble());
+                if (a.contains("media")) changed.media = jsonId(a.value("media"));
                 if (a.contains("track")) changed.track = a.value("track").toInt(-1);
                 if (a.contains("offset")) changed.offset = a.value("offset").toDouble();
                 if (a.contains("generator")) {
@@ -3625,7 +3632,7 @@ void McpServer::Impl::addTools() {
                 for (auto it = gp.begin(); it != gp.end(); ++it) changed.generator.params[it.key().toStdString()] = Param(it.value().toDouble());
                 for (auto it = gs.begin(); it != gs.end(); ++it) changed.generator.strings[it.key().toStdString()] = it.value().toString().toStdString();
                 if (a.contains("blend")) changed.blend = str(a, "blend").toStdString();
-                if (a.contains("follow")) changed.follow = Id(a.value("follow").toDouble());
+                if (a.contains("follow")) changed.follow = jsonId(a.value("follow"));
                 r = edit::setCompositeNode(l.project, s, id, changed);
                 if (!r.ok && !r.error.empty()) throw ArgError{QString::fromStdString(r.error)};
                 bool changedAny = r.ok;
@@ -3640,7 +3647,7 @@ void McpServer::Impl::addTools() {
                     CompositeNode* m = findCompositeNode(edit::clipById(s, id)->composite, key);
                     Effect* e = nullptr;
                     for (Effect& x : m->effects)
-                        if (x.id == Id(a.value("effect").toDouble())) e = &x;
+                        if (x.id == jsonId(a.value("effect"))) e = &x;
                     if (!e) throw ArgError{"No such effect on the node (see action list)"};
                     const QJsonObject params = a.value("params").toObject();
                     for (auto it = params.begin(); it != params.end(); ++it) e->params[it.key().toStdString()] = Param(it.value().toDouble());
@@ -3649,7 +3656,7 @@ void McpServer::Impl::addTools() {
                 r = changedAny ? edit::Result{} : edit::Result::fail("");
             } else if (action == "grade_from") {
                 if (!a.value("from").isDouble()) throw ArgError{"\"from\" must be the clip whose grade to take"};
-                r = edit::gradeNodeFromClip(l.project, s, id, nodeArg(), Id(a.value("from").toDouble()));
+                r = edit::gradeNodeFromClip(l.project, s, id, nodeArg(), jsonId(a.value("from")));
             } else if (action == "clear") {
                 r = edit::removeComposite(s, id);
             } else if (action == "apply_json") {
@@ -5391,7 +5398,7 @@ void McpServer::Impl::addTools() {
                     const QJsonValue v = a.value("group");
                     g = nullptr;
                     for (const ColorGroup* x : colorGroupsOf(l.seq(), c))
-                        if ((v.isDouble() && x->id == Id(v.toDouble())) || (v.isString() && QString::fromStdString(x->name).compare(v.toString(), Qt::CaseInsensitive) == 0))
+                        if ((v.isDouble() && x->id == jsonId(v)) || (v.isString() && QString::fromStdString(x->name).compare(v.toString(), Qt::CaseInsensitive) == 0))
                             g = findColorGroup(l.seq(), x->id);
                     if (!g) throw ArgError{"The clip is in no colour group of that id or name (see montage_color_group)"};
                 }
@@ -5418,7 +5425,7 @@ void McpServer::Impl::addTools() {
             if (a.contains("node") || a.contains("shared")) {
                 if (audioClip || runsBeforeGrade(type))
                     throw ArgError{"A node takes picture effects that work on the picture it is given (that one works on the picture as it comes: add it to the clip)"};
-                Id shared = Id(a.value("shared").toDouble());
+                Id shared = jsonId(a.value("shared"));
                 if (a.contains("node")) {
                     const GradeNode* n = findGradeNode(c.grade, a.value("node").toInt());
                     if (!n || n->kind != "corrector") throw ArgError{"No corrector node with that key on the clip (see montage_grade_nodes)"};
@@ -5523,7 +5530,7 @@ void McpServer::Impl::addTools() {
             Clip& c = clipArg(l, a);
             Effect* e = nullptr;
             for (Effect& x : c.effects)
-                if (x.type == "ara" && (!a.contains("effect") || x.id == Id(a.value("effect").toDouble()))) {
+                if (x.type == "ara" && (!a.contains("effect") || x.id == jsonId(a.value("effect")))) {
                     e = &x;
                     break;
                 }
@@ -5588,7 +5595,7 @@ void McpServer::Impl::addTools() {
             if (r.kind != TrackKind::Audio) throw ArgError{"Effects go on audio tracks (A1, A2...)"};
             Track& t = s.audioTracks[size_t(r.index)];
             if (a.contains("remove")) {
-                const Id id = Id(a.value("remove").toDouble());
+                const Id id = jsonId(a.value("remove"));
                 const auto before = t.effects.size();
                 std::erase_if(t.effects, [&](const Effect& e) { return e.id == id; });
                 if (t.effects.size() == before) return fail(QStringLiteral("No effect %1 on %2").arg(qint64(id)).arg(need(a, "track")));
@@ -5646,7 +5653,7 @@ void McpServer::Impl::addTools() {
             if (ofx::isOfxType(str(a, "type").toStdString())) (void)openFxPlugins();  // (the plug-ins found first)
             if (a.contains("clips")) {
                 std::vector<Id> ids;
-                for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(Id(v.toDouble()));
+                for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(jsonId(v));
                 const edit::Result r = edit::addTransitionsToClips(l.project, s, ids, str(a, "type", "cross_dissolve").toStdString(),
                                                                    str(a, "audio_type", "crossfade").toStdString(), std::max<FrameTime>(1, len));
                 check(r);
@@ -5919,11 +5926,11 @@ void McpServer::Impl::addTools() {
             Sequence& s = l.seq();
             const QString action = str(a, "action", "list");
             std::vector<Id> clips;
-            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(jsonId(v));
             auto groupArg = [&](const QJsonValue& v = {}) -> Id {  // (`group` when none is given)
                 const QJsonValue v2 = v.isUndefined() || v.isNull() ? a.value("group") : v;
                 for (const ColorGroup& g : s.colorGroups)
-                    if ((v2.isDouble() && g.id == Id(v2.toDouble())) || (v2.isString() && QString::fromStdString(g.name).compare(v2.toString(), Qt::CaseInsensitive) == 0))
+                    if ((v2.isDouble() && g.id == jsonId(v2)) || (v2.isString() && QString::fromStdString(g.name).compare(v2.toString(), Qt::CaseInsensitive) == 0))
                         return g.id;
                 throw ArgError{"No such colour group (see action list)"};
             };
@@ -6200,7 +6207,7 @@ void McpServer::Impl::addTools() {
             auto insertPoints = [&](std::vector<Effect>& chain) {
                 for (const auto& v : a.value("inserts").toArray()) {
                     const QJsonObject io = v.toObject();
-                    const Id id = Id(io.value("effect").toDouble());
+                    const Id id = jsonId(io.value("effect"));
                     const auto e = std::find_if(chain.begin(), chain.end(), [id](const Effect& x) { return x.id == id; });
                     if (e == chain.end()) throw ArgError{QStringLiteral("No insert effect %1 here").arg(id)};
                     const std::string param = io.value("param").toString().trimmed().toStdString();
@@ -6469,7 +6476,7 @@ void McpServer::Impl::addTools() {
             const Id clip = clipArg(l, a).id;
             const QString residual = a.contains("residual") ? absolute(a.value("residual").toString()) : QString();
             LutGrade fit;
-            const edit::Result r = edit::lutToGrade(l.project, s, clip, Id(a.value("effect").toDouble()), residual.toStdString(), &fit);
+            const edit::Result r = edit::lutToGrade(l.project, s, clip, jsonId(a.value("effect")), residual.toStdString(), &fit);
             if (!r.ok) return fail(QString::fromStdString(r.error));
             save(l);
             QStringList stages;
@@ -6598,8 +6605,8 @@ void McpServer::Impl::addTools() {
             if (mode != "add" && mode != "replace") return fail(QStringLiteral("mode is add or replace"));
             int put = 0;
             for (const QJsonValue& v : targets) {
-                Clip* c = edit::clipById(s, Id(v.toDouble()));
-                if (!c) return fail(QStringLiteral("No clip %1 in the active sequence").arg(qulonglong(v.toDouble())));
+                Clip* c = edit::clipById(s, jsonId(v));
+                if (!c) return fail(QStringLiteral("No clip %1 in the active sequence").arg(v.toDouble()));
                 Effect e = makeEffect(l.project, "grain_match");
                 if (useModel) setEffectGrainModel(e, model), e.params["source"] = 5;
                 else if (gauge >= 0) e.params["source"] = double(gauge + 1);
@@ -6839,7 +6846,7 @@ void McpServer::Impl::addTools() {
                 // (this track's passes: their lanes here, or on the tracks its slots send to)
                 for (const auto& [ps, on] : ownPasses())
                     if (const TakeLane* ln = edit::findTakeLane(*on, ps->lane))
-                        if ((v.isDouble() && ln->id == Id(v.toDouble())) ||
+                        if ((v.isDouble() && ln->id == jsonId(v)) ||
                             (v.isString() && QString::fromStdString(ln->name).compare(v.toString(), Qt::CaseInsensitive) == 0))
                             lane = ln->id;
                 if (!lane) throw ArgError{QStringLiteral("No such lane on that track (see action show)")};
@@ -6986,7 +6993,7 @@ void McpServer::Impl::addTools() {
                 const Track& t = *trackAt(s, track);
                 const QJsonValue v = a.value("lane");
                 for (const TakeLane& ln : t.lanes)
-                    if ((v.isDouble() && ln.id == Id(v.toDouble())) || (v.isString() && QString::fromStdString(ln.name).compare(v.toString(), Qt::CaseInsensitive) == 0))
+                    if ((v.isDouble() && ln.id == jsonId(v)) || (v.isString() && QString::fromStdString(ln.name).compare(v.toString(), Qt::CaseInsensitive) == 0))
                         return ln.id;
                 throw ArgError{QStringLiteral("No such lane on that track (see action list)")};
             };
@@ -8106,7 +8113,7 @@ void McpServer::Impl::addTools() {
             SpokenSearchOptions o;
             o.max = size_t(std::clamp(a.value("max").toInt(10), 1, 100));
             for (const QJsonValue& v : a.value("media").toArray()) {
-                const MediaItem* byId = v.isDouble() ? l.project.findMedia(Id(v.toDouble())) : nullptr;
+                const MediaItem* byId = v.isDouble() ? l.project.findMedia(jsonId(v)) : nullptr;
                 o.media.push_back(byId ? byId->id : projectMedia(l.project, v.toString()).id);
             }
             std::string err;
@@ -8520,7 +8527,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             std::vector<Id> media;
-            for (const QJsonValue& v : a.value("media").toArray()) media.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("media").toArray()) media.push_back(jsonId(v));
             if (media.empty())
                 for (const MediaItem& m : l.project.media)
                     if (m.kind == MediaKind::Video) media.push_back(m.id);
@@ -8659,7 +8666,7 @@ void McpServer::Impl::addTools() {
             std::string err;
             if (!mediaBeats(l.project, c.mediaId, g, nullptr, &err)) return fail(QString::fromStdString(err));
             std::vector<Id> media;
-            for (const QJsonValue& v : a.value("media").toArray()) media.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("media").toArray()) media.push_back(jsonId(v));
             const edit::Result r = cutToBeat(l.project, l.seq(), c, g, media, std::max(1, a.value("every").toInt(1)),
                                              a.value("unit").toString(QStringLiteral("bar")) == QLatin1String("bar"),
                                              std::max(0, a.value("track").toInt(0)));
@@ -9395,7 +9402,7 @@ void McpServer::Impl::addTools() {
             if (li < 0) throw ArgError{QStringLiteral("\"layout\" must be one of %1").arg(names.join(", "))};
             std::vector<Id> ids;
             if (a.contains("clips")) {
-                for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(Id(v.toDouble()));
+                for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(jsonId(v));
             } else {
                 const FrameTime at = a.contains("at") ? timeArg(a.value("at"), s, "at") : 0;
                 for (int i = 0; i < int(s.videoTracks.size()); ++i)
@@ -9439,8 +9446,8 @@ void McpServer::Impl::addTools() {
                 if (!a.contains("role")) throw ArgError{"\"role\" is needed with \"clips\""};
                 std::vector<Id> ids;
                 for (const QJsonValue& v : a.value("clips").toArray()) {
-                    if (!edit::clipById(s, Id(v.toDouble()))) throw ArgError{QStringLiteral("No clip %1 in the active sequence").arg(qulonglong(v.toDouble()))};
-                    ids.push_back(Id(v.toDouble()));
+                    if (!edit::clipById(s, jsonId(v))) throw ArgError{QStringLiteral("No clip %1 in the active sequence").arg(v.toDouble())};
+                    ids.push_back(jsonId(v));
                 }
                 const int n = edit::setClipRole(s, ids, str(a, "role").trimmed().toStdString());
                 done << QStringLiteral("tagged %1 audio clip(s)").arg(n);
@@ -9552,7 +9559,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
-            Clip* c = edit::clipById(s, Id(a.value("clip").toDouble()));
+            Clip* c = edit::clipById(s, jsonId(a.value("clip")));
             if (!c || !c->mediaId) throw ArgError{"No such clip"};
             const auto where = edit::locate(s, c->id);
             if (!where || where->track.kind != TrackKind::Audio) throw ArgError{"Give an audio clip (its sound is on an audio track)"};
@@ -9640,7 +9647,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
-            const Id id = Id(a.value("clip").toDouble());
+            const Id id = jsonId(a.value("clip"));
             const Clip* c = edit::clipById(s, id);
             if (!c) throw ArgError{"No such clip"};
             auto check = [](const edit::Result& r) {
@@ -9655,7 +9662,7 @@ void McpServer::Impl::addTools() {
             const bool hasMode = a.contains("mode");
             if (hasMode && !parseElasticMode(a.value("mode").toString().toStdString(), mode)) throw ArgError{"mode is speech, general or varispeed"};
             std::vector<Id> clips{id};
-            for (const QJsonValue& v : a.value("group_with").toArray()) clips.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("group_with").toArray()) clips.push_back(jsonId(v));
             if (!elasticEffectOf(*c) || clips.size() > 1) {
                 check(edit::enableElasticAudio(l.project, s, clips, hasMode ? mode : (elasticEffectOf(*c) ? elasticModeOf(*elasticEffectOf(*c)) : mode)));
                 c = edit::clipById(s, id);
@@ -9730,7 +9737,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
-            const Id id = Id(a.value("clip").toDouble());
+            const Id id = jsonId(a.value("clip"));
             const Clip* c = edit::clipById(s, id);
             if (!c) throw ArgError{"No such clip"};
             const auto where = edit::locate(s, id);
@@ -9827,7 +9834,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
-            Clip* c = edit::clipById(s, Id(a.value("clip").toDouble()));
+            Clip* c = edit::clipById(s, jsonId(a.value("clip")));
             if (!c || !c->mediaId) throw ArgError{"No such clip"};
             const auto where = edit::locate(s, c->id);
             const MediaItem* m = l.project.findMedia(c->mediaId);
@@ -9921,7 +9928,7 @@ void McpServer::Impl::addTools() {
             Loaded l = open(a);
             Sequence& s = l.seq();
             std::vector<Id> clips;
-            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(jsonId(v));
             if (a.contains("track")) {
                 const TrackRef t = trackArg(str(a, "track"), s, false);
                 if (t.kind != TrackKind::Audio) throw ArgError{"\"track\" must be an audio track"};
@@ -9964,7 +9971,7 @@ void McpServer::Impl::addTools() {
             QJsonArray out;
             int n = 0;
             for (const QJsonValue& v : a.value("clips").toArray()) {
-                Clip* c = edit::clipById(s, Id(v.toDouble()));
+                Clip* c = edit::clipById(s, jsonId(v));
                 auto loc = c ? edit::locate(s, c->id) : std::nullopt;
                 if (!c || !loc || loc->track.kind != TrackKind::Audio) throw ArgError{QStringLiteral("%1 is not an audio clip").arg(v.toDouble())};
                 std::vector<double> spectrum;
@@ -10002,10 +10009,10 @@ void McpServer::Impl::addTools() {
             o.level = a.value("level").toBool(true);
             std::vector<Id> ids;
             for (const QJsonValue& v : a.value("clips").toArray()) {
-                const Clip* c = edit::clipById(s, Id(v.toDouble()));
+                const Clip* c = edit::clipById(s, jsonId(v));
                 auto loc = c ? edit::locate(s, c->id) : std::nullopt;
                 if (!c || !loc || loc->track.kind != TrackKind::Audio || c->id == ref.id)
-                    throw ArgError{QStringLiteral("%1 is not an audio clip other than the reference").arg(qulonglong(v.toDouble()))};
+                    throw ArgError{QStringLiteral("%1 is not an audio clip other than the reference").arg(v.toDouble())};
                 if (std::find(ids.begin(), ids.end(), c->id) == ids.end()) ids.push_back(c->id);
             }
             std::vector<std::pair<Id, DialogueMatchPlan>> plans;
@@ -10341,7 +10348,7 @@ void McpServer::Impl::addTools() {
                 return extra;
             };
             if (a.contains("import_embedded")) {
-                const Id id = Id(a.value("import_embedded").toDouble());
+                const Id id = jsonId(a.value("import_embedded"));
                 const Clip* c = edit::clipById(s, id);
                 const MediaItem* m = c && c->mediaId ? l.project.findMedia(c->mediaId) : nullptr;
                 if (!m || m->kind != MediaKind::Video) return fail("import_embedded names a video clip (see montage_project_info)");
@@ -10727,7 +10734,7 @@ void McpServer::Impl::addTools() {
                 return fail("The visual search model is not downloaded: run `scripts/fetch-models.sh` or open Find Shots in the app once");
             Sequence& s = l.seq();
             std::vector<Id> media;
-            for (const QJsonValue& v : a.value("media").toArray()) media.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("media").toArray()) media.push_back(jsonId(v));
             if (media.empty()) {
                 std::vector<Id> used;
                 for (TrackRef r : allTracks(s))
@@ -11152,10 +11159,10 @@ void McpServer::Impl::addTools() {
             }
             if (action == "publish") {
                 if (!a.value("clip").isDouble()) throw ArgError{"\"clip\" is the clip (in the sequence) whose setting to publish"};
-                const Id clip = Id(a.value("clip").toDouble());
+                const Id clip = jsonId(a.value("clip"));
                 const std::string label = a.value("label").toString().toStdString();
                 const auto f = a.value("picture").toBool() ? mediaFieldFor(l.project, *sq, clip, label)
-                                                           : fieldFor(*sq, clip, Id(a.value("effect").toDouble()), need(a, "param").toStdString(), label);
+                                                           : fieldFor(*sq, clip, jsonId(a.value("effect")), need(a, "param").toStdString(), label);
                 if (!f) throw ArgError{"No such clip or setting to publish (a picture needs a clip of an image or video)"};
                 std::string id;
                 check(publishField(*sq, *f, &id));
@@ -11263,7 +11270,7 @@ void McpServer::Impl::addTools() {
             if (!stemSeparationAvailable()) return fail("This build of Montage has no ONNX Runtime");
             if (!stemModel(stems).installed()) return fail(QString::fromStdString("The " + stemModel(stems).title + " is not downloaded"));
             std::vector<Id> ids;
-            for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(jsonId(v));
             if (ids.empty()) throw ArgError{"\"clips\" must list clip ids"};
             const double handles = std::clamp(a.value("handles").toDouble(2), 0.0, 60.0);
             const QString folder = QFileInfo(absolute(need(a, "project"))).absolutePath() + QStringLiteral("/Stems");
@@ -11407,7 +11414,7 @@ void McpServer::Impl::addTools() {
                 !edit::voiceConversionRange(l.project, s, clip, std::clamp(a.value("handles").toDouble(1), 0.0, 10.0), from, to))
                 throw ArgError{"clip must be a clip with sound on an audio track"};
             if (!a.contains("voice_clip") && !a.contains("voice_media")) throw ArgError{"Give voice_clip or voice_media: the voice to convert to"};
-            if (a.contains("voice_clip") && Id(a.value("voice_clip").toDouble()) == clip) throw ArgError{"voice_clip is the clip being converted"};
+            if (a.contains("voice_clip") && jsonId(a.value("voice_clip")) == clip) throw ArgError{"voice_clip is the clip being converted"};
             const CloneVoice voice = cloneVoiceArg(a, l.project, s, 0);
             const Clip* c = edit::clipById(s, clip);
             const MediaItem* m = l.project.findMedia(c->mediaId);
@@ -11606,7 +11613,7 @@ void McpServer::Impl::addTools() {
                                                placed, total);
                 if (!err.isEmpty()) return fail(err);
                 for (const QJsonValue& v : placed)
-                    if (Clip* c = edit::clipById(s, Id(v.toObject().value("clip").toDouble()))) c->role = kDescriptionRole;
+                    if (Clip* c = edit::clipById(s, jsonId(v.toObject().value("clip")))) c->role = kDescriptionRole;
                 save(l);
                 QJsonObject r = listing();
                 r["clips"] = placed;
@@ -11750,7 +11757,7 @@ void McpServer::Impl::addTools() {
             Loaded l = open(a);
             std::vector<MediaItem*> items;
             for (const QJsonValue& v : a.value("media").toArray()) {
-                MediaItem* m = v.isDouble() ? l.project.findMedia(Id(v.toDouble())) : &projectMedia(l.project, v.toString());
+                MediaItem* m = v.isDouble() ? l.project.findMedia(jsonId(v)) : &projectMedia(l.project, v.toString());
                 if (!m) throw ArgError{QStringLiteral("No media with id %1").arg(v.toDouble(), 0, 'f', 0)};
                 items.push_back(m);
             }
@@ -11802,7 +11809,7 @@ void McpServer::Impl::addTools() {
             const QString action = need(a, "action");
             auto mediaRef = [&](const QJsonValue& v) -> MediaItem& {
                 if (v.isDouble()) {
-                    if (MediaItem* m = l.project.findMedia(Id(v.toDouble()))) return *m;
+                    if (MediaItem* m = l.project.findMedia(jsonId(v))) return *m;
                     throw ArgError{QStringLiteral("No media with id %1").arg(v.toDouble(), 0, 'f', 0)};
                 }
                 return projectMedia(l.project, v.toString());
@@ -13048,7 +13055,7 @@ void McpServer::Impl::addTools() {
             const Id clipId = clipArg(l, a).id;
             const auto loc = edit::locate(s, clipId);
             if (!loc || loc->track.kind != TrackKind::Video) throw ArgError{"\"clip\" must be a video clip"};
-            const Id effectId = Id(a.value("effect").toDouble());
+            const Id effectId = jsonId(a.value("effect"));
             Effect* e = edit::ownedEffect(s, clipId, effectId);
             if (!e || !supportsMask(e->type)) throw ArgError{QStringLiteral("No video effect %1 on that clip (see montage_project_info)").arg(qint64(effectId))};
             Clip& c = *edit::clipById(s, clipId);
@@ -14720,7 +14727,7 @@ void McpServer::Impl::addTools() {
             Loaded l = open(a);
             Sequence& s = l.seq();
             const Id clipId = clipArg(l, a).id;
-            const Id effectId = Id(a.value("effect").toDouble());
+            const Id effectId = jsonId(a.value("effect"));
             Effect* e = edit::ownedEffect(s, clipId, effectId);
             if (!e || e->type != "depth_blur") throw ArgError{QStringLiteral("No depth_blur effect %1 on that clip (see montage_project_info)").arg(qint64(effectId))};
             const Clip& c = *edit::clipById(s, clipId);
@@ -14776,7 +14783,7 @@ void McpServer::Impl::addTools() {
             Loaded l = open(a);
             Sequence& s = l.seq();
             const Id clipId = clipArg(l, a).id;
-            const Id effectId = Id(a.value("effect").toDouble());
+            const Id effectId = jsonId(a.value("effect"));
             Effect* e = edit::ownedEffect(s, clipId, effectId);
             if (!e || e->type != "surface_track")
                 throw ArgError{QStringLiteral("No surface_track effect %1 on that clip (see montage_project_info)").arg(qint64(effectId))};
@@ -15016,7 +15023,7 @@ void McpServer::Impl::addTools() {
             const int band = int(bands.indexOf(str(a, "band", "all")));
             if (band < 0) throw ArgError{"band is all, low, mid or high"};
             const std::string param = need(a, "param").toStdString();
-            check(edit::animateToAudio(l.project, l.seq(), id, Id(a.value("effect").toDouble(0)), param, a.value("track").toInt(1),
+            check(edit::animateToAudio(l.project, l.seq(), id, jsonId(a.value("effect")), param, a.value("track").toInt(1),
                                        AudioBand(band), a.value("low").toDouble(), a.value("high").toDouble()));
             save(l);
             const Clip* c = edit::clipById(l.seq(), id);
@@ -15024,8 +15031,8 @@ void McpServer::Impl::addTools() {
             if (!a.contains("effect")) e = &c->motion;
             else
                 for (const Effect& x : c->effects)
-                    if (x.id == Id(a.value("effect").toDouble())) e = &x;
-            if (!e && c->generator.id == Id(a.value("effect").toDouble())) e = &c->generator;
+                    if (x.id == jsonId(a.value("effect"))) e = &x;
+            if (!e && c->generator.id == jsonId(a.value("effect"))) e = &c->generator;
             const int keys = e ? int(e->params.at(param).keys.size()) : 0;
             return ok(QStringLiteral("%1 follows the sound with %2 keys").arg(QString::fromStdString(param)).arg(keys), QJsonObject{{"keys", keys}});
         });
@@ -15047,7 +15054,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             const Id id = clipArg(l, a).id;
-            const Id effect = Id(a.value("effect").toDouble(0));
+            const Id effect = jsonId(a.value("effect"));
             const std::string param = need(a, "param").toStdString();
             const QString action = str(a, "action", "set");
             if (action == "set") {
@@ -15261,8 +15268,8 @@ void McpServer::Impl::addTools() {
             }
             std::vector<Id> ids;
             for (const QJsonValue& v : a.value("media").toArray()) {
-                const MediaItem* m = l.project.findMedia(Id(v.toDouble()));
-                if (!m) throw ArgError{QStringLiteral("No media %1").arg(qulonglong(v.toDouble()))};
+                const MediaItem* m = l.project.findMedia(jsonId(v));
+                if (!m) throw ArgError{QStringLiteral("No media %1").arg(v.toDouble())};
                 ids.push_back(m->id);
             }
             if (ids.empty()) throw ArgError{"\"media\" lists the media"};
@@ -15323,7 +15330,7 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             if (a.contains("media")) {
-                MediaItem* m = l.project.findMedia(Id(a.value("media").toDouble()));
+                MediaItem* m = l.project.findMedia(jsonId(a.value("media")));
                 if (!m) throw ArgError{"No such media"};
                 const QString mode = str(a, "mode", "mix");
                 if (mode != "mix" && mode != "mono" && mode != "pairs") throw ArgError{"mode is mix, mono or pairs"};
@@ -15494,7 +15501,7 @@ void McpServer::Impl::addTools() {
             Loaded l = open(a);
             QStringList done;
             if (a.contains("media")) {
-                MediaItem* m = l.project.findMedia(Id(a.value("media").toDouble()));
+                MediaItem* m = l.project.findMedia(jsonId(a.value("media")));
                 if (!m || !m->hasVideo || m->kind == MediaKind::Sequence) throw ArgError{"No such picture media"};
                 m->projection = a.value("is_360").toBool(true) ? "equirect" : "";
                 done << QStringLiteral("%1 is %2").arg(QString::fromStdString(m->name), m->projection.empty() ? "flat" : "360° footage");
@@ -15559,7 +15566,7 @@ void McpServer::Impl::addTools() {
             Loaded l = open(a);
             QStringList done;
             if (a.contains("media")) {
-                MediaItem* m = l.project.findMedia(Id(a.value("media").toDouble()));
+                MediaItem* m = l.project.findMedia(jsonId(a.value("media")));
                 if (!m || !m->hasAudio || m->kind == MediaKind::Sequence) throw ArgError{"No such sound media"};
                 const bool on = a.value("ambisonic").toBool(true);
                 if (on && m->channels < kFoaChannels) throw ArgError{"Ambisonic sound has at least four channels"};
@@ -15718,7 +15725,7 @@ void McpServer::Impl::addTools() {
                 done << (seq.vr180 ? QStringLiteral("The sequence is VR180") : QStringLiteral("The sequence covers the whole sphere"));
             }
             if (a.contains("media")) {
-                MediaItem* m = l.project.findMedia(Id(a.value("media").toDouble()));
+                MediaItem* m = l.project.findMedia(jsonId(a.value("media")));
                 if (!m) throw ArgError{"No such media"};
                 if (m->subclipOf) m = l.project.findMedia(m->subclipOf);
                 if (m->kind != MediaKind::Video || !m->hasVideo) throw ArgError{"Stereo layouts are for video files"};
@@ -15781,7 +15788,7 @@ void McpServer::Impl::addTools() {
             const QString action = need(a, "action");
             const QString path = absolute(need(a, "path"));
             std::vector<Id> clips;
-            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(jsonId(v));
             auto notesOf = [](const std::vector<std::string>& notes) {
                 QJsonArray arr;
                 for (const std::string& n : notes) arr.append(QString::fromStdString(n));
@@ -15912,7 +15919,7 @@ void McpServer::Impl::addTools() {
                                                         : QDir(QString::fromStdString(o.folder)).filePath(QStringLiteral("returns")).toStdString();
             o.returnsPattern = a.contains("returns_pattern") ? str(a, "returns_pattern").toStdString() : l.seq().vfxPattern;
             std::vector<Id> clips;
-            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(jsonId(v));
             if (clips.empty())
                 for (const Track& t : l.seq().videoTracks)
                     for (const Clip& c : t.clips) clips.push_back(c.id);
@@ -15991,7 +15998,7 @@ void McpServer::Impl::addTools() {
             // The shots named (by clip or name), all of them when none are.
             std::vector<VfxShotRecord*> chosen;
             for (const QJsonValue& v : a.value("clips").toArray()) {
-                VfxShotRecord* r = vfxShotOfClip(s, Id(v.toDouble()));
+                VfxShotRecord* r = vfxShotOfClip(s, jsonId(v));
                 if (!r) return fail(QStringLiteral("Clip %1 is not a VFX shot").arg(qint64(v.toDouble())));
                 chosen.push_back(r);
             }
@@ -16121,12 +16128,12 @@ void McpServer::Impl::addTools() {
             const QString action = need(a, "action");
             std::vector<MediaItem*> media;
             for (const QJsonValue& v : a.value("media").toArray()) {
-                MediaItem* m = v.isDouble() ? l.project.findMedia(Id(v.toDouble())) : &projectMedia(l.project, v.toString());
+                MediaItem* m = v.isDouble() ? l.project.findMedia(jsonId(v)) : &projectMedia(l.project, v.toString());
                 if (!m) return fail(QStringLiteral("No media %1").arg(qint64(v.toDouble())));
                 media.push_back(m);
             }
             std::vector<Id> clips;
-            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(Id(v.toDouble()));
+            for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(jsonId(v));
             auto rectJson = [](const FdlRect& r) { return QJsonArray{r.x, r.y, r.w, r.h}; };
             if (action == "import") {
                 std::string json, err;
@@ -16416,8 +16423,11 @@ void McpServer::Impl::addTools() {
         true, [this](const QJsonObject& a) {
             const QString action = str(a, "action", "status");
             if (action == "at_once") {
-                const int n = std::clamp(int(a.value("jobs").toDouble(0)), 0, 16);
+                const int n = int(std::clamp(a.value("jobs").toDouble(0), 0.0, 16.0));
                 if (n < 1) throw ArgError{"\"jobs\" is how many run at once: 1 to 16"};
+                // (a facility's lock holds here too, as in the Render Queue and the Preferences window)
+                if (const QString why = prefs::fixedBy(QStringLiteral("jobs/at_once")); !why.isEmpty())
+                    throw ArgError{QStringLiteral("How many run at once is not changed: %1").arg(why)};
                 {
                     std::lock_guard l(jobsMutex);
                     atOnce = n;

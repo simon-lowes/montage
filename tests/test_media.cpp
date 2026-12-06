@@ -4607,6 +4607,12 @@ private slots:
         QVERIFY2(text(r).contains("(1.200000 1.000000 0.800000)"), qPrintable(text(r)));
         QCOMPARE(r.value("structuredContent").toObject().value("saturation").toDouble(), 0.5);
         QVERIFY(text(call("montage_cdl", {{"project", project}, {"action", "get"}, {"clip", clipB}})).contains("no CDL"));
+        // Nightly 6 Dec: a clip id past any id's range, negative or not whole names no clip (turning such a number into
+        // an id was undefined; seen under a sanitizer checking float casts).
+        for (const double nonsense : {1e300, -3.0, clip0 + 0.5, 18446744073709551616.0}) {
+            r = call("montage_cdl", {{"project", project}, {"action", "get"}, {"clip", nonsense}});
+            QVERIFY2(r.value("isError").toBool() && text(r).contains("No clip"), qPrintable(text(r)));
+        }
         // Set by hand, in a camera log, then out as a collection and back by id.
         r = call("montage_cdl", {{"project", project}, {"action", "set"}, {"clip", clipB}, {"slope", 1.1}, {"offset", QJsonArray{0.01, 0, -0.01}},
                                  {"saturation", 1.2}, {"space", "ACEScct"}, {"id", "A001C002"}});
