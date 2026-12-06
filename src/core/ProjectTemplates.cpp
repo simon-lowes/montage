@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <set>
 
+#include "Effects.h"
 #include "Preferences.h"
 #include "Production.h"
 #include "ProjectIO.h"
@@ -74,6 +76,39 @@ Template make(const char* name, const char* description, int w, int h, Rational 
     return t;
 }
 
+// Every effect's file settings (StringKind::File: a LUT, a model, a camera's file, an impulse response, a picture...)
+// let go, wherever the effect is in the project's JSON (a clip's generator or effects, a graph's node, a transition, a
+// track's or the master's): a template is shared, and names no file to read.
+void dropFileSettings(QJsonValue& v) {
+    if (v.isArray()) {
+        QJsonArray a = v.toArray();
+        for (QJsonValueRef e : a) {
+            QJsonValue x = e;
+            dropFileSettings(x);
+            e = x;
+        }
+        v = a;
+        return;
+    }
+    if (!v.isObject()) return;
+    QJsonObject o = v.toObject();
+    if (o.value("type").isString() && o.value("strings").isObject())
+        if (const EffectInfo* info = findEffectInfo(o.value("type").toString().toStdString())) {
+            QJsonObject strings = o.value("strings").toObject();
+            for (const StringParamInfo& sp : info->strings)
+                if (sp.kind == StringKind::File) strings.remove(QString::fromStdString(sp.name));
+            if (strings.isEmpty()) o.remove("strings");
+            else o["strings"] = strings;
+        }
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        QJsonValue x = it.value();
+        if (!x.isObject() && !x.isArray()) continue;
+        dropFileSettings(x);
+        it.value() = x;
+    }
+    v = o;
+}
+
 QString fileFor(const QString& folder, const QString& name) {
     QString safe = name;
     for (QChar& c : safe)
@@ -108,9 +143,10 @@ Project stripped(const Project& from) {
                 for (TrackVersion& v : t.versions) strip(v.clips, v.transitions);
                 t.lanes.clear();
                 t.sampler.passes.clear();
+                for (SamplerSlot& pad : t.sampler.pads) pad.sounds.clear();  // (its sounds are files)
             }
         std::erase_if(s.adrCues, [&](const AdrCue& q) { return gone.count(q.clip) > 0; });
-        std::erase_if(s.vfxShots, [&](const VfxShotRecord& v) { return gone.count(v.clip) > 0; });
+        s.vfxShots.clear();  // (each a plate written to a folder, and versions brought back as files)
         s.hdr10Plus.clear();
         s.adaptiveHdr.clear();
         s.hdrMaxCll = s.hdrMaxFall = 0;
@@ -122,6 +158,10 @@ Project stripped(const Project& from) {
     p.watchFolders.clear();
     p.mergeBase.reset();
     p.mergeIds.clear();
+    QJsonValue whole = QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(p))).object();
+    dropFileSettings(whole);
+    Project bare;
+    if (projectFromJson(QJsonDocument(whole.toObject()).toJson(QJsonDocument::Compact).toStdString(), bare)) return bare;
     return p;
 }
 

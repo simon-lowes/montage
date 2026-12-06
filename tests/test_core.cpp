@@ -8646,6 +8646,65 @@ private slots:
         QVERIFY(!fx.s().audioTracks[1].syncLock);
     }
 
+    void templatesLeaveNoFilePaths() {
+        // Nightly 6 Dec: a template names no file to read. A 3D model clip's model and camera files, a LUT's file, a
+        // convolution reverb's impulse response (on a track and on the master), a sampler's sounds and VFX shot records
+        // are gone from a template made here, and from one written by hand and read; their other settings stay.
+        Fixture fx;
+        Project& p = fx.p;
+        Sequence& s = fx.s();
+        Clip model = makeGeneratorClip(p, "model3d", 50);
+        model.generator.strings["file"] = "//server/share/scene.glb";
+        model.generator.strings["camera_file"] = "/elsewhere/camera.usda";
+        model.generator.strings["proj_camera_file"] = "/elsewhere/projector.gltf";
+        Effect lut = makeEffect(p, "lut");
+        lut.strings["path"] = "/elsewhere/look.cube";
+        lut.strings["space"] = "Working space";
+        model.effects.push_back(lut);
+        QVERIFY(overwrite(p, s, V2, model).ok);
+        Effect reverb = makeEffect(p, "convolution_reverb");
+        reverb.strings["ir"] = "/elsewhere/hall.wav";
+        s.audioTracks[0].effects.push_back(reverb);
+        reverb.id = p.newId();
+        s.masterEffects.push_back(reverb);
+        SamplerSlot pad;
+        pad.name = "Door";
+        pad.sounds.push_back({"/elsewhere/door.wav"});
+        s.audioTracks[0].sampler.pads.push_back(pad);
+        VfxShotRecord shot;
+        shot.name = "VFX010";
+        shot.folder = "/elsewhere/plates";
+        s.vfxShots.push_back(shot);
+        auto noPaths = [&](const Project& t) {
+            const std::string json = projectToJson(t);
+            for (const char* path : {"scene.glb", "camera.usda", "projector.gltf", "look.cube", "hall.wav", "door.wav", "/elsewhere/plates"})
+                if (json.find(path) != std::string::npos) return QStringLiteral("%1 is in the template").arg(path);
+            const Sequence& ts = *t.active();
+            if (ts.videoTracks[1].clips.size() != 1 || ts.videoTracks[1].clips[0].generator.type != "model3d") return QStringLiteral("the model clip is gone");
+            const Clip& c = ts.videoTracks[1].clips[0];
+            if (c.effects.size() != 1 || c.effects[0].s("space") != "Working space") return QStringLiteral("the LUT's other settings are gone");
+            if (ts.audioTracks[0].effects.size() != 1 || ts.masterEffects.size() != 1) return QStringLiteral("the reverbs are gone");
+            if (ts.audioTracks[0].sampler.pads.size() != 1 || ts.audioTracks[0].sampler.pads[0].name != "Door") return QStringLiteral("the pad is gone");
+            return QString();
+        };
+        const templates::Template t = templates::fromProject(p, "Shared", "");
+        QVERIFY2(noPaths(t.project).isEmpty(), qPrintable(noPaths(t.project)));
+        QTemporaryDir dir;
+        const QString file = dir.filePath("written.montage-template");
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"montage-template", 1}, {"name", "Written"},
+                                              {"project", QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(p))).object()}})
+                        .toJson());
+        }
+        templates::Template back;
+        QString why;
+        QVERIFY2(templates::read(file, back, &why), qPrintable(why));
+        QVERIFY2(noPaths(back.project).isEmpty(), qPrintable(noPaths(back.project)));
+        QVERIFY2(noPaths(templates::newProject(back)).isEmpty(), qPrintable(noPaths(templates::newProject(back))));
+    }
+
     void projectAndSequenceTemplates() {
         // A template keeps a project's settings, tracks, titles, bins and presets and none of its media; it is saved,
         // listed and read back, and starts a new project or adds a sequence to another one. Montage ships a few.
