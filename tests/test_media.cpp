@@ -148,6 +148,9 @@
 #include "render/ReviewExport.h"
 #include "render/Versions.h"
 #include "render/PolishRecipes.h"
+#include "render/CutRecipes.h"
+#include "core/IdeaGenerator.h"
+#include "core/VisualIndex.h"
 #include "render/SimpleExport.h"
 #include "render/RateConversion.h"
 #include "media/Pulldown.h"
@@ -4604,6 +4607,12 @@ private slots:
         QVERIFY2(text(r).contains("(1.200000 1.000000 0.800000)"), qPrintable(text(r)));
         QCOMPARE(r.value("structuredContent").toObject().value("saturation").toDouble(), 0.5);
         QVERIFY(text(call("montage_cdl", {{"project", project}, {"action", "get"}, {"clip", clipB}})).contains("no CDL"));
+        // Nightly 6 Dec: a clip id past any id's range, negative or not whole names no clip (turning such a number into
+        // an id was undefined; seen under a sanitizer checking float casts).
+        for (const double nonsense : {1e300, -3.0, clip0 + 0.5, 18446744073709551616.0}) {
+            r = call("montage_cdl", {{"project", project}, {"action", "get"}, {"clip", nonsense}});
+            QVERIFY2(r.value("isError").toBool() && text(r).contains("No clip"), qPrintable(text(r)));
+        }
         // Set by hand, in a camera log, then out as a collection and back by id.
         r = call("montage_cdl", {{"project", project}, {"action", "set"}, {"clip", clipB}, {"slope", 1.1}, {"offset", QJsonArray{0.01, 0, -0.01}},
                                  {"saturation", 1.2}, {"space", "ACEScct"}, {"id", "A001C002"}});
@@ -23955,6 +23964,15 @@ if __name__ == '__main__':
         QVERIFY(!relinkMedia(p, a.id, path("relink/nowhere.mp4"), RelinkCheck::Strict, &why));
         QVERIFY(isOffline(*p.findMedia(a.id)));
 
+        // What Simple mode found in `a`, with an analysis that failed while its card was gone.
+        {
+            StoredAnalysis an;
+            an.markDone(AnalysisKind::SceneCuts);
+            an.cuts = {0.4};
+            an.markFailed(AnalysisKind::Liveliness, "Its pictures could not be read");
+            for (MediaItem& m : p.media)
+                if (m.id == a.id) m.analysis = std::make_shared<const StoredAnalysis>(an);
+        }
         // Searching the folder above finds all three a level down; the subclip follows; the logging stays.
         Project found = p;
         QCOMPARE(relinkFromFolder(found, path("relink/moved")), (std::vector<Id>{a.id, b.id, voice.id}));
@@ -23963,6 +23981,10 @@ if __name__ == '__main__':
         QCOMPARE(found.findMedia(subItem.id)->path, card + "a.mp4");
         QCOMPARE(found.findMedia(subItem.id)->subclipIn, 0.2);
         QCOMPARE(found.findMedia(a.id)->rating, 4);
+        // The same footage keeps what was found in it, and what failed is tried again.
+        QVERIFY(found.findMedia(a.id)->analysis);
+        QCOMPARE(found.findMedia(a.id)->analysis->cuts, std::vector<double>{0.4});
+        QVERIFY(found.findMedia(a.id)->analysis->failed.empty());
         const Image back = renderSequenceFrame(found, *found.active(), 5, {});
         QVERIFY(px(back, 2, 2, 1) > 0.3f && px(back, 2, 2, 0) < 0.1f);
         // Too deep a search finds nothing; a transcode is found by its name with another extension.
@@ -23980,6 +24002,7 @@ if __name__ == '__main__':
         QVERIFY2(relinkMedia(replaced, a.id, path("relink/c.mp4"), RelinkCheck::Replace, &why), why.c_str());
         QCOMPARE(replaced.findMedia(a.id)->width, 32);
         QCOMPARE(replaced.findMedia(a.id)->name, std::string("c.mp4"));
+        QVERIFY(!replaced.findMedia(a.id)->analysis);  // (what was found was in the old footage)
         QCOMPARE(replaced.findMedia(subItem.id)->path, path("relink/c.mp4"));
         QCOMPARE(replaced.active()->videoTracks[0].clips.size(), size_t(1));
     }
@@ -25066,7 +25089,9 @@ if __name__ == '__main__':
         t.start();
         QVERIFY2(runScript("local f = io.popen(montage.args[1]); f:read('l'); print(f:close())", "forever.lua", o, &e), qPrintable(e));
         QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
-        QVERIFY2(printed.value(0).startsWith("nil\tsignal"), qPrintable(printed.join('|')));
+        // (the program ended by SIGPIPE: "signal" where the shell ran it in its own place, as Lua's own pclose reports
+        // it; a shell that waited for it exits 128 + 13; on Windows it is ended)
+        QVERIFY2(printed.value(0).startsWith("nil\tsignal") || printed.value(0) == "nil\texit\t141", qPrintable(printed.join('|')));
         printed.clear();
         QVERIFY2(runScript("local f = io.popen(montage.args[2]); print(f:read('l')); print(f:close())", "once.lua", o, &e), qPrintable(e));
         QCOMPARE(printed.value(0).trimmed(), QStringLiteral("hi"));
@@ -25098,6 +25123,32 @@ if __name__ == '__main__':
         printed.clear();
         QVERIFY2(runScript("local f = io.popen(montage.args[4], 'w'); f:write('x\\n'); print(f:close())", "werr.lua", o, &e), qPrintable(e));
         QVERIFY2(printed.contains("oops"), qPrintable(printed.join('|')));
+        // Nightly 6 Dec: a program that ignores SIGPIPE (as Python and Node do) and never stops writing: closing the pipe
+        // closes its end, as Lua's own pclose does, so the program's next write fails and it ends ("yes" says so and
+        // exits 1). Before, the pipe was read on until Stop (here after 20 s). On Windows, a program the command
+        // started with "start" (in a console of its own) is left running when the pipe is closed, while "ping -t" in
+        // the shell's console is ended: the started one writes its file a few seconds later.
+        printed.clear();
+        t.restart();
+        o.stopped = [&] { return t.elapsed() > 20000; };
+#ifdef Q_OS_WIN
+        QTemporaryDir started;
+        const QString marker = QDir::toNativeSeparators(started.filePath("alive.txt"));
+        o.args = {QStringLiteral("start \"\" /min cmd /c \"ping -n 4 127.0.0.1 > nul & echo alive> %1\" & ping -t 127.0.0.1").arg(marker)};
+#else
+        o.args = {QStringLiteral("trap '' PIPE; yes")};
+#endif
+        QVERIFY2(runScript("local f = io.popen(montage.args[1]); f:read('l'); print(f:close())", "ignores.lua", o, &e), qPrintable(e));
+        QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
+#ifdef Q_OS_WIN
+        QElapsedTimer later;
+        later.start();
+        while (!QFile::exists(marker) && later.elapsed() < 20000) QThread::msleep(100);
+        QVERIFY2(QFile::exists(marker), "the program started with start was ended too");
+        QThread::msleep(500);  // (its file closed before the folder goes)
+#else
+        QVERIFY2(printed.contains("nil\texit\t1"), qPrintable(printed.join('|')));
+#endif
     }
 
     void luaPathsBeyondAscii() {
@@ -25677,6 +25728,15 @@ print(path)
         seg.words = {{0.5, 0.8, "one"}, {1.5, 1.8, "two"}, {3.2, 3.5, "three"}};
         t->segments.push_back(seg);
         a.transcript = t;
+        // What Simple mode found in A: shot changes at 1, 2 and 3 s and a liveliness score each half second.
+        {
+            StoredAnalysis an;
+            an.markDone(AnalysisKind::SceneCuts);
+            an.markDone(AnalysisKind::Liveliness);
+            an.cuts = {1.0, 2.0, 3.0};
+            an.loudness = an.movement = std::vector<double>(8, 0.5);
+            a.analysis = std::make_shared<const StoredAnalysis>(an);
+        }
         p.media.push_back(a), p.media.push_back(b), p.media.push_back(c);
         // The cut uses A's second second, then the still; another sequence uses A from 3 s.
         QVERIFY(edit::placeMedia(p, s, a.id, 0, 25, 50, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
@@ -25706,6 +25766,7 @@ print(path)
         QCOMPARE(collected.media.size(), size_t(2));
         QCOMPARE(collected.sequences.size(), size_t(2));
         for (const MediaItem& m : collected.media) QVERIFY2(QString::fromStdString(m.path).contains("/collected/Media/"), m.path.c_str());
+        QVERIFY(collected.findMedia(a.id)->analysis && *collected.findMedia(a.id)->analysis == *a.analysis);  // (copied whole)
         QVERIFY(frame(collected, 10).px == before.px);
         // The copy keeps what it started as, so it can be merged back: the original's own media paths and B are
         // the original's side, the copy's new marker theirs, and nothing conflicts.
@@ -25742,6 +25803,11 @@ print(path)
         QVERIFY(ta && QString::fromStdString(ta->path).endsWith("_trim.mov"));
         QVERIFY2(std::fabs(ta->duration - 2.0) < 0.1, qPrintable(QString::number(ta->duration)));
         QCOMPARE(trimmed.active()->videoTracks[0].clips[0].sourceIn, 12.5);
+        // Simple mode's shot changes moved to the copy's time; its liveliness, scored from the old file's start, is
+        // made again.
+        QVERIFY(ta->analysis);
+        QCOMPARE(ta->analysis->cuts, (std::vector<double>{0.5, 1.5}));
+        QVERIFY(!ta->analysis->tried(AnalysisKind::Liveliness) && ta->analysis->loudness.empty());
         const Clip& aligned = trimmed.active()->videoTracks[0].clips[0];
         QVERIFY(!aligned.effects.empty() && aligned.effects.back().s("span") == "12.500:62.500" && dialogueAlignmentApplies(aligned.effects.back(), aligned));
         const Image after = frame(trimmed, 10);
@@ -34303,6 +34369,45 @@ private slots:
             kept.media[0].analysis = std::make_shared<const StoredAnalysis>(flat);
             for (double v : highlightCurve(kept, kept.media[0])) QCOMPARE(v, 0.0);
         }
+        {
+            // The sound is read a block at a time (nightly 6 Dec: a whole recording was decoded into memory) and scores
+            // exactly as the whole decoded file does; a stop is heard at once; a file that cannot be read says so.
+            const size_t windows = size_t(std::ceil(m.duration / kHighlightStep));
+            bool ok = false;
+            const std::vector<double> streamed = highlightSoundScores(m.path, windows, nullptr, &ok);
+            QVERIFY(ok);
+            AudioBufferPtr whole = decodeAudio(m.path, 16000);
+            QVERIFY(whole && !whole->samples.empty());
+            std::vector<double> db(windows, -120.0);
+            const size_t per = size_t(kHighlightStep * 16000);
+            for (size_t w = 0; w < windows; ++w) {
+                double acc = 0;
+                size_t n = 0;
+                for (size_t i = w * per; i < (w + 1) * per && i < size_t(whole->frames()); ++i, ++n)
+                    acc += double(whole->samples[i * 2]) * whole->samples[i * 2] + double(whole->samples[i * 2 + 1]) * whole->samples[i * 2 + 1];
+                if (n) db[w] = 10 * std::log10(acc / (2.0 * double(n)) + 1e-12);
+            }
+            std::vector<double> sorted = db;
+            std::nth_element(sorted.begin(), sorted.begin() + long(sorted.size() / 2), sorted.end());
+            for (size_t w = 0; w < windows; ++w)
+                QVERIFY2(std::fabs(streamed[w] - std::clamp((db[w] - sorted[sorted.size() / 2]) / 20, 0.0, 1.0)) < 1e-9, qPrintable(QString::number(w)));
+            const std::atomic<bool> stop{true};
+            QElapsedTimer t;
+            t.start();
+            const std::vector<double> stopped = highlightSoundScores(m.path, windows, &stop, &ok);
+            QVERIFY(!ok && t.elapsed() < 2000);
+            QVERIFY(std::all_of(stopped.begin(), stopped.end(), [](double v) { return v == 0; }));
+            highlightMotionScores(m.path, windows, &stop, &ok);
+            QVERIFY(!ok);
+            highlightSoundScores(path("no-such-highlight.mov"), windows, nullptr, &ok);
+            QVERIFY(!ok);
+            highlightMotionScores(path("no-such-highlight.mov"), windows, nullptr, &ok);
+            QVERIFY(!ok);
+            highlightMotionScores(wav, windows, nullptr, &ok);  // (no pictures in it)
+            QVERIFY(!ok);
+            highlightMotionScores(m.path, windows, nullptr, &ok);
+            QVERIFY(ok);
+        }
         // Laid out in a new sequence, back to back with their sound.
         const Id seq = makeHighlightSequence(p, moments);
         QVERIFY(seq);
@@ -38341,6 +38446,106 @@ private slots:
             std::string err;
             QCOMPARE(proposal::apply(p, o.plan, &err), Id(0));
             QVERIFY(err.find("changed since") != std::string::npos);
+        }
+    }
+
+    void ideasFromRealMedia() {
+        // Edit ideas over real footage: the polish ideas measure each shot of the polish fixture once however many times
+        // the generator picks them; a vertical short is framed round the subject found in real frames; and a theme is
+        // found by the look of the footage (its visual index).
+        QTemporaryDir own;
+        QVERIFY(own.isValid());
+        // A copy of the ground under a new name: no measure of it is kept yet.
+        Project p = polishProject();
+        const std::string ground = path("polish-ground.mp4"), fresh = own.filePath("ground.mp4").toStdString();
+        QVERIFY(QFile::copy(QString::fromStdString(ground), QString::fromStdString(fresh)));
+        for (MediaItem& mi : p.media)
+            if (mi.path == ground) mi.path = fresh;
+        const ideas::Material m = ideas::materialOf(p);
+        const int before = polish::footageReads();
+        for (const auto& r : polish::recipes()) ideas::run(*r, m, {}, 1);
+        const int first = polish::footageReads() - before;
+        // Two shots, each measured for shake and for brightness at most once.
+        QVERIFY2(first > 0 && first <= 4, qPrintable(QString::number(first)));
+        std::set<std::string> offered;
+        for (uint64_t seed = 1; seed <= 3; ++seed) {
+            ideas::IdeaGenerator gen(ideas::builtinRecipes(), seed);
+            for (int n = 0; n < 6; ++n) {
+                const std::optional<ideas::Idea> idea = gen.next(m);
+                if (!idea) break;
+                QVERIFY2(proposal::check(p, idea->plan).empty(), idea->recipe.c_str());
+                if (idea->kind == ideas::Kind::Polish) offered.insert(idea->recipe);
+            }
+        }
+        QVERIFY(offered.size() >= 2);
+        QCOMPARE(polish::footageReads(), before + first);
+
+        // A vertical short from a video with its own sound and transcript: framed round the subject in its frames.
+        {
+            Project talk = polishProject(false);
+            const auto transcript = talk.media.at(1).transcript;
+            QVERIFY(transcript);
+            ExportSettings st;
+            st.path = own.filePath("talk.mp4").toStdString();
+            st.preset = "ultrafast";
+            std::string err;
+            QVERIFY2(exportSequence(talk, *talk.active(), st, nullptr, nullptr, &err), err.c_str());
+            Project vp = makeDefaultProject();
+            MediaItem v = probeOrFail(vp, st.path);
+            QVERIFY(v.hasAudio && v.hasVideo);
+            v.transcript = transcript;
+            vp.media.push_back(v);
+            ideas::Material vm = ideas::materialOf(vp);
+            ideas::Settings s;
+            s.seconds = 15;
+            const ideas::Outcome o = ideas::run(*std::find_if(ideas::builtinRecipes().begin(), ideas::builtinRecipes().end(),
+                                                              [](const auto& r) { return r->id() == "vertical"; })->get(),
+                                                vm, s, 1);
+            QVERIFY2(o.ok(), o.cannot.c_str());
+            QCOMPARE(o.plan.shapeW, 9);
+            QCOMPARE(o.plan.shapeH, 16);
+            for (const proposal::Moment& mo : o.plan.moments) {
+                QVERIFY(!mo.subject.empty());
+                for (const proposal::Framing& f : mo.subject) {
+                    QVERIFY(f.t >= mo.in - 1e-6 && f.t <= mo.out + 1e-6);
+                    QVERIFY(f.x >= 0 && f.x <= 1 && f.y >= 0 && f.y <= 1);
+                }
+            }
+            // The same again (the subject's path kept), and nothing framed once stopped.
+            QCOMPARE(ideas::verticalPlan(vm, s, 1).plan.moments, o.plan.moments);
+            std::atomic<bool> stop{true};
+            vm.cancel = &stop;
+            QCOMPARE(ideas::verticalPlan(vm, s, 1).cannot, std::string("Cancelled"));
+            Project used = vp;
+            const Id made = proposal::apply(used, o.plan, &err);
+            QVERIFY2(made, err.c_str());
+            QVERIFY(used.findSequence(made)->height > used.findSequence(made)->width);
+        }
+
+        // A theme by look: the ground matches the theme's words, a darker ground does not; only the ground is used.
+        {
+            Project tp = makeDefaultProject();
+            MediaItem light = probeOrFail(tp, fresh), dark = probeOrFail(tp, writeGroundVideo("polish-dark.mp4", 50, 0.18, 0));
+            std::vector<float> near(8, 0.0f), far(8, 0.0f);
+            near[0] = 1;
+            far[1] = 1;
+            for (auto [item, look] : {std::pair{&light, &near}, std::pair{&dark, &far}}) {
+                VisualIndex index;
+                index.model = "clip-vit-b32";
+                index.step = 1;
+                for (double t = 0.5; t < item->duration; t += 1) index.add(t, *look);
+                item->visual = std::make_shared<const VisualIndex>(index);
+                tp.media.push_back(*item);
+            }
+            ideas::Settings s;
+            s.subject = "the ground";
+            s.seconds = 15;
+            const ideas::Material tm = ideas::materialOf(tp);
+            QVERIFY(ideas::themePlan(tm, s, 1).cannot.find("visual search model") != std::string::npos);
+            const ideas::Outcome o = ideas::themePlan(tm, s, 1, near);
+            QVERIFY2(o.ok(), o.cannot.c_str());
+            for (const proposal::Moment& mo : o.plan.moments) QCOMPARE(mo.media, light.id);
+            QVERIFY(proposal::check(tp, o.plan).empty());
         }
     }
 

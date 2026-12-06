@@ -26,6 +26,7 @@
 
 class QAction;
 class QButtonGroup;
+class QDockWidget;
 class QLabel;
 class QListView;
 class QMainWindow;
@@ -38,6 +39,7 @@ class QToolButton;
 namespace montage {
 
 class EditorState;
+class IdeaSource;
 class IdeasPanel;
 namespace ideas {
 class IdeaGenerator;
@@ -68,9 +70,11 @@ public:
     QToolButton* playButton() const { return play_; }
     QSlider* scrubBar() const { return scrub_; }
     QToolButton* fullScreenButton() const { return fullScreen_; }
-    // The Ideas panel, its ideas from an ideas::IdeaGenerator over the open project (learning kept for this user).
+    // The Ideas panel, its ideas from an ideas::IdeaGenerator over the open project (learning kept for this user), made
+    // off the window's thread (app/IdeaSource).
     IdeasPanel* ideas() const { return ideas_; }
-    ideas::IdeaGenerator* generator() const { return generator_.get(); }
+    IdeaSource* ideaSource() const { return ideaSource_; }
+    ideas::IdeaGenerator* generator() const;
     // Places other parts fill: the story row ("simpleStoryRow"), the selected clip's settings ("simpleClipSettings")
     // the one-button export ("simpleExportPlace", beside the media's Add button) and the Ideas panel ("simpleIdeas").
     // Each has a layout of its own.
@@ -130,7 +134,7 @@ private:
     StoryRow* story_ = nullptr;
     StoryClipSettings* settings_ = nullptr;
     IdeasPanel* ideas_ = nullptr;
-    std::unique_ptr<ideas::IdeaGenerator> generator_;
+    IdeaSource* ideaSource_ = nullptr;
     QAction* playAction_ = nullptr;
     QAction* addAction_ = nullptr;
     StarterPackMenu* starter_ = nullptr;
@@ -211,7 +215,8 @@ private:
     std::vector<std::pair<QPointer<QAction>, QList<QKeySequence>>> keys_;
     std::vector<std::pair<QPointer<QShortcut>, QList<QKeySequence>>> shortcuts_;
     std::vector<QPointer<QWidget>> stack_;            // the window's widgets, bottom to top
-    QStringList tabsShown_;                           // the tab shown in each group of tabbed panels
+    std::vector<std::pair<QPointer<QDockWidget>, QString>> tabsShown_;  // the tab shown in each group of tabbed panels
+                                                                         // (its panel, and its title)
 };
 
 }  // namespace montage

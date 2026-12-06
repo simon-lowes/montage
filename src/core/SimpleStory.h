@@ -60,7 +60,7 @@ bool hasFullModeWork(const Project& p, const Sequence& s, Id clip);
 //  - sound on a track below A3;
 //  - on V1 or A1, a picture whose sound is not one clip on A1 beside it (same start and length, linked), sound on A1
 //    that is not a picture's own, or a clip linked to clips on other rows (split edits, a cutaway's sound);
-//  - a locked track.
+//  - a locked track, or tracks grouped for editing (an edit on one is made on the others).
 // Clip settings never make a cut too complex: they make badges.
 std::string tooComplex(const Project& p, const Sequence& s);
 
@@ -77,13 +77,16 @@ Id makeSimpleCopy(Project& p, Id id, int* leftOut = nullptr);
 // and its sound together, linked, what follows moved on. Sound alone goes to the end of the music row instead.
 edit::Result addToStory(Project& p, Sequence& s, Id media, int index);
 // Media on the music or voice row at `at` (sound only), or a title on the titles row, as overwrite edits. The rows'
-// tracks are added when the sequence lacks them. Music placed by Simple plays under the cut: its track is not
-// sync-locked, so story edits leave it where it is.
+// tracks are added when the sequence lacks them. Music placed by Simple plays under the cut: a music row it starts
+// (its track empty) is not sync-locked, so story edits leave it where it is; a track already holding clips keeps its
+// sync lock as Full mode left it.
 edit::Result addMusic(Project& p, Sequence& s, Id media, FrameTime at);
 edit::Result addVoice(Project& p, Sequence& s, Id media, FrameTime at);
 edit::Result addTitle(Project& p, Sequence& s, FrameTime at, const std::string& text);
 // A story clip moved to place `index` among the story clips, by swapping it with its neighbours (edit::swapClip): its
-// sound comes with it and the cut keeps its gaps (none).
+// sound comes with it and the cut keeps its gaps (none). One place is Full mode's Swap (the dissolve between the two
+// goes to their new edit); over more places, every transition between clips still next to each other stays, of
+// whatever type, on the pictures and the sound, as do fades whose edge still meets nothing.
 edit::Result moveInStory(Project& p, Sequence& s, Id clip, int index);
 // A story clip's start or end trimmed by `delta` frames (positive: later), picture and sound together, rippling what
 // follows (edit::trim, ripple). Music, voice and title clips are trimmed without the ripple.
@@ -103,10 +106,12 @@ Id soundOf(const Sequence& s, Id clip);
 edit::Result setVolume(Project& p, Sequence& s, Id clip, double db);
 double volumeOf(const Sequence& s, Id clip);
 // Half (0.5), normal (1) or double (2) speed, keeping the sound's pitch: Speed/Duration's own operations
-// (edit::setMaintainPitch, then edit::setSpeed, rippled).
+// (edit::setMaintainPitch, then edit::setSpeed, rippled). The speed it has already is no edit (Maintain Pitch left).
 edit::Result setSpeed(Project& p, Sequence& s, Id clip, double speed);
-// Fit (false) or fill (true): the Transform "Fit" setting.
+// Fit (false) or fill (true): the Transform "Fit" setting. Refused when Simple cannot show it (fitShown false).
 edit::Result setFill(Project& p, Sequence& s, Id clip, bool fill);
+// Whether the clip's Fit is fit or fill, not keyed and without an expression (else it was set in Full mode).
+bool fitShown(const Sequence& s, Id clip);
 bool fillOf(const Sequence& s, Id clip);
 // A title's text, as the Inspector sets it (its styled runs kept on their characters).
 edit::Result setText(Project& p, Sequence& s, Id clip, const std::string& text);
@@ -124,13 +129,19 @@ std::string lookOf(const Sequence& s, Id clip);
 // Refused when the clip has effects Simple did not put there.
 edit::Result setLook(Project& p, Sequence& s, Id clip, const std::string& look);
 // A fade in at the start (or out at the end) of a story clip that meets nothing there: Add Transition on its picture
-// and Add Audio Crossfade on its sound, one second long; off removes them (Delete Transition).
+// and Add Audio Crossfade on its sound, one second long; off removes them (Delete Transition). Only Simple's own kind
+// is touched: refused when the picture's fade there is another type (fullModeFade), and a sound fade of another type
+// is left as it is.
 edit::Result setFade(Project& p, Sequence& s, Id clip, edit::Edge edge, bool on);
+// Whether the picture fades there with a dissolve (Simple's fade).
 bool fadeOf(const Sequence& s, Id clip, edit::Edge edge);
+// Whether the picture's fade there is another type, made in Full mode (the box shows it as neither and leaves it).
+bool fullModeFade(const Sequence& s, Id clip, edit::Edge edge);
 // Whether the clip's start or end meets nothing (a fade can go there).
 bool openEdge(const Sequence& s, Id clip, edit::Edge edge);
 // A dissolve (or a cut) between a story clip and the next one: Add Transition and Add Audio Crossfade, one second
-// long, or Delete Transition.
+// long, or Delete Transition. Refused when the pictures' transition is another type; a sound transition of another
+// type is left as it is.
 edit::Result setDissolveAfter(Project& p, Sequence& s, Id clip, bool on);
 bool dissolveAfter(const Sequence& s, Id clip);
 // A story clip's next clip (touching its end), or 0.

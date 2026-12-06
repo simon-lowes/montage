@@ -40,8 +40,13 @@ std::vector<double> highlightCurve(const Project& p, const MediaItem& m, const H
 // The two scores highlightCurve adds, each kHighlightStep of the file (`windows` of them): how far above the file's
 // usual level its sound is (20 dB above is 1), and how much changes in the picture against its busiest moments, 0..1.
 // Simple mode's background analysis keeps them with the media (core/StoredAnalysis.h); highlightCurve uses those.
-std::vector<double> highlightSoundScores(const std::string& path, size_t windows);
-std::vector<double> highlightMotionScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel = nullptr);
+// The sound is read a block at a time (a long recording is never held whole), and stopped within a block by `cancel`.
+// `ok` (when given) is false when the file could not be read (gone, or not decodable) or it was stopped: the scores
+// are then all zero and mean nothing.
+std::vector<double> highlightSoundScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel = nullptr,
+                                         bool* ok = nullptr);
+std::vector<double> highlightMotionScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel = nullptr,
+                                          bool* ok = nullptr);
 
 // The moments, in the order they happened (media in the order given). Empty
 // (with `error`) if nothing could be read.

@@ -26,6 +26,7 @@
 //   them with each other.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -122,6 +123,10 @@ struct Material {
     const Project* project = nullptr;
     Id sequence = 0;                       // the cut ideas are for (0: the active sequence)
     std::map<Id, MediaAnalysis> analysis;  // by media id; what background analysis has found so far
+    // Set (from another thread) to stop: the generator tries nothing more, and a recipe that reads footage stops reading
+    // it (its plan then does not count). Null: never stopped.
+    const std::atomic<bool>* cancel = nullptr;
+    bool cancelled() const { return cancel && cancel->load(); }
 
     const Project& p() const { return *project; }
     const MediaAnalysis* analysisOf(Id media) const;
@@ -181,6 +186,9 @@ public:
     virtual std::string name() const = 0;
     virtual Kind kind() const = 0;
     virtual unsigned needs() const { return NeedNothing; }
+    // Whether its plan depends on the seed. A recipe whose plan does not (the polish ones: the cut changed as they say,
+    // whatever the seed) is run once per settings in each call of the generator, not again with other seeds.
+    virtual bool seeded() const { return true; }
     // How well the material suits it, 0 (not at all) to 1; the generator multiplies this with its own weighting by
     // kind. Default 1.
     virtual double suits(const Material&) const { return 1; }

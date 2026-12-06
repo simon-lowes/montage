@@ -130,6 +130,8 @@ void noteArchiveSaved(Id effect, const std::string& archive);
 // Closes the sessions of effects no longer in the project (a clip deleted) or whose archive is no longer the
 // session's (an undo, a reset), ending their playback regions.
 void dropSessionsNotIn(const Project& p);
+// The same with several projects open (editor states besides the window's): a session stays while any of them has it.
+void dropSessionsNotIn(const std::vector<const Project*>& projects);
 void dropAllSessions();
 
 // Diagnostics (tests): playback regions alive in all documents; whole sources rendered by plug-ins so far; and, while logging, what the plug-ins read from each

@@ -40,6 +40,17 @@ void registerMediaAnalysisTaskKind();
 // task keeps it, or false with `error`. (Simple mode's background analysis runs the same analyses.)
 bool analyseMediaFile(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options,
                       const std::function<void(double)>& progress, const std::atomic<bool>* cancel, QJsonValue* out,
-                      std::string* error);
+                      std::string* error, const std::atomic<bool>* paused = nullptr);
+
+// The same analysis of the same file asked for by two tasks at once (two panels, Simple mode's background analysis and
+// a dialog, a task taken up after a restart beside a new one, the beats of two clips of one file, a file in two
+// selections): the first to ask runs `work`, and the others wait for its result and are given it, or its error. `key`
+// names the analysis, the file and whatever changes what it finds. Not waited for: one that is paused or being stopped
+// (`paused` and `cancel` are the asking task's own); then the waiter works it out itself. Nothing is kept once the last
+// one has its result.
+bool analyseShared(const std::string& key, const std::atomic<bool>* cancel, const std::atomic<bool>* paused,
+                   const std::function<bool(QJsonValue*, std::string*)>& work, QJsonValue* out, std::string* error);
+// How many times analyseShared has run its `work` in this process (for tests).
+int analysisWorkRuns();
 
 }  // namespace montage

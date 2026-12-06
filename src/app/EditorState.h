@@ -51,6 +51,11 @@ public:
     // latest edit (a segmentation that finished in the background): undoing
     // that edit takes them away with it.
     bool amend(const std::function<bool(Project&, Sequence&)>& fn);
+    // Sets a fact about the media files (what an analysis found in them, not an edit) in the project and in every
+    // state undo, redo or a gesture's start can bring back: `fn` is given each, and says whether it changed it. Saved
+    // with the project (not in a read-only one, where it is kept for this session only). True when the project
+    // itself changed.
+    bool amendFacts(const std::function<bool(Project&)>& fn);
     // Convenience for EditOps that return a Result; reports errors to the status bar.
     bool apply(const QString& label, const std::function<edit::Result(Project&, Sequence&)>& fn);
 
@@ -224,7 +229,8 @@ public:
     void setActiveSequence(Id id);
     // A project as remote grading brings it from the colourist (render/RemoteGrade.h): in place of this one, not an
     // edit here (no undo step, and the undo history cleared: undoing would take the project from under the colourist).
-    // The first one also lets go of this project's file (and its lock): saving asks where.
+    // The first one also lets go of this project's file (and its lock): saving asks where; it is another project from
+    // then on (projectGeneration changes), an untitled one too.
     void followProject(Project p);
     Id newSequence(const QString& name, int w, int h, Rational fps);
 
@@ -329,6 +335,7 @@ private:
     std::function<bool(const ParameterMove&)> parameterCapture_;
     LiveParameter liveParameter_;
     uint64_t projectGeneration_ = 0;
+    bool followed_ = false;  // the project is one remote grading brought (followProject), not opened or made here
     void pruneSelection();
     // Auto Ducks kept up to date are made again where the edit changed the dialogue under them (media/AutoDuck.h), so
     // that they are part of the edit's own undo step. `say`: tell of keyframes moved by hand that were kept.

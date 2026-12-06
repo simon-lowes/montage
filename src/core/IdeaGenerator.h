@@ -99,8 +99,9 @@ private:
     std::vector<double> usedLengths_;               // the lengths of ideas used, newest last (at most 32)
     int lively_ = 0;                                // up: boring, or lively ideas used; down: calm ideas used
     int musicScore_ = 0;                            // down: wrong music; up: music ideas used
-    std::map<std::string, int> musicFiles_;         // a music file (path) -> times called the wrong music
-    std::map<std::string, int> people_;             // a footage file (path) -> times in an idea of the wrong people
+    // A file is kept as a hash of its path (never the path), at most 64 of each, those named least often let go first.
+    std::map<std::string, int> musicFiles_;         // a music file -> times called the wrong music
+    std::map<std::string, int> people_;             // a footage file -> times in an idea of the wrong people
 };
 
 // ---- The generator -------------------------------------------------------------------------------------------------
@@ -135,6 +136,11 @@ public:
     // Use this: learned as liked (the caller applies the plan through core/ProposedEdit).
     void used(const Material& m, const Idea& idea);
 
+    // The generator off the window's thread: next() (or adjusted()) run on a copy of this generator, then the copy's
+    // progress taken back here: its random state, the ideas it offered and the themes it found. What was learned here
+    // meanwhile (dismissals, reasons, ideas used) stays. One copy at a time, so two never make the same idea.
+    void adopt(const IdeaGenerator& ran);
+
     // How the last next() went: whether it had to widen, and how many tries it made.
     bool widened() const { return widened_; }
     int lastTries() const { return lastTries_; }
@@ -159,7 +165,8 @@ private:
     std::function<std::vector<std::string>(const Material&, uint64_t, int)> themes_;
     std::vector<std::string> extraThemes_;            // themes the theme source gave
     std::set<std::string> offered_;                   // keys offered while it runs
-    std::vector<Idea> dismissedIdeas_;                // dismissed while it runs (for overlap)
+    std::vector<Idea> dismissedIdeas_;                // dismissed while it runs (for overlap), the newest
+    static constexpr size_t kMostDismissedKept = 2000;  // (as many as the dismissed store keeps)
     bool widened_ = false;
     int lastTries_ = 0;
 };

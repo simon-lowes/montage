@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 #include "Captions.h"
 #include "EditOps.h"
@@ -30,6 +31,11 @@ QString mediaKey(const Project& p, Id id) {
 qint64 ms(double seconds) { return qint64(std::llround(seconds * 1000.0)); }
 // How far into its media a moment may lie, in seconds: about 115 days.
 constexpr double kFarthestMomentSeconds = 1e7;
+// The most keys a moment's subject path may have (each becomes a framing key, placed one by one): ten a second for
+// over three minutes.
+constexpr size_t kMostSubjectKeys = 2000;
+// The most fingerprints the dismissed store keeps (the newest; each is a line of about 150 bytes in the settings).
+constexpr size_t kMostDismissed = 2000;
 
 // The source range of a moment in frames of `s`, as placeMedia takes it.
 FrameTime momentFrames(const Moment& m, const Sequence& s) { return FrameTime(proposal::momentFrames(m, s.fpsValue())); }
@@ -206,9 +212,18 @@ QSettings store() {
     return QSettings(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Montage"), QStringLiteral("Montage"));
 }
 
+// The store as read: parsed again only when its text in the settings changed (the idea generator reads it for every
+// new idea, from its own thread), and at most kMostDismissed entries.
 std::vector<Dismissed> readStore() {
+    const QStringList lines = store().value(QString::fromLatin1(kStoreKey)).toStringList();
+    static std::mutex mutex;
+    static auto* lastLines = new QStringList;            // (kept for the session)
+    static auto* last = new std::vector<Dismissed>;
+    std::lock_guard lock(mutex);
+    if (lines == *lastLines) return *last;
     std::vector<Dismissed> out;
-    for (const QString& line : store().value(QString::fromLatin1(kStoreKey)).toStringList()) {
+    for (const QString& line : lines) {
+        if (out.size() >= kMostDismissed) break;
         const QJsonObject o = QJsonDocument::fromJson(line.toUtf8()).object();
         Dismissed d;
         d.fingerprint = o.value(QStringLiteral("fingerprint")).toString().toStdString();
@@ -217,16 +232,21 @@ std::vector<Dismissed> readStore() {
         d.when = QDateTime::fromString(o.value(QStringLiteral("when")).toString(), Qt::ISODate);
         out.push_back(std::move(d));
     }
+    *lastLines = lines;
+    *last = out;
     return out;
 }
 
+// Newest first; past kMostDismissed the oldest are let go.
 void writeStore(const std::vector<Dismissed>& list) {
     QStringList lines;
-    for (const Dismissed& d : list)
+    for (const Dismissed& d : list) {
+        if (size_t(lines.size()) >= kMostDismissed) break;
         lines << QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("fingerprint"), QString::fromStdString(d.fingerprint)},
                                                              {QStringLiteral("title"), QString::fromStdString(d.title)},
                                                              {QStringLiteral("when"), d.when.toUTC().toString(Qt::ISODate)}})
                                        .toJson(QJsonDocument::Compact));
+    }
     QSettings s = store();
     if (lines.isEmpty()) s.remove(QString::fromLatin1(kStoreKey));
     else s.setValue(QString::fromLatin1(kStoreKey), lines);
@@ -266,11 +286,12 @@ bool secondsFrom(const QJsonValue& v, const Sequence& s, double& out) {
 }  // namespace
 
 int64_t momentFrames(const Moment& m, double fps) {
-    // Two statements, not one expression: written as `m.out * fps - m.in * fps`, a compiler may fuse it into a
-    // multiply-add (Apple clang does on Arm), which rounds a length of half a frame more (2.5 seconds at 25 fps) the
-    // other way from placeMedia, which is given the two products already rounded.
-    const double in = m.in * fps;
-    const double out = m.out * fps;
+    // Each product rounded to a double on its own, as placeMedia is given them: `m.out * fps - m.in * fps` may be fused
+    // into a multiply-add (Apple clang does on Arm, within an expression; GCC's default contracts across statements
+    // too), which rounds a length of half a frame (2.5 seconds at 25 fps) the other way. A volatile store cannot be
+    // fused.
+    const volatile double in = m.in * fps;
+    const volatile double out = m.out * fps;
     return std::max<int64_t>(1, std::llround(out - in));
 }
 
@@ -315,10 +336,16 @@ std::string check(const Project& p, const EditPlan& plan) {
     if (!plan.polish.captions.empty() && !findCaptionLook(plan.polish.captions)) return "No caption look called \"" + plan.polish.captions + "\"";
     if ((plan.shapeW != 0 || plan.shapeH != 0) && (plan.shapeW < 1 || plan.shapeH < 1 || plan.shapeW > 100 || plan.shapeH > 100))
         return "The shape is not a width and height from 1 to 100";
-    for (size_t i = 0; i < plan.moments.size(); ++i)
+    // (the sequence keeps its shorter side, so "100:1" would make it a hundred times as long the other way)
+    if (plan.shapeW > 4 * plan.shapeH || plan.shapeH > 4 * plan.shapeW)
+        return "The shape is at most four times as wide as it is tall, or as tall as it is wide";
+    for (size_t i = 0; i < plan.moments.size(); ++i) {
+        if (plan.moments[i].subject.size() > kMostSubjectKeys)
+            return "Moment " + std::to_string(i + 1) + ": its subject's path has more than " + std::to_string(kMostSubjectKeys) + " keys";
         for (const Framing& f : plan.moments[i].subject)
             if (!std::isfinite(f.t) || !std::isfinite(f.x) || !std::isfinite(f.y))
                 return "Moment " + std::to_string(i + 1) + ": where its subject is is not a number";
+    }
     return {};
 }
 

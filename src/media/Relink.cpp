@@ -1,5 +1,6 @@
 #include "Relink.h"
 #include "core/Interpretation.h"
+#include "core/StoredAnalysis.h"
 #include "ImageSequence.h"
 #include "Psd.h"
 
@@ -74,7 +75,10 @@ void takeDetails(MediaItem& m, const MediaItem& n, bool replace) {
         m.sounds.reset();
         m.faces.reset();
         m.shots.clear();
+        m.analysis.reset();  // (what Simple mode found in the old file)
         if (!m.subclipOf) m.name = n.name;
+    } else if (m.analysis) {
+        m.analysis = storedAnalysisRelinked(*m.analysis);
     }
 }
 

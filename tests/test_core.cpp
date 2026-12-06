@@ -91,6 +91,8 @@
 #include "core/ProjectTemplates.h"
 #include "core/ProposedEdit.h"
 #include "IdeaHarness.h"
+#include "render/CutRecipes.h"
+#include "render/Highlights.h"
 #include "core/SimpleStory.h"
 #include "media/Decoder.h"
 #include "render/Compositor.h"
@@ -221,7 +223,29 @@ struct SimpleFixture {
 
 class TestCore : public QObject {
     Q_OBJECT
+    QTemporaryDir settingsDir_;  // (this run's own settings: initTestCase)
+
 private slots:
+    void initTestCase() {
+        // Settings of their own, in a file in a folder of this run's own: nothing the tests save (the dismissed ideas,
+        // idea preferences) reaches the user's settings, nor do the user's settings change what the tests find. The
+        // system's own store on Windows and macOS is not moved by setPath, so the default format is a file.
+        QVERIFY(settingsDir_.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        for (auto format : {QSettings::NativeFormat, QSettings::IniFormat})
+            QSettings::setPath(format, QSettings::UserScope, settingsDir_.filePath(QStringLiteral("settings")));
+    }
+
+    void coreSettingsOwn() {
+        // The settings Montage keeps (organisation and application "Montage") are read from this run's own folder.
+        QSettings s(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Montage"), QStringLiteral("Montage"));
+        QVERIFY2(s.fileName().startsWith(settingsDir_.path()), qPrintable(s.fileName()));
+        s.setValue(QStringLiteral("test/own"), 1);
+        s.sync();
+        QVERIFY(QFileInfo::exists(s.fileName()));
+        s.remove(QStringLiteral("test/own"));
+    }
+
     void xlsxRoundTrip() {
         XlsxSheet a;
         a.name = "Music Cue Sheet";
@@ -3627,6 +3651,65 @@ private slots:
             for (const MediaItem& m : old.media) QVERIFY(!m.analysis);
             QVERIFY(!QString::fromStdString(projectToJson(old)).contains("\"analysis\""));
         }
+    }
+
+    void storedAnalysisForCopiesAndRelinks() {
+        // A video analysed over 10 s, with sound, and a music file's beats.
+        StoredAnalysis v;
+        for (AnalysisKind k : {AnalysisKind::SceneCuts, AnalysisKind::Liveliness, AnalysisKind::Visual, AnalysisKind::Transcript}) v.markDone(k);
+        v.markFailed(AnalysisKind::Shots, "The picture description model failed");
+        v.cuts = {1.0, 3.0, 5.0, 8.0};
+        v.loudness = std::vector<double>(20, 0.5);
+        v.movement = std::vector<double>(20, 0.25);
+        v.lufs = -20;
+        StoredAnalysis music;
+        music.markDone(AnalysisKind::Beats);
+        music.tempo = 120;
+        music.beats = {0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5};
+        music.downbeats = {0.0, 2.0};
+        music.beatsDuration = 4;
+
+        // Copied from 2.5 s for 4 s: shot changes and beats move to the copy's time and those outside are left out; the
+        // liveliness scores (each half second from the file's start) and the visual index (dropped by the copy) are made
+        // again; the transcript's note and what failed stay.
+        auto part = storedAnalysisForPart(v, 2.5, 4.0, true);
+        QVERIFY(part);
+        QCOMPARE(part->cuts, (std::vector<double>{0.5, 2.5}));
+        QVERIFY(!part->has(AnalysisKind::Liveliness) && part->loudness.empty() && part->movement.empty() && part->lufs == 0);
+        QVERIFY(!part->tried(AnalysisKind::Visual));
+        QVERIFY(part->has(AnalysisKind::SceneCuts) && part->has(AnalysisKind::Transcript));
+        QVERIFY(part->failed.count("shots"));
+        auto beats = storedAnalysisForPart(music, 1.0, 2.0, true);
+        QVERIFY(beats);
+        QCOMPARE(beats->beats, (std::vector<double>{0.0, 0.5, 1.0, 1.5}));
+        QCOMPARE(beats->downbeats, (std::vector<double>{1.0}));
+        QCOMPARE(beats->beatsDuration, 2.0);
+        QCOMPARE(beats->tempo, 120.0);
+        // The whole file with its sound as it was keeps its scores (a shot change at the very start is no change);
+        // with the sound mixed as the clips played it, they are made again.
+        auto whole = storedAnalysisForPart(v, 0, 10, true);
+        QVERIFY(whole && whole->has(AnalysisKind::Liveliness) && whole->loudness == v.loudness && whole->lufs == -20);
+        QCOMPARE(whole->cuts, v.cuts);
+        auto mixed = storedAnalysisForPart(v, 0, 10, false);
+        QVERIFY(mixed && !mixed->has(AnalysisKind::Liveliness));
+        // Nothing left: no analysis.
+        StoredAnalysis onlyVisual;
+        onlyVisual.markDone(AnalysisKind::Visual);
+        QVERIFY(!storedAnalysisForPart(onlyVisual, 0, 10, true));
+
+        // The same footage found again: what failed is tried again, and the all-zero liveliness an unreadable file left
+        // is made again; real scores are kept.
+        auto relinked = storedAnalysisRelinked(v);
+        QVERIFY(relinked && relinked->failed.empty() && relinked->has(AnalysisKind::Liveliness) && relinked->cuts == v.cuts);
+        StoredAnalysis unread;
+        unread.markDone(AnalysisKind::SceneCuts);
+        unread.markDone(AnalysisKind::Liveliness);
+        unread.loudness = unread.movement = std::vector<double>(4, 0.0);
+        auto again = storedAnalysisRelinked(unread);
+        QVERIFY(again && again->has(AnalysisKind::SceneCuts) && !again->tried(AnalysisKind::Liveliness) && again->loudness.empty());
+        StoredAnalysis failedOnly;
+        failedOnly.markFailed(AnalysisKind::SceneCuts, "It could not be read");
+        QVERIFY(!storedAnalysisRelinked(failedOnly));
     }
 
     void starterPackFilesAndLicences() {
@@ -8211,6 +8294,15 @@ private slots:
         QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[0].clips[0].start += 10; }).empty());  // out of step
         QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[0].clips[1].linkGroup = 0; }).empty());  // sound with no picture
         QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[2].locked = true; }).empty());
+        // Tracks grouped for editing (a split on the story would cut the music too); a group that does not edit together
+        // is fine.
+        QVERIFY(!complexWith([&](Sequence& s) {
+                    QVERIFY(edit::createTrackGroup(q, s, "Story and music", {simple::kStoryTrack, simple::kMusicTrack}).ok);
+                }).empty());
+        QVERIFY(complexWith([&](Sequence& s) {
+                    QVERIFY(edit::createTrackGroup(q, s, "Story and music", {simple::kStoryTrack, simple::kMusicTrack}).ok);
+                    s.trackGroups.back().editing = false;
+                }).empty());
         QVERIFY(!complexWith([&](Sequence& s) {
                     Clip c = s.audioTracks[0].clips[0];
                     c.id = 9999;
@@ -8394,6 +8486,223 @@ private slots:
             QVERIFY(edit::clipById(s, clipAt(p, 1))->effects.empty());
             QVERIFY(!simple::setVolume(p, s, clipAt(p, 1), -4).ok);  // (the same again is no edit)
         }
+    }
+
+    void simpleStoryMoveKeepsTransitions() {
+        // A story clip moved more than one place keeps every transition between clips still next to each other, of
+        // whatever type, on the pictures and on the sound, and a fade whose edge still meets nothing; a move of one
+        // place is Full mode's Swap.
+        SimpleFixture fx;
+        Project& p = fx.p;
+        for (Id m : {fx.a, fx.b, fx.c, fx.a}) QVERIFY(simple::addToStory(p, fx.s(), m, 99).ok);
+        auto story = [&](int k) { return simple::storyOf(p, fx.s()).story[size_t(k)].clip; };
+        const Id A = story(0), B = story(1), C = story(2), D = story(3);
+        auto sound = [&](Id c) { return simple::soundOf(fx.s(), c); };
+        const TrackRef v1 = simple::kStoryTrack, a1 = simple::kSoundTrack;
+        // A dissolve between A and B, a wipe (Full mode) between B and C, a dip to black between C and D; on the
+        // sound an equal-power crossfade, a constant-gain one and another equal-power one.
+        QVERIFY(edit::addTransition(p, fx.s(), A, edit::Edge::Out, "cross_dissolve", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), B, edit::Edge::Out, "wipe", 20).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), C, edit::Edge::Out, "dip_to_black", 30).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(A), edit::Edge::Out, "crossfade", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(B), edit::Edge::Out, "crossfade_linear", 20).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(C), edit::Edge::Out, "crossfade", 30).ok);
+        const Project start = p;
+        // The transition from x to y on a track (0 for a fade's open side), as it is now.
+        auto between = [&](TrackRef r, Id x, Id y) -> std::optional<Transition> {
+            for (const Transition& t : trackAt(fx.s(), r)->transitions)
+                if (t.clipA == x && t.clipB == y) return t;
+            return std::nullopt;
+        };
+        const Transition ab = *between(v1, A, B), bc = *between(v1, B, C);
+        const Transition sab = *between(a1, sound(A), sound(B)), sbc = *between(a1, sound(B), sound(C));
+
+        // D to the front, three places: D A B C. A and B, B and C still meet: their transitions stay as they were,
+        // pictures and sound; C and D no longer meet.
+        QVERIFY(simple::moveInStory(p, fx.s(), D, 0).ok);
+        QCOMPARE(simple::storyOf(p, fx.s()).story[0].clip, D);
+        QVERIFY(fx.inStep());
+        QVERIFY(between(v1, A, B) == std::optional<Transition>(ab));
+        QVERIFY(between(v1, B, C) == std::optional<Transition>(bc));
+        QVERIFY(between(a1, sound(A), sound(B)) == std::optional<Transition>(sab));
+        QVERIFY(between(a1, sound(B), sound(C)) == std::optional<Transition>(sbc));
+        QCOMPARE(trackAt(fx.s(), v1)->transitions.size(), size_t(2));
+        QCOMPARE(trackAt(fx.s(), a1)->transitions.size(), size_t(2));
+
+        // One place is Full mode's Swap: the transition between the two goes to their new edit.
+        {
+            Project full = p;
+            QVERIFY(edit::swapClip(full, *full.findSequence(fx.seq), B, true).ok);
+            QVERIFY(simple::moveInStory(p, fx.s(), B, 3).ok);
+            QCOMPARE(projectToJson(p), projectToJson(full));
+            QVERIFY(between(v1, C, B) && between(v1, C, B)->type == "wipe");
+        }
+
+        // With a gap before the last clip (made in Full mode) and fades in on the first and the last: A to the end
+        // gives B C D (gap) A. A's fade comes back (nothing meets its start), D's does not (it now meets C's end); B and
+        // C keep their wipe and crossfade.
+        p = start;
+        QVERIFY(edit::moveClips(p, fx.s(), {D, sound(D)}, 50, 0, 0, false).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), A, edit::Edge::In, "cross_dissolve", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(A), edit::Edge::In, "crossfade", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), D, edit::Edge::In, "dip_to_black", 25).ok);
+        const Transition fadeA = *between(v1, 0, A), soundFadeA = *between(a1, 0, sound(A));
+        QVERIFY(simple::moveInStory(p, fx.s(), A, 3).ok);
+        QCOMPARE(simple::storyOf(p, fx.s()).story[3].clip, A);
+        QCOMPARE(edit::clipById(fx.s(), D)->start, edit::clipById(fx.s(), C)->end());
+        QVERIFY(edit::clipById(fx.s(), A)->start > edit::clipById(fx.s(), D)->end());
+        QVERIFY(between(v1, 0, A) == std::optional<Transition>(fadeA));
+        QVERIFY(between(a1, 0, sound(A)) == std::optional<Transition>(soundFadeA));
+        QVERIFY(!between(v1, 0, D));
+        QVERIFY(between(v1, B, C) == std::optional<Transition>(bc));
+        QVERIFY(between(a1, sound(B), sound(C)) == std::optional<Transition>(sbc));
+        QVERIFY(!between(v1, A, B) && !between(v1, C, D));
+        QCOMPARE(trackAt(fx.s(), v1)->transitions.size(), size_t(2));
+        QCOMPARE(trackAt(fx.s(), a1)->transitions.size(), size_t(2));
+    }
+
+    void simpleStoryLeavesFullModeSettings() {
+        // Simple's controls touch only what Simple shows: a fade or a transition of another type made in Full mode, a
+        // keyed Fit or one under an expression, Maintain Pitch when the speed is picked again, and a music track's sync
+        // lock are left as they are.
+        SimpleFixture fx;
+        Project& p = fx.p;
+        for (Id m : {fx.a, fx.b, fx.c}) QVERIFY(simple::addToStory(p, fx.s(), m, 99).ok);
+        auto story = [&](int k) { return simple::storyOf(p, fx.s()).story[size_t(k)].clip; };
+        const Id A = story(0), B = story(1), C = story(2);
+        auto sound = [&](Id c) { return simple::soundOf(fx.s(), c); };
+        auto between = [&](TrackRef r, Id x, Id y) -> const Transition* {
+            for (const Transition& t : trackAt(fx.s(), r)->transitions)
+                if (t.clipA == x && t.clipB == y) return &t;
+            return nullptr;
+        };
+        const TrackRef v1 = simple::kStoryTrack, a1 = simple::kSoundTrack;
+
+        // A wipe fading A in (Full mode): the box is not ticked for it, and neither unticking nor ticking changes it.
+        QVERIFY(edit::addTransition(p, fx.s(), A, edit::Edge::In, "wipe", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(A), edit::Edge::In, "crossfade", 25).ok);
+        QVERIFY(!simple::fadeOf(fx.s(), A, edit::Edge::In));
+        QVERIFY(simple::fullModeFade(fx.s(), A, edit::Edge::In));
+        Project before = p;
+        QVERIFY(!simple::setFade(p, fx.s(), A, edit::Edge::In, false).ok);
+        QVERIFY(p == before);
+        QVERIFY(!simple::setFade(p, fx.s(), A, edit::Edge::In, true).ok);
+        QVERIFY(p == before);
+        // C fades out with Simple's dissolve while its sound has a constant-gain fade from Full mode: unticking takes
+        // the dissolve away and leaves the sound's fade; ticking again puts the dissolve back, the sound's fade kept.
+        QVERIFY(edit::addTransition(p, fx.s(), C, edit::Edge::Out, "cross_dissolve", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(C), edit::Edge::Out, "crossfade_linear", 40).ok);
+        QVERIFY(simple::fadeOf(fx.s(), C, edit::Edge::Out) && !simple::fullModeFade(fx.s(), C, edit::Edge::Out));
+        const Transition soundFade = *between(a1, sound(C), 0);
+        QVERIFY(simple::setFade(p, fx.s(), C, edit::Edge::Out, false).ok);
+        QVERIFY(!between(v1, C, 0));
+        QVERIFY(between(a1, sound(C), 0) && *between(a1, sound(C), 0) == soundFade);
+        QVERIFY(simple::setFade(p, fx.s(), C, edit::Edge::Out, true).ok);
+        QVERIFY(between(v1, C, 0) && between(v1, C, 0)->type == "cross_dissolve");
+        QVERIFY(*between(a1, sound(C), 0) == soundFade);
+        // A dissolve to the next clip over a constant-gain crossfade made in Full mode: the dissolve comes and goes,
+        // the crossfade stays.
+        QVERIFY(edit::addTransition(p, fx.s(), sound(A), edit::Edge::Out, "crossfade_linear", 40).ok);
+        const Transition soundCross = *between(a1, sound(A), sound(B));
+        QVERIFY(simple::setDissolveAfter(p, fx.s(), A, true).ok);
+        QVERIFY(between(v1, A, B) && *between(a1, sound(A), sound(B)) == soundCross);
+        QVERIFY(simple::setDissolveAfter(p, fx.s(), A, false).ok);
+        QVERIFY(!between(v1, A, B));
+        QVERIFY(between(a1, sound(A), sound(B)) && *between(a1, sound(A), sound(B)) == soundCross);
+
+        // Fit keyed, or under an expression, or neither fit nor fill: refused, nothing written.
+        for (int kind = 0; kind < 3; ++kind) {
+            Project q = p;
+            Sequence& s = *q.findSequence(fx.seq);
+            Clip* c = edit::clipById(s, B);
+            if (c->motion.empty()) c->motion = makeEffect(q, "transform");
+            Param& fit = c->motion.params["fit"];
+            if (kind == 0) fit.addKey(0, 0), fit.addKey(50, 1);
+            if (kind == 1) fit.expr = "value";
+            if (kind == 2) fit.set(0, 2);
+            QVERIFY(!simple::fitShown(s, B));
+            const Project was = q;
+            QVERIFY(!simple::setFill(q, s, B, true).ok);
+            QVERIFY(!simple::setFill(q, s, B, false).ok);
+            QVERIFY(q == was);
+        }
+        QVERIFY(simple::fitShown(fx.s(), B));
+        // The speed a clip has already, picked again: no edit, and Maintain Pitch (off, as Full mode left it) stays off.
+        QVERIFY(edit::clipById(fx.s(), B)->timing.p("maintain_pitch", 0, 0) == 0);
+        before = p;
+        QVERIFY(!simple::setSpeed(p, fx.s(), B, 1).ok);
+        QVERIFY(p == before);
+        // Music added where the music track already has clips and is sync-locked (Full mode): it stays sync-locked. A
+        // music row Simple starts on an empty track is not.
+        {
+            Project q = p;
+            Sequence& s = *q.findSequence(fx.seq);
+            QVERIFY(edit::placeMedia(q, s, fx.song, 0, 0, 50, v1, simple::kMusicTrack, false, false, true).ok);
+            QVERIFY(s.audioTracks[1].syncLock);
+            QVERIFY(simple::addMusic(q, s, fx.song, 500).ok);
+            QVERIFY(s.audioTracks[1].syncLock);
+        }
+        QVERIFY(simple::addMusic(p, fx.s(), fx.song, 0).ok);
+        QVERIFY(!fx.s().audioTracks[1].syncLock);
+    }
+
+    void templatesLeaveNoFilePaths() {
+        // Nightly 6 Dec: a template names no file to read. A 3D model clip's model and camera files, a LUT's file, a
+        // convolution reverb's impulse response (on a track and on the master), a sampler's sounds and VFX shot records
+        // are gone from a template made here, and from one written by hand and read; their other settings stay.
+        Fixture fx;
+        Project& p = fx.p;
+        Sequence& s = fx.s();
+        Clip model = makeGeneratorClip(p, "model3d", 50);
+        model.generator.strings["file"] = "//server/share/scene.glb";
+        model.generator.strings["camera_file"] = "/elsewhere/camera.usda";
+        model.generator.strings["proj_camera_file"] = "/elsewhere/projector.gltf";
+        Effect lut = makeEffect(p, "lut");
+        lut.strings["path"] = "/elsewhere/look.cube";
+        lut.strings["space"] = "Working space";
+        model.effects.push_back(lut);
+        QVERIFY(overwrite(p, s, V2, model).ok);
+        Effect reverb = makeEffect(p, "convolution_reverb");
+        reverb.strings["ir"] = "/elsewhere/hall.wav";
+        s.audioTracks[0].effects.push_back(reverb);
+        reverb.id = p.newId();
+        s.masterEffects.push_back(reverb);
+        SamplerSlot pad;
+        pad.name = "Door";
+        pad.sounds.push_back({"/elsewhere/door.wav"});
+        s.audioTracks[0].sampler.pads.push_back(pad);
+        VfxShotRecord shot;
+        shot.name = "VFX010";
+        shot.folder = "/elsewhere/plates";
+        s.vfxShots.push_back(shot);
+        auto noPaths = [&](const Project& t) {
+            const std::string json = projectToJson(t);
+            for (const char* path : {"scene.glb", "camera.usda", "projector.gltf", "look.cube", "hall.wav", "door.wav", "/elsewhere/plates"})
+                if (json.find(path) != std::string::npos) return QStringLiteral("%1 is in the template").arg(path);
+            const Sequence& ts = *t.active();
+            if (ts.videoTracks[1].clips.size() != 1 || ts.videoTracks[1].clips[0].generator.type != "model3d") return QStringLiteral("the model clip is gone");
+            const Clip& c = ts.videoTracks[1].clips[0];
+            if (c.effects.size() != 1 || c.effects[0].s("space") != "Working space") return QStringLiteral("the LUT's other settings are gone");
+            if (ts.audioTracks[0].effects.size() != 1 || ts.masterEffects.size() != 1) return QStringLiteral("the reverbs are gone");
+            if (ts.audioTracks[0].sampler.pads.size() != 1 || ts.audioTracks[0].sampler.pads[0].name != "Door") return QStringLiteral("the pad is gone");
+            return QString();
+        };
+        const templates::Template t = templates::fromProject(p, "Shared", "");
+        QVERIFY2(noPaths(t.project).isEmpty(), qPrintable(noPaths(t.project)));
+        QTemporaryDir dir;
+        const QString file = dir.filePath("written.montage-template");
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"montage-template", 1}, {"name", "Written"},
+                                              {"project", QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(p))).object()}})
+                        .toJson());
+        }
+        templates::Template back;
+        QString why;
+        QVERIFY2(templates::read(file, back, &why), qPrintable(why));
+        QVERIFY2(noPaths(back.project).isEmpty(), qPrintable(noPaths(back.project)));
+        QVERIFY2(noPaths(templates::newProject(back)).isEmpty(), qPrintable(noPaths(templates::newProject(back))));
     }
 
     void projectAndSequenceTemplates() {
@@ -8925,6 +9234,307 @@ private slots:
 
         if (kept.isValid()) settings.setValue("ideas/preferences", kept);
         else settings.remove("ideas/preferences");
+    }
+
+    void ideasBeatsPerBarBounded() {
+        // A beat grid read from a project file that claims a bar of 134217728 beats is held to 16: read back, the stored
+        // analysis says 16, Cut to the music finds the same cut points as for a bar of 16, and a music cut is made (the
+        // steps once doubled past what an int holds and the search never ended).
+        using namespace montage::ideas;
+        StoredAnalysis stored;
+        stored.tempo = 120;
+        stored.beats = {0, 0.5, 1, 1.5};
+        stored.downbeats = {0};
+        stored.beatsDuration = 2;
+        stored.markDone(AnalysisKind::Beats);
+        for (const auto& [claimed, held] : {std::pair{134217728, 16}, std::pair{-7, 1}, std::pair{3, 3}}) {
+            stored.beatsPerBar = claimed;
+            StoredAnalysis back;
+            QVERIFY(storedAnalysisFromJson(storedAnalysisToJson(stored), back));
+            QCOMPARE(back.beatsPerBar, held);
+        }
+        const BeatGrid sixteen = [] {
+            BeatGrid g = ideatest::makeBeats(96, 120, 0.25);
+            g.beatsPerBar = 16;
+            g.downbeats.clear();
+            for (size_t i = 0; i < g.beats.size(); i += 16) g.downbeats.push_back(g.beats[i]);
+            return g;
+        }();
+        BeatGrid crafted = sixteen;
+        crafted.beatsPerBar = 134217728;
+        for (Pace pace : {Pace::Calm, Pace::Steady, Pace::Lively})
+            for (double seconds : {10.0, 30.0, 90.0}) {
+                const BeatCuts a = beatCutPoints(crafted, 96, seconds, pace), b = beatCutPoints(sixteen, 96, seconds, pace);
+                QVERIFY(!a.points.empty());
+                QCOMPARE(a.points, b.points);
+                QCOMPARE(a.every, b.every);
+                QCOMPARE(a.bars, b.bars);
+            }
+        // The holiday fixture's song with that grid still makes a music cut.
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        const Id song = holiday.byName("song.mp3");
+        QVERIFY(holiday.material.analysis.count(song));
+        holiday.material.analysis[song].beats.beatsPerBar = 134217728;
+        Settings s;
+        s.music = song;
+        s.seconds = 30;
+        const Outcome o = run(*std::find_if(builtinRecipes().begin(), builtinRecipes().end(),
+                                            [](const auto& r) { return r->id() == "music-cut"; })->get(),
+                              holiday.material, s, 1);
+        QVERIFY2(o.ok(), o.cannot.c_str());
+    }
+
+    void ideasMusicCutLongFootage() {
+        // Cut to the music over footage a project says is ten million seconds long: each piece is looked for in at most
+        // 2000 places, so the plan comes at once (it once looked every quarter second, forty million places a piece).
+        using namespace montage::ideas;
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        for (MediaItem& m : holiday.project->media)
+            if (m.kind == MediaKind::Video) m.duration = 1e7;
+        Settings s;
+        s.music = holiday.byName("song.mp3");
+        s.seconds = 30;
+        for (bool lively : {true, false}) {
+            if (!lively)
+                for (auto& [id, a] : holiday.material.analysis) a.liveliness.clear();
+            QElapsedTimer t;
+            t.start();
+            const Outcome o = musicCutPlan(holiday.material, s, 3);
+            const qint64 ms = t.elapsed();
+            QVERIFY2(o.ok(), o.cannot.c_str());
+            QVERIFY(o.plan.moments.size() >= 4);
+            for (const proposal::Moment& mo : o.plan.moments) QVERIFY(mo.in >= 0 && mo.out <= 1e7 && mo.out > mo.in);
+            QVERIFY2(ms < 3000, qPrintable(QStringLiteral("%1 ms").arg(ms)));
+        }
+    }
+
+    void ideasHighlightsWithinMedia() {
+        // Best moments' cuts moved off words stay within the media: a word transcribed as running past either end of a
+        // ten-second clip does not take a moment's in before 0 or its out past 10 s.
+        Project p = makeDefaultProject();
+        MediaItem m;
+        m.id = p.newId();
+        m.name = "talk.mp4";
+        m.kind = MediaKind::Video;
+        m.duration = 10;
+        m.hasVideo = m.hasAudio = true;
+        auto tr = std::make_shared<Transcript>();
+        TranscriptSegment seg;
+        seg.start = -0.3;
+        seg.end = 10.3;
+        seg.words = {{-0.3, 0.2, "Hello"}, {9.7, 10.3, "there"}};
+        seg.text = "Hello there";
+        tr->segments.push_back(seg);
+        m.transcript = tr;
+        p.media.push_back(m);
+        HighlightCurve c;
+        c.media = m.id;
+        c.duration = 10;
+        c.score.assign(20, 1.0);
+        HighlightOptions o;
+        o.seconds = 30;
+        const std::vector<HighlightMoment> picked = pickHighlights(p, {c}, o);
+        QVERIFY(picked.size() >= 2);
+        bool start = false, end = false;
+        for (const HighlightMoment& h : picked) {
+            QVERIFY2(h.in >= 0 && h.out <= 10 && h.out > h.in, qPrintable(QStringLiteral("%1 to %2").arg(h.in).arg(h.out)));
+            start = start || h.in == 0;
+            end = end || h.out == 10;
+        }
+        QVERIFY(start && end);
+    }
+
+    void ideasGeneratorCancelAndCopies() {
+        // The generator stopped from another thread tries nothing more, and a plan made while it was being stopped does
+        // not count; a copy that runs an ask and is taken back (adopt) gives the ideas running in place gives; and a
+        // recipe whose plan the seed does not change is run once per settings in each call, not six times.
+        using namespace montage::ideas;
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        std::atomic<bool> stop{true};
+        Material stopped = holiday.material;
+        stopped.cancel = &stop;
+        IdeaGenerator g(ideatest::testRecipes(), 7);
+        QVERIFY(!g.next(stopped));
+        QCOMPARE(g.lastTries(), 0);
+        struct StopsRecipe : ideatest::OrderShotRecipe {
+            std::atomic<bool>* flag = nullptr;
+            Outcome make(const Material& m, const Settings& s, uint64_t seed) const override {
+                flag->store(true);
+                return OrderShotRecipe::make(m, s, seed);
+            }
+        };
+        std::atomic<bool> late{false};
+        auto stops = std::make_shared<StopsRecipe>();
+        stops->flag = &late;
+        Material lateMaterial = holiday.material;
+        lateMaterial.cancel = &late;
+        IdeaGenerator g2({stops}, 7);
+        QVERIFY(!g2.next(lateMaterial));
+        QCOMPARE(g2.lastTries(), 1);
+
+        // Run on copies and taken back: the same ideas as in place. Not taken back (stopped): the window's generator is
+        // as it was, and its next copy gives the same idea again.
+        IdeaGenerator inPlace(ideatest::testRecipes(), 13), window(ideatest::testRecipes(), 13);
+        std::vector<std::string> a, b;
+        for (int n = 0; n < 12; ++n) {
+            const std::optional<Idea> x = inPlace.next(holiday.material);
+            IdeaGenerator dropped(window);
+            const std::optional<Idea> d = dropped.next(holiday.material);
+            IdeaGenerator copy(window);
+            const std::optional<Idea> y = copy.next(holiday.material);
+            window.adopt(copy);
+            QVERIFY(x && y && d);
+            QCOMPARE(d->key, y->key);
+            a.push_back(x->key);
+            b.push_back(y->key);
+        }
+        QCOMPARE(a, b);
+        QCOMPARE(window.lastTries(), inPlace.lastTries());
+
+        struct Counting : Recipe {
+            bool bySeed = true, can = false;
+            mutable int made = 0;
+            std::string id() const override { return bySeed ? "test-counted-seeded" : "test-counted-unseeded"; }
+            std::string name() const override { return "Counted"; }
+            Kind kind() const override { return Kind::Moments; }
+            bool seeded() const override { return bySeed; }
+            Choices choices(const Material&) const override { return {}; }
+            Outcome make(const Material& m, const Settings&, uint64_t) const override {
+                ++made;
+                Outcome o;
+                if (!can) o.cannot = "It cannot";
+                else o.plan.moments = {{m.footage().front(), 0, 2}};
+                return o;
+            }
+        };
+        auto seededCannot = std::make_shared<Counting>();
+        IdeaGenerator s1({seededCannot}, 3);
+        QVERIFY(!s1.next(holiday.material));
+        QCOMPARE(seededCannot->made, 6);
+        auto unseededCannot = std::make_shared<Counting>();
+        unseededCannot->bySeed = false;
+        IdeaGenerator s2({unseededCannot}, 3);
+        QVERIFY(!s2.next(holiday.material));
+        QCOMPARE(unseededCannot->made, 1);
+        QVERIFY(!s2.next(holiday.material));
+        QCOMPARE(unseededCannot->made, 2);
+        // One that can: offered once, then run once more in the next call (already offered, it has nothing new).
+        auto unseededCan = std::make_shared<Counting>();
+        unseededCan->bySeed = false;
+        unseededCan->can = true;
+        IdeaGenerator s3({unseededCan}, 3);
+        QVERIFY(s3.next(holiday.material));
+        QCOMPARE(unseededCan->made, 1);
+        QVERIFY(!s3.next(holiday.material));
+        QCOMPARE(unseededCan->made, 2);
+    }
+
+    void ideasPreferencesBounded() {
+        // What the idea preferences remember of footage is bounded and names no file: two hundred files dismissed as the
+        // wrong people and the wrong music leave at most 64 of each, as hashes, never a path; preferences an earlier
+        // version kept by path are read and hashed. The dismissed store keeps the newest 2000. A music setting that is
+        // not a whole number from 1 names no media.
+        using namespace montage::ideas;
+        Project p = makeDefaultProject();
+        IdeaPreferences prefs;
+        Id last = 0;
+        for (int i = 0; i < 200; ++i) {
+            MediaItem m;
+            m.id = p.newId();
+            m.name = "clip-" + std::to_string(i) + ".mp4";
+            m.path = "/home/someone/private-footage/" + m.name;
+            m.kind = MediaKind::Video;
+            m.duration = 10;
+            p.media.push_back(m);
+            Idea idea;
+            idea.recipe = "test-order-shot";
+            idea.kind = Kind::Moments;
+            idea.settings.music = m.id;
+            idea.plan.moments = {{m.id, 0, 4}};
+            idea.seconds = 4;
+            prefs.learnDismissed(idea, WrongPeople | WrongMusic, p);
+            last = m.id;
+        }
+        const QJsonObject o = prefs.toJson();
+        QVERIFY(o.value("people").toObject().size() <= 64 && !o.value("people").toObject().isEmpty());
+        QVERIFY(o.value("music_files").toObject().size() <= 64 && !o.value("music_files").toObject().isEmpty());
+        const QString text = QString::fromUtf8(QJsonDocument(o).toJson());
+        QVERIFY(!text.contains("private-footage") && !text.contains("clip-"));
+        for (const QString& k : o.value("people").toObject().keys()) QVERIFY2(k.startsWith("h:") && k.size() == 34, qPrintable(k));
+        // The newest is remembered.
+        QVERIFY(prefs.ideaWeight(p, proposal::EditPlan{.moments = {{last, 0, 4}}}) < 1);
+        QVERIFY(prefs.musicWeight(p, last) < prefs.musicWeight(p, 0));
+        QVERIFY(IdeaPreferences::fromJson(o) == prefs);
+        // Kept by path, as before: read as its hash, and it still names that file.
+        const std::string oldPath = p.media.front().path;
+        QJsonObject older{{"people", QJsonObject{{QString::fromStdString(oldPath), 3}}}};
+        const IdeaPreferences read = IdeaPreferences::fromJson(older);
+        const QJsonObject people = read.toJson().value("people").toObject();
+        QCOMPARE(people.size(), 1);
+        QVERIFY(people.keys().front().startsWith("h:"));
+        QVERIFY(read.ideaWeight(p, proposal::EditPlan{.moments = {{p.media.front().id, 0, 4}}}) < 1);
+
+        // The dismissed store: 2100 lines in the settings read as the newest 2000, and one more dismissed keeps 2000.
+        QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, "Montage", "Montage");
+        const QVariant kept = settings.value("proposals/dismissed");
+        QStringList lines;
+        for (int i = 0; i < 2100; ++i)
+            lines << QStringLiteral("{\"fingerprint\":\"fp-%1\",\"title\":\"Idea %1\",\"when\":\"2026-12-01T10:00:00Z\"}").arg(i);
+        settings.setValue("proposals/dismissed", lines);
+        settings.sync();
+        QCOMPARE(proposal::dismissed().size(), size_t(2000));
+        QVERIFY(proposal::isDismissed("fp-1999") && !proposal::isDismissed("fp-2000"));
+        proposal::dismiss("fp-new", "New");
+        const std::vector<proposal::Dismissed> after = proposal::dismissed();
+        QCOMPARE(after.size(), size_t(2000));
+        QCOMPARE(after.front().fingerprint, std::string("fp-new"));
+        QVERIFY(!proposal::isDismissed("fp-1999"));
+        settings.sync();
+        QCOMPARE(settings.value("proposals/dismissed").toStringList().size(), 2000);
+        if (kept.isValid()) settings.setValue("proposals/dismissed", kept);
+        else settings.remove("proposals/dismissed");
+
+        for (const auto& [value, id] : {std::pair{-1.0, Id(0)}, std::pair{2.5, Id(0)}, std::pair{1e30, Id(0)}, std::pair{0.0, Id(0)},
+                                        std::pair{7.0, Id(7)}})
+            QCOMPARE(settingsFromJson(QJsonObject{{"music", value}}).music, id);
+    }
+
+    void proposedEditShapeBounded() {
+        // A plan's shape is at most four times as wide as it is tall or as tall as it is wide (100:1 once made a
+        // sequence a hundred times as long the other way), and a moment's subject path has at most 2000 keys.
+        ideatest::Fixture holiday;
+        QString err;
+        QVERIFY2(ideatest::loadFixture("holiday", holiday, &err), qPrintable(err));
+        const Project& p = *holiday.project;
+        proposal::EditPlan plan;
+        plan.moments = {{holiday.byName("beach-01.mp4"), 0, 4}};
+        for (const auto& [w, h, ok] : {std::tuple{100, 1, false}, std::tuple{1, 100, false}, std::tuple{5, 1, false}, std::tuple{4, 1, true},
+                                       std::tuple{1, 4, true}, std::tuple{9, 16, true}, std::tuple{16, 9, true}, std::tuple{0, 0, true}}) {
+            plan.shapeW = w;
+            plan.shapeH = h;
+            QVERIFY2(proposal::check(p, plan).empty() == ok, qPrintable(QStringLiteral("%1:%2").arg(w).arg(h)));
+        }
+        plan.shapeW = 9;
+        plan.shapeH = 16;
+        for (int i = 0; i < 2000; ++i) plan.moments[0].subject.push_back({i * 0.002, 0.5, 0.5});
+        QVERIFY(proposal::check(p, plan).empty());
+        plan.moments[0].subject.push_back({4, 0.5, 0.5});
+        QVERIFY(!proposal::check(p, plan).empty());
+        // Read from a script's JSON too.
+        proposal::EditPlan read;
+        QString why;
+        const QJsonObject wide{{"moments", QJsonArray{QJsonObject{{"media", "beach-01.mp4"}, {"in", 0}, {"out", 4}}}}, {"shape", "100:1"}};
+        QVERIFY(!proposal::planFromJson(wide, p, read, &why));
+        QVERIFY2(why.contains("four times"), qPrintable(why));
+        QJsonObject tall = wide;
+        tall["shape"] = "9:16";
+        QVERIFY2(proposal::planFromJson(tall, p, read, &why), qPrintable(why));
     }
 
     void surroundPositionLanes() {

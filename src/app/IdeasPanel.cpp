@@ -183,6 +183,7 @@ IdeaCard::IdeaCard(IdeasPanel* panel, int slot, QWidget* parent) : QFrame(parent
 
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("ideaStatus"));
+    status_->setTextFormat(Qt::PlainText);  // (it names a sequence, which may be any text)
     status_->setWordWrap(true);
     v->addWidget(status_);
 
@@ -202,7 +203,7 @@ IdeaCard::IdeaCard(IdeasPanel* panel, int slot, QWidget* parent) : QFrame(parent
     });
 }
 
-void IdeaCard::present(const IdeasPanel::Entry* entry, int at, int count, bool reasons, bool previewing) {
+void IdeaCard::present(const IdeasPanel::Entry* entry, int at, int count, bool reasons, bool previewing, bool waiting) {
     if (!entry) {
         idea_.reset();
         hide();
@@ -226,9 +227,11 @@ void IdeaCard::present(const IdeasPanel::Entry* entry, int at, int count, bool r
     play_->setIcon(style()->standardIcon(previewing ? QStyle::SP_MediaStop : QStyle::SP_MediaPlay));
     play_->setAccessibleName(previewing ? tr("Stop playing this idea") : tr("Play this idea"));
     notThis_->setEnabled(!entry->dismissed);
-    if (entry->dismissed) status_->setText(tr("You turned this one down. You can still use it."));
+    if (waiting) status_->setText(tr("Finding a new idea…"));
+    else if (entry->dismissed) status_->setText(tr("You turned this one down. You can still use it."));
     else if (!entry->usedAs.isEmpty()) status_->setText(tr("Made as “%1”.").arg(entry->usedAs));
     else status_->setText(QString());
+    status_->setAccessibleName(status_->text());
     status_->setVisible(!status_->text().isEmpty());
     reasons_->setVisible(reasons);
     if (!reasons)
@@ -374,12 +377,20 @@ IdeasPanel::IdeasPanel(EditorState* state, PlaybackController* program, std::fun
     connect(state_, &EditorState::projectChanged, this, ended);
     connect(state_, &EditorState::sequenceSwitched, this, ended);
     connect(state_, &EditorState::projectChanged, this, [this] { QTimer::singleShot(0, this, [this] { refresh(); }); });
+    // Another sequence or project: an idea being made for the one before is stopped, and asked for again.
+    connect(state_, &EditorState::sequenceSwitched, this, [this] {
+        if (!asking_) return;
+        stopAsking(true);
+        QTimer::singleShot(0, this, [this] { pump(); });
+    });
 }
 
-IdeasPanel::~IdeasPanel() = default;
+IdeasPanel::~IdeasPanel() { stopAsking(false); }
 
 void IdeasPanel::setSource(Source source) {
     stopPreview();
+    stopAsking(false);
+    wanted_.clear();
     source_ = std::move(source);
     for (Slot& s : slots_) s = Slot{};
     for (int i = 0; i < int(slots_.size()); ++i) showSlot(i);
@@ -414,14 +425,19 @@ QByteArray materialSignature(const Project& p) {
 }  // namespace
 
 void IdeasPanel::fill() {
+    if (source_.ask) {
+        for (int i = 0; i < int(slots_.size()); ++i)
+            if (slots_[size_t(i)].at < 0 && !waiting(i)) want({i, AskFor::Fill, std::nullopt, {}, 0, {}});
+        pump();
+        return;
+    }
     if (!source_.next) return;
     bool empty = false;
     for (int i = 0; i < int(slots_.size()); ++i) {
         Slot& s = slots_[size_t(i)];
         if (s.at >= 0) continue;
         if (auto idea = source_.next(onScreen(i))) {
-            s.history.push_back(Entry{*idea, false, QString()});
-            s.at = int(s.history.size()) - 1;
+            added(s, std::move(*idea));
             showSlot(i);
         } else {
             empty = true;
@@ -481,10 +497,12 @@ void IdeasPanel::showSlot(int slot) {
     const Slot& s = slots_[size_t(slot)];
     IdeaCard* c = cards_[size_t(slot)];
     const bool hadFocus = c->isAncestorOf(QApplication::focusWidget()) || c->hasFocus();
-    c->present(s.at >= 0 ? &s.history[size_t(s.at)] : nullptr, s.at, int(s.history.size()), s.reasonsFor >= 0, previewSlot_ == slot);
+    c->present(s.at >= 0 ? &s.history[size_t(s.at)] : nullptr, s.at, int(s.history.size()), s.reasonsFor >= 0, previewSlot_ == slot,
+               waiting(slot));
     // (a control that turned off keeps the focus on its card, for the keys)
     if (hadFocus && c->isVisible() && (!QApplication::focusWidget() || !QApplication::focusWidget()->isEnabled() || !QApplication::focusWidget()->isVisible()))
         c->setFocus();
+    empty_->setText(waiting() ? tr("Finding ideas for your video…") : tr("Ideas for your video appear here once you add photos, videos or music."));
     empty_->setVisible(cardCount() == 0);
     equalise();
 }
@@ -603,15 +621,23 @@ bool IdeasPanel::notThis(int slot) {
     const ideas::Idea old = e.idea;
     const int oldAt = s.at;
     if (source_.dismissed) source_.dismissed(old);
+    s.reasonsFor = oldAt;
+    if (source_.ask) {
+        // (the new idea comes when it is made; the card says so meanwhile)
+        want({slot, AskFor::NotThis, std::nullopt, {}, 0, {}});
+        showSlot(slot);
+        pump();
+        return true;
+    }
     // A new idea in its place at once (added after the newest), the reasons offered for the one turned down.
+    bool got = false;
     if (source_.next)
         if (auto idea = source_.next(onScreen(slot))) {
-            s.history.push_back(Entry{*idea, false, QString()});
-            s.at = int(s.history.size()) - 1;
+            added(s, std::move(*idea));
+            got = true;
         }
-    s.reasonsFor = oldAt;
     showSlot(slot);
-    if (s.at == oldAt) state_->message(tr("No new idea right now: try Adjust, or add more photos, videos or music"), 6000);
+    if (!got) state_->message(tr("No new idea right now: try Adjust, or add more photos, videos or music"), 6000);
     return true;
 }
 
@@ -626,21 +652,128 @@ void IdeasPanel::giveReason(int slot, unsigned reason) {
 bool IdeasPanel::adjust(int slot, const ideas::Settings& settings) {
     const ideas::Idea* current = shown(slot);
     // Adjust acts only on a setting the editor changed.
-    if (!current || settings == current->settings || !source_.adjusted) return false;
+    if (!current || settings == current->settings || !(source_.adjusted || source_.ask)) return false;
     const ideas::Idea from = *current;
     if (previewSlot_ == slot) stopPreview();
+    if (source_.ask) {
+        want({slot, AskFor::Adjust, from, settings, 0, {}});
+        cards_[size_t(slot)]->adjust_->setChecked(false);
+        showSlot(slot);
+        pump();
+        return true;
+    }
     auto idea = source_.adjusted(from, settings, onScreen(slot));
     if (!idea) {
         state_->message(tr("No idea with these settings yet: try another length, pace or music"), 6000);
         return false;
     }
     Slot& s = slots_[size_t(slot)];
-    s.history.push_back(Entry{*idea, false, QString()});
-    s.at = int(s.history.size()) - 1;
+    added(s, std::move(*idea));
     s.reasonsFor = -1;
     cards_[size_t(slot)]->adjust_->setChecked(false);
     showSlot(slot);
     return true;
+}
+
+void IdeasPanel::added(Slot& s, ideas::Idea idea) {
+    s.history.push_back(Entry{std::move(idea), false, QString()});
+    // (a card keeps its newest ideas; the oldest go, and what pointed at them moves with the rest)
+    if (int(s.history.size()) > kMostKept) {
+        const int drop = int(s.history.size()) - kMostKept;
+        s.history.erase(s.history.begin(), s.history.begin() + drop);
+        s.reasonsFor = s.reasonsFor >= drop ? s.reasonsFor - drop : -1;
+    }
+    s.at = int(s.history.size()) - 1;
+}
+
+bool IdeasPanel::waiting(int slot) const {
+    if (asking_ && (slot < 0 || asking_->slot == slot)) return true;
+    return std::any_of(wanted_.begin(), wanted_.end(), [&](const Wanted& w) { return slot < 0 || w.slot == slot; });
+}
+
+void IdeasPanel::retitle(const std::string& key, const std::string& title) {
+    if (title.empty()) return;
+    for (int i = 0; i < int(slots_.size()); ++i) {
+        bool changed = false;
+        for (Entry& e : slots_[size_t(i)].history)
+            if (e.idea.key == key && e.idea.plan.title != title) e.idea.plan.title = title, changed = true;
+        if (changed) showSlot(i);
+    }
+}
+
+void IdeasPanel::want(Wanted w) {
+    if (!valid(w.slot)) return;
+    wanted_.push_back(std::move(w));
+}
+
+void IdeasPanel::pump() {
+    if (asking_ || wanted_.empty() || !source_.ask || !isVisible()) return;
+    Wanted w = std::move(wanted_.front());
+    wanted_.pop_front();
+    Source::Ask a;
+    a.onScreen = onScreen(w.slot);
+    if (w.kind == AskFor::Adjust) a.from = w.from, a.settings = w.settings;
+    w.token = ++askToken_;
+    w.material = materialSignature(state_->project()) + QByteArray::number(qulonglong(state_->project().activeSequence));
+    const int slot = w.slot, token = w.token;
+    asking_ = std::move(w);
+    showSlot(slot);
+    QPointer<IdeasPanel> self(this);
+    source_.ask(a, [self, token](std::optional<ideas::Idea> idea) {
+        if (self) self->answered(token, std::move(idea));
+    });
+}
+
+void IdeasPanel::answered(int token, std::optional<ideas::Idea> idea) {
+    if (!asking_ || asking_->token != token) return;  // (an ask stopped since: its answer is for what was)
+    const Wanted w = std::move(*asking_);
+    asking_.reset();
+    Slot& s = slots_[size_t(w.slot)];
+    const QByteArray now = materialSignature(state_->project()) + QByteArray::number(qulonglong(state_->project().activeSequence));
+    if (idea && !proposal::check(state_->project(), idea->plan).empty()) {
+        // Made for the project as it was: asked for again when it has changed since (else nothing came of it).
+        idea.reset();
+        if (now != w.material) {
+            Wanted again = w;
+            wanted_.push_front(std::move(again));
+            showSlot(w.slot);
+            pump();
+            return;
+        }
+    }
+    switch (w.kind) {
+    case AskFor::Fill:
+        if (idea) {
+            added(s, std::move(*idea));
+        } else {
+            // Nothing new from this material: the other empty cards wait for it to change too.
+            triedFor_ = materialSignature(state_->project());
+            std::erase_if(wanted_, [](const Wanted& x) { return x.kind == AskFor::Fill; });
+        }
+        break;
+    case AskFor::NotThis:
+        if (idea) added(s, std::move(*idea));
+        else state_->message(tr("No new idea right now: try Adjust, or add more photos, videos or music"), 6000);
+        break;
+    case AskFor::Adjust:
+        if (idea) {
+            added(s, std::move(*idea));
+            s.reasonsFor = -1;
+        } else {
+            state_->message(tr("No idea with these settings yet: try another length, pace or music"), 6000);
+        }
+        break;
+    }
+    for (int i = 0; i < int(slots_.size()); ++i) showSlot(i);
+    pump();
+}
+
+void IdeasPanel::stopAsking(bool again) {
+    if (!asking_) return;
+    ++askToken_;
+    if (source_.cancel) source_.cancel();
+    if (again) wanted_.push_front(std::move(*asking_));
+    asking_.reset();
 }
 
 }  // namespace montage

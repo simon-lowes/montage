@@ -1,6 +1,8 @@
 #include "SimpleAnalysis.h"
 
 #include <QCoreApplication>
+#include <QFileInfo>
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -23,8 +25,11 @@
 #include "core/VisualIndex.h"
 #include "media/Analysis.h"
 #include "media/DescribePicture.h"
+#include "media/Decoder.h"
+#include "media/ImageSequence.h"
 #include "media/LanguageModel.h"
 #include "media/Loudness.h"
+#include "media/Relink.h"
 #include "media/Transcriber.h"
 #include "media/VisualSearch.h"
 #include "render/FootageWords.h"
@@ -62,57 +67,86 @@ std::string compact(const QJsonValue& v) {
     return QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact).toStdString();
 }
 
-// One analysis of one file, off the interface thread: its result as JSON, or false with `error`.
+// One analysis of one file, off the interface thread: its result as JSON, or false with `error`. Worked out once
+// when two tasks ask for it at once (AnalysisTasks.h analyseShared): one taken up after a restart beside a new one, or
+// the Transcribe dialog's beside this.
 bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJsonObject& input, const std::function<void(double)>& progress,
-                const std::atomic<bool>* cancel, QJsonValue* out, std::string* error) {
+                const std::atomic<bool>* cancel, const std::atomic<bool>* paused, QJsonValue* out, std::string* error) {
     switch (k) {
-    case AnalysisKind::SceneCuts: {
-        std::string err;
-        const std::vector<double> cuts = detectSceneCuts(m.path, 0.5, progress, cancel, &err);
-        if (!err.empty()) {
-            if (error) *error = err;
-            return false;
-        }
-        *out = numbers(cuts);
-        return true;
-    }
-    case AnalysisKind::Liveliness: {
-        // The scores render/Highlights adds, so that Best moments and Auto Highlights need not work them out again;
-        // and the loudness of the whole file, for levelling.
-        const size_t windows = size_t(std::ceil(m.duration / kHighlightStep));
-        if (windows == 0) {
-            if (error) *error = "The video has no length";
-            return false;
-        }
+    case AnalysisKind::SceneCuts:
+        return analyseShared("simple-cuts\n" + m.path, cancel, paused, [&](QJsonValue* v, std::string* e) {
+            std::string err;
+            const std::vector<double> cuts = detectSceneCuts(m.path, 0.5, progress, cancel, &err);
+            if (cancel && cancel->load()) return false;
+            if (cuts.empty() && err.empty()) {
+                // (none found, or none could be looked for: a file that cannot be opened is not one without a cut)
+                VideoDecoder dec;
+                if (!dec.open(m.path, &err) && err.empty()) err = "Its pictures could not be read";
+            }
+            if (!err.empty()) {
+                if (e) *e = err;
+                return false;
+            }
+            *v = numbers(cuts);
+            return true;
+        }, out, error);
+    case AnalysisKind::Liveliness:
+        return analyseShared("simple-liveliness\n" + m.path, cancel, paused, [&](QJsonValue* v, std::string* e) {
+            // The scores render/Highlights adds, so that Best moments and Auto Highlights need not work them out
+            // again; and the loudness of the whole file, for levelling. The sound is read a second at a time (a long
+            // recording is never held whole) and a stop is heard within that.
+            const size_t windows = size_t(std::ceil(m.duration / kHighlightStep));
+            if (windows == 0) {
+                if (e) *e = "The video has no length";
+                return false;
+            }
+            progress(0);
+            bool heard = true, seen = true;
+            const std::vector<double> loud = m.hasAudio ? highlightSoundScores(m.path, windows, cancel, &heard) : std::vector<double>(windows, 0.0);
+            if (cancel && cancel->load()) return false;
+            progress(0.3);
+            const std::vector<double> moving = highlightMotionScores(m.path, windows, cancel, &seen);
+            if (cancel && cancel->load()) return false;
+            // (a file that cannot be read is not lively nowhere: it could not be analysed)
+            if (!heard || !seen) {
+                if (e) *e = heard ? "Its pictures could not be read" : "Its sound could not be read";
+                return false;
+            }
+            progress(0.8);
+            double lufs = 0;
+            if (m.hasAudio) {
+                LoudnessMeter meter(48000);
+                const bool read = decodeAudioStereoBlocks(m.path, 48000, 48000, [&](const std::vector<float>& s) {
+                    meter.add(s.data(), int64_t(s.size() / 2));
+                    return !(cancel && cancel->load());
+                }, nullptr, cancel);
+                if (cancel && cancel->load()) return false;
+                if (const LoudnessResult r = meter.result(); read && r.valid) lufs = r.integrated;
+            }
+            *v = QJsonObject{{"loudness", numbers(loud)}, {"movement", numbers(moving)}, {"lufs", lufs}};
+            return true;
+        }, out, error);
+    case AnalysisKind::Beats:
+        // (as the Beats panel finds them, and found once with it: the beats of one file are the same for every clip)
         progress(0);
-        const std::vector<double> loud = m.hasAudio ? highlightSoundScores(m.path, windows) : std::vector<double>(windows, 0.0);
-        progress(0.3);
-        const std::vector<double> moving = highlightMotionScores(m.path, windows, cancel);
-        if (cancel && cancel->load()) return false;
-        double lufs = 0;
-        if (m.hasAudio)
-            if (AudioBufferPtr a = decodeAudio(m.path, 48000); a && !a->samples.empty())
-                if (const LoudnessResult r = measureLoudness(*a); r.valid) lufs = r.integrated;
-        *out = QJsonObject{{"loudness", numbers(loud)}, {"movement", numbers(moving)}, {"lufs", lufs}};
-        return true;
-    }
-    case AnalysisKind::Beats: {
-        BeatGrid g;
-        progress(0);
-        if (!mediaBeats(p, m.id, g, cancel, error)) return false;
-        *out = beatGridToJson(g);
-        return true;
-    }
+        return analyseMediaFile(QStringLiteral("beats"), p, m, {}, progress, cancel, out, error, paused);
     case AnalysisKind::Transcript:
         return analyseMediaFile(QStringLiteral("transcript"), p, m, QJsonObject{{"model", input.value("speechModel").toString()}},
-                                progress, cancel, out, error);
-    case AnalysisKind::Shots: return analyseMediaFile(QStringLiteral("shots"), p, m, {}, progress, cancel, out, error);
-    case AnalysisKind::Visual: return analyseMediaFile(QStringLiteral("visual"), p, m, {}, progress, cancel, out, error);
+                                progress, cancel, out, error, paused);
+    case AnalysisKind::Shots: return analyseMediaFile(QStringLiteral("shots"), p, m, {}, progress, cancel, out, error, paused);
+    case AnalysisKind::Visual: return analyseMediaFile(QStringLiteral("visual"), p, m, {}, progress, cancel, out, error, paused);
     }
     return false;
 }
 
-// The work: each file's analyses in turn, those finished by an earlier run of the task passed over.
+// When the file was last written and its size, so that a result is not applied to a file changed since.
+QJsonObject fileStamp(const std::string& path) {
+    const QFileInfo fi(QString::fromStdString(mediaFileOnDisk(path)));
+    return QJsonObject{{"modified", QString::number(fi.lastModified().toMSecsSinceEpoch())}, {"size", QString::number(fi.size())}};
+}
+
+// The work: each file's analyses in turn, those finished by an earlier run of the task passed over. Stopped part-way
+// (Simple mode left, another project opened, Stop in the Render Queue), it ends with what it finished, so that is kept.
 bool runSimpleAnalysis(TaskRun& t) {
     const QJsonArray files = t.input.value("files").toArray();
     int steps = 0;
@@ -120,18 +154,26 @@ bool runSimpleAnalysis(TaskRun& t) {
     const double n = std::max(1, steps);
     int step = 0;
     QJsonObject items, failed;
+    QJsonArray offline;
+    auto finish = [&](bool stopped) {
+        t.result = QJsonObject{{"items", items}, {"failed", failed}, {"offline", offline}};
+        if (stopped) t.result["stopped"] = true;
+        return true;
+    };
     for (const QJsonValue& fv : files) {
         const QJsonObject f = fv.toObject();
         const QString id = f.value("id").toString();
         QJsonObject done = items.value(id).toObject(), bad = failed.value(id).toObject();
+        bool gone = false;
         for (const QJsonValue& av : f.value("analyses").toArray()) {
-            if (t.cancelled()) return false;
+            if (t.cancelled()) return finish(true);
             const QString name = av.toString();
             const QString part = QStringLiteral("media-%1-%2").arg(id, name);
             t.progress(step / n);
             QJsonValue v;
             if (t.part(part, &v)) {
                 done[name] = v;
+                items[id] = done;
                 ++step;
                 continue;
             }
@@ -141,48 +183,82 @@ bool runSimpleAnalysis(TaskRun& t) {
             bool ok = false;
             if (!analysisFromName(name.toStdString(), &k)) err = "Not an analysis Montage knows";
             else if (!m || m->path != f.value("path").toString().toStdString()) err = "The media item is gone";
+            else if (gone || isOffline(*m)) gone = true;  // (its drive unplugged: tried again once it is back)
             else {
                 const int at = step;
                 ok = analyseOne(k, *t.project, *m, t.input, [&t, at, n](double x) { t.progress((at + std::clamp(x, 0.0, 1.0)) / n); },
-                                t.cancel, &v, &err);
+                                t.cancel, t.paused, &v, &err);
+                if (!ok && isOffline(*m)) gone = true;  // (gone while it was read: not a file that cannot be read)
             }
-            if (t.cancelled()) return false;
+            if (t.cancelled()) return finish(true);
             ++step;
             if (ok) {
                 ++gRuns;
                 t.keepPart(part, v);
                 done[name] = v;
-            } else {
+                items[id] = done;
+            } else if (!gone) {
                 bad[name] = QString::fromStdString(err.empty() ? "It could not be analysed" : err);
+                failed[id] = bad;
             }
         }
-        if (!done.isEmpty()) items[id] = done;
-        if (!bad.isEmpty()) failed[id] = bad;
+        if (gone) offline.append(id);
     }
-    t.result = QJsonObject{{"items", items}, {"failed", failed}};
-    return true;
+    return finish(false);
 }
 
-// Into the project as it is now (no undo step): each file still there under the same path gets its results.
+// Into the project as it is now, and every state undo and redo can bring back (no undo step: what was found in a file
+// is a fact about it, as its length is): each file still there under the same path, and not changed since, gets its
+// results.
 QJsonObject applySimpleAnalysis(EditorState* state, const QJsonObject& input, const QJsonObject& result) {
     if (!state) return {};
-    if (state->inGesture()) {
-        // (Not in the middle of a drag: amending would end it. After it, then.)
-        QPointer<EditorState> later(state);
-        QTimer::singleShot(400, state, [later, input, result] { applySimpleAnalysis(later, input, result); });
-        return {};
-    }
-    std::map<QString, QString> paths;
-    for (const QJsonValue& f : input.value("files").toArray()) paths[f.toObject().value("id").toString()] = f.toObject().value("path").toString();
+    struct File {
+        Id id = 0;
+        std::string path;
+        QJsonObject done, bad;
+        std::shared_ptr<const Transcript> transcript;
+        std::shared_ptr<const VisualIndex> visual;
+        std::vector<ShotDescription> shots;
+    };
+    std::vector<File> files;
     const QJsonObject items = result.value("items").toObject(), failed = result.value("failed").toObject();
-    int changed = 0;
-    state->amend([&](Project& p, Sequence&) {
-        for (const auto& [id, path] : paths) {
-            MediaItem* m = p.findMedia(idOf(id));
-            if (!m || QString::fromStdString(m->path) != path) continue;
+    for (const QJsonValue& fv : input.value("files").toArray()) {
+        const QJsonObject f = fv.toObject();
+        File file;
+        const QString id = f.value("id").toString();
+        file.id = idOf(id);
+        file.path = f.value("path").toString().toStdString();
+        file.done = items.value(id).toObject();
+        file.bad = failed.value(id).toObject();
+        if (file.done.isEmpty() && file.bad.isEmpty()) continue;
+        // (changed on disk while it was read: what was found is of the file as it was)
+        if (f.contains("stamp") && fileStamp(file.path) != f.value("stamp").toObject()) continue;
+        // Read once for every state; one that cannot be read is noted as not made, so it is not made at every open.
+        if (file.done.contains("transcript")) {
+            Transcript t;
+            if (transcriptFromJson(compact(file.done.value("transcript")), t)) file.transcript = std::make_shared<const Transcript>(std::move(t));
+            else file.bad["transcript"] = QStringLiteral("What was said could not be read back"), file.done.remove("transcript");
+        }
+        if (file.done.contains("visual")) {
+            VisualIndex vi;
+            if (visualIndexFromJson(compact(file.done.value("visual")), vi)) file.visual = std::make_shared<const VisualIndex>(std::move(vi));
+            else file.bad["visual"] = QStringLiteral("The visual index could not be read back"), file.done.remove("visual");
+        }
+        for (const QJsonValue& d : file.done.value("shots").toArray()) {
+            const QJsonObject o = d.toObject();
+            file.shots.push_back({o.value("start").toDouble(), o.value("end").toDouble(), o.value("text").toString().toStdString()});
+        }
+        files.push_back(std::move(file));
+    }
+    int calls = 0, changedHere = 0;
+    state->amendFacts([&](Project& p) {
+        const bool current = calls++ == 0;  // (the project itself comes first)
+        bool any = false;
+        for (const File& f : files) {
+            MediaItem* m = p.findMedia(f.id);
+            if (!m || m->path != f.path) continue;
             StoredAnalysis a = m->analysis ? *m->analysis : StoredAnalysis{};
-            const QJsonObject done = items.value(id).toObject(), bad = failed.value(id).toObject();
-            for (auto it = done.begin(); it != done.end(); ++it) {
+            for (auto it = f.done.begin(); it != f.done.end(); ++it) {
                 AnalysisKind k{};
                 if (!analysisFromName(it.key().toStdString(), &k)) continue;
                 const QJsonValue v = it.value();
@@ -204,42 +280,31 @@ QJsonObject applySimpleAnalysis(EditorState* state, const QJsonObject& input, co
                     a.beatsDuration = g.duration;
                     break;
                 }
-                case AnalysisKind::Transcript: {
-                    Transcript t;
-                    if (!transcriptFromJson(compact(v), t)) continue;
-                    if (!m->transcript) m->transcript = std::make_shared<const Transcript>(std::move(t));  // (one made meanwhile is kept)
+                case AnalysisKind::Transcript:
+                    if (!m->transcript) m->transcript = f.transcript;  // (one made meanwhile is kept)
                     break;
-                }
-                case AnalysisKind::Shots: {
-                    std::vector<ShotDescription> s;
-                    for (const QJsonValue& d : v.toArray()) {
-                        const QJsonObject o = d.toObject();
-                        s.push_back({o.value("start").toDouble(), o.value("end").toDouble(), o.value("text").toString().toStdString()});
-                    }
-                    if (m->shots.empty()) setShotDescriptions(*m, std::move(s));
+                case AnalysisKind::Shots:
+                    if (m->shots.empty()) setShotDescriptions(*m, f.shots);
                     break;
-                }
-                case AnalysisKind::Visual: {
-                    VisualIndex vi;
-                    if (!visualIndexFromJson(compact(v), vi)) continue;
-                    if (!m->visual || m->visual->samples.empty()) m->visual = std::make_shared<const VisualIndex>(std::move(vi));
+                case AnalysisKind::Visual:
+                    if (!m->visual || m->visual->samples.empty()) m->visual = f.visual;
                     break;
-                }
                 }
                 a.markDone(k);
             }
-            for (auto it = bad.begin(); it != bad.end(); ++it) {
+            for (auto it = f.bad.begin(); it != f.bad.end(); ++it) {
                 AnalysisKind k{};
                 if (analysisFromName(it.key().toStdString(), &k)) a.markFailed(k, it.value().toString().toStdString());
             }
             if (!m->analysis || !(*m->analysis == a)) {
                 m->analysis = std::make_shared<const StoredAnalysis>(std::move(a));
-                ++changed;
+                any = true;
+                if (current) ++changedHere;
             }
         }
-        return changed > 0;
+        return any;
     });
-    return QJsonObject{{"analysed", changed}};
+    return QJsonObject{{"analysed", changedHere}};
 }
 
 QString sizeText(int64_t bytes) {
@@ -256,7 +321,10 @@ bool ready(const ModelPack& pack) {
 }  // namespace
 
 void registerSimpleAnalysisTaskKind() {
-    DialogJobs::registerKind(QString::fromLatin1(kSimpleAnalysisKind), {runSimpleAnalysis, applySimpleAnalysis, false, nullptr});
+    // (work nobody asked for: it never keeps the user's own tasks waiting, and nothing is said when it ends)
+    TaskKind k{runSimpleAnalysis, applySimpleAnalysis, false, nullptr};
+    k.background = true;
+    DialogJobs::registerKind(QString::fromLatin1(kSimpleAnalysisKind), k);
 }
 
 bool simpleAnalysisAvailable(AnalysisKind k) {
@@ -270,30 +338,45 @@ bool simpleAnalysisAvailable(AnalysisKind k) {
 
 // ---- The background analysis ----------------------------------------------------------------------------------------
 
+namespace {
+
+// A key's parts: "<media id>:<path>:<analysis>" (the path may hold colons).
+Id keyMedia(const QString& key) { return idOf(key.section(QLatin1Char(':'), 0, 0)); }
+QString keyPath(const QString& key) { return key.section(QLatin1Char(':'), 1, -2); }
+QString keyAnalysis(const QString& key) { return key.section(QLatin1Char(':'), -1); }
+
+}  // namespace
+
 SimpleAnalysis::SimpleAnalysis(EditorState* state, QWidget* window) : QObject(window), state_(state), window_(window) {
     instances().insert(this);
     scan_.setSingleShot(true);
     scan_.setInterval(250);
     connect(&scan_, &QTimer::timeout, this, &SimpleAnalysis::rescan);
+    // Files passed over because they are offline (a drive unplugged) are looked for again now and then.
+    offlineLook_.setSingleShot(true);
+    offlineLook_.setInterval(5000);
+    connect(&offlineLook_, &QTimer::timeout, this, &SimpleAnalysis::rescan);
     if (state) {
+        generation_ = state->projectGeneration();
         connect(state, &EditorState::projectChanged, this, &SimpleAnalysis::projectChanged);
         connect(state, &EditorState::sequenceSwitched, this, [this] {
-            // Another project (or the same one opened again): what this session asked for was for the one before.
-            queued_.clear();
-            seen_.clear();
-            projectChanged();
+            // Another project (or the same one opened again), not another sequence of this one.
+            if (state_ && state_->projectGeneration() != generation_) newProject();
         });
         connect(state, &EditorState::mediaFileChanged, this, [this](Id media) {
-            // Its file changed on disk: what was found in it is out of date.
+            // Its file changed on disk: what was found in it is out of date, in every state undo can bring back too.
             if (!state_) return;
-            state_->amend([media](Project& p, Sequence&) {
+            const MediaItem* now = state_->project().findMedia(media);
+            const std::string path = now ? now->path : std::string();
+            state_->amendFacts([media, path](Project& p) {
                 MediaItem* m = p.findMedia(media);
-                if (!m || !m->analysis) return false;
+                if (!m || !m->analysis || m->path != path) return false;
                 m->analysis.reset();
                 return true;
             });
             const QString prefix = QString::number(media) + QLatin1Char(':');
-            for (auto it = queued_.begin(); it != queued_.end();) it = it->startsWith(prefix) ? queued_.erase(it) : std::next(it);
+            for (QSet<QString>* keys : {&queued_, &heldBack_})
+                for (auto it = keys->begin(); it != keys->end();) it = it->startsWith(prefix) ? keys->erase(it) : std::next(it);
             projectChanged();
         });
     }
@@ -313,8 +396,34 @@ int SimpleAnalysis::pending() const {
 void SimpleAnalysis::setActive(bool on) {
     if (active_ == on) return;
     active_ = on;
-    if (on) rescan();
-    else scan_.stop();
+    if (on) {
+        heldBack_.clear();  // (what was stopped by hand is asked for again when Simple mode is shown again)
+        rescan();
+    } else {
+        // Nobody asked for it, so it stops with Simple mode (what it finished is kept) and holds up nothing.
+        scan_.stop();
+        offlineLook_.stop();
+        stopAll();
+    }
+}
+
+void SimpleAnalysis::stopAll() {
+    const std::map<QString, QStringList> was = std::move(tasks_);
+    tasks_.clear();
+    queued_.clear();
+    if (DialogJobs* jobs = DialogJobs::of(window_))
+        for (const auto& [id, keys] : was) jobs->stop(id);
+    if (!was.empty()) emit idle();
+}
+
+void SimpleAnalysis::newProject() {
+    // What this session asked for was for the project before: stopped (its result could not be applied here), and
+    // what the new one wants is looked for afresh.
+    stopAll();
+    heldBack_.clear();
+    seen_.clear();
+    generation_ = state_ ? state_->projectGeneration() : 0;
+    projectChanged();
 }
 
 void SimpleAnalysis::projectChanged() {
@@ -322,13 +431,32 @@ void SimpleAnalysis::projectChanged() {
 }
 
 void SimpleAnalysis::taskEnded(const QString& id) {
-    if (!tasks_.erase(id)) return;
+    const auto it = tasks_.find(id);
+    if (it == tasks_.end()) return;
+    const QStringList keys = it->second;
+    tasks_.erase(it);
+    // Its result is in the project by now. What it made, or found could not be made, is not asked for again; what it
+    // did not get to (stopped by hand, failed as a whole, not applied) is held back until Simple mode is shown again or
+    // the project opened again, unless its file is offline now: then it is asked for once the file is back.
+    for (const QString& key : keys) {
+        queued_.remove(key);
+        const MediaItem* m = state_ ? state_->project().findMedia(keyMedia(key)) : nullptr;
+        AnalysisKind k{};
+        if (!m || QString::fromStdString(m->path) != keyPath(key) || !analysisFromName(keyAnalysis(key).toStdString(), &k)) continue;
+        if (analysisDone(*m, k) || analysisFailed(*m, k) || state_->isMediaOffline(m->id)) continue;
+        heldBack_.insert(key);
+    }
     if (tasks_.empty()) emit idle();
+    projectChanged();
 }
 
 void SimpleAnalysis::rescan() {
     scan_.stop();
     if (!state_) return;
+    if (state_->projectGeneration() != generation_) {
+        newProject();
+        return;
+    }
     const Project& p = state_->project();
     // Results that came in since the last look.
     std::vector<Id> changed;
@@ -341,43 +469,73 @@ void SimpleAnalysis::rescan() {
         seen_[m.id] = now;
     }
     if (active_) {
+        DialogJobs* jobs = DialogJobs::of(window_);
+        // Taken up after a restart: an analysis of this project's left running when Montage stopped goes on, and is
+        // this window's (not asked for again beside it); one of another project's is stopped.
+        if (jobs)
+            for (const DialogJobs::TaskInfo& t : jobs->tasks()) {
+                if (t.kind != QLatin1String(kSimpleAnalysisKind) || tasks_.count(t.id) || !jobs->takenUp(t.id)) continue;
+                if (!jobs->isFor(t.id, state_)) {
+                    jobs->stop(t.id);
+                    continue;
+                }
+                QStringList keys;
+                for (const QJsonValue& fv : t.input.value("files").toArray()) {
+                    const QJsonObject f = fv.toObject();
+                    for (const QJsonValue& a : f.value("analyses").toArray())
+                        keys << QStringLiteral("%1:%2:%3").arg(f.value("id").toString(), f.value("path").toString(), a.toString());
+                }
+                for (const QString& key : keys) queued_.insert(key);
+                tasks_[t.id] = keys;
+            }
         // What each file still wants: those needing no model in one task (so their ideas come first), the rest in
-        // another.
+        // another. A file offline now is passed over, and looked for again in a while.
         QJsonArray quick, slow;
         QStringList quickKeys, slowKeys;
+        bool offline = false;
         for (const MediaItem& m : p.media) {
             QJsonArray q, s;
+            QStringList qk, sk;
             for (AnalysisKind k : analysesWanted(m, true)) {
                 if (!simpleAnalysisAvailable(k)) continue;
                 const QString key = QStringLiteral("%1:%2:%3").arg(m.id).arg(QString::fromStdString(m.path), QString::fromLatin1(analysisName(k)));
-                if (queued_.contains(key)) continue;
-                queued_.insert(key);
+                if (queued_.contains(key) || heldBack_.contains(key)) continue;
                 (analysisNeedsModel(k) ? s : q).append(QString::fromLatin1(analysisName(k)));
-                (analysisNeedsModel(k) ? slowKeys : quickKeys).append(key);
+                (analysisNeedsModel(k) ? sk : qk).append(key);
             }
-            const QJsonObject file{{"id", QString::number(m.id)}, {"path", QString::fromStdString(m.path)}};
+            if (q.isEmpty() && s.isEmpty()) continue;
+            if (state_->isMediaOffline(m.id)) {
+                offline = true;
+                continue;
+            }
+            const QJsonObject file{{"id", QString::number(m.id)}, {"path", QString::fromStdString(m.path)}, {"stamp", fileStamp(m.path)}};
             if (!q.isEmpty()) {
                 QJsonObject o = file;
                 o["analyses"] = q;
                 quick.append(o);
+                quickKeys << qk;
             }
             if (!s.isEmpty()) {
                 QJsonObject o = file;
                 o["analyses"] = s;
                 slow.append(o);
+                slowKeys << sk;
             }
         }
-        DialogJobs* jobs = DialogJobs::of(window_);
+        if (offline && !offlineLook_.isActive()) offlineLook_.start();
         auto start = [&](const QJsonArray& files, const QStringList& keys) {
             if (files.isEmpty() || !jobs) return;
             const QJsonObject input{{"files", files}, {"speechModel", QString::fromStdString(transcriptionModelPath())}};
             const QString id = jobs->start(state_, QString::fromLatin1(kSimpleAnalysisKind), tr("Looking through media for ideas"), input);
-            if (!id.isEmpty()) tasks_[id] = keys;
+            if (id.isEmpty()) return;  // (not started: asked for again at the next look)
+            for (const QString& key : keys) queued_.insert(key);
+            tasks_[id] = keys;
         };
         start(quick, quickKeys);
         start(slow, slowKeys);
     }
     for (Id id : changed) emit analysed(id);
+    if (!changed.empty()) emit analysedBatch();
 }
 
 // ---- The optional models --------------------------------------------------------------------------------------------

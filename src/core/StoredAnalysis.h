@@ -90,4 +90,13 @@ AnalysisReadiness analysisReadiness(const Project& p, AnalysisKind k, const std:
 // The analyses the item still needs (that apply, are not made and have not failed), in the order they run.
 std::vector<AnalysisKind> analysesWanted(const MediaItem& m, bool withModels);
 
+// What is still true of a file once part of it, from `shift` seconds for `span` seconds, is copied into a new one (the
+// Project Manager's trimmed copies): shot changes and beats moved to the new file's time and those outside left out;
+// liveliness and loudness kept only when the whole file is copied with its sound as it was (else they are made again);
+// the visual index, which the copy drops, noted as not made. Null when nothing is left.
+std::shared_ptr<const StoredAnalysis> storedAnalysisForPart(const StoredAnalysis& a, double shift, double span, bool sameSound);
+// The same footage found again (a strict relink): what could not be analysed is tried again, and liveliness that an
+// unreadable file left as nothing but zeros (before Montage noticed) is made again. Null when nothing is left.
+std::shared_ptr<const StoredAnalysis> storedAnalysisRelinked(const StoredAnalysis& a);
+
 }  // namespace montage

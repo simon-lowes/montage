@@ -52,8 +52,10 @@ public:
     SimpleAnalysis(EditorState* state, QWidget* window);
     ~SimpleAnalysis() override;
 
-    // On while Simple mode is shown: analyses what is not yet analysed now and whatever is added later. Off stops
-    // queueing (what is running finishes, and its results are kept).
+    // On while Simple mode is shown: analyses what is not yet analysed now and whatever is added later. Off stops what
+    // runs (what it finished is kept) and queues nothing more; on again asks again for what was stopped by hand.
+    // Another project opened stops what was asked for the one before. The analyses run as background work
+    // (DialogJobs.h TaskKind::background): they never keep a task the user started waiting.
     void setActive(bool on);
     bool active() const { return active_; }
     // Looks for media that wants analysing now (it also looks by itself whenever the project changes, and after
@@ -67,18 +69,24 @@ public:
 signals:
     // The item's analysis results changed (ideas that use them may be made now).
     void analysed(montage::Id media);
+    // Once after the analysed() signals of one look (for whoever refreshes once for them all).
+    void analysedBatch();
     // Nothing is waiting any more.
     void idle();
 
 private:
     void projectChanged();
     void taskEnded(const QString& id);
+    void stopAll();     // stops this window's analyses (what they finished is kept)
+    void newProject();  // another project is open
 
     QPointer<EditorState> state_;
     QPointer<QWidget> window_;
     bool active_ = false;
-    QTimer scan_;
-    QSet<QString> queued_;                       // "<media id>:<path>:<analysis>" asked for in this session
+    uint64_t generation_ = 0;                    // of the project the analyses are for (EditorState::projectGeneration)
+    QTimer scan_, offlineLook_;
+    QSet<QString> queued_;                       // "<media id>:<path>:<analysis>" running or waiting
+    QSet<QString> heldBack_;                     // asked for and not made (stopped by hand...): not asked again for now
     std::map<QString, QStringList> tasks_;       // task id -> its keys
     struct Seen {
         const void* analysis = nullptr;

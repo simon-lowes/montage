@@ -38,6 +38,7 @@
 #include "Accessibility.h"
 #include "EditorState.h"
 #include "GettingStarted.h"
+#include "IdeaSource.h"
 #include "IdeasPanel.h"
 #include "Keymap.h"
 #include "MediaBinModel.h"
@@ -107,6 +108,16 @@ QString clock(double seconds) {
 }
 
 QAction* command(QWidget* window, const char* id) { return keymap::find(window, QString::fromLatin1(id)); }
+
+// The panel a tab of one of the window's groups of tabbed panels stands for (Qt keeps the panel's address as the
+// tab's data), or null when that names none of the window's panels.
+QDockWidget* tabPanel(QMainWindow* window, const QTabBar* bar, int i) {
+    const quintptr id = bar->tabData(i).value<quintptr>();
+    if (!id) return nullptr;
+    for (QDockWidget* d : window->findChildren<QDockWidget*>())
+        if (reinterpret_cast<quintptr>(d) == id) return d;
+    return nullptr;
+}
 
 }  // namespace
 
@@ -319,25 +330,18 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     refreshScrub();
 
     // Ideas from the recipes over the open project; what the editor turns down or uses is learned for this user.
-    generator_ = std::make_unique<ideas::IdeaGenerator>(ideas::builtinRecipes(), QRandomGenerator::global()->generate64());
-    generator_->setPreferences(ideas::IdeaPreferences::load(), true);
-    IdeasPanel::Source source;
-    source.next = [this](const std::vector<ideas::Idea>& onScreen) { return generator_->next(ideas::materialOf(state_->project()), onScreen); };
-    source.adjusted = [this](const ideas::Idea& from, const ideas::Settings& settings, const std::vector<ideas::Idea>& onScreen) {
-        return generator_->adjusted(ideas::materialOf(state_->project()), from, settings, onScreen);
-    };
-    source.dismissed = [this](const ideas::Idea& idea) { generator_->dismiss(ideas::materialOf(state_->project()), idea); };
-    source.reasons = [this](const ideas::Idea& idea, unsigned reasons) {
-        generator_->learnReasons(ideas::materialOf(state_->project()), idea, reasons);
-    };
-    source.used = [this](const ideas::Idea& idea) { generator_->used(ideas::materialOf(state_->project()), idea); };
-    ideas_->setSource(std::move(source));
+    // (made off the window's thread, on a copy of the generator and a snapshot of the project; app/IdeaSource)
+    ideaSource_ = new IdeaSource(state_, QRandomGenerator::global()->generate64(), this);
+    connect(ideaSource_, &IdeaSource::retitled, ideas_, [this](const QString& key, const QString& title) {
+        ideas_->retitle(key.toStdString(), title.toStdString());
+    });
+    ideas_->setSource(ideaSource_->source());
     forget_ = new QAction(tr("Forget My Idea Preferences"), this);
     forget_->setObjectName(QStringLiteral("forgetIdeaPreferences"));
     forget_->setProperty(kOwn, true);
     connect(forget_, &QAction::triggered, this, [this] {
         ideas::IdeaPreferences::forget();
-        generator_->setPreferences({}, true);
+        ideaSource_->generator()->setPreferences({}, true);
         access::announce(this, tr("What Montage learned from your choices of ideas is forgotten"));
     });
     refreshModelsOffer();
@@ -354,6 +358,8 @@ void SimpleView::refreshModelsOffer() {
 }
 
 SimpleView::~SimpleView() = default;
+
+ideas::IdeaGenerator* SimpleView::generator() const { return ideaSource_->generator(); }
 
 std::vector<Id> SimpleView::shownMedia() const {
     std::vector<Id> ids;
@@ -586,7 +592,7 @@ void SimpleMode::build() {
     put(help_, "Help/About Montage");
     // The project's media looked through in the background while Simple is shown; new results may make ideas.
     analysis_ = new SimpleAnalysis(state_, window_);
-    connect(analysis_, &SimpleAnalysis::analysed, view_, [this] { view_->ideas()->refresh(true); });
+    connect(analysis_, &SimpleAnalysis::analysedBatch, view_, [this] { view_->ideas()->refresh(true); });  // (once for a look's results)
     // A cut too complex for the story row: "Open in Full mode".
     connect(view_->storyRow(), &StoryRow::openInFullMode, this, [this] { setSimple(false); });
 }
@@ -603,7 +609,8 @@ void SimpleMode::enter() {
         if (auto* w = qobject_cast<QWidget*>(o); w && !w->isWindow()) stack_.emplace_back(w);
     tabsShown_.clear();
     for (QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
-        if (bar->isVisible() && bar->currentIndex() >= 0) tabsShown_ << bar->tabText(bar->currentIndex());
+        if (bar->isVisible() && bar->currentIndex() >= 0)
+            tabsShown_.push_back({tabPanel(window_, bar, bar->currentIndex()), bar->tabText(bar->currentIndex())});
     for (QDockWidget* d : window_->findChildren<QDockWidget*>())
         if (!d->isHidden()) d->hide();
     for (QToolBar* t : window_->findChildren<QToolBar*>())
@@ -679,11 +686,17 @@ void SimpleMode::leave() {
     window_->statusBar()->setVisible(statusBarShown_);
     window_->restoreState(fullState_, 1);
     fullState_.clear();
-    // Each group's tab as it was, then the stack as it was: lowering each widget in turn from the top puts them back
-    // in their order, and a panel lowered never becomes its group's tab.
+    // Each group's tab as it was (by its panel; by its title only where Qt names no panel), then the stack as it was:
+    // lowering each widget in turn from the top puts them back in their order, and a panel lowered never becomes its
+    // group's tab.
     for (QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
-        for (int i = 0; i < bar->count(); ++i)
-            if (tabsShown_.contains(bar->tabText(i)) && bar->currentIndex() != i) bar->setCurrentIndex(i);
+        for (int i = 0; i < bar->count(); ++i) {
+            QDockWidget* panel = tabPanel(window_, bar, i);
+            const bool shown = std::any_of(tabsShown_.begin(), tabsShown_.end(), [&](const auto& t) {
+                return t.first && panel ? t.first == panel : t.second == bar->tabText(i);
+            });
+            if (shown && bar->currentIndex() != i) bar->setCurrentIndex(i);
+        }
     for (auto it = stack_.rbegin(); it != stack_.rend(); ++it)
         if (QWidget* w = *it; w && w->parentWidget() == window_ && !w->isWindow()) w->lower();
     stack_.clear();

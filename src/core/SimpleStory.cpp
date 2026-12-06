@@ -204,6 +204,9 @@ std::string tooComplex(const Project& p, const Sequence& s) {
     for (const auto* list : {&s.videoTracks, &s.audioTracks})
         for (const Track& t : *list)
             if (t.locked) return "A track is locked.";
+    // (an edit on a track grouped for editing is made on the others too: a split would cut the music or titles)
+    for (TrackRef r : allTracks(s))
+        if (groupTracks(s, r, GroupSwitch::Editing).size() > 1) return "Some tracks are grouped for editing.";
     std::set<Id> ownSounds;
     if (const Track* v1 = track(s, kStoryTrack))
         for (const Clip& c : v1->clips) {
@@ -398,7 +401,9 @@ edit::Result addSound(Project& p, Sequence& s, Id media, FrameTime at, TrackRef 
     if (!m->hasAudio || m->kind == MediaKind::Image || m->kind == MediaKind::Sequence) return edit::Result::fail("It has no sound to add");
     ensureTrack(p, s, kStoryTrack);
     Track& t = ensureTrack(p, s, row);
-    if (row == kMusicTrack) t.syncLock = false;
+    // A music row Simple starts (its track empty) plays under the cut, not sync-locked; a track already holding clips
+    // keeps the setting it has, whatever Full mode made it.
+    if (row == kMusicTrack && t.clips.empty()) t.syncLock = false;
     return edit::placeMedia(p, s, media, at, 0, -1, kStoryTrack, row, false, false, true);
 }
 }  // namespace
@@ -421,11 +426,52 @@ edit::Result moveInStory(Project& p, Sequence& s, Id clip, int index) {
     index = std::clamp(index, 0, n - 1);
     int at = int(loc->index);
     if (at == index) return edit::Result::fail({});
+    // Every transition before the move (each swap keeps only the swapped pair's, as Full mode's Swap does), by track.
+    std::vector<std::pair<TrackRef, Transition>> before;
+    for (TrackRef r : allTracks(s))
+        for (const Transition& tr : track(s, r)->transitions) before.push_back({r, tr});
     while (at != index) {
         const bool later = at < index;
         edit::Result r = edit::swapClip(p, s, clip, later);
         if (!r.ok) return r;
         at += later ? 1 : -1;
+    }
+    // Those the swaps dropped come back where their clips still meet in the same order (or, for a fade, where its
+    // edge still meets nothing) and the edit has none: a move of more than one place keeps the transitions between
+    // clips that are still next to each other, of whatever type, picture and sound.
+    std::set<TrackRef> changed;
+    for (const auto& [r, tr] : before) {
+        Track* t = trackAt(s, r);
+        if (!t || std::any_of(t->transitions.begin(), t->transitions.end(), [&](const Transition& o) { return o.id == tr.id; })) continue;
+        const Clip* a = nullptr;
+        const Clip* b = nullptr;
+        for (const Clip& c : t->clips) {
+            if (tr.clipA && c.id == tr.clipA) a = &c;
+            if (tr.clipB && c.id == tr.clipB) b = &c;
+        }
+        if ((tr.clipA && !a) || (tr.clipB && !b) || (!a && !b)) continue;
+        bool fits = a && b ? a->end() == b->start : true;
+        for (const Clip& c : t->clips) {
+            if (!b && c.start == a->end()) fits = false;  // (a fade out whose clip now meets the next)
+            if (!a && c.id != b->id && c.end() == b->start) fits = false;
+        }
+        for (const Transition& o : t->transitions)
+            if ((tr.clipA && o.clipA == tr.clipA) || (tr.clipB && o.clipB == tr.clipB)) fits = false;
+        if (!fits) continue;
+        t->transitions.push_back(tr);
+        changed.insert(r);
+    }
+    // (in the order they had)
+    auto order = [&](TrackRef r, Id id) {
+        for (size_t k = 0; k < before.size(); ++k)
+            if (before[k].first == r && before[k].second.id == id) return k;
+        return before.size();
+    };
+    for (TrackRef r : changed) {
+        Track& t = *trackAt(s, r);
+        std::stable_sort(t.transitions.begin(), t.transitions.end(),
+                         [&](const Transition& x, const Transition& y) { return order(r, x.id) < order(r, y.id); });
+        edit::normalize(t);
     }
     return {};
 }
@@ -479,21 +525,30 @@ edit::Result setSpeed(Project& p, Sequence& s, Id clip, double speed) {
     const Clip* c = edit::clipById(s, clip);
     if (!c) return edit::Result::fail("No such clip");
     if (c->ramped() || c->reverse) return edit::Result::fail("Its speed was set in Full mode");
+    // (the speed it has already: no edit, and its Maintain Pitch left as it is)
+    if (same(c->speed, speed)) return edit::Result::fail({});
     const bool reverse = c->reverse;
-    const bool pitch = edit::setMaintainPitch(p, s, clip, true);
-    c = edit::clipById(s, clip);
-    if (same(c->speed, speed)) return pitch ? edit::Result{} : edit::Result::fail({});
+    edit::setMaintainPitch(p, s, clip, true);
     return edit::setSpeed(p, s, clip, speed, true, reverse);
 }
 
 edit::Result setFill(Project& p, Sequence& s, Id clip, bool fill) {
     Clip* c = edit::clipById(s, clip);
     if (!c) return edit::Result::fail("No such clip");
+    if (!fitShown(s, clip)) return edit::Result::fail("Its picture size was set in Full mode");
     if (c->motion.empty()) c->motion = makeEffect(p, "transform");
     Param& fit = c->motion.params["fit"];
-    if (same(fit.value, fill ? 1 : 0) && !fit.varies()) return edit::Result::fail({});
+    if (same(fit.value, fill ? 1 : 0)) return edit::Result::fail({});
     fit.set(0, fill ? 1 : 0);
     return {};
+}
+
+bool fitShown(const Sequence& s, Id clip) {
+    const Clip* c = edit::clipById(s, clip);
+    if (!c) return false;
+    const auto it = c->motion.params.find("fit");
+    if (it == c->motion.params.end()) return true;
+    return !it->second.varies() && (same(it->second.value, 0) || same(it->second.value, 1));
 }
 
 bool fillOf(const Sequence& s, Id clip) {
@@ -575,28 +630,43 @@ bool openEdge(const Sequence& s, Id clip, edit::Edge edge) {
     return loc->index == 0 || t->clips[loc->index - 1].end() != c.start;
 }
 
-bool fadeOf(const Sequence& s, Id clip, edit::Edge edge) {
+namespace {
+// The fade at a clip's edge on its row ("in": from nothing into it), or null.
+const Transition* fadeAt(const Sequence& s, TrackRef row, Id clip, edit::Edge edge) {
     const bool in = edge == edit::Edge::In;
-    return findTransition(track(s, kStoryTrack), in ? 0 : clip, in ? clip : 0) != nullptr;
+    return clip ? findTransition(track(s, row), in ? 0 : clip, in ? clip : 0) : nullptr;
+}
+}  // namespace
+
+bool fadeOf(const Sequence& s, Id clip, edit::Edge edge) {
+    const Transition* t = fadeAt(s, kStoryTrack, clip, edge);
+    return t && simpleTransition(*t, TrackKind::Video);
+}
+
+bool fullModeFade(const Sequence& s, Id clip, edit::Edge edge) {
+    const Transition* t = fadeAt(s, kStoryTrack, clip, edge);
+    return t && !simpleTransition(*t, TrackKind::Video);
 }
 
 edit::Result setFade(Project& p, Sequence& s, Id clip, edit::Edge edge, bool on) {
     if (!onStory(s, clip)) return edit::Result::fail("Not a clip of the story");
     if (!openEdge(s, clip, edge)) return edit::Result::fail("It meets another clip there: choose a cut or a dissolve");
-    const bool in = edge == edit::Edge::In;
+    if (fullModeFade(s, clip, edge)) return edit::Result::fail("Its fade was set in Full mode");
     const Id sound = soundOf(s, clip);
     if (on == fadeOf(s, clip, edge)) return edit::Result::fail({});
     if (on) {
         edit::Result r = edit::addTransition(p, s, clip, edge, "cross_dissolve", second(s));
-        if (r.ok && sound) {
+        // (a fade the sound has already, made in Full mode, is left as it is)
+        if (r.ok && sound && !fadeAt(s, kSoundTrack, sound, edge)) {
             edit::Result a = edit::addTransition(p, s, sound, edge, "crossfade", second(s));
             if (!a.ok) return a;
         }
         return r;
     }
-    for (auto [row, id] : {std::pair{kStoryTrack, clip}, std::pair{kSoundTrack, sound}})
-        if (id)
-            if (const Transition* t = findTransition(track(s, row), in ? 0 : id, in ? id : 0)) edit::removeTransition(s, t->id);
+    // Off: Simple's own dissolve and crossfade go; a sound fade of another type, made in Full mode, stays.
+    if (const Transition* t = fadeAt(s, kStoryTrack, clip, edge)) edit::removeTransition(s, t->id);
+    if (const Transition* t = fadeAt(s, kSoundTrack, sound, edge); t && simpleTransition(*t, TrackKind::Audio))
+        edit::removeTransition(s, t->id);
     return {};
 }
 
@@ -615,15 +685,18 @@ edit::Result setDissolveAfter(Project& p, Sequence& s, Id clip, bool on) {
     const Id sound = soundOf(s, clip), nextSound = soundOf(s, next);
     if (on) {
         edit::Result r = edit::addTransition(p, s, clip, edit::Edge::Out, "cross_dissolve", second(s));
-        if (r.ok && sound && nextSound) {
+        // (a transition the sound has already there, made in Full mode, is left as it is)
+        if (r.ok && sound && nextSound && !findTransition(track(s, kSoundTrack), sound, nextSound)) {
             edit::Result a = edit::addTransition(p, s, sound, edit::Edge::Out, "crossfade", second(s));
             if (!a.ok) return a;
         }
         return r;
     }
     edit::removeTransition(s, now->id);
+    // Simple's own crossfade goes; a sound transition of another type, made in Full mode, stays.
     if (sound && nextSound)
-        if (const Transition* t = findTransition(track(s, kSoundTrack), sound, nextSound)) edit::removeTransition(s, t->id);
+        if (const Transition* t = findTransition(track(s, kSoundTrack), sound, nextSound); t && simpleTransition(*t, TrackKind::Audio))
+            edit::removeTransition(s, t->id);
     return {};
 }
 

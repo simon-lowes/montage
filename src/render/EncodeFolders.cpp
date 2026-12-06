@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QSettings>
+#include <algorithm>
 #include <set>
 
 #include "core/EditOps.h"
@@ -82,17 +83,57 @@ QString presetExtension(const QString& preset) {
 }  // namespace
 
 void EncodeFolderScan::readWiredOutputs() {
-    const QString path = QDir(folder_.input).filePath(QStringLiteral(".montage-encoded.json"));
-    const LedgerStamp now = stampOf(path);
-    if (now == wiredStamp_) return;
-    wiredStamp_ = now;
+    if (!wiredStamps_.empty() &&
+        std::all_of(wiredStamps_.begin(), wiredStamps_.end(), [](const auto& e) { return stampOf(e.first) == e.second; }))
+        return;
+    wiredStamps_.clear();
     wiredOutputs_.clear();
-    if (pathKey(path) == pathKey(ledgerPath())) return;  // (this folder's own ledger: ledger_ has it)
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return;
-    const QJsonObject all = QJsonDocument::fromJson(f.readAll()).object();
-    for (const QJsonValue& v : all.value("files").toObject()) wiredOutputs_.insert(pathKey(v.toObject().value("output").toString()));
-    for (const QJsonValue& v : all.value("encodes").toArray()) wiredOutputs_.insert(pathKey(v.toObject().value("output").toString()));
+    // Each ledger read once: by its folder's pathKey(), its encodes by their outputs' pathKey()s, with the file each was
+    // made from ("" for an entry of before, by bare name, which names no folder).
+    std::map<QString, std::map<QString, QString>> ledgers;
+    auto ledgerIn = [&](const QString& folder) -> const std::map<QString, QString>& {
+        const auto [it, fresh] = ledgers.try_emplace(pathKey(folder));
+        if (!fresh) return it->second;
+        const QString path = QDir(folder).filePath(QStringLiteral(".montage-encoded.json"));
+        wiredStamps_.emplace_back(path, stampOf(path));
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return it->second;
+        const QJsonObject all = QJsonDocument::fromJson(f.readAll()).object();
+        for (const QJsonValue& v : all.value("files").toObject()) it->second.try_emplace(pathKey(v.toObject().value("output").toString()));
+        for (const QJsonValue& v : all.value("encodes").toArray())
+            it->second[pathKey(v.toObject().value("output").toString())] = v.toObject().value("input").toString();
+        return it->second;
+    };
+    const QString path = QDir(folder_.input).filePath(QStringLiteral(".montage-encoded.json"));
+    if (pathKey(path) == pathKey(ledgerPath())) {  // (this folder's own ledger: ledger_ has it)
+        wiredStamps_.emplace_back(path, stampOf(path));
+        return;
+    }
+    wiredStamps_.emplace_back(ledgerPath(), stamp_);  // (this folder's own encodes, as ledger_ has them, are looked for too)
+    const QString outputKey = pathKey(folder_.output);
+    for (const auto& [output, input] : ledgerIn(folder_.input)) {
+        // The file it was made from, the one that was made from, and so on (each found in the ledger kept beside it,
+        // at most 16 folders back): a loop when it was made from a file in this folder's output (two folders wired
+        // into each other), or when one of them is an encode written here (a loop through others).
+        QString from = input;
+        std::set<QString> seen;
+        for (int step = 0; step < 16 && !from.isEmpty(); ++step) {
+            const QString folder = QFileInfo(from).absolutePath(), fromKey = pathKey(from);
+            if ((step == 0 && pathKey(folder) == outputKey) || ownOutputs_.count(fromKey)) {
+                wiredOutputs_.insert(output);
+                break;
+            }
+            if (!seen.insert(fromKey).second) break;
+            const std::map<QString, QString>& there = ledgerIn(folder);
+            const auto made = there.find(fromKey);
+            from = made == there.end() ? QString() : made->second;
+        }
+    }
+}
+
+void EncodeFolderScan::keyOutputs() {
+    ownOutputs_.clear();
+    for (const auto& [name, done] : ledger_) ownOutputs_.insert(pathKey(done.output));
 }
 
 QString EncodeFolderScan::key(const QString& file) const {
@@ -125,6 +166,7 @@ void EncodeFolderScan::reload() {
         if (input.isEmpty()) continue;
         ledger_[entryKey(input, preset)] = {qint64(o.value("size").toDouble()), qint64(o.value("modified").toDouble()), o.value("output").toString(), input, preset};
     }
+    keyOutputs();
 }
 
 const EncodeFolderScan::Done* EncodeFolderScan::entryFor(const QString& file) const {
@@ -189,10 +231,7 @@ std::vector<QString> EncodeFolderScan::ready(qint64 now) {
 
 bool EncodeFolderScan::isOutput(const QString& path) const {
     const QString key = pathKey(path);
-    if (wiredOutputs_.count(key)) return true;
-    for (const auto& [name, done] : ledger_)
-        if (pathKey(done.output) == key) return true;
-    return false;
+    return wiredOutputs_.count(key) || ownOutputs_.count(key);
 }
 
 bool EncodeFolderScan::markDone(const QString& file, const QString& output) {
@@ -211,6 +250,7 @@ bool EncodeFolderScan::markDone(const QString& file, const QString& output) {
     // (its entry of before, by bare name, now this one's)
     if (const auto old = ledger_.find(file); old != ledger_.end() && entryFor(file) == &old->second) ledger_.erase(old);
     ledger_[key(file)] = d;
+    ownOutputs_.insert(pathKey(output));
     QJsonObject files;
     QJsonArray encodes;
     for (const auto& [name, done] : ledger_) {

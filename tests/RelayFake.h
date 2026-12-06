@@ -17,6 +17,7 @@
 #include <QNetworkProxy>
 #include <QRandomGenerator>
 #include <QStringList>
+#include <QSet>
 #include <QSslCertificate>
 #include <QSslKey>
 #include <QSslSocket>
@@ -26,6 +27,7 @@
 #include <QTimer>
 #include <QUdpSocket>
 #include <QtEndian>
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <memory>
@@ -71,6 +73,10 @@ public:
     std::atomic<int> madeUpChallenge{0};
     std::atomic<bool> madeUpRealm{false}, madeUpNonce{true};
     std::atomic<int> madeUpEach{1};
+    // Of each madeUpEach, this many name the same nonces every time ("a nonce made up on the way, kept k"), as one on
+    // the way naming its own in answer to every sending would; the rest a new one each time, sent ahead of those, and
+    // only once requests have come under madeUpNewAfter of the kept ones (one on the way sees which are tried).
+    std::atomic<int> madeUpKept{0}, madeUpNewAfter{0};
     // The relay's nonce: a request signed with any other is answered 438 Stale Nonce, unsigned, with the relay's
     // (RFC 8489). Raising nonceAge gives the relay a new nonce, as when its nonce's time is up.
     std::atomic<int> nonceAge{0};
@@ -171,6 +177,7 @@ public:
     }
 
 private:
+    QSet<QByteArray> keptAsked_;  // (on the relay's thread) the kept made-up nonces requests have come under
     void note(const QString& what) {
         std::lock_guard lock(logMutex_);
         if (log_.size() < 300) log_.append(what);
@@ -514,11 +521,18 @@ private:
         auto madeUp = [&] {
             const int code = madeUpChallenge;
             if (!keeping || !code) return;
-            for (int k = 0; k < madeUpEach; ++k) {
+            const int each = madeUpEach, kept = std::clamp(madeUpKept.load(), 0, each);
+            if (kept && nonceGiven.startsWith("a nonce made up on the way, kept ")) keptAsked_.insert(nonceGiven);
+            const bool news = !kept || keptAsked_.size() >= madeUpNewAfter;
+            for (int j = 0; j < each; ++j) {
+                const int k = (j + kept) % each;  // (the new ones first, then the kept ones)
+                if (k >= kept && !news) continue;
                 QByteArray made;
                 attribute(made, 0x0009, QByteArray::fromHex("0000") + (code == 438 ? QByteArray::fromHex("0426") + "Stale Nonce" : QByteArray::fromHex("0401") + "Unauthorized"));
                 if (madeUpRealm) attribute(made, 0x0014, "a realm made up on the way");
-                if (madeUpNonce) attribute(made, 0x0015, "a nonce made up on the way " + QByteArray::number(int(challengesMadeUp)));
+                if (madeUpNonce)
+                    attribute(made, 0x0015, k < kept ? "a nonce made up on the way, kept " + QByteArray::number(k)
+                                                : "a nonce made up on the way " + QByteArray::number(int(challengesMadeUp)));
                 ++challengesMadeUp;
                 write(c, udp, message(type | 0x0110, id, made));
             }

@@ -1559,7 +1559,7 @@ int cmdModels() {
                     videoDepthModel().installed() ? "downloaded" : "");
     std::printf("\nStem separation models (Spleeter for music and Bandit v2 for dialogue, music and effects, the authors' "
                 "releases, for Separate Stems; folder: %s)\n",
-                std::filesystem::path(stemModel(4).directory()).parent_path().string().c_str());
+                utf8Of(utf8Path(stemModel(4).directory()).parent_path()).c_str());
     if (!stemSeparationAvailable()) std::printf("  unavailable: this build has no ONNX Runtime\n");
     else
         for (const int n : {2, 4, 5, 3})
@@ -1763,7 +1763,10 @@ int cmdCaptions(const std::vector<std::string>& args) {
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
         }
-        addTrack(std::move(caps), std::filesystem::path(import).stem().string());
+        // (composed, as Qt names a file in the app: macOS hands a program its arguments decomposed, "i" and a
+        // combining accent, and the track would otherwise not match the same name typed or imported in the app)
+        addTrack(std::move(caps),
+                 QString::fromStdString(utf8Of(utf8Path(import).stem())).normalized(QString::NormalizationForm_C).toStdString());
     }
     const CaptionTrack* t = captionTrackFor(s);
     if (!t && !s.captionTracks.empty()) t = &s.captionTracks.front();
@@ -1773,7 +1776,7 @@ int cmdCaptions(const std::vector<std::string>& args) {
     }
     if (save) {
         std::string err;
-        if (!saveProject(p, std::filesystem::absolute(args[0]).string(), &err)) {
+        if (!saveProject(p, utf8Of(std::filesystem::absolute(utf8Path(args[0]))), &err)) {
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
         }
@@ -1856,7 +1859,7 @@ int cmdDraftInterface(const std::vector<std::string>& args) {
         else return usage();
     }
     if (to.empty()) {  // from the file's name: montage_de.ts, montage_pt_BR.ts
-        const std::string stem = std::filesystem::path(args[0]).stem().string();
+        const std::string stem = utf8Of(utf8Path(args[0]).stem());
         if (stem.rfind("montage_", 0) == 0) to = stem.substr(8, 2);
     }
     const auto route = translationRoute("en", to);
@@ -2019,8 +2022,8 @@ int cmdStems(const std::vector<std::string>& args) {
                      stemModel(stems).title.c_str());
         return 1;
     }
-    const std::filesystem::path in(args[0]);
-    const std::filesystem::path dir = folder.empty() ? in.parent_path() : std::filesystem::path(folder);
+    const std::filesystem::path in = utf8Path(args[0]);
+    const std::filesystem::path dir = folder.empty() ? in.parent_path() : utf8Path(folder);
     std::error_code ec;
     if (!dir.empty()) std::filesystem::create_directories(dir, ec);
     MediaItem m;
@@ -2028,7 +2031,7 @@ int cmdStems(const std::vector<std::string>& args) {
     if (end <= 0 && probeMedia(args[0], m)) end = m.duration;
     std::vector<std::string> outs;
     for (const std::string& name : stemNames(stems))
-        outs.push_back((dir / (in.stem().string() + " " + stemTitle(name) + ".wav")).string());
+        outs.push_back(utf8Of(dir / utf8Path(utf8Of(in.stem()) + " " + stemTitle(name) + ".wav")));
     std::string err;
     const bool ok = separateStemsToFiles(
         args[0], from, end, {}, stems, outs,
@@ -2176,7 +2179,7 @@ int cmdCloneSpeech(const std::vector<std::string>& args) {
         !cloneSpeechToFit(args[0], voice, kCloneSampleRate, o, speed, 0, false, samples, &err) ||
         !writeClonedSpeechWav(out, samples,
                               "Generated speech (" + std::string(lang->name) + ") in a voice cloned from " +
-                                  std::filesystem::path(sample).filename().string() +
+                                  utf8Of(utf8Path(sample).filename()) +
                                   " with Chatterbox Multilingual in Montage; the speaker's consent was confirmed.",
                               &err)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
@@ -2268,8 +2271,8 @@ int cmdConvertVoice(const std::vector<std::string>& args) {
     if (!voiceSoundFrom(args[0], from, to, speech, &err) || !voiceSampleFrom(sample, voiceFrom, voiceTo, voice, &err) ||
         !convertVoice(speech, kCloneSampleRate, voice, kCloneSampleRate, samples, &err) ||
         !writeClonedSpeechWav(out, samples,
-                              "Speech from " + std::filesystem::path(args[0]).filename().string() + " converted to a voice cloned from " +
-                                  std::filesystem::path(sample).filename().string() +
+                              "Speech from " + utf8Of(utf8Path(args[0]).filename()) + " converted to a voice cloned from " +
+                                  utf8Of(utf8Path(sample).filename()) +
                                   " with Chatterbox in Montage; the speaker's consent was confirmed.",
                               &err)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
@@ -2394,7 +2397,7 @@ int cmdScript(const std::vector<std::string>& args) {
         return true;
     };
     QString err;
-    if (!runScript(QString::fromUtf8(code.data(), qsizetype(code.size())), QString::fromStdString(std::filesystem::path(file).filename().string()), o, &err)) {
+    if (!runScript(QString::fromUtf8(code.data(), qsizetype(code.size())), QString::fromStdString(utf8Of(utf8Path(file).filename())), o, &err)) {
         std::fprintf(stderr, "error: %s\n", err.toUtf8().constData());
         return gCancel ? 130 : 1;
     }

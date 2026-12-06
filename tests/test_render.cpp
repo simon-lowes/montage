@@ -2367,6 +2367,48 @@ private slots:
         }
     }
 
+    void amfFrameNumberWidthBounded() {
+        // Nightly 6 Dec: an image sequence named with an absurd frame number width ("%2000000000d", as a crafted project
+        // may have) is matched against an AMF by its name with the number as '#', without a '#' for each of the width's
+        // two thousand million (which took 2 GB). On Linux the peak memory is reset first and checked after.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        MediaItem m;
+        m.id = p.newId();
+        ImageSequence seq;
+        seq.pattern = "/plates/shot_%2000000000d.exr";
+        seq.first = 1, seq.last = 10;
+        m.path = imageSequencePath(seq);
+        m.name = "plate";
+        m.hasVideo = true;
+        m.width = 64, m.height = 36, m.duration = 10 / 24.0, m.fps = {24, 1};
+        p.media.push_back(m);
+        Clip c;
+        c.id = p.newId();
+        c.mediaId = m.id;
+        c.start = 0, c.duration = 10;
+        s.videoTracks[0].clips.push_back(c);
+        auto peakKb = [] {
+            QFile f(QStringLiteral("/proc/self/status"));
+            if (!f.open(QIODevice::ReadOnly)) return qint64(-1);
+            for (const QByteArray& line : f.readAll().split('\n'))
+                if (line.startsWith("VmHWM:")) return line.mid(6).trimmed().split(' ').value(0).toLongLong();
+            return qint64(-1);
+        };
+        {
+            QFile reset(QStringLiteral("/proc/self/clear_refs"));
+            if (reset.open(QIODevice::WriteOnly)) reset.write("5");
+        }
+        const qint64 before = peakKb();
+        AmfDocument a;
+        a.clipFile = "shot_####.exr";
+        QVERIFY(amfMatchesClip(a, p, s.videoTracks[0].clips[0]));
+        a.clipFile = "other_####.exr";
+        QVERIFY(!amfMatchesClip(a, p, s.videoTracks[0].clips[0]));
+        const qint64 after = peakKb();
+        if (before >= 0 && after >= 0) QVERIFY2(after - before < 512 * 1024, qPrintable(QStringLiteral("%1 kB more at the peak").arg(after - before)));
+    }
+
     void clfMatchesOcio() {
         // Montage's CLF reader gives what OpenColorIO gives for the same files: every operator, integer bit depths,
         // both 3D LUT interpolations, values outside 0..1.
@@ -28744,6 +28786,47 @@ colorspaces:
         QCOMPARE(relay.loginsRefused.load(), 0);
     }
 
+    // Nightly 6 Dec: one on the way names 63 nonces of its own in answer to every sending, as the relay names its own,
+    // all ahead of the relay's answer, and once the last of them is tried, a new one ahead of those. Before, the
+    // relay's nonce, then the only one left untried, made way for the new one, which was tried in its place as the
+    // last of the 64, and the address ran out; now a nonce named in answer to an earlier sending never makes way, so
+    // the relay's is tried once the 63 have been, and the address is kept with no login refused.
+    void reviewRelayInjectedChallengesNamedEverySending() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        FakeRelay::Config config;
+        config.udp = true;
+        config.user = "reviewer";
+        config.password = "relay-password-04";
+        config.lifetime = 20;
+        const TurnLogin login{"reviewer", "relay-password-04"};
+        FakeRelay relay(config);
+        std::string why;
+        QVERIFY2(relay.start(&why), why.c_str());
+        RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+        QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+        relay.madeUpRealm = false;
+        relay.madeUpNonce = true;
+        relay.madeUpEach = 64;
+        relay.madeUpKept = 63;
+        relay.madeUpNewAfter = 63 - 8 + 1;  // (from the answer that frees a place once the last kept one is tried)
+        relay.madeUpChallenge = 438;
+        const int refreshesBefore = relay.refreshes, staleBefore = relay.staleNonces;
+        relay.nonceAge = 1;
+        QElapsedTimer run;
+        run.start();
+        while (run.elapsed() < 10000 && !bridge.ended() && bridge.lastError().empty()) QThread::msleep(20);
+        QVERIFY2(!bridge.ended(), bridge.lastError().c_str());
+        QVERIFY2(bridge.lastError().empty(), bridge.lastError().c_str());
+        QVERIFY2(relay.refreshes >= refreshesBefore + 4, qPrintable(relay.told()));
+        QVERIFY(relay.staleNonces >= staleBefore + 63);  // (each kept nonce tried, and called stale by the relay)
+        QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+        relay.madeUpChallenge = 0;
+        QCOMPARE(relay.loginsRefused.load(), 0);
+    }
+
     // Phase 16: a review only through a relay that is reached over TCP, over TLS, or on ::1 alone, played in Chrome
     // (and Firefox where there is one and the relay's certificate does not stand in its way). The "fake" rows use the
     // test's own relay, which counts what it carries: every picture Montage sends goes to it over that transport,
@@ -29218,10 +29301,12 @@ colorspaces:
                     ++where[{k.protocol, k.from, k.to}];
                 }
             }
-            qInfo("Captured: %zu packets, %d from Montage to the relay over %s, %d from Montage elsewhere (%d lookups from its numbers to the "
-                  "system's resolver, not its)",
-                  packets.size(), toRelay, qPrintable(transport), elsewhere, lookups);
-            QVERIFY(toRelay > 40);
+            const QByteArray captured = QStringLiteral("Captured: %1 packets, %2 from Montage to the relay over %3, %4 from Montage elsewhere (%5 "
+                                                       "lookups from its numbers to the system's resolver, not its)")
+                                            .arg(packets.size()).arg(toRelay).arg(transport).arg(elsewhere).arg(lookups).toUtf8();
+            qInfo("%s", captured.constData());
+            // (the counts in the failure's message too: the relay's own messages may have used up the warnings shown)
+            QVERIFY2(toRelay > 40, captured.constData());
             // (for a failure's message: Montage's ports, and each way the packets that went elsewhere took)
             std::string went = "Montage's ports:";
             for (uint16_t p : ours) went += " " + std::to_string(p) + (overTcp.count(p) ? "/tcp" : "/udp");

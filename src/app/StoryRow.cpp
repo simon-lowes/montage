@@ -324,6 +324,12 @@ protected:
     }
     void dragMoveEvent(QDragMoveEvent* e) override {
         if (row_->readOnly() || mediaIds(e->mimeData()).empty()) return;
+        if (rowAt(e->position().toPoint()) == Row::Titles) {  // (the titles row holds titles only)
+            e->ignore();
+            dropAt_ = -1;
+            update();
+            return;
+        }
         dropAt_ = e->position().toPoint().x();
         e->acceptProposedAction();
         update();
@@ -343,9 +349,14 @@ protected:
     }
 
 public:
-    // Media dropped on a row at x: on the story between the clips there; on the music or voice row at that time.
+    // Media dropped on a row at x: on the story between the clips there; on the music or voice row at that time. The
+    // titles row takes titles only (Add title): nothing is added there.
     bool dropMedia(const std::vector<Id>& ids, Row r, int x) {
-        if (r == Row::Story || r == Row::Titles) return row_->addMediaAt(ids, storyIndexAt(x));
+        if (r == Row::Titles) {
+            row_->state_->message(StoryRow::tr("The titles row holds titles: drop pictures and videos on the story row"), 6000);
+            return false;
+        }
+        if (r == Row::Story) return row_->addMediaAt(ids, storyIndexAt(x));
         const FrameTime at = frameAt(x);
         return row_->state_->apply(r == Row::Music ? StoryRow::tr("Add Music") : StoryRow::tr("Add Voice"), [&](Project& p, Sequence& s) {
             edit::Result res = edit::Result::fail({});
@@ -745,8 +756,11 @@ void StoryClipSettings::refresh() {
     {
         QSignalBlocker b(fit_);
         const long fit = std::lround(c->motion.p("fit", 0, 0));
-        fit_->setCurrentIndex(fit <= 1 ? int(fit) : -1);
+        const bool shown = simple::fitShown(*s, c->id);
+        fit_->setCurrentIndex(shown ? int(fit) : -1);
         show(fit_, story && !c->isGenerator());
+        // (keyed, under an expression or neither fit nor fill: set in Full mode, shown as neither, and left)
+        fit_->setEnabled(fit_->isEnabled() && shown);
     }
     {
         QSignalBlocker b(text_);
@@ -767,6 +781,9 @@ void StoryClipSettings::refresh() {
         fadeOut_->setChecked(story && simple::fadeOf(*s, c->id, edit::Edge::Out));
         show(fadeIn_, story && simple::openEdge(*s, c->id, edit::Edge::In));
         show(fadeOut_, story && simple::openEdge(*s, c->id, edit::Edge::Out));
+        // (a fade other than a dissolve was made in Full mode: shown unticked, and left)
+        fadeIn_->setEnabled(fadeIn_->isEnabled() && !simple::fullModeFade(*s, c->id, edit::Edge::In));
+        fadeOut_->setEnabled(fadeOut_->isEnabled() && !simple::fullModeFade(*s, c->id, edit::Edge::Out));
         const Id next = story ? simple::nextInStory(*s, c->id) : 0;
         // (a transition other than a dissolve was made in Full mode: shown as neither, and left)
         bool other = false;

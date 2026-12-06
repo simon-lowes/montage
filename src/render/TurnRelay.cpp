@@ -625,8 +625,11 @@ struct RelayBridge::Impl {
             QByteArray nonce;
             std::set<QByteArray> by;
             bool tried = false;
+            int first = 0;  // the sending whose answer first named it, by answerOrder
         };
         std::vector<Named> named;  // in the order first named, kNoncesKept at most
+        // The sendings in the order their first unsigned challenge with a nonce came (1, 2...): one for each sending.
+        std::map<QByteArray, int> answerOrder;
         int waiting = 0;           // sendings under a tried nonce not yet answered by a challenge, kNoncesTried at most
         int tried = 0;             // nonces tried in all, kNoncesEver at most
     };
@@ -955,18 +958,24 @@ struct RelayBridge::Impl {
             const bool inUse = n && std::any_of(requests.begin(), requests.end(), [&](const auto& e) { return e.second.unsure == unsureOf && e.second.nonce == *n; });
             const bool usable = n && !n->isEmpty() && !inUse && (answerCode == 438 || waiting.logins == 0) && (!rl || *rl == realm);
             if (usable) {
+                const int order = unsure.answerOrder.try_emplace(id, int(unsure.answerOrder.size()) + 1).first->second;
+                const int latest = int(unsure.answerOrder.size());
                 auto named = std::find_if(unsure.named.begin(), unsure.named.end(), [&](const Unsigned::Named& e) { return e.nonce == *n; });
                 if (named == unsure.named.end()) {
                     if (int(unsure.named.size()) >= kNoncesKept) {
-                        // (full: the untried nonce named by the fewest sendings, the first named of those, makes way)
-                        auto least = unsure.named.end();
+                        // (full: an untried nonce first named in answer to the sending answered last, the last named of
+                        // those, makes way. One named in answer to an earlier sending is kept: the relay names its own
+                        // in answer to every sending, so once a second one is answered its nonce never makes way, and
+                        // as tried nonces stay, at most kNoncesKept - 1 are tried before it, however many are made up
+                        // and named in answer to every sending)
+                        auto newest = unsure.named.end();
                         for (auto e = unsure.named.begin(); e != unsure.named.end(); ++e)
-                            if (!e->tried && (least == unsure.named.end() || e->by.size() < least->by.size())) least = e;
-                        if (least != unsure.named.end()) unsure.named.erase(least);
+                            if (!e->tried && e->first == latest) newest = e;
+                        if (newest != unsure.named.end()) unsure.named.erase(newest);
                     }
                     named = unsure.named.end();  // (the end as it is now)
                     if (int(unsure.named.size()) < kNoncesKept) {
-                        unsure.named.push_back({*n, {}, false});
+                        unsure.named.push_back({*n, {}, false, order});
                         named = std::prev(unsure.named.end());
                     }
                 }
@@ -1167,6 +1176,10 @@ struct RelayBridge::Impl {
         if (connected || ended) return;
         connected = true;
         connectBy = 0;
+        // Over TCP or TLS each packet is written as it comes: Nagle's algorithm would hold a small one (audio, a
+        // receiver report, a check) until what went before is acknowledged, adding a round trip to live pictures, and
+        // would merge them under load.
+        if (stream && outer) outer->setSocketOption(QAbstractSocket::LowDelayOption, 1);
         if (outer && outer->localPort()) {
             std::lock_guard lock(m);
             ports.push_back(outer->localPort());

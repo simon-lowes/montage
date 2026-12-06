@@ -52,13 +52,21 @@ std::vector<EditorState*>& liveStates() {
     static std::vector<EditorState*> states;
     return states;
 }
+
+// Closes the ARA documents of effects in no live editor state's project (audio/AraHost.h): another state's change or
+// going leaves the others' open.
+void dropUnusedAraSessions() {
+    std::vector<const Project*> kept;
+    for (const EditorState* e : liveStates()) kept.push_back(&e->project());
+    ara::dropSessionsNotIn(kept);
+}
 }  // namespace
 
 EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaultProject()) {
     // Clips playing chosen channels of a file need those decoded too (the whole file is decoded on import).
     connect(this, &EditorState::projectChanged, this, &EditorState::startClipAudioDecodes);
     // ARA documents of effects no longer in the project (a clip deleted, an undo) close (audio/AraHost.h).
-    connect(this, &EditorState::projectChanged, this, [this] { ara::dropSessionsNotIn(project_); });
+    connect(this, &EditorState::projectChanged, this, [] { dropUnusedAraSessions(); });
     liveStates().push_back(this);
     // Expressions evaluated on this (the window's) thread outside a render belong to the open project (core/Expression.h).
     setExpressionFallback([]() -> ExpressionContext {
@@ -141,7 +149,7 @@ EditorState::~EditorState() {
         MediaPool::instance().setReadyCallback(nullptr);
         ara::dropAllSessions();  // plug-ins closed while the application is still there
     } else {
-        ara::dropSessionsNotIn(liveStates().back()->project_);  // (this one's, the newest's kept)
+        dropUnusedAraSessions();  // (this one's; an older state's are kept when it is not the last)
     }
     releaseLock();
 }
@@ -265,6 +273,19 @@ bool EditorState::amend(const std::function<bool(Project&, Sequence&)>& fn) {
     emit projectChanged();
     emit fileStateChanged();
     return true;
+}
+
+bool EditorState::amendFacts(const std::function<bool(Project&)>& fn) {
+    // (as applyProbedFacts: undoing an edit made before the facts were found must not take them away)
+    const bool changed = fn(project_);
+    bool any = changed;
+    history_.forEachState([&](Project& p) { any = fn(p) || any; });
+    if (gesture_) any = fn(gesture_->origin) || any;
+    if (!any) return false;
+    if (!readOnly_) history_.touch();
+    if (changed) emit projectChanged();
+    emit fileStateChanged();
+    return changed;
 }
 
 bool EditorState::apply(const QString& label, const std::function<edit::Result(Project&, Sequence&)>& fn) {
@@ -1354,7 +1375,10 @@ bool EditorState::sourceEdit(SourceEdit mode) {
 
 void EditorState::followProject(Project p) {
     if (gesture_) gesture_.reset();
-    const bool first = !path_.isEmpty() || readOnly_;
+    // The first one, also for an untitled project: another project from here on (what was offered for this one, by
+    // its ids, is withdrawn).
+    const bool first = !followed_ || !path_.isEmpty() || readOnly_;
+    followed_ = true;
     if (first) {
         // (no longer this file's project: saving it asks where, so the colourist's never lands on the file this was)
         releaseLock();
@@ -1519,6 +1543,7 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
     project_ = std::move(p);
@@ -1599,6 +1624,7 @@ bool EditorState::reloadFromDisk() {
     const bool switched = p.activeSequence != project_.activeSequence;
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
     std::set<std::string> known;
@@ -1662,6 +1688,7 @@ void EditorState::newProject(Project start) {
     }
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
     project_ = std::move(start);

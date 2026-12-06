@@ -365,6 +365,7 @@ int DialogJobs::resume() {
             t->shared->project = loaded;
             t->shared->input = t->input;
             t->shared->folder = jobs::jobFolder(r.id, folder_);
+            if (TaskKind k; kindOf(t->kind, &k)) t->background = k.background;
             tasks_.push_back(std::move(t));
             continue;
         }
@@ -535,14 +536,17 @@ QString DialogJobs::startOn(const Project& project, EditorState* state, const QS
         const ProjectMark mark = markOf(state ? state : state_.data());
         for (const auto& t : tasks_)
             if (t->kind == kind && t->input == input && t->project.known == mark.known && t->project.thisSession == mark.thisSession &&
-                t->project.generation == mark.generation && t->project.path == mark.path)
+                t->project.generation == mark.generation && t->project.path == mark.path) {
+                ++t->askers;  // (a Cancel in this one's dialog leaves the task to the one who started it)
                 return t->id;
+            }
     }
     auto t = std::make_unique<Task>();
     t->kind = kind;
     t->title = title;
     t->input = input;
     t->state = state;
+    if (TaskKind k; kindOf(kind, &k)) t->background = k.background;
     t->project = markOf(state ? state : state_.data());
     t->shared = std::make_shared<Shared>();
     t->shared->project = std::make_shared<const Project>(project);
@@ -583,6 +587,7 @@ void DialogJobs::startTask(Task& t) {
         r.input = sh->input;
         r.folder = sh->folder;
         r.cancel = &sh->cancel;
+        r.paused = &sh->paused;
         r.progress = [sh](double f) {
             sh->done = std::clamp(f, 0.0, 1.0);
             {
@@ -620,23 +625,41 @@ void DialogJobs::startWaitingTasks() {
     // (as many tasks run at once as background jobs may, jobs::atOnce; one paused gives its place up, and those taken
     // up again wait their turn with the rest, as one paused and asked to go on does: nightly 2 Dec, it went on at
     // once, one more than the limit)
-    int running = 0;
-    for (const auto& t : tasks_) running += t->started && !t->shared->paused.load() ? 1 : 0;
+    // Tasks someone started come first and count only each other, so work Montage does by itself (a background kind)
+    // never keeps them waiting; that work takes a place only while fewer than the limit run in all and none of theirs
+    // waits (nightly 6 Dec: a Transcribe sat at 0 % behind Simple mode's looking through every file).
+    const int limit = jobs::atOnce();
+    int asked = 0, all = 0;
+    bool waiting = false;
     for (const auto& t : tasks_) {
-        if (running >= jobs::atOnce()) break;
-        if (t->started) {
-            if (t->goOn) {
-                const std::lock_guard<std::mutex> hold(t->shared->pausing);
-                t->goOn = false;
-                t->shared->paused = false;
-                ++running;
-            }
-            continue;
-        }
-        if (t->resumed) emit resumed(t->title);
-        startTask(*t);
-        ++running;
+        const bool runs = t->started && !t->shared->paused.load();
+        all += runs ? 1 : 0;
+        asked += runs && !t->background ? 1 : 0;
     }
+    auto place = [&](Task& t) {
+        if (t.background ? all < limit && !waiting : asked < limit) {
+            ++all;
+            asked += t.background ? 0 : 1;
+            return true;
+        }
+        waiting = waiting || !t.background;
+        return false;
+    };
+    for (const bool background : {false, true})
+        for (const auto& t : tasks_) {
+            if (t->background != background) continue;
+            if (t->started) {
+                if (t->goOn && place(*t)) {
+                    const std::lock_guard<std::mutex> hold(t->shared->pausing);
+                    t->goOn = false;
+                    t->shared->paused = false;
+                }
+                continue;
+            }
+            if (!place(*t)) continue;
+            if (t->resumed && !t->background) emit resumed(t->title);
+            startTask(*t);
+        }
     emit tasksChanged();
 }
 
@@ -670,7 +693,7 @@ QJsonObject DialogJobs::applyResult(Task& t, const QJsonObject& result, QString*
     EditorState* state = stateFor(t);
     // Never to another project than the one it was begun on (one opened since, whose ids may be the same).
     if (const QString other = notTheProject(t.project, state); !other.isEmpty()) {
-        if (note) *note = other;
+        if (note && !t.background) *note = other;  // (work nobody asked for is let go, not offered)
         return {};
     }
     if (!t.watched) {
@@ -719,7 +742,7 @@ void DialogJobs::taskFinished(const QString& id) {
     }
     if (!folder_.isEmpty()) end(id, ok, cancelled, out.error);
     if (TaskKind kind; !ok && kindOf(t->kind, &kind) && kind.discard) kind.discard(t->input, t->shared->folder);
-    const bool watched = t->watched;
+    const bool watched = t->watched, background = t->background;
     const QString title = t->title, kindName = t->kind;
     const QJsonObject input = t->input;
     for (auto it = tasks_.begin(); it != tasks_.end(); ++it)
@@ -732,7 +755,7 @@ void DialogJobs::taskFinished(const QString& id) {
     if (watched) outcomes_[id] = out;
     emit taskEnded(id);
     if (!note.isEmpty()) emit offered(id, title, note);
-    if (!watched && !text.isEmpty()) emit finished(id, ok, text);
+    if (!watched && !text.isEmpty() && !background) emit finished(id, ok, text);  // (nothing said of work nobody asked for)
     if (!watched && ok && note.isEmpty()) emit taskDone(id, kindName, input, out.result);
     emit tasksChanged();
     startWaitingTasks();
@@ -743,6 +766,7 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
     out.id = id;
     Task* t = task(id);
     if (t) {
+        ++t->watchers;
         t->watched = true;
         QDialog dlg(parent);
         dlg.setObjectName(QStringLiteral("jobProgress"));
@@ -774,11 +798,21 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
         });
         connect(background, &QPushButton::clicked, &loop, [&] {
             left = true;
-            if (Task* x = task(id)) x->watched = false;
             loop.quit();
         });
-        connect(cancel, &QPushButton::clicked, &loop, [&] { stop(id); });
-        connect(&dlg, &QDialog::rejected, &loop, [&] { stop(id); });  // (closed: as Cancel)
+        // (a task started again while it ran, onceAtATime, is the first asker's too: Cancel here leaves it to them)
+        bool released = false;
+        auto cancelThis = [&] {
+            if (Task* x = task(id); x && x->askers > 1) {
+                --x->askers;
+                released = true;
+                loop.quit();
+            } else {
+                stop(id);
+            }
+        };
+        connect(cancel, &QPushButton::clicked, &loop, cancelThis);
+        connect(&dlg, &QDialog::rejected, &loop, cancelThis);  // (closed: as Cancel)
         QTimer tick;
         connect(&tick, &QTimer::timeout, &loop, [&] {
             if (const Task* x = task(id)) bar->setValue(int(x->shared->done.load() * 1000));
@@ -787,6 +821,10 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
         QTimer::singleShot(400, &dlg, [&dlg] { dlg.show(); });  // (a short job shows nothing)
         loop.exec();
         disconnect(ended);
+        if (Task* x = task(id)) {
+            x->watchers = std::max(0, x->watchers - 1);
+            x->watched = x->watchers > 0;
+        }
         const bool shown = dlg.isVisible();
         dlg.hide();
         // (Its window given the focus back, as the progress dialogs these jobs replaced gave it: a hidden modal dialog
@@ -794,6 +832,10 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
         if (shown && parent) parent->window()->activateWindow();
         if (left) {
             out.how = TaskOutcome::Background;
+            return out;
+        }
+        if (released) {
+            out.how = TaskOutcome::Cancelled;  // (for this dialog: the task goes on for the one who started it)
             return out;
         }
     }
@@ -813,10 +855,22 @@ std::vector<DialogJobs::TaskInfo> DialogJobs::tasks() const {
     return out;
 }
 
+bool DialogJobs::takenUp(const QString& id) const {
+    const Task* t = task(id);
+    return t && t->resumed;
+}
+
+bool DialogJobs::isFor(const QString& id, const EditorState* state) const {
+    const Task* t = task(id);
+    return t && state && (!t->state || t->state == state) && notTheProject(t->project, state).isEmpty();
+}
+
 void DialogJobs::setPaused(const QString& id, bool paused) {
     if (Task* t = task(id)) {
+        // (counted as startWaitingTasks counts: one someone started against theirs alone, background work against all)
         int running = 0;
-        for (const auto& other : tasks_) running += other->started && !other->shared->paused.load() ? 1 : 0;
+        for (const auto& other : tasks_)
+            running += other->started && !other->shared->paused.load() && (t->background || !other->background) ? 1 : 0;
         const std::lock_guard<std::mutex> hold(t->shared->pausing);
         t->shared->pauseAt = -1;
         // (one paused that is to go on while as many run as may waits for a place, and is listed as waiting)

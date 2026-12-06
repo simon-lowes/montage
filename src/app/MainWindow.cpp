@@ -2881,10 +2881,14 @@ void MainWindow::buildMenus() {
         };
         describe(why);
         connect(g, &QAction::triggered, this, [this, g, describe](bool on) {
-            if (!mayChange(this, QStringLiteral("playback/gpuRendering"))) {
+            // (kept off after a launch that closed while starting it, though a facility file or MONTAGE_GPU keeps it on:
+            // turned on as they ask, it is tried again, and not kept off from then on)
+            const bool asLocked = on && prefs::toggle(QStringLiteral("playback/gpuRendering"));
+            if (!asLocked && !mayChange(this, QStringLiteral("playback/gpuRendering"))) {
                 g->setChecked(!on);
                 return;
             }
+            if (on) appSettings().remove("playback/gpuKeptOff");
             std::string problem;
             if (on && !startGpuGuarded(&problem)) {
                 g->setChecked(false);
@@ -11284,14 +11288,17 @@ void MainWindow::setHighContrast(bool on) {
 }
 
 void MainWindow::setTextScale(double scale) {
-    if (!mayChange(this, QStringLiteral("ui/textScale"))) {
-        if (auto* a = findChild<QAction*>(QStringLiteral("textSize%1").arg(std::lround(theme::textScale() * 100)))) a->setChecked(true);
-        return;
-    }
+    // (the size in effect ticked, and none when it is not one of the menu's: a facility's 110 % leaves no size ticked,
+    // not the one clicked)
+    auto tick = [this] {
+        for (const int percent : {100, 125, 150, 175, 200})
+            if (auto* a = findChild<QAction*>(QStringLiteral("textSize%1").arg(percent))) a->setChecked(std::lround(theme::textScale() * 100) == percent);
+    };
+    if (!mayChange(this, QStringLiteral("ui/textScale"))) return tick();
     theme::setTextScale(scale);
     theme::saveSettings();
     theme::apply(*qApp);
-    if (auto* a = findChild<QAction*>(QStringLiteral("textSize%1").arg(std::lround(theme::textScale() * 100)))) a->setChecked(true);
+    tick();
 }
 
 int MainWindow::selectForward(bool allTracks) {

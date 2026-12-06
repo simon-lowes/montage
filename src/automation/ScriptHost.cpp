@@ -14,20 +14,27 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <utility>
 #include <vector>
 
 #include "automation/McpServer.h"
 #include "automation/PythonHost.h"
 
 #ifndef Q_OS_WIN
+#include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <unistd.h>
+
+#include <cerrno>
 #else
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+#include <wchar.h>
 #endif
 
 #ifdef MONTAGE_WITH_LUA
@@ -397,18 +404,46 @@ QIODevice::OpenMode pipeMode() {
 }
 
 #ifdef Q_OS_WIN
+// The programs attached to the console the shell `root` runs in: this process's own console's when the shell shares it,
+// else the shell's, attached to for the moment where this process has none (the app). Empty when it cannot be told.
+std::vector<DWORD> consoleOf(DWORD root) {
+    static std::mutex attaching;  // (one console at a time is a process's)
+    std::lock_guard<std::mutex> l(attaching);
+    std::vector<DWORD> ids(4096);
+    auto listed = [&]() -> std::vector<DWORD> {
+        const DWORD n = GetConsoleProcessList(ids.data(), DWORD(ids.size()));
+        if (n == 0 || n > ids.size()) return {};
+        std::vector<DWORD> out(ids.begin(), ids.begin() + n);
+        return std::find(out.begin(), out.end(), root) != out.end() ? out : std::vector<DWORD>{};
+    };
+    if (std::vector<DWORD> mine = listed(); !mine.empty()) return mine;
+    if (GetConsoleProcessList(ids.data(), DWORD(ids.size())) != 0 || !AttachConsole(root)) return {};  // (a console of its own)
+    std::vector<DWORD> its = listed();
+    FreeConsole();
+    return its;
+}
+
 // Ends what the program `p` started, and what they started in turn (Windows keeps no process group: the programs are
 // found by who started them, each started after its starter, so a number used again by a later program is not taken
-// for one of them). The shell's program would otherwise outlive it: "ping -t" run through cmd /c went on writing.
+// for one of them). The shell's program would otherwise outlive it: "ping -t" run through cmd /c went on writing. Only
+// those in the shell's console are ended, as a console's Ctrl+C would end them: a program started with "start" has a
+// console of its own (or, a window's, none) and is left running, as Lua's own leaves it. (When the console cannot be
+// told, every one but a program that started its own console host, as "start" does, and what it started.)
 void endStarted(const QProcess& p) {
     const qint64 root = p.processId();
     if (root <= 0) return;
+    const std::vector<DWORD> console = consoleOf(DWORD(root));
     const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return;
     std::vector<std::pair<DWORD, DWORD>> all;  // (program, its starter)
+    std::vector<DWORD> consoleHosts;           // the starters of console hosts: programs with a console of their own
     PROCESSENTRY32W e{};
     e.dwSize = sizeof e;
-    for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e)) all.emplace_back(e.th32ProcessID, e.th32ParentProcessID);
+    for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e)) {
+        all.emplace_back(e.th32ProcessID, e.th32ParentProcessID);
+        if (_wcsicmp(e.szExeFile, L"conhost.exe") == 0 || _wcsicmp(e.szExeFile, L"OpenConsole.exe") == 0)
+            consoleHosts.push_back(e.th32ParentProcessID);
+    }
     CloseHandle(snap);
     auto started = [](DWORD pid) -> ULONGLONG {
         const HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
@@ -420,17 +455,26 @@ void endStarted(const QProcess& p) {
         return at;
     };
     std::vector<DWORD> tree{DWORD(root)};
+    std::vector<bool> own{false};  // (a program with a console of its own, or started by one)
     for (size_t i = 0; i < tree.size(); ++i) {
         const ULONGLONG starterAt = started(tree[i]);
         for (const auto& [pid, starter] : all)
-            if (starter == tree[i] && pid != tree[i] && std::find(tree.begin(), tree.end(), pid) == tree.end() && started(pid) >= starterAt)
+            if (starter == tree[i] && pid != tree[i] && std::find(tree.begin(), tree.end(), pid) == tree.end() && started(pid) >= starterAt) {
                 tree.push_back(pid);
+                own.push_back(own[i] || std::find(consoleHosts.begin(), consoleHosts.end(), pid) != consoleHosts.end());
+            }
     }
-    for (size_t i = tree.size(); i-- > 1;)
+    for (size_t i = tree.size(); i-- > 1;) {
+        if (!console.empty() && std::find(console.begin(), console.end(), tree[i]) == console.end()) continue;
+        // (the shell's console not told, as when this process has a console the shell does not share, Qt having
+        // started it without a window: a program whose console host it started has a console of its own, as "start"
+        // gives one, and it and what it started are left)
+        if (console.empty() && own[i]) continue;
         if (const HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, tree[i])) {
             TerminateProcess(h, 1);
             CloseHandle(h);
         }
+    }
 }
 #endif
 
@@ -526,7 +570,31 @@ struct Pipe {
     QByteArray in;    // read and not yet taken by the script
     QByteArray held;  // the part of a line of its other output not yet shown
     bool writing = false;
+    // (Unix, read: the program's output comes through a pipe of this pipe's own, not QProcess's, so that close() can
+    // close its end as Lua's pclose does: QProcess has no way to, and goes on reading what it is sent)
+    int fd = -1;
+    bool eof = false;
 };
+
+// What the program has written to a pipe being read, as far as it has come (never waited for).
+QByteArray takeOutput(Pipe& p) {
+#ifndef Q_OS_WIN
+    if (p.fd >= 0) {
+        QByteArray got;
+        char buf[65536];
+        while (got.size() < (4 << 20)) {
+            const ssize_t n = ::read(p.fd, buf, sizeof buf);
+            if (n > 0) got.append(buf, qsizetype(n));
+            else if (n == 0) {
+                p.eof = true;
+                break;
+            } else if (errno != EINTR) break;
+        }
+        return got;
+    }
+#endif
+    return p.proc->readAllStandardOutput();
+}
 
 Pipe* pipeOf(lua_State* L, int index = 1) {
     auto* p = static_cast<Pipe*>(luaL_checkudata(L, index, kPipeMeta));
@@ -541,18 +609,38 @@ void showOther(lua_State* L, Pipe& p, bool flush) {
     printLines(o, p.held, p.writing ? p.proc->readAllStandardOutput() : p.proc->readAllStandardError(), flush);
 }
 
+// One wait of 20 ms at most for a pipe being read, as pump's: for its own pipe to have more, with its errors read and
+// its end heard all the same.
+void pumpRead(lua_State* L, Pipe& p) {
+#ifndef Q_OS_WIN
+    if (p.fd >= 0 && !p.eof) {
+        const ScriptOptions& o = host(L);
+        if (o.tick) o.tick();
+        if (o.stopped && o.stopped()) {
+            endProgram(*p.proc);
+            stopScript(L);
+        }
+        pollfd f{p.fd, POLLIN, 0};
+        ::poll(&f, 1, 20);
+        if (p.proc->state() != QProcess::NotRunning) p.proc->waitForReadyRead(0);
+        return;
+    }
+#endif
+    pump(L, *p.proc);
+}
+
 // Reads into the pipe's buffer until `enough` or the program has ended.
 void fill(lua_State* L, Pipe& p, const std::function<bool(const QByteArray&)>& enough) {
     for (;;) {
-        p.in += p.proc->readAllStandardOutput();
+        p.in += takeOutput(p);
         showOther(L, p, false);
         if (enough(p.in)) return;
         if (p.proc->state() == QProcess::NotRunning) {
-            p.in += p.proc->readAllStandardOutput();
+            p.in += takeOutput(p);
             showOther(L, p, true);
             return;
         }
-        pump(L, *p.proc);
+        pumpRead(L, p);
     }
 }
 
@@ -707,6 +795,11 @@ int pipeClose(lua_State* L) {
     // that writes to it after is ended as a closed pipe ends it (SIGPIPE: "yes", "tail -f"), never waited for forever.
     bool ended = false;
     if (!p->writing) {
+#ifndef Q_OS_WIN
+        // (its own pipe closed: a program that writes to it after has SIGPIPE, or, ignoring that as Python and Node
+        // do, its write fails and it ends as it chooses)
+        if (p->fd >= 0) ::close(std::exchange(p->fd, -1));
+#endif
         for (int i = 0; i < 16 && p->proc->waitForReadyRead(0); ++i) p->proc->readAllStandardOutput();  // (in the pipe now)
         p->proc->readAllStandardOutput();
         p->in.clear();
@@ -733,6 +826,9 @@ int pipeClose(lua_State* L) {
 
 int pipeGc(lua_State* L) {
     auto* p = static_cast<Pipe*>(luaL_checkudata(L, 1, kPipeMeta));
+#ifndef Q_OS_WIN
+    if (p->fd >= 0) ::close(std::exchange(p->fd, -1));
+#endif
     if (p->proc) {
         if (p->proc->state() != QProcess::NotRunning) endProgram(*p->proc);
         // (what it wrote that the script did not read is shown all the same, as when the pipe is closed: a pipe the
@@ -801,9 +897,37 @@ int ioPopen(lua_State* L) {
     } else if (p->writing) {
         p->proc->setProcessChannelMode(QProcess::MergedChannels);  // (both shown as they come: neither kept unread)
     }
+#ifndef Q_OS_WIN
+    int fds[2] = {-1, -1};
+#ifdef __linux__
+    const bool own = !p->writing && ::pipe2(fds, O_CLOEXEC) == 0;
+#else
+    const bool own = !p->writing && ::pipe(fds) == 0 && ::fcntl(fds[0], F_SETFD, FD_CLOEXEC) == 0 && ::fcntl(fds[1], F_SETFD, FD_CLOEXEC) == 0;
+#endif
+    if (own) {
+        ::fcntl(fds[0], F_SETFL, ::fcntl(fds[0], F_GETFL) | O_NONBLOCK);
+        p->proc->setStandardOutputFile(QProcess::nullDevice());
+        const int w = fds[1];
+        const bool group = o.noStdin;
+        p->proc->setChildProcessModifier([w, group] {
+            if (group) ::setpgid(0, 0);
+            ::dup2(w, STDOUT_FILENO);  // (open across exec, as fd 1)
+        });
+        p->fd = fds[0];
+    } else {
+        for (int& f : fds)
+            if (f >= 0) ::close(std::exchange(f, -1));
+    }
+#endif
     p->proc->start(pipeMode());
+#ifndef Q_OS_WIN
+    if (fds[1] >= 0) ::close(fds[1]);  // (the program's end: the program has it now)
+#endif
     if (!p->proc->waitForStarted(10000)) {
         const QString why = p->proc->errorString();
+#ifndef Q_OS_WIN
+        if (p->fd >= 0) ::close(std::exchange(p->fd, -1));
+#endif
         delete p->proc;
         p->proc = nullptr;
         luaL_pushfail(L);

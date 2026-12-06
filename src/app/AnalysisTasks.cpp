@@ -4,7 +4,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <map>
 #include <memory>
+#include <mutex>
 
 #include "EditorState.h"
 #include "core/EditOps.h"
@@ -50,8 +54,8 @@ TranscribeOptions transcribeOptions(const QJsonObject& o) {
 }
 
 // One file analysed: its result as JSON, or false with the error.
-bool analyse(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options, const std::function<void(double)>& progress,
-             const std::atomic<bool>* cancel, QJsonValue* out, std::string* error) {
+bool analyseNow(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options, const std::function<void(double)>& progress,
+                const std::atomic<bool>* cancel, QJsonValue* out, std::string* error) {
     if (analysis == QLatin1String("transcript")) {
         Transcript t;
         if (!transcribeMedia(m.path, transcribeOptions(options), t, progress, cancel, error)) return false;
@@ -91,6 +95,28 @@ bool analyse(const QString& analysis, const Project& p, const MediaItem& m, cons
     return false;
 }
 
+// What names one analysis of one file, for analyseShared: the analysis, the file and the options that change what it
+// finds (a transcript's, with its model found as transcribing finds it).
+std::string sharedKey(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options) {
+    std::string key = analysis.toStdString() + '\n' + m.path;
+    if (analysis == QLatin1String("transcript")) {
+        TranscribeOptions t = transcribeOptions(options);
+        if (const std::string found = whisperModelPath(t.model); !found.empty()) t.model = found;
+        key += '\n' + t.model + '\n' + t.language + '\n' + (t.translate ? "t" : "") + '\n' + (t.speakers ? std::to_string(t.speakerCount) : "-");
+        for (const std::string& w : t.vocabulary) key += '\n' + w;
+    } else if (analysis == QLatin1String("visual") || analysis == QLatin1String("sounds")) {
+        key += '\n' + (analysis == QLatin1String("visual") ? analysisSource(m) : soundSource(m, true));
+    }
+    (void)p;
+    return key;
+}
+
+bool analyse(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options, const std::function<void(double)>& progress,
+             const std::atomic<bool>* cancel, QJsonValue* out, std::string* error, const std::atomic<bool>* paused = nullptr) {
+    return analyseShared(sharedKey(analysis, p, m, options), cancel, paused,
+                         [&](QJsonValue* v, std::string* e) { return analyseNow(analysis, p, m, options, progress, cancel, v, e); }, out, error);
+}
+
 // The work, off the interface thread: each file in turn, those finished by an earlier run passed over.
 bool runAnalysis(TaskRun& t) {
     const QString analysis = t.input.value("analysis").toString();
@@ -118,7 +144,7 @@ bool runAnalysis(TaskRun& t) {
         }
         std::string err;
         const bool ok = analyse(analysis, *t.project, *m, options,
-                                [&t, i, n](double f) { t.progress((double(i) + std::clamp(f, 0.0, 1.0)) / n); }, t.cancel, &v, &err);
+                                [&t, i, n](double f) { t.progress((double(i) + std::clamp(f, 0.0, 1.0)) / n); }, t.cancel, &v, &err, t.paused);
         if (t.cancelled()) return false;
         if (ok) {
             t.keepPart(part, v);
@@ -238,9 +264,93 @@ TaskOutcome runMediaAnalysis(EditorState* state, const QJsonObject& input, const
 
 bool analyseMediaFile(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options,
                       const std::function<void(double)>& progress, const std::atomic<bool>* cancel, QJsonValue* out,
-                      std::string* error) {
-    return analyse(analysis, p, m, options, progress ? progress : [](double) {}, cancel, out, error);
+                      std::string* error, const std::atomic<bool>* paused) {
+    return analyse(analysis, p, m, options, progress ? progress : [](double) {}, cancel, out, error, paused);
 }
+
+namespace {
+
+// One analysis being worked out, and those waiting for it.
+struct Flight {
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false, ok = false, stopped = false;
+    QJsonValue value;
+    std::string error;
+    // The working task's (valid while it works: a waiter reads them only before `done`).
+    const std::atomic<bool>* paused = nullptr;
+    const std::atomic<bool>* cancel = nullptr;
+};
+std::mutex gFlightsLock;
+std::map<std::string, std::shared_ptr<Flight>> gFlights;
+std::atomic<int> gWorkRuns{0};
+
+bool held(const std::atomic<bool>* flag) { return flag && flag->load(); }
+
+}  // namespace
+
+bool analyseShared(const std::string& key, const std::atomic<bool>* cancel, const std::atomic<bool>* paused,
+                   const std::function<bool(QJsonValue*, std::string*)>& work, QJsonValue* out, std::string* error) {
+    for (;;) {
+        std::shared_ptr<Flight> f;
+        bool lead = false;
+        {
+            std::lock_guard l(gFlightsLock);
+            auto& slot = gFlights[key];
+            if (!slot) {
+                slot = std::make_shared<Flight>();
+                slot->paused = paused;
+                slot->cancel = cancel;
+                lead = true;
+            }
+            f = slot;
+        }
+        if (lead) {
+            ++gWorkRuns;
+            QJsonValue v;
+            std::string err;
+            const bool ok = work(&v, &err);
+            {
+                std::lock_guard l(gFlightsLock);
+                if (const auto it = gFlights.find(key); it != gFlights.end() && it->second == f) gFlights.erase(it);
+            }
+            {
+                std::lock_guard l(f->m);
+                f->done = true;
+                f->stopped = held(cancel);
+                f->ok = ok && !f->stopped;
+                f->value = v;
+                f->error = err;
+            }
+            f->cv.notify_all();
+            if (out) *out = v;
+            if (error) *error = err;
+            return ok;
+        }
+        std::unique_lock l(f->m);
+        while (!f->done && !held(f->paused) && !held(f->cancel)) {
+            if (held(cancel)) return false;
+            f->cv.wait_for(l, std::chrono::milliseconds(20));
+        }
+        if (f->done) {
+            if (f->ok) {
+                if (out) *out = f->value;
+                return true;
+            }
+            if (!f->stopped) {
+                if (error) *error = f->error;
+                return false;
+            }
+            continue;  // (the one working was stopped: this one works it out now)
+        }
+        // The one working on it is paused or being stopped: not waited for (it may wait for this task's place).
+        l.unlock();
+        ++gWorkRuns;
+        return work(out, error);
+    }
+}
+
+int analysisWorkRuns() { return gWorkRuns.load(); }
 
 void registerMediaAnalysisTaskKind() { DialogJobs::registerKind(QString::fromLatin1(kMediaAnalysisKind), {runAnalysis, applyAnalysis, false, nullptr, true}); }
 

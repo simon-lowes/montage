@@ -473,8 +473,10 @@ std::string hashedFrameName(const std::string& pattern) {
     const std::string file = QFileInfo(QString::fromStdString(pattern)).fileName().toStdString();
     size_t at = 0, length = 0;
     if (!findFrameNumberSpec(file, at, length)) return unescapeFramePattern(file);
-    return unescapeFramePattern(file.substr(0, at)) + std::string(size_t(std::max(1, std::atoi(file.c_str() + at + 1))), '#') +
-           unescapeFramePattern(file.substr(at + length));
+    // (the width as written, at most 18 digits' worth: a name "%2000000000d" asks for no 2 GB of '#')
+    int width = 0;
+    for (size_t i = at + 1; i + 1 < at + length; ++i) width = std::min(18, width * 10 + (file[i] - '0'));
+    return unescapeFramePattern(file.substr(0, at)) + std::string(size_t(std::max(1, width)), '#') + unescapeFramePattern(file.substr(at + length));
 }
 
 // Names a clip goes by, for matching an AMF's clipId: the clip's, its media's, the file's and the tape's.

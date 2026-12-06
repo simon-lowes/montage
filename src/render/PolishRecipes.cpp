@@ -1,8 +1,16 @@
 #include "PolishRecipes.h"
 
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QFileInfo>
 #include <QString>
 #include <algorithm>
 #include <cmath>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
 #include <utility>
 
 #include "core/EditOps.h"
@@ -60,6 +68,58 @@ const MediaItem* pictureMedia(const Project& p, const Clip& c) {
 bool hasEffect(const Clip& c, const std::string& type) {
     return std::any_of(c.effects.begin(), c.effects.end(), [&](const Effect& e) { return e.type == type; });
 }
+
+// ---- What is kept for the session -------------------------------------------------------------------------------
+// The generator runs these recipes again for each new idea it looks for. A shot's shake or brightness is read from its
+// footage once, and kept by its file (path, size and time written) and the part of it the clip shows; and a whole
+// idea's outcome is kept by the cut it was made from. Both are bounded (the oldest let go), and shared between threads.
+
+template <class T>
+class Kept {
+public:
+    explicit Kept(size_t most) : most_(most) {}
+    std::optional<T> find(const std::string& key) {
+        std::lock_guard lock(mutex_);
+        const auto it = map_.find(key);
+        if (it == map_.end()) return std::nullopt;
+        return it->second;
+    }
+    void keep(const std::string& key, T value) {
+        std::lock_guard lock(mutex_);
+        if (map_.insert_or_assign(key, std::move(value)).second) order_.push_back(key);
+        while (order_.size() > most_) {
+            map_.erase(order_.front());
+            order_.pop_front();
+        }
+    }
+
+private:
+    std::mutex mutex_;
+    std::map<std::string, T> map_;
+    std::deque<std::string> order_;
+    size_t most_;
+};
+
+struct Measure {
+    double value = -1;
+    std::string motion;
+};
+
+Kept<Measure>& keptMeasures() {
+    static auto* kept = new Kept<Measure>(1024);  // (kept for the session)
+    return *kept;
+}
+
+std::atomic<int> footageReadCount{0};
+
+// A file as it is now: its path, size and the time it was last written (a file replaced is measured again).
+std::string fileStamp(const std::string& path) {
+    const QFileInfo fi(QString::fromStdString(path));
+    return path + '\n' + std::to_string(static_cast<long long>(fi.size())) + '\n' +
+           std::to_string(static_cast<long long>(fi.lastModified().toMSecsSinceEpoch()));
+}
+
+std::string millis(double seconds) { return std::to_string(static_cast<long long>(std::llround(seconds * 1000))); }
 
 // Removes the ranges from every track but those that hold only music, closing the gaps, then fits the music.
 std::string rippleKeepingMusic(Project& p, Sequence& s, const std::vector<FrameRange>& ranges) {
@@ -206,16 +266,32 @@ Step lowerMusic(Project& p, Sequence& s, const std::atomic<bool>* cancel) {
 double shotShake(const Project& p, const Sequence& s, const Clip& c, std::string* motion, const std::atomic<bool>* cancel) {
     const MediaItem* mi = pictureMedia(p, c);
     if (!mi || mi->kind == MediaKind::Image) return -1;
+    // (what the stabiliser reads: the media seconds from the clip's first frame to its last)
+    const std::string key = "shake\n" + fileStamp(mi->path) + '\n' + millis(sourceSecondsAt(s, c, 0)) + '\n' +
+                            millis(sourceSecondsAt(s, c, double(c.duration - 1)));
+    if (const std::optional<Measure> kept = keptMeasures().find(key)) {
+        if (motion && kept->value >= 0) *motion = kept->motion;
+        return kept->value;
+    }
+    ++footageReadCount;
+    Measure out;
     std::string text, error;
-    if (!analyzeClipStabilization(p, s, c, text, {}, cancel, &error)) return -1;
-    CameraMotion m;
-    if (!cameraMotionFromString(text, m) || m.steps.size() < 3) return -1;
-    const std::vector<Similarity> fix = stabilizationCorrections(m, 0.5, MotionModel::Translation);
-    if (fix.empty()) return -1;
-    double sum = 0;
-    for (const Similarity& f : fix) sum += f.tx * f.tx + f.ty * f.ty;
-    if (motion) *motion = text;
-    return std::sqrt(sum / double(fix.size()));
+    if (analyzeClipStabilization(p, s, c, text, {}, cancel, &error)) {
+        CameraMotion m;
+        if (cameraMotionFromString(text, m) && m.steps.size() >= 3) {
+            const std::vector<Similarity> fix = stabilizationCorrections(m, 0.5, MotionModel::Translation);
+            if (!fix.empty()) {
+                double sum = 0;
+                for (const Similarity& f : fix) sum += f.tx * f.tx + f.ty * f.ty;
+                out.value = std::sqrt(sum / double(fix.size()));
+                out.motion = text;
+            }
+        }
+    }
+    if (cancel && cancel->load()) return -1;  // (stopped part way: not measured)
+    keptMeasures().keep(key, out);
+    if (motion && out.value >= 0) *motion = out.motion;
+    return out.value;
 }
 
 Step steadyShots(Project& p, Sequence& s, double shake, const std::atomic<bool>* cancel) {
@@ -243,12 +319,14 @@ Step steadyShots(Project& p, Sequence& s, double shake, const std::atomic<bool>*
     return st;
 }
 
-double shotBrightness(const Project& p, const Sequence& s, const Clip& c) {
-    const MediaItem* mi = pictureMedia(p, c);
-    if (!mi || mi->path.empty()) return -1;
+namespace {
+
+// A picture clip's average brightness from `samplesWanted` frames across what it shows (one for a still); -1 when its
+// footage cannot be read.
+double brightnessOf(const MediaItem& mi, const Sequence& s, const Clip& c, int samplesWanted) {
     VideoDecoder dec;
-    if (!dec.open(mi->path)) return -1;
-    const int samples = dec.isStill() ? 1 : 5;
+    if (!dec.open(mi.path)) return -1;
+    const int samples = dec.isStill() ? 1 : samplesWanted;
     double sum = 0;
     long pixels = 0;
     for (int k = 0; k < samples; ++k) {
@@ -263,12 +341,31 @@ double shotBrightness(const Project& p, const Sequence& s, const Clip& c) {
     return pixels ? sum / double(pixels) : -1;
 }
 
-Step brightenShots(Project& p, Sequence& s, double dark) {
+}  // namespace
+
+double shotBrightness(const Project& p, const Sequence& s, const Clip& c) {
+    const MediaItem* mi = pictureMedia(p, c);
+    if (!mi || mi->path.empty()) return -1;
+    constexpr int kSamples = 5;
+    std::string key = "brightness\n" + fileStamp(mi->path);
+    for (int k = 0; k < kSamples; ++k) key += '\n' + millis(sourceSecondsAt(s, c, (k + 0.5) / kSamples * double(c.duration)));
+    if (const std::optional<Measure> kept = keptMeasures().find(key)) return kept->value;
+    ++footageReadCount;
+    Measure out;
+    out.value = brightnessOf(*mi, s, c, kSamples);
+    keptMeasures().keep(key, out);
+    return out.value;
+}
+
+int footageReads() { return footageReadCount.load(); }
+
+Step brightenShots(Project& p, Sequence& s, double dark, const std::atomic<bool>* cancel) {
     int n = 0, read = 0;
     for (Track& t : s.videoTracks) {
         if (t.locked) continue;
         for (Clip& c : t.clips) {
             if (hasEffect(c, "color_correct")) continue;
+            if (cancel && cancel->load()) return cannot("Cancelled");
             const double b = shotBrightness(p, s, c);
             if (b < 0) continue;
             ++read;
@@ -413,7 +510,44 @@ proposal::EditPlan polishedPlan(const Project& p, Id target, const Sequence& cut
 
 namespace {
 
-using StepFn = Step (*)(Project&, Sequence&, const ideas::Settings&);
+using StepFn = Step (*)(Project&, Sequence&, const ideas::Settings&, const std::atomic<bool>* cancel);
+
+// Media as a polish idea's outcome depends on it: the file as it is now, its length and what was transcribed of it.
+void addMediaStamp(QCryptographicHash& h, const MediaItem& m) {
+    h.addData(QByteArray::fromStdString(std::to_string(qulonglong(m.id)) + '\n' + fileStamp(m.path) + '\n' + millis(m.duration) + '\n' +
+                                        std::to_string(int(m.kind)) + std::to_string(int(m.hasVideo)) + std::to_string(int(m.hasAudio)) + '\n'));
+    if (m.transcript) {
+        h.addData(QByteArray::fromStdString(m.transcript->language + '\n'));
+        for (const TranscriptSegment& seg : m.transcript->segments)
+            for (const TranscriptWord& w : seg.words) h.addData(QByteArray::fromStdString(w.text + '\t' + millis(w.start) + '\t' + millis(w.end) + '\n'));
+    }
+}
+
+// What a polish idea's outcome is made from: the recipe and its settings, the cut (its clips, transitions and tracks,
+// its rate and size), the media it plays, the project's own filler words and name (a title's text), and the active
+// sequence's shutter (new effects take it).
+std::string outcomeKey(const std::string& recipe, const Project& p, Id target, const Sequence& s, const ideas::Settings& settings) {
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    h.addData(QByteArray::fromStdString("montage-polish-outcome 1\n" + recipe + '\n' + ideas::settingsKey(settings) + '\n' + std::to_string(qulonglong(target)) +
+                                        '\n' + std::to_string(s.fps.num) + '/' + std::to_string(s.fps.den) + ' ' + std::to_string(s.width) + 'x' +
+                                        std::to_string(s.height) + '\n' + p.name + '\n' + s.name + '\n'));
+    for (const std::string& w : p.fillerWords) h.addData(QByteArray::fromStdString(w + '\n'));
+    if (const Sequence* active = p.findSequence(p.activeSequence)) h.addData(QByteArray::fromStdString("shutter " + std::to_string(active->shutterAngle) + '\n'));
+    h.addData(QByteArray::fromStdString(proposal::stateOf(s)));
+    std::set<Id> media;
+    for (const auto* list : {&s.videoTracks, &s.audioTracks})
+        for (const Track& t : *list)
+            for (const Clip& c : t.clips)
+                if (c.mediaId) media.insert(c.mediaId);
+    for (Id id : media)
+        if (const MediaItem* m = p.findMedia(id)) addMediaStamp(h, *m);
+    return h.result().toHex().toStdString();
+}
+
+Kept<ideas::Outcome>& keptOutcomes() {
+    static auto* kept = new Kept<ideas::Outcome>(64);  // (kept for the session)
+    return *kept;
+}
 
 class PolishRecipe final : public ideas::Recipe {
 public:
@@ -423,6 +557,7 @@ public:
     std::string name() const override { return name_; }
     ideas::Kind kind() const override { return ideas::Kind::Polish; }
     unsigned needs() const override { return needs_; }
+    bool seeded() const override { return false; }  // (the cut changed as it says, whatever the seed)
     double suits(const ideas::Material& m) const override {
         const Sequence* s = m.p().findSequence(m.sequence ? m.sequence : m.p().activeSequence);
         if (!s || proposal::momentsOf(m.p(), *s).empty()) return 0;
@@ -447,16 +582,24 @@ public:
             out.cannot = "There is no cut to polish yet";
             return out;
         }
+        // The same cut, media and settings make the same outcome: kept from the last time (nothing read again).
+        const std::string key = outcomeKey(id_, p, target, *s, settings);
+        if (std::optional<ideas::Outcome> kept = keptOutcomes().find(key)) return std::move(*kept);
         Project work = p;
         Sequence& cut = *work.findSequence(target);
-        const Step st = step_(work, cut, settings);
-        if (!st.cannot.empty()) {
-            out.cannot = st.cannot;
+        const Step st = step_(work, cut, settings, m.cancel);
+        if (m.cancelled()) {
+            out.cannot = "Cancelled";  // (not kept: it was stopped part way)
             return out;
         }
-        out.plan = polishedPlan(p, target, cut);
-        out.plan.title = lengths_ ? ideas::templateTitle(name_, settings.seconds) : name_;
-        out.why = st.why;
+        if (!st.cannot.empty()) {
+            out.cannot = st.cannot;
+        } else {
+            out.plan = polishedPlan(p, target, cut);
+            out.plan.title = lengths_ ? ideas::templateTitle(name_, settings.seconds) : name_;
+            out.why = st.why;
+        }
+        keptOutcomes().keep(key, out);
         return out;
     }
 
@@ -483,15 +626,19 @@ const ideas::RecipeList& recipes() {
         auto add = [&](const char* id, const char* name, unsigned needs, StepFn fn, bool lengths = false) {
             l.push_back(std::make_shared<PolishRecipe>(id, name, needs, fn, lengths));
         };
-        add("trim-pauses", "Trim pauses", NeedCut | NeedTranscript, [](Project& p, Sequence& s, const ideas::Settings&) { return trimPauses(p, s); });
-        add("level-sound", "Level the sound", NeedCut, [](Project& p, Sequence& s, const ideas::Settings&) { return levelSound(p, s); });
-        add("lower-music", "Lower music under speech", NeedCut, [](Project& p, Sequence& s, const ideas::Settings&) { return lowerMusic(p, s); });
-        add("steady-shots", "Steady shaky shots", NeedCut, [](Project& p, Sequence& s, const ideas::Settings&) { return steadyShots(p, s); });
-        add("brighten-shots", "Brighten dark shots", NeedCut, [](Project& p, Sequence& s, const ideas::Settings&) { return brightenShots(p, s); });
+        using Cancel = const std::atomic<bool>*;
+        add("trim-pauses", "Trim pauses", NeedCut | NeedTranscript, [](Project& p, Sequence& s, const ideas::Settings&, Cancel) { return trimPauses(p, s); });
+        add("level-sound", "Level the sound", NeedCut, [](Project& p, Sequence& s, const ideas::Settings&, Cancel c) { return levelSound(p, s, c); });
+        add("lower-music", "Lower music under speech", NeedCut, [](Project& p, Sequence& s, const ideas::Settings&, Cancel c) { return lowerMusic(p, s, c); });
+        add("steady-shots", "Steady shaky shots", NeedCut,
+            [](Project& p, Sequence& s, const ideas::Settings&, Cancel c) { return steadyShots(p, s, kShakyShot, c); });
+        add("brighten-shots", "Brighten dark shots", NeedCut,
+            [](Project& p, Sequence& s, const ideas::Settings&, Cancel c) { return brightenShots(p, s, kDarkShot, c); });
         add("add-title", "Add a title", NeedCut,
-            [](Project& p, Sequence& s, const ideas::Settings& o) { return addTitle(p, s, titleText(p, s, o)); });
-        add("fades", "Fade in and out", NeedCut, [](Project& p, Sequence& s, const ideas::Settings&) { return addFades(p, s); });
-        add("shorten", "Shorten", NeedCut, [](Project& p, Sequence& s, const ideas::Settings& o) { return shortenTo(p, s, o.seconds); }, true);
+            [](Project& p, Sequence& s, const ideas::Settings& o, Cancel) { return addTitle(p, s, titleText(p, s, o)); });
+        add("fades", "Fade in and out", NeedCut, [](Project& p, Sequence& s, const ideas::Settings&, Cancel) { return addFades(p, s); });
+        add("shorten", "Shorten", NeedCut, [](Project& p, Sequence& s, const ideas::Settings& o, Cancel) { return shortenTo(p, s, o.seconds); },
+            true);
         return l;
     }();
     return list;

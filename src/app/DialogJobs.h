@@ -47,6 +47,7 @@ struct TaskRun {
     QString folder;                          // the job's own folder ("" when nothing is kept)
     std::function<void(double)> progress;    // how far it is, 0 to 1 (a paused task waits in here)
     const std::atomic<bool>* cancel = nullptr;
+    const std::atomic<bool>* paused = nullptr;  // set while it is paused (it waits in `progress` meanwhile)
     QJsonObject result;                      // kept as result.json when it ends well
     std::string error;
     // A part finished by an earlier run of this job (kept in its folder), so that it is not worked out again.
@@ -70,6 +71,11 @@ struct TaskKind {
     // The same input on the same project is worked on once at a time: asked for again while it runs or waits (as
     // media being analysed already, from another panel), the task already there is the one started.
     bool onceAtATime = false;
+    // Work Montage does by itself, that nobody asked for (Simple mode's looking through media): it never keeps a task
+    // someone started waiting (those count only each other against how many may run at once, and are started first),
+    // it starts only while fewer than that many run, and when it ends nothing is said of it; a result for another
+    // project than the one open is let go, not offered.
+    bool background = false;
 };
 
 struct TaskOutcome {
@@ -139,6 +145,11 @@ public:
         QJsonObject input;  // what it was given
     };
     std::vector<TaskInfo> tasks() const;
+    // Whether a task was taken up after Montage stopped (resume), rather than started in this session.
+    bool takenUp(const QString& id) const;
+    // Whether its result goes to the project open in `state`: the one it was begun on (one taken up after a restart:
+    // the file it was in).
+    bool isFor(const QString& id, const EditorState* state) const;
     void setPaused(const QString& id, bool paused);  // (it waits at its next report of progress)
     static int taskThreadsInUse();                   // threads of the tasks' pool held now (a paused task holds none)
     void stop(const QString& id);
@@ -202,6 +213,9 @@ private:
         QFutureWatcher<bool> watcher;
         bool started = false, watched = false, resumed = false, saidPaused = false;
         bool goOn = false;  // paused, asked to go on, and waiting for a place (as many run at once as jobs may)
+        bool background = false;  // (its kind's)
+        int askers = 1;           // those that started it (the same task started again, onceAtATime, is one more)
+        int watchers = 0;         // progress dialogs waiting on it (watch)
     };
     struct Offered {
         QString kind, title;
