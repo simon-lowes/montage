@@ -25083,7 +25083,9 @@ if __name__ == '__main__':
         t.start();
         QVERIFY2(runScript("local f = io.popen(montage.args[1]); f:read('l'); print(f:close())", "forever.lua", o, &e), qPrintable(e));
         QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
-        QVERIFY2(printed.value(0).startsWith("nil\tsignal"), qPrintable(printed.join('|')));
+        // (the program ended by SIGPIPE: "signal" where the shell ran it in its own place, as Lua's own pclose reports
+        // it; a shell that waited for it exits 128 + 13; on Windows it is ended)
+        QVERIFY2(printed.value(0).startsWith("nil\tsignal") || printed.value(0) == "nil\texit\t141", qPrintable(printed.join('|')));
         printed.clear();
         QVERIFY2(runScript("local f = io.popen(montage.args[2]); print(f:read('l')); print(f:close())", "once.lua", o, &e), qPrintable(e));
         QCOMPARE(printed.value(0).trimmed(), QStringLiteral("hi"));
@@ -25115,6 +25117,32 @@ if __name__ == '__main__':
         printed.clear();
         QVERIFY2(runScript("local f = io.popen(montage.args[4], 'w'); f:write('x\\n'); print(f:close())", "werr.lua", o, &e), qPrintable(e));
         QVERIFY2(printed.contains("oops"), qPrintable(printed.join('|')));
+        // Nightly 6 Dec: a program that ignores SIGPIPE (as Python and Node do) and never stops writing: closing the pipe
+        // closes its end, as Lua's own pclose does, so the program's next write fails and it ends ("yes" says so and
+        // exits 1). Before, the pipe was read on until Stop (here after 20 s). On Windows, a program the command
+        // started with "start" (in a console of its own) is left running when the pipe is closed, while "ping -t" in
+        // the shell's console is ended: the started one writes its file a few seconds later.
+        printed.clear();
+        t.restart();
+        o.stopped = [&] { return t.elapsed() > 20000; };
+#ifdef Q_OS_WIN
+        QTemporaryDir started;
+        const QString marker = QDir::toNativeSeparators(started.filePath("alive.txt"));
+        o.args = {QStringLiteral("start \"\" /min cmd /c \"ping -n 4 127.0.0.1 > nul & echo alive> %1\" & ping -t 127.0.0.1").arg(marker)};
+#else
+        o.args = {QStringLiteral("trap '' PIPE; yes")};
+#endif
+        QVERIFY2(runScript("local f = io.popen(montage.args[1]); f:read('l'); print(f:close())", "ignores.lua", o, &e), qPrintable(e));
+        QVERIFY2(t.elapsed() < 5000, qPrintable(QString::number(t.elapsed())));
+#ifdef Q_OS_WIN
+        QElapsedTimer later;
+        later.start();
+        while (!QFile::exists(marker) && later.elapsed() < 20000) QThread::msleep(100);
+        QVERIFY2(QFile::exists(marker), "the program started with start was ended too");
+        QThread::msleep(500);  // (its file closed before the folder goes)
+#else
+        QVERIFY2(printed.contains("nil\texit\t1"), qPrintable(printed.join('|')));
+#endif
     }
 
     void luaPathsBeyondAscii() {
