@@ -14182,6 +14182,10 @@ Projects it was inserted into play its pictures from there, so they would need r
             <numerusform></numerusform>
         </translation>
     </message>
+    <message>
+        <source>Finding a new idea…</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::IdeasPanel</name>
@@ -14239,6 +14243,10 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>No idea with these settings yet: try another length, pace or music</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Finding ideas for your video…</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -32993,6 +33001,14 @@ of a frame (180° is open for half of it)</source>
         <source>Saved %1</source>
         <translation type="unfinished">保存 # %1</translation>
     </message>
+    <message>
+        <source>%1 already exists. Replace it?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The export was cancelled</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::SimpleMode</name>
@@ -34269,6 +34285,10 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Made a simple copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The titles row holds titles: drop pictures and videos on the story row</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
