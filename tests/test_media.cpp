@@ -34332,6 +34332,45 @@ private slots:
             kept.media[0].analysis = std::make_shared<const StoredAnalysis>(flat);
             for (double v : highlightCurve(kept, kept.media[0])) QCOMPARE(v, 0.0);
         }
+        {
+            // The sound is read a block at a time (nightly 6 Dec: a whole recording was decoded into memory) and scores
+            // exactly as the whole decoded file does; a stop is heard at once; a file that cannot be read says so.
+            const size_t windows = size_t(std::ceil(m.duration / kHighlightStep));
+            bool ok = false;
+            const std::vector<double> streamed = highlightSoundScores(m.path, windows, nullptr, &ok);
+            QVERIFY(ok);
+            AudioBufferPtr whole = decodeAudio(m.path, 16000);
+            QVERIFY(whole && !whole->samples.empty());
+            std::vector<double> db(windows, -120.0);
+            const size_t per = size_t(kHighlightStep * 16000);
+            for (size_t w = 0; w < windows; ++w) {
+                double acc = 0;
+                size_t n = 0;
+                for (size_t i = w * per; i < (w + 1) * per && i < size_t(whole->frames()); ++i, ++n)
+                    acc += double(whole->samples[i * 2]) * whole->samples[i * 2] + double(whole->samples[i * 2 + 1]) * whole->samples[i * 2 + 1];
+                if (n) db[w] = 10 * std::log10(acc / (2.0 * double(n)) + 1e-12);
+            }
+            std::vector<double> sorted = db;
+            std::nth_element(sorted.begin(), sorted.begin() + long(sorted.size() / 2), sorted.end());
+            for (size_t w = 0; w < windows; ++w)
+                QVERIFY2(std::fabs(streamed[w] - std::clamp((db[w] - sorted[sorted.size() / 2]) / 20, 0.0, 1.0)) < 1e-9, qPrintable(QString::number(w)));
+            const std::atomic<bool> stop{true};
+            QElapsedTimer t;
+            t.start();
+            const std::vector<double> stopped = highlightSoundScores(m.path, windows, &stop, &ok);
+            QVERIFY(!ok && t.elapsed() < 2000);
+            QVERIFY(std::all_of(stopped.begin(), stopped.end(), [](double v) { return v == 0; }));
+            highlightMotionScores(m.path, windows, &stop, &ok);
+            QVERIFY(!ok);
+            highlightSoundScores(path("no-such-highlight.mov"), windows, nullptr, &ok);
+            QVERIFY(!ok);
+            highlightMotionScores(path("no-such-highlight.mov"), windows, nullptr, &ok);
+            QVERIFY(!ok);
+            highlightMotionScores(wav, windows, nullptr, &ok);  // (no pictures in it)
+            QVERIFY(!ok);
+            highlightMotionScores(m.path, windows, nullptr, &ok);
+            QVERIFY(ok);
+        }
         // Laid out in a new sequence, back to back with their sound.
         const Id seq = makeHighlightSequence(p, moments);
         QVERIFY(seq);

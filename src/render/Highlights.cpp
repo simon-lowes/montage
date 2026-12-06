@@ -19,19 +19,33 @@ bool cancelled(const std::atomic<bool>* c) { return c && c->load(); }
 }  // namespace
 
 // Each window's loudness above the clip's median, 0..1 (20 dB above is 1).
-std::vector<double> highlightSoundScores(const std::string& path, size_t windows) {
+std::vector<double> highlightSoundScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel, bool* ok) {
     std::vector<double> out(windows, 0.0);
-    AudioBufferPtr a = decodeAudio(path, 16000);
-    if (!a || a->samples.empty()) return out;
+    if (ok) *ok = false;
+    constexpr int kRate = 16000;
+    const size_t per = size_t(kStep * kRate);
+    // Each window's energy summed as the sound comes, a second at a time.
+    std::vector<double> acc(windows, 0.0);
+    std::vector<size_t> count(windows, 0);
+    size_t at = 0;  // frames so far
+    bool any = false;
+    const bool read = decodeAudioStereoBlocks(path, kRate, kRate, [&](const std::vector<float>& s) {
+        any = true;
+        const size_t frames = s.size() / 2;
+        for (size_t i = 0; i < frames; ++i, ++at) {
+            const size_t w = at / per;
+            if (w >= windows) return false;  // (past the last window: nothing more is wanted)
+            acc[w] += double(s[i * 2]) * s[i * 2] + double(s[i * 2 + 1]) * s[i * 2 + 1];
+            ++count[w];
+        }
+        return !cancelled(cancel);
+    }, nullptr, cancel);
+    if (!read || cancelled(cancel)) return out;
+    if (ok) *ok = true;
+    if (!any || windows == 0) return out;  // (a sound track with nothing in it: no window is above another)
     std::vector<double> db(windows, -120.0);
-    const size_t per = size_t(kStep * a->sampleRate);
-    for (size_t w = 0; w < windows; ++w) {
-        double acc = 0;
-        size_t n = 0;
-        for (size_t i = w * per; i < (w + 1) * per && i < size_t(a->frames()); ++i, ++n)
-            acc += double(a->samples[i * 2]) * a->samples[i * 2] + double(a->samples[i * 2 + 1]) * a->samples[i * 2 + 1];
-        if (n) db[w] = 10 * std::log10(acc / (2.0 * n) + 1e-12);
-    }
+    for (size_t w = 0; w < windows; ++w)
+        if (count[w]) db[w] = 10 * std::log10(acc[w] / (2.0 * double(count[w])) + 1e-12);
     std::vector<double> sorted = db;
     std::nth_element(sorted.begin(), sorted.begin() + long(sorted.size() / 2), sorted.end());
     const double median = sorted[sorted.size() / 2];
@@ -40,18 +54,21 @@ std::vector<double> highlightSoundScores(const std::string& path, size_t windows
 }
 
 // How much changes in the picture over each window (small frames, twice a window), 0..1 against the clip's busiest.
-std::vector<double> highlightMotionScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel) {
+std::vector<double> highlightMotionScores(const std::string& path, size_t windows, const std::atomic<bool>* cancel, bool* ok) {
     std::vector<double> out(windows, 0.0);
+    if (ok) *ok = false;
     VideoDecoder dec;
     if (!dec.open(path)) return out;
     std::vector<float> prev;
     std::vector<double> diff(windows * 2, 0.0);
+    size_t pictures = 0;
     for (size_t k = 0; k < windows * 2; ++k) {
         if ((k & 15) == 0 && cancelled(cancel)) return out;
         const double t = (double(k) + 0.5) * kStep / 2;
         if (t >= dec.duration()) break;
         Frame16Ptr f = dec.frameAt(t, 64, 36);
         if (!f) continue;
+        ++pictures;
         const Image img = toImage(*f);
         std::vector<float> lum(size_t(img.width) * size_t(img.height));
         for (int y = 0; y < img.height; ++y)
@@ -66,12 +83,15 @@ std::vector<double> highlightMotionScores(const std::string& path, size_t window
         }
         prev = std::move(lum);
     }
+    if (windows == 0) return out;
+    if (pictures == 0) return out;  // (not one picture could be read)
     for (size_t w = 0; w < windows; ++w) out[w] = std::max(diff[w * 2], diff[w * 2 + 1]);
     // A cut is one huge jump in a single step; it is not liveliness. Clip each to a little above the 90th percentile.
     std::vector<double> sorted = out;
     std::sort(sorted.begin(), sorted.end());
     const double ref = std::max(1e-4, sorted[std::min(sorted.size() - 1, size_t(double(sorted.size()) * 0.9))]);
     for (double& v : out) v = std::min(1.0, v / (ref * 1.25));
+    if (ok) *ok = true;
     return out;
 }
 
@@ -99,7 +119,7 @@ std::vector<double> highlightCurve(const Project& p, const MediaItem& m, const H
     const bool kept = m.analysis && m.analysis->has(AnalysisKind::Liveliness) && m.analysis->loudness.size() == windows &&
                       m.analysis->movement.size() == windows;
     const std::vector<double> sound = kept ? m.analysis->loudness
-                                           : m.hasAudio ? highlightSoundScores(m.path, windows) : std::vector<double>(windows, 0.0);
+                                           : m.hasAudio ? highlightSoundScores(m.path, windows, cancel) : std::vector<double>(windows, 0.0);
     const std::vector<double> motion = kept ? m.analysis->movement : highlightMotionScores(m.path, windows, cancel);
     std::vector<double> look(windows, 0.0);
     if (!o.lookFor.empty()) {
