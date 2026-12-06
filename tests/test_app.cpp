@@ -22605,6 +22605,24 @@ const auto seq = [this] { return state()->sequence(); };
         Project p;
         QVERIFY(loadProject(out.toStdString(), p));
         QVERIFY(std::any_of(p.media.begin(), p.media.end(), [](const MediaItem& m) { return QString::fromStdString(m.path).endsWith(QString::fromUtf8("señal.wav")); }));
+        // Nightly 6 Dec: captions read from subtitles named beyond ASCII and saved into the project, named by its path
+        // from that folder: the project is written where it is, and the captions' track has the file's name.
+        {
+            QFile srt(folder + QString::fromUtf8("/subtítulos 日本.srt"));
+            QVERIFY(srt.open(QIODevice::WriteOnly));
+            srt.write("1\n00:00:00,500 --> 00:00:01,500\nHola\n\n");
+        }
+        QProcess captions;
+        captions.setWorkingDirectory(folder);
+        captions.start(QStringLiteral(MONTAGE_CLI), {QStringLiteral("captions"), QStringLiteral("proyecto.montage"), QStringLiteral("--import"),
+                                                     QString::fromUtf8("subtítulos 日本.srt"), QStringLiteral("--save"), QStringLiteral("-o"),
+                                                     QStringLiteral("again.srt")});
+        QVERIFY(captions.waitForFinished(60000));
+        QVERIFY2(captions.exitCode() == 0, captions.readAllStandardError().constData());
+        Project saved;
+        QVERIFY(loadProject(out.toStdString(), saved));
+        QVERIFY(saved.active() && !saved.active()->captionTracks.empty());
+        QCOMPARE(QString::fromStdString(saved.active()->captionTracks.back().name), QString::fromUtf8("subtítulos 日本"));
         QDir(folder).removeRecursively();
     }
 
