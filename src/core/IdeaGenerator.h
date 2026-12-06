@@ -166,7 +166,7 @@ private:
     std::vector<std::string> extraThemes_;            // themes the theme source gave
     std::set<std::string> offered_;                   // keys offered while it runs
     std::vector<Idea> dismissedIdeas_;                // dismissed while it runs (for overlap), the newest
-    static constexpr size_t kMostDismissedKept = 200;
+    static constexpr size_t kMostDismissedKept = 2000;  // (as many as the dismissed store keeps)
     bool widened_ = false;
     int lastTries_ = 0;
 };
