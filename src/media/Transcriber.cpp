@@ -7,6 +7,7 @@
 #include <QString>
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -76,11 +77,34 @@ const ModelPack& transcriptionModel() {
     return pack;
 }
 
+namespace {
+
+// Whether `path` is the pack's file: checked against its SHA-256 (a file of the same size from another address is not
+// trusted), once for each file as it is (its size and when it was written), not at every look.
+bool sameModelFile(const std::string& path, const ModelFile& f) {
+    static std::mutex lock;
+    static std::map<std::string, std::pair<QString, bool>> checked;  // path -> (size:written, verified)
+    const QFileInfo fi(QString::fromStdString(path));
+    if (fi.size() != f.bytes) return false;
+    const QString stamp = QString::number(fi.size()) + QLatin1Char(':') + QString::number(fi.lastModified().toMSecsSinceEpoch());
+    {
+        std::lock_guard l(lock);
+        if (const auto it = checked.find(path); it != checked.end() && it->second.first == stamp) return it->second.second;
+    }
+    const bool ok = modelFileVerified(path, f);
+    std::lock_guard l(lock);
+    checked[path] = {stamp, ok};
+    return ok;
+}
+
+}  // namespace
+
 std::string transcriptionModelPath() {
     const ModelPack& pack = transcriptionModel();
     if (pack.installed()) return pack.path(pack.files[0]);
+    // The same model downloaded by the Transcribe dialog, whose address can be changed in Preferences.
     const std::string other = whisperModelPath("base");
-    if (!other.empty() && QFileInfo(QString::fromStdString(other)).size() == pack.files[0].bytes) return other;
+    if (!other.empty() && sameModelFile(other, pack.files[0])) return other;
     return {};
 }
 

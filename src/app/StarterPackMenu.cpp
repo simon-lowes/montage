@@ -9,7 +9,10 @@
 namespace montage {
 
 QString starterMediaFolder() {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/Starter pack");
+    // (where the app keeps its data has no name on some systems: then beside the speech models' folder, never "/")
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dir.isEmpty()) dir = QDir::homePath() + QStringLiteral("/.montage");
+    return dir + QStringLiteral("/Starter pack");
 }
 
 Id addStarterMedia(EditorState* state, const starter::MediaFile& f, QString* error) {
