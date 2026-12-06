@@ -78,12 +78,15 @@ private:
     LedgerStamp stamp_;  // the ledger as it was last read or written
     LedgerStamp ledgerStamp() const;
     static LedgerStamp stampOf(const QString& path);
-    // The encodes another folder whose output is this one's input wrote here (its ledger is kept in this input folder),
-    // as pathKey()s: never taken for new files, so two folders wired into each other's input do not encode each other's
-    // encodes over and over.
+    // The encodes another folder whose output is this one's input wrote here (its ledger is kept in this input folder)
+    // that were made from a file in this folder's output, or, through any folders between, from an encode written
+    // here, as pathKey()s: never taken for new files, so folders wired into a loop do not encode each other's encodes
+    // over and over. (Any other is taken: a folder after another in a chain encodes what the first wrote.)
     std::set<QString> wiredOutputs_;
-    LedgerStamp wiredStamp_;
+    std::vector<std::pair<QString, LedgerStamp>> wiredStamps_;  // the ledgers read for it, as they were
     void readWiredOutputs();
+    std::set<QString> ownOutputs_;  // the ledger's encodes, as pathKey()s (made when it is read or written)
+    void keyOutputs();
     QString ledgerPath() const;
     QString key(const QString& file) const;  // a file's entry: its path and the preset
     // The file's entry: its own, else one by its bare name from a ledger of before that has it as it is now.

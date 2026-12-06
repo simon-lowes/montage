@@ -22407,7 +22407,7 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(write(back, "wav") && b.markDone("g.m4a", back));
         QVERIFY(a.ready(now += 1000).empty());
         QVERIFY(b.ready(now += 1000).empty());
-        // A third folder watching Y through a link to it knows A's encode there.
+        // A third folder watching Y through a link to it, into X (a loop with A), knows A's encode there.
         const QString link = root + "/y-link";
 #ifdef Q_OS_WIN
         // (QFile::link makes a shortcut file on Windows, which no folder is watched through; a junction is Windows'
@@ -22419,8 +22419,52 @@ const auto seq = [this] { return state()->sequence(); };
 #else
         QVERIFY(QFile::link(y, link));
 #endif
-        EncodeFolderScan c({link, "Audio - AAC (M4A)", root + "/z"}, 0);
+        EncodeFolderScan c({link, "Audio - AAC (M4A)", x}, 0);
         QCOMPARE(c.ready(now += 1000), std::vector<QString>{"g.m4a"});
+        QDir(root).removeRecursively();
+    }
+
+    // Nightly 6 Dec: folders one after another in a chain (A from ingest into mezz, B from mezz into proxy): B encodes
+    // what A wrote, as before the loop fix (which passed over every encode in the ledger in B's input, so no proxies
+    // were made). Only an encode that came, through any folders between, from a file in a folder's own output is
+    // passed over: in a loop of three (X from a into b, Y from b into c, Z from c into a) Y takes X's encode and Z
+    // takes Y's, and X does not take Z's.
+    void encodeFoldersChained() {
+        const QString root = dir_.path() + "/encode-chained";
+        auto write = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        for (const char* d : {"ingest", "mezz", "proxy", "a", "b", "c"}) QVERIFY(QDir().mkpath(root + "/" + d));
+        qint64 now = QDateTime::currentMSecsSinceEpoch() + 60000;
+        EncodeFolderScan a({root + "/ingest", "Audio - AAC (M4A)", root + "/mezz"}, 0), b({root + "/mezz", "Audio - WAV 24-bit", root + "/proxy"}, 0);
+        QVERIFY(write(root + "/ingest/take.wav", "source"));
+        QCOMPARE(a.ready(now), std::vector<QString>{"take.wav"});
+        const QString mezz = a.outputFor("take.wav");
+        QVERIFY(write(mezz, "aac") && a.markDone("take.wav", mezz));
+        QCOMPARE(b.ready(now += 1000), std::vector<QString>{"take.m4a"});
+        const QString proxy = b.outputFor("take.m4a");
+        QCOMPARE(proxy, root + "/proxy/take.wav");
+        QVERIFY(write(proxy, "wav") && b.markDone("take.m4a", proxy));
+        QVERIFY(a.ready(now += 1000).empty());
+        QVERIFY(b.ready(now += 1000).empty());
+        // The loop of three.
+        EncodeFolderScan x({root + "/a", "Audio - AAC (M4A)", root + "/b"}, 0), y({root + "/b", "Audio - WAV 24-bit", root + "/c"}, 0),
+            z({root + "/c", "Audio - AAC (M4A)", root + "/a"}, 0);
+        QVERIFY(write(root + "/a/f.wav", "source"));
+        QCOMPARE(x.ready(now += 1000), std::vector<QString>{"f.wav"});
+        const QString inB = x.outputFor("f.wav");
+        QVERIFY(write(inB, "aac") && x.markDone("f.wav", inB));
+        QCOMPARE(y.ready(now += 1000), std::vector<QString>{"f.m4a"});
+        const QString inC = y.outputFor("f.m4a");
+        QVERIFY(write(inC, "wav") && y.markDone("f.m4a", inC));
+        QCOMPARE(z.ready(now += 1000), std::vector<QString>{"f.wav"});
+        const QString inA = z.outputFor("f.wav");
+        QCOMPARE(inA, root + "/a/f.m4a");
+        QVERIFY(write(inA, "aac") && z.markDone("f.wav", inA));
+        QVERIFY(x.ready(now += 1000).empty());
+        QVERIFY(y.ready(now += 1000).empty());
+        QVERIFY(z.ready(now += 1000).empty());
         QDir(root).removeRecursively();
     }
 
