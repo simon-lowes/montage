@@ -1354,7 +1354,10 @@ bool EditorState::sourceEdit(SourceEdit mode) {
 
 void EditorState::followProject(Project p) {
     if (gesture_) gesture_.reset();
-    const bool first = !path_.isEmpty() || readOnly_;
+    // The first one, also for an untitled project: another project from here on (what was offered for this one, by
+    // its ids, is withdrawn).
+    const bool first = !followed_ || !path_.isEmpty() || readOnly_;
+    followed_ = true;
     if (first) {
         // (no longer this file's project: saving it asks where, so the colourist's never lands on the file this was)
         releaseLock();
@@ -1519,6 +1522,7 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
     project_ = std::move(p);
@@ -1599,6 +1603,7 @@ bool EditorState::reloadFromDisk() {
     const bool switched = p.activeSequence != project_.activeSequence;
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
     std::set<std::string> known;
@@ -1662,6 +1667,7 @@ void EditorState::newProject(Project start) {
     }
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
     project_ = std::move(start);

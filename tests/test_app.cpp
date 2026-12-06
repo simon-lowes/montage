@@ -26440,6 +26440,47 @@ print("added " .. ui.name)
         state()->newProject();
     }
 
+    void proposedEditsWithdrawnWhenFollowing() {
+        // A plan offered in an untitled project is withdrawn when remote grading first brings the colourist's project in
+        // its place (its media ids name other media there); later projects from the same colourist are the same project.
+        EditorState state;
+        state.newProject(storyProject());
+        QVERIFY(state.filePath().isEmpty() && !state.readOnly());
+        ProposalBar bar(&state, nullptr, [] {});
+        Id media = 0;
+        for (const MediaItem& m : state.project().media)
+            if (m.hasVideo && m.kind == MediaKind::Video && !media) media = m.id;
+        proposal::EditPlan plan;
+        plan.title = "Untitled's cut";
+        plan.moments = {proposal::Moment(media, 1, 3)};
+        QString why;
+        QVERIFY2(bar.offer(plan, &why), qPrintable(why));
+        const std::string fp = proposal::fingerprint(state.project(), plan);
+        QCOMPARE(bar.waiting(), 1);
+        const uint64_t generation = state.projectGeneration();
+        // The colourist's project, whose ids are its own.
+        Project theirs = storyProject();
+        theirs.sequences.front().name = "Colourist's cut";
+        state.followProject(theirs);
+        QVERIFY(state.projectGeneration() != generation);
+        QCOMPARE(bar.waiting(), 0);
+        QCOMPARE(bar.statusOf(fp), QString("withdrawn"));
+        QCOMPARE(bar.use(), Id(0));
+        // Offered again now, and the colourist's next version followed: still the same project, the plan kept.
+        plan.moments = {proposal::Moment(media, 2, 4)};
+        QVERIFY2(bar.offer(plan, &why), qPrintable(why));
+        const uint64_t following = state.projectGeneration();
+        theirs.sequences.front().name = "Colourist's cut, graded";
+        state.followProject(theirs);
+        QCOMPARE(state.projectGeneration(), following);
+        QCOMPARE(bar.waiting(), 1);
+        // A new project here, then followed again: another project once more.
+        state.newProject(storyProject());
+        const uint64_t fresh = state.projectGeneration();
+        state.followProject(theirs);
+        QVERIFY(state.projectGeneration() != fresh);
+    }
+
     void storyRowEditsAreOneUndoStep() {
         // Each story row edit, from its methods and from the mouse and keyboard, is exactly one undo step, gives the
         // tracks expected, and undoing it brings back the project as it was.

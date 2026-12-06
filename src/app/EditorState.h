@@ -224,7 +224,8 @@ public:
     void setActiveSequence(Id id);
     // A project as remote grading brings it from the colourist (render/RemoteGrade.h): in place of this one, not an
     // edit here (no undo step, and the undo history cleared: undoing would take the project from under the colourist).
-    // The first one also lets go of this project's file (and its lock): saving asks where.
+    // The first one also lets go of this project's file (and its lock): saving asks where; it is another project from
+    // then on (projectGeneration changes), an untitled one too.
     void followProject(Project p);
     Id newSequence(const QString& name, int w, int h, Rational fps);
 
@@ -329,6 +330,7 @@ private:
     std::function<bool(const ParameterMove&)> parameterCapture_;
     LiveParameter liveParameter_;
     uint64_t projectGeneration_ = 0;
+    bool followed_ = false;  // the project is one remote grading brought (followProject), not opened or made here
     void pruneSelection();
     // Auto Ducks kept up to date are made again where the edit changed the dialogue under them (media/AutoDuck.h), so
     // that they are part of the edit's own undo step. `say`: tell of keyframes moved by hand that were kept.
