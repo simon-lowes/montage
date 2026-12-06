@@ -16922,7 +16922,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;Montage is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.&lt;/p&gt;&lt;p&gt;Montage is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License (the next tab) for more details.&lt;/p&gt;&lt;p&gt;Its source code is at &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;github.com/simon-lowes/montage&lt;/a&gt;, and the source for each release, including every library its packages bundle, is attached to the release.&lt;/p&gt;&lt;p&gt;This copy runs with FFmpeg %2 (%3) and Qt %4 (LGPL-3.0).&lt;/p&gt;&lt;p&gt;This product includes Gain Map technology under license by Adobe.&lt;/p&gt;</source>
-        <translation type="unfinished">&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;Montage 是自由软件，可按自由软件基金会发布的 GNU 通用公共许可证第 3 版或您选择的更新版本再分发和修改。&lt;/p&gt;&lt;p&gt;本软件按现状提供，不作任何担保，包括适销性或特定用途适用性的默示担保。详情见下一标签页的 GNU GPL。&lt;/p&gt;&lt;p&gt;源代码位于 &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;github.com/simon-lowes/montage&lt;/a&gt;，各发行版及捆绑库源码随发行版提供。&lt;/p&gt;&lt;p&gt;此副本使用 FFmpeg %2（%3）及 Qt %4（LGPL-3.0）。&lt;/p&gt;&lt;p&gt;本产品包含经 Adobe 授权的 Gain Map 技术。&lt;/p&gt;</translation>
+        <translation type="unfinished">&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;Montage 是自由软件，可按自由软件基金会发布的 GNU 通用公共许可证第 3 版或您选择的更新版本再分发和修改。&lt;/p&gt;&lt;p&gt;本软件按现状提供，不作任何担保，包括适销性或特定用途适用性的默示担保。详情见下一标签页的 GNU 通用公共许可证。&lt;/p&gt;&lt;p&gt;源代码位于 &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;github.com/simon-lowes/montage&lt;/a&gt;，各发行版及捆绑库源码随发行版提供。&lt;/p&gt;&lt;p&gt;此副本使用 FFmpeg %2（%3）及 Qt %4（LGPL-3.0）。&lt;/p&gt;&lt;p&gt;本产品包含经 Adobe 授权的 Gain Map 技术。&lt;/p&gt;</translation>
     </message>
     <message>
         <source>Montage</source>
@@ -23139,7 +23139,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;A professional non-linear video editor written in C++ with Qt and FFmpeg.&lt;/p&gt;&lt;p&gt;Multi-track editing with ripple, roll, slip and slide tools; keyframed effects and colour correction; titles, transitions, scopes, an audio mixer and export to H.264, HEVC, ProRes, DNxHR, VP9 and AV1.&lt;/p&gt;&lt;p&gt;Copyright © the Montage authors. Montage is free software under the GNU General Public License, version 3 or later, and comes with no warranty. &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;Source code&lt;/a&gt;.&lt;/p&gt;&lt;p&gt;It uses Qt %2 (LGPL-3.0) and FFmpeg %3 (%4), and the libraries listed in Help › Licences….&lt;/p&gt;&lt;p&gt;Montage is an independent project, not affiliated with or endorsed by the makers of the products and formats it works with. NDI® is a registered trademark of Vizrt NDI AB (&lt;a href=&quot;https://ndi.video&quot;&gt;ndi.video&lt;/a&gt;). VST® is a registered trademark of Steinberg Media Technologies GmbH.&lt;/p&gt;</source>
-        <translation type="unfinished">&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;基于 C++、Qt 和 FFmpeg 的专业非线性视频编辑器。&lt;/p&gt;&lt;p&gt;支持多轨剪辑、波纹/滚动/内滑/外滑编辑、关键帧效果、调色、标题、转场、视频示波器和音频混音，可导出 H.264、HEVC、ProRes、DNxHR、VP9 和 AV1。&lt;/p&gt;&lt;p&gt;版权所有 © Montage 作者。本软件以 GNU GPL 第 3 版或更高版本发布，不提供任何担保。&lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;源代码&lt;/a&gt;。&lt;/p&gt;&lt;p&gt;使用 Qt %2（LGPL-3.0）、FFmpeg %3（%4），及“帮助 › 许可证”中列出的库。&lt;/p&gt;&lt;p&gt;Montage 为独立项目，与其支持产品及格式的厂商无隶属或背书关系。NDI® 为 Vizrt NDI AB 的注册商标（&lt;a href=&quot;https://ndi.video&quot;&gt;ndi.video&lt;/a&gt;）。VST® 为 Steinberg Media Technologies GmbH 的注册商标。&lt;/p&gt;</translation>
+        <translation type="unfinished">&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;基于 C++、Qt 和 FFmpeg 的专业非线性视频编辑器。&lt;/p&gt;&lt;p&gt;支持多轨剪辑、波纹/滚动/内滑/外滑编辑、关键帧效果、调色、标题、转场、视频示波器和音频混音，可导出 H.264、HEVC、ProRes、DNxHR、VP9 和 AV1。&lt;/p&gt;&lt;p&gt;版权所有 © Montage 作者。本软件以 GNU 通用公共许可证第 3 版或更高版本发布，不提供任何担保。&lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;源代码&lt;/a&gt;。&lt;/p&gt;&lt;p&gt;使用 Qt %2（LGPL-3.0）、FFmpeg %3（%4），及“帮助 › 许可证”中列出的库。&lt;/p&gt;&lt;p&gt;Montage 为独立项目，与其支持产品及格式的厂商无隶属或背书关系。NDI® 为 Vizrt NDI AB 的注册商标（&lt;a href=&quot;https://ndi.video&quot;&gt;ndi.video&lt;/a&gt;）。VST® 为 Steinberg Media Technologies GmbH 的注册商标。&lt;/p&gt;</translation>
     </message>
     <message>
         <source>&amp;Elastic Audio</source>
@@ -23267,7 +23267,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Alt-drag in the clip to move its sound; Alt-Shift-click a marker to take it off</source>
-        <translation type="unfinished">Alt 拖动以移动片段内部声音；Alt+Shift 单击标记可移除</translation>
+        <translation type="unfinished">Alt 拖动以移动片段内部声音；Alt-Shift 单击标记可移除</translation>
     </message>
     <message>
         <source>Select the audio clip to mark</source>
