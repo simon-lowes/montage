@@ -26690,6 +26690,71 @@ print("added " .. ui.name)
             if (w->objectName().startsWith(QLatin1String("simple"))) QVERIFY2(!w->accessibleName().isEmpty(), qPrintable(w->objectName()));
     }
 
+    void storyClipSettingsLeaveFullModeWork() {
+        // What Simple cannot show is shown as neither and cannot be changed from Simple: a wipe fading a clip in (made in
+        // Full mode) leaves the Fade in box unticked and off, a keyed Fit leaves Fit or Fill off. Media dropped on the
+        // titles row is not added to the story.
+        Project start = storyProject();
+        {
+            Sequence& s = *start.active();
+            const Id first = s.videoTracks[0].clips[0].id;
+            QVERIFY(edit::addTransition(start, s, first, edit::Edge::In, "wipe", 25).ok);
+            Clip& second = s.videoTracks[0].clips[1];
+            second.motion = makeEffect(start, "transform");
+            second.motion.params["fit"].addKey(0, 0);
+            second.motion.params["fit"].addKey(50, 1);
+        }
+        EditorState state;
+        state.newProject(start);
+        StoryRow row(&state);
+        StoryClipSettings settings(&state);
+        row.resize(900, 260);
+        row.show();
+        settings.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&row));
+        auto* fadeIn = settings.findChild<QCheckBox*>(QStringLiteral("simpleFadeIn"));
+        auto* fit = settings.findChild<QComboBox*>(QStringLiteral("simpleFit"));
+        QVERIFY(fadeIn && fit);
+        state.setSelection({row.story().story[0].clip});
+        QVERIFY(fadeIn->isVisibleTo(&settings));
+        QVERIFY(!fadeIn->isChecked() && !fadeIn->isEnabled());
+        QVERIFY(fit->isEnabled());
+        state.setSelection({row.story().story[1].clip});
+        QVERIFY(fit->isVisibleTo(&settings));
+        QVERIFY(!fit->isEnabled() && fit->currentIndex() == -1);
+        // (a clip with neither: both can be changed)
+        state.setSelection({row.story().story[2].clip});
+        QVERIFY(fit->isEnabled() && fit->currentIndex() == 0);
+        QCOMPARE(state.history().undoCount(), size_t(0));
+
+        // A picture dropped on the titles row: nothing added, no undo step; on the story row it goes in.
+        Id still = 0;
+        for (const MediaItem& m : state.project().media)
+            if (m.kind == MediaKind::Image) still = m.id;
+        QVERIFY(still);
+        auto drop = [&](int y) {
+            auto* mime = new QMimeData;
+            mime->setData(QStringLiteral("application/x-montage-media"), QByteArray::number(qulonglong(still)));
+            const QPoint at(row.clipRect(row.story().story[1].clip).center().x(), y);
+            QDragEnterEvent enter(at, Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(row.canvas(), &enter);
+            QDragMoveEvent move(at, Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(row.canvas(), &move);
+            const bool accepted = move.isAccepted();
+            QDropEvent dropped(QPointF(at), Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(row.canvas(), &dropped);
+            delete mime;
+            return accepted;
+        };
+        const QRect titles(0, 4, row.canvas()->width(), 28);  // (the titles row, above the story)
+        QVERIFY(!drop(titles.center().y()));
+        QCOMPARE(int(row.story().story.size()), 3);
+        QCOMPARE(state.history().undoCount(), size_t(0));
+        QVERIFY(drop(row.clipRect(row.story().story[0].clip).center().y()));
+        QCOMPARE(int(row.story().story.size()), 4);
+        QCOMPARE(state.history().undoCount(), size_t(1));
+    }
+
     void proposedEditsOverMcp() {
         // montage_propose_edit on a project file: preview (a frame, nothing written), apply (one step montage_undo takes
         // back to the same bytes), dismiss (refused from then on).

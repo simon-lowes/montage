@@ -8270,6 +8270,15 @@ private slots:
         QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[0].clips[0].start += 10; }).empty());  // out of step
         QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[0].clips[1].linkGroup = 0; }).empty());  // sound with no picture
         QVERIFY(!complexWith([&](Sequence& s) { s.audioTracks[2].locked = true; }).empty());
+        // Tracks grouped for editing (a split on the story would cut the music too); a group that does not edit together
+        // is fine.
+        QVERIFY(!complexWith([&](Sequence& s) {
+                    QVERIFY(edit::createTrackGroup(q, s, "Story and music", {simple::kStoryTrack, simple::kMusicTrack}).ok);
+                }).empty());
+        QVERIFY(complexWith([&](Sequence& s) {
+                    QVERIFY(edit::createTrackGroup(q, s, "Story and music", {simple::kStoryTrack, simple::kMusicTrack}).ok);
+                    s.trackGroups.back().editing = false;
+                }).empty());
         QVERIFY(!complexWith([&](Sequence& s) {
                     Clip c = s.audioTracks[0].clips[0];
                     c.id = 9999;
@@ -8453,6 +8462,223 @@ private slots:
             QVERIFY(edit::clipById(s, clipAt(p, 1))->effects.empty());
             QVERIFY(!simple::setVolume(p, s, clipAt(p, 1), -4).ok);  // (the same again is no edit)
         }
+    }
+
+    void simpleStoryMoveKeepsTransitions() {
+        // A story clip moved more than one place keeps every transition between clips still next to each other, of
+        // whatever type, on the pictures and on the sound, and a fade whose edge still meets nothing; a move of one
+        // place is Full mode's Swap.
+        SimpleFixture fx;
+        Project& p = fx.p;
+        for (Id m : {fx.a, fx.b, fx.c, fx.a}) QVERIFY(simple::addToStory(p, fx.s(), m, 99).ok);
+        auto story = [&](int k) { return simple::storyOf(p, fx.s()).story[size_t(k)].clip; };
+        const Id A = story(0), B = story(1), C = story(2), D = story(3);
+        auto sound = [&](Id c) { return simple::soundOf(fx.s(), c); };
+        const TrackRef v1 = simple::kStoryTrack, a1 = simple::kSoundTrack;
+        // A dissolve between A and B, a wipe (Full mode) between B and C, a dip to black between C and D; on the
+        // sound an equal-power crossfade, a constant-gain one and another equal-power one.
+        QVERIFY(edit::addTransition(p, fx.s(), A, edit::Edge::Out, "cross_dissolve", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), B, edit::Edge::Out, "wipe", 20).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), C, edit::Edge::Out, "dip_to_black", 30).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(A), edit::Edge::Out, "crossfade", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(B), edit::Edge::Out, "crossfade_linear", 20).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(C), edit::Edge::Out, "crossfade", 30).ok);
+        const Project start = p;
+        // The transition from x to y on a track (0 for a fade's open side), as it is now.
+        auto between = [&](TrackRef r, Id x, Id y) -> std::optional<Transition> {
+            for (const Transition& t : trackAt(fx.s(), r)->transitions)
+                if (t.clipA == x && t.clipB == y) return t;
+            return std::nullopt;
+        };
+        const Transition ab = *between(v1, A, B), bc = *between(v1, B, C);
+        const Transition sab = *between(a1, sound(A), sound(B)), sbc = *between(a1, sound(B), sound(C));
+
+        // D to the front, three places: D A B C. A and B, B and C still meet: their transitions stay as they were,
+        // pictures and sound; C and D no longer meet.
+        QVERIFY(simple::moveInStory(p, fx.s(), D, 0).ok);
+        QCOMPARE(simple::storyOf(p, fx.s()).story[0].clip, D);
+        QVERIFY(fx.inStep());
+        QVERIFY(between(v1, A, B) == std::optional<Transition>(ab));
+        QVERIFY(between(v1, B, C) == std::optional<Transition>(bc));
+        QVERIFY(between(a1, sound(A), sound(B)) == std::optional<Transition>(sab));
+        QVERIFY(between(a1, sound(B), sound(C)) == std::optional<Transition>(sbc));
+        QCOMPARE(trackAt(fx.s(), v1)->transitions.size(), size_t(2));
+        QCOMPARE(trackAt(fx.s(), a1)->transitions.size(), size_t(2));
+
+        // One place is Full mode's Swap: the transition between the two goes to their new edit.
+        {
+            Project full = p;
+            QVERIFY(edit::swapClip(full, *full.findSequence(fx.seq), B, true).ok);
+            QVERIFY(simple::moveInStory(p, fx.s(), B, 3).ok);
+            QCOMPARE(projectToJson(p), projectToJson(full));
+            QVERIFY(between(v1, C, B) && between(v1, C, B)->type == "wipe");
+        }
+
+        // With a gap before the last clip (made in Full mode) and fades in on the first and the last: A to the end
+        // gives B C D (gap) A. A's fade comes back (nothing meets its start), D's does not (it now meets C's end); B and
+        // C keep their wipe and crossfade.
+        p = start;
+        QVERIFY(edit::moveClips(p, fx.s(), {D, sound(D)}, 50, 0, 0, false).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), A, edit::Edge::In, "cross_dissolve", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(A), edit::Edge::In, "crossfade", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), D, edit::Edge::In, "dip_to_black", 25).ok);
+        const Transition fadeA = *between(v1, 0, A), soundFadeA = *between(a1, 0, sound(A));
+        QVERIFY(simple::moveInStory(p, fx.s(), A, 3).ok);
+        QCOMPARE(simple::storyOf(p, fx.s()).story[3].clip, A);
+        QCOMPARE(edit::clipById(fx.s(), D)->start, edit::clipById(fx.s(), C)->end());
+        QVERIFY(edit::clipById(fx.s(), A)->start > edit::clipById(fx.s(), D)->end());
+        QVERIFY(between(v1, 0, A) == std::optional<Transition>(fadeA));
+        QVERIFY(between(a1, 0, sound(A)) == std::optional<Transition>(soundFadeA));
+        QVERIFY(!between(v1, 0, D));
+        QVERIFY(between(v1, B, C) == std::optional<Transition>(bc));
+        QVERIFY(between(a1, sound(B), sound(C)) == std::optional<Transition>(sbc));
+        QVERIFY(!between(v1, A, B) && !between(v1, C, D));
+        QCOMPARE(trackAt(fx.s(), v1)->transitions.size(), size_t(2));
+        QCOMPARE(trackAt(fx.s(), a1)->transitions.size(), size_t(2));
+    }
+
+    void simpleStoryLeavesFullModeSettings() {
+        // Simple's controls touch only what Simple shows: a fade or a transition of another type made in Full mode, a
+        // keyed Fit or one under an expression, Maintain Pitch when the speed is picked again, and a music track's sync
+        // lock are left as they are.
+        SimpleFixture fx;
+        Project& p = fx.p;
+        for (Id m : {fx.a, fx.b, fx.c}) QVERIFY(simple::addToStory(p, fx.s(), m, 99).ok);
+        auto story = [&](int k) { return simple::storyOf(p, fx.s()).story[size_t(k)].clip; };
+        const Id A = story(0), B = story(1), C = story(2);
+        auto sound = [&](Id c) { return simple::soundOf(fx.s(), c); };
+        auto between = [&](TrackRef r, Id x, Id y) -> const Transition* {
+            for (const Transition& t : trackAt(fx.s(), r)->transitions)
+                if (t.clipA == x && t.clipB == y) return &t;
+            return nullptr;
+        };
+        const TrackRef v1 = simple::kStoryTrack, a1 = simple::kSoundTrack;
+
+        // A wipe fading A in (Full mode): the box is not ticked for it, and neither unticking nor ticking changes it.
+        QVERIFY(edit::addTransition(p, fx.s(), A, edit::Edge::In, "wipe", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(A), edit::Edge::In, "crossfade", 25).ok);
+        QVERIFY(!simple::fadeOf(fx.s(), A, edit::Edge::In));
+        QVERIFY(simple::fullModeFade(fx.s(), A, edit::Edge::In));
+        Project before = p;
+        QVERIFY(!simple::setFade(p, fx.s(), A, edit::Edge::In, false).ok);
+        QVERIFY(p == before);
+        QVERIFY(!simple::setFade(p, fx.s(), A, edit::Edge::In, true).ok);
+        QVERIFY(p == before);
+        // C fades out with Simple's dissolve while its sound has a constant-gain fade from Full mode: unticking takes
+        // the dissolve away and leaves the sound's fade; ticking again puts the dissolve back, the sound's fade kept.
+        QVERIFY(edit::addTransition(p, fx.s(), C, edit::Edge::Out, "cross_dissolve", 25).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), sound(C), edit::Edge::Out, "crossfade_linear", 40).ok);
+        QVERIFY(simple::fadeOf(fx.s(), C, edit::Edge::Out) && !simple::fullModeFade(fx.s(), C, edit::Edge::Out));
+        const Transition soundFade = *between(a1, sound(C), 0);
+        QVERIFY(simple::setFade(p, fx.s(), C, edit::Edge::Out, false).ok);
+        QVERIFY(!between(v1, C, 0));
+        QVERIFY(between(a1, sound(C), 0) && *between(a1, sound(C), 0) == soundFade);
+        QVERIFY(simple::setFade(p, fx.s(), C, edit::Edge::Out, true).ok);
+        QVERIFY(between(v1, C, 0) && between(v1, C, 0)->type == "cross_dissolve");
+        QVERIFY(*between(a1, sound(C), 0) == soundFade);
+        // A dissolve to the next clip over a constant-gain crossfade made in Full mode: the dissolve comes and goes,
+        // the crossfade stays.
+        QVERIFY(edit::addTransition(p, fx.s(), sound(A), edit::Edge::Out, "crossfade_linear", 40).ok);
+        const Transition soundCross = *between(a1, sound(A), sound(B));
+        QVERIFY(simple::setDissolveAfter(p, fx.s(), A, true).ok);
+        QVERIFY(between(v1, A, B) && *between(a1, sound(A), sound(B)) == soundCross);
+        QVERIFY(simple::setDissolveAfter(p, fx.s(), A, false).ok);
+        QVERIFY(!between(v1, A, B));
+        QVERIFY(between(a1, sound(A), sound(B)) && *between(a1, sound(A), sound(B)) == soundCross);
+
+        // Fit keyed, or under an expression, or neither fit nor fill: refused, nothing written.
+        for (int kind = 0; kind < 3; ++kind) {
+            Project q = p;
+            Sequence& s = *q.findSequence(fx.seq);
+            Clip* c = edit::clipById(s, B);
+            if (c->motion.empty()) c->motion = makeEffect(q, "transform");
+            Param& fit = c->motion.params["fit"];
+            if (kind == 0) fit.addKey(0, 0), fit.addKey(50, 1);
+            if (kind == 1) fit.expr = "value";
+            if (kind == 2) fit.set(0, 2);
+            QVERIFY(!simple::fitShown(s, B));
+            const Project was = q;
+            QVERIFY(!simple::setFill(q, s, B, true).ok);
+            QVERIFY(!simple::setFill(q, s, B, false).ok);
+            QVERIFY(q == was);
+        }
+        QVERIFY(simple::fitShown(fx.s(), B));
+        // The speed a clip has already, picked again: no edit, and Maintain Pitch (off, as Full mode left it) stays off.
+        QVERIFY(edit::clipById(fx.s(), B)->timing.p("maintain_pitch", 0, 0) == 0);
+        before = p;
+        QVERIFY(!simple::setSpeed(p, fx.s(), B, 1).ok);
+        QVERIFY(p == before);
+        // Music added where the music track already has clips and is sync-locked (Full mode): it stays sync-locked. A
+        // music row Simple starts on an empty track is not.
+        {
+            Project q = p;
+            Sequence& s = *q.findSequence(fx.seq);
+            QVERIFY(edit::placeMedia(q, s, fx.song, 0, 0, 50, v1, simple::kMusicTrack, false, false, true).ok);
+            QVERIFY(s.audioTracks[1].syncLock);
+            QVERIFY(simple::addMusic(q, s, fx.song, 500).ok);
+            QVERIFY(s.audioTracks[1].syncLock);
+        }
+        QVERIFY(simple::addMusic(p, fx.s(), fx.song, 0).ok);
+        QVERIFY(!fx.s().audioTracks[1].syncLock);
+    }
+
+    void templatesLeaveNoFilePaths() {
+        // Nightly 6 Dec: a template names no file to read. A 3D model clip's model and camera files, a LUT's file, a
+        // convolution reverb's impulse response (on a track and on the master), a sampler's sounds and VFX shot records
+        // are gone from a template made here, and from one written by hand and read; their other settings stay.
+        Fixture fx;
+        Project& p = fx.p;
+        Sequence& s = fx.s();
+        Clip model = makeGeneratorClip(p, "model3d", 50);
+        model.generator.strings["file"] = "//server/share/scene.glb";
+        model.generator.strings["camera_file"] = "/elsewhere/camera.usda";
+        model.generator.strings["proj_camera_file"] = "/elsewhere/projector.gltf";
+        Effect lut = makeEffect(p, "lut");
+        lut.strings["path"] = "/elsewhere/look.cube";
+        lut.strings["space"] = "Working space";
+        model.effects.push_back(lut);
+        QVERIFY(overwrite(p, s, V2, model).ok);
+        Effect reverb = makeEffect(p, "convolution_reverb");
+        reverb.strings["ir"] = "/elsewhere/hall.wav";
+        s.audioTracks[0].effects.push_back(reverb);
+        reverb.id = p.newId();
+        s.masterEffects.push_back(reverb);
+        SamplerSlot pad;
+        pad.name = "Door";
+        pad.sounds.push_back({"/elsewhere/door.wav"});
+        s.audioTracks[0].sampler.pads.push_back(pad);
+        VfxShotRecord shot;
+        shot.name = "VFX010";
+        shot.folder = "/elsewhere/plates";
+        s.vfxShots.push_back(shot);
+        auto noPaths = [&](const Project& t) {
+            const std::string json = projectToJson(t);
+            for (const char* path : {"scene.glb", "camera.usda", "projector.gltf", "look.cube", "hall.wav", "door.wav", "/elsewhere/plates"})
+                if (json.find(path) != std::string::npos) return QStringLiteral("%1 is in the template").arg(path);
+            const Sequence& ts = *t.active();
+            if (ts.videoTracks[1].clips.size() != 1 || ts.videoTracks[1].clips[0].generator.type != "model3d") return QStringLiteral("the model clip is gone");
+            const Clip& c = ts.videoTracks[1].clips[0];
+            if (c.effects.size() != 1 || c.effects[0].s("space") != "Working space") return QStringLiteral("the LUT's other settings are gone");
+            if (ts.audioTracks[0].effects.size() != 1 || ts.masterEffects.size() != 1) return QStringLiteral("the reverbs are gone");
+            if (ts.audioTracks[0].sampler.pads.size() != 1 || ts.audioTracks[0].sampler.pads[0].name != "Door") return QStringLiteral("the pad is gone");
+            return QString();
+        };
+        const templates::Template t = templates::fromProject(p, "Shared", "");
+        QVERIFY2(noPaths(t.project).isEmpty(), qPrintable(noPaths(t.project)));
+        QTemporaryDir dir;
+        const QString file = dir.filePath("written.montage-template");
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"montage-template", 1}, {"name", "Written"},
+                                              {"project", QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(p))).object()}})
+                        .toJson());
+        }
+        templates::Template back;
+        QString why;
+        QVERIFY2(templates::read(file, back, &why), qPrintable(why));
+        QVERIFY2(noPaths(back.project).isEmpty(), qPrintable(noPaths(back.project)));
+        QVERIFY2(noPaths(templates::newProject(back)).isEmpty(), qPrintable(noPaths(templates::newProject(back))));
     }
 
     void projectAndSequenceTemplates() {
