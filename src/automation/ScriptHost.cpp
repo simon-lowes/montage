@@ -34,6 +34,7 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+#include <wchar.h>
 #endif
 
 #ifdef MONTAGE_WITH_LUA
@@ -427,7 +428,7 @@ std::vector<DWORD> consoleOf(DWORD root) {
 // for one of them). The shell's program would otherwise outlive it: "ping -t" run through cmd /c went on writing. Only
 // those in the shell's console are ended, as a console's Ctrl+C would end them: a program started with "start" has a
 // console of its own (or, a window's, none) and is left running, as Lua's own leaves it. (When the console cannot be
-// told, every one.)
+// told, every one but a program that started its own console host, as "start" does, and what it started.)
 void endStarted(const QProcess& p) {
     const qint64 root = p.processId();
     if (root <= 0) return;
@@ -435,9 +436,14 @@ void endStarted(const QProcess& p) {
     const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return;
     std::vector<std::pair<DWORD, DWORD>> all;  // (program, its starter)
+    std::vector<DWORD> consoleHosts;           // the starters of console hosts: programs with a console of their own
     PROCESSENTRY32W e{};
     e.dwSize = sizeof e;
-    for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e)) all.emplace_back(e.th32ProcessID, e.th32ParentProcessID);
+    for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e)) {
+        all.emplace_back(e.th32ProcessID, e.th32ParentProcessID);
+        if (_wcsicmp(e.szExeFile, L"conhost.exe") == 0 || _wcsicmp(e.szExeFile, L"OpenConsole.exe") == 0)
+            consoleHosts.push_back(e.th32ParentProcessID);
+    }
     CloseHandle(snap);
     auto started = [](DWORD pid) -> ULONGLONG {
         const HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
@@ -449,14 +455,21 @@ void endStarted(const QProcess& p) {
         return at;
     };
     std::vector<DWORD> tree{DWORD(root)};
+    std::vector<bool> own{false};  // (a program with a console of its own, or started by one)
     for (size_t i = 0; i < tree.size(); ++i) {
         const ULONGLONG starterAt = started(tree[i]);
         for (const auto& [pid, starter] : all)
-            if (starter == tree[i] && pid != tree[i] && std::find(tree.begin(), tree.end(), pid) == tree.end() && started(pid) >= starterAt)
+            if (starter == tree[i] && pid != tree[i] && std::find(tree.begin(), tree.end(), pid) == tree.end() && started(pid) >= starterAt) {
                 tree.push_back(pid);
+                own.push_back(own[i] || std::find(consoleHosts.begin(), consoleHosts.end(), pid) != consoleHosts.end());
+            }
     }
     for (size_t i = tree.size(); i-- > 1;) {
         if (!console.empty() && std::find(console.begin(), console.end(), tree[i]) == console.end()) continue;
+        // (the shell's console not told, as when this process has a console the shell does not share, Qt having
+        // started it without a window: a program whose console host it started has a console of its own, as "start"
+        // gives one, and it and what it started are left)
+        if (console.empty() && own[i]) continue;
         if (const HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, tree[i])) {
             TerminateProcess(h, 1);
             CloseHandle(h);
