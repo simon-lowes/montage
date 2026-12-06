@@ -2367,6 +2367,48 @@ private slots:
         }
     }
 
+    void amfFrameNumberWidthBounded() {
+        // Nightly 6 Dec: an image sequence named with an absurd frame number width ("%2000000000d", as a crafted project
+        // may have) is matched against an AMF by its name with the number as '#', without a '#' for each of the width's
+        // two thousand million (which took 2 GB). On Linux the peak memory is reset first and checked after.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        MediaItem m;
+        m.id = p.newId();
+        ImageSequence seq;
+        seq.pattern = "/plates/shot_%2000000000d.exr";
+        seq.first = 1, seq.last = 10;
+        m.path = imageSequencePath(seq);
+        m.name = "plate";
+        m.hasVideo = true;
+        m.width = 64, m.height = 36, m.duration = 10 / 24.0, m.fps = {24, 1};
+        p.media.push_back(m);
+        Clip c;
+        c.id = p.newId();
+        c.mediaId = m.id;
+        c.start = 0, c.duration = 10;
+        s.videoTracks[0].clips.push_back(c);
+        auto peakKb = [] {
+            QFile f(QStringLiteral("/proc/self/status"));
+            if (!f.open(QIODevice::ReadOnly)) return qint64(-1);
+            for (const QByteArray& line : f.readAll().split('\n'))
+                if (line.startsWith("VmHWM:")) return line.mid(6).trimmed().split(' ').value(0).toLongLong();
+            return qint64(-1);
+        };
+        {
+            QFile reset(QStringLiteral("/proc/self/clear_refs"));
+            if (reset.open(QIODevice::WriteOnly)) reset.write("5");
+        }
+        const qint64 before = peakKb();
+        AmfDocument a;
+        a.clipFile = "shot_####.exr";
+        QVERIFY(amfMatchesClip(a, p, s.videoTracks[0].clips[0]));
+        a.clipFile = "other_####.exr";
+        QVERIFY(!amfMatchesClip(a, p, s.videoTracks[0].clips[0]));
+        const qint64 after = peakKb();
+        if (before >= 0 && after >= 0) QVERIFY2(after - before < 512 * 1024, qPrintable(QStringLiteral("%1 kB more at the peak").arg(after - before)));
+    }
+
     void clfMatchesOcio() {
         // Montage's CLF reader gives what OpenColorIO gives for the same files: every operator, integer bit depths,
         // both 3D LUT interpolations, values outside 0..1.

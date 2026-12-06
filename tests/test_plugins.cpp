@@ -4675,6 +4675,57 @@ private slots:
         e.removeOutput(out);
     }
 
+    void playDuringAStandInRetryThatOpensNothing() {
+        // Nightly 6 Dec: Play pressed while the retry runs adds its output at once (as above), and then neither the
+        // device chosen nor the stand-in opens: the output is let go, and those listening for a device that went away
+        // are told why. Before, it was dropped without a word, so playback went on as if heard.
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.output = s.input = "loopback";
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QVERIFY(e.status().standIn);
+        std::mutex m;
+        QStringList told;
+        const int listener = e.addLostListener([&](const std::string& why) {
+            std::lock_guard<std::mutex> l(m);
+            told << QString::fromStdString(why);
+        });
+        auto unhook = qScopeGuard([&] { e.removeLostListener(listener); });
+        away.openMs = 300;
+        audiodev::setLoopbackOptions(away);
+        QElapsedTimer waited;
+        waited.start();
+        while (audiodev::loopbackCounts().frames == 0 && waited.elapsed() < 2000) QThread::msleep(2);
+        QVERIFY2(audiodev::loopbackCounts().frames > 0, "the stand-in did not run");
+        while (audiodev::loopbackCounts().frames > 0 && waited.elapsed() < 8000) QThread::msleep(2);
+        QVERIFY2(audiodev::loopbackCounts().frames == 0, "the retry did not begin");
+        // (from now on nothing opens, the stand-in included)
+        away.unplugged = true;
+        audiodev::setLoopbackOptions(away);
+        TonePump tone;
+        const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        QVERIFY(out >= 0);
+        QElapsedTimer heard;
+        heard.start();
+        auto toldNow = [&] {
+            std::lock_guard<std::mutex> l(m);
+            return told;
+        };
+        while (toldNow().isEmpty() && heard.elapsed() < 8000) QThread::msleep(20);
+        QVERIFY2(!toldNow().isEmpty(), "the output was let go without a word");
+        QVERIFY(!toldNow().front().isEmpty());
+        QVERIFY(!e.isOpen());
+        e.removeOutput(out);
+    }
+
     void loopbackFollowsRateChanges() {
         // The device's rate changed mid-session (as a server's is): Montage follows it, resampling its 48 kHz both ways,
         // and recordings still land where they were played.

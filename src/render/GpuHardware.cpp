@@ -982,6 +982,10 @@ private:
             out.how = kept.textures->how;
             return true;
         }
+        if (d3d12CopyStuck_) {
+            *why = "an earlier copy on the GPU of d3d12va's shared texture did not finish within 5 s";
+            return false;
+        }
         if (!(d12->heap_flags & D3D12_HEAP_FLAG_SHARED)) {
             *why = "d3d12va's frames are not shareable (its device was made before the GPU compositor took its frames)";
             return false;
@@ -1034,6 +1038,7 @@ private:
             query->Release();
             if (state == S_OK && done) return true;
             *whyNot = "the copy on the GPU of d3d12va's shared texture did not finish within 5 s";
+            d3d12CopyStuck_ = true;
             return false;
         };
         const bool ok = copySlice(yc, src, index, out, why, "opened from d3d12va's shared texture and copied on the GPU, a view a plane",
@@ -1098,6 +1103,11 @@ private:
     Keeper keeper_;
     std::vector<QRhiTexture*> tex_;
     std::vector<ID3D11Texture2D*> owned_;
+#ifdef MONTAGE_GPU_HW_D3D12
+    // A copy of a d3d12va texture on the GPU did not finish within its 5 s: d3d12va's frames are copied back by the
+    // caller from then on, not waited for again at each draw.
+    bool d3d12CopyStuck_ = false;
+#endif
 };
 #endif
 

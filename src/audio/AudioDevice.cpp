@@ -1267,9 +1267,16 @@ void Engine::Impl::retryChosenLocked() {
     if (!stream || askedOutputs < most) openLocked(nullptr);
     std::lock_guard<std::mutex> l(m);
     if (!stream) {
-        // (nothing opened: they are let go, as an output that cannot be added is; the error is the engine's)
+        // (nothing opened: they are let go, as an output that cannot be added is, and since each was given an id as if
+        // it plays, those who listen for a device that went away are told, with the engine's error)
         outputs.clear();
         publishLocked();
+        {
+            std::lock_guard<std::mutex> w(lostM);
+            lostWhy = error.empty() ? "The audio device could not be opened" : error;
+        }
+        lostPending = true;
+        wake->post();
         return;
     }
     publishLocked();
