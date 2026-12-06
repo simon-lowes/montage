@@ -8768,6 +8768,20 @@ private slots:
             return true;
         }));
         QCOMPARE(ara::liveRegions(), regions + 1);
+        // Other editor states (as a tool or a test makes one) changing their projects and going, the older one first:
+        // the window's document stays open.
+        {
+            auto older = std::make_unique<EditorState>();
+            auto newer = std::make_unique<EditorState>();
+            older->newProject();
+            newer->newProject();
+            QVERIFY(ara::findLiveSession(eid));
+            older.reset();
+            QVERIFY(ara::findLiveSession(eid));
+            newer.reset();
+            QVERIFY(ara::findLiveSession(eid));
+            QCOMPARE(ara::liveRegions(), regions + 1);
+        }
         QVERIFY(state()->apply("Delete", [clip](Project& p, Sequence& s) { return edit::removeClips(p, s, {clip}, true); }));
         QCOMPARE(ara::liveRegions(), regions);
         QVERIFY(!ara::findLiveSession(eid));
@@ -11332,6 +11346,70 @@ private slots:
             if (k.startsWith("export/")) after[k] = again.value(k);
         QVERIFY(after == remembered);
         QFile::remove(file);
+    }
+
+    void simpleExportAsksAboutTheFileWritten() {
+        // A name typed without ".mp4" where that name with ".mp4" exists: the save question asks before replacing it, and
+        // answered no, nothing is written. An export cancelled from its progress dialog says it was cancelled, not that
+        // the video could not be saved.
+        EditorState state;
+        state.newProject();
+        SimpleExportButton button(&state);
+        QVERIFY(state.edit("Cut", [&](Project& p, Sequence& s) {
+            s.width = 320;
+            s.height = 180;
+            s.fps = {25, 1};
+            Clip grey = makeGeneratorClip(p, "color", 25 * 20);  // (twenty seconds: long enough to cancel)
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, grey).ok;
+        }));
+        const QVariant folderWas = appSettings().value("simple/exportFolder");
+        auto putBack = qScopeGuard([&] {
+            if (folderWas.isValid()) appSettings().setValue("simple/exportFolder", folderWas);
+            else appSettings().remove("simple/exportFolder");
+        });
+        QDir().mkpath(dir_.filePath("simple-save"));
+        appSettings().setValue("simple/exportFolder", dir_.filePath("simple-save"));
+        const QString existing = dir_.filePath("simple-save/kept.mp4");
+        {
+            QFile f(existing);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("not to be replaced");
+        }
+        QString asked;
+        bool typed = false;
+        whenModal<QFileDialog>(&button, [&](QFileDialog* d) {
+            typed = true;
+            // Asked about replacing it: no.
+            whenModal<QMessageBox>(&button, [&](QMessageBox* box) {
+                asked = box->text();
+                box->button(QMessageBox::No) ? box->button(QMessageBox::No)->click() : box->reject();
+                // (the save dialog stays open after a no: closed here)
+                whenModal<QFileDialog>(&button, [](QFileDialog* again) { again->reject(); });
+            });
+            d->setDirectory(dir_.filePath("simple-save"));
+            if (auto* name = d->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))) name->setText(QStringLiteral("kept"));
+            else d->selectFile(dir_.filePath("simple-save/kept"));
+            QMetaObject::invokeMethod(d, "accept", Qt::DirectConnection);
+        });
+        const bool exported = button.exportShape(ExportShape::Widescreen);
+        QVERIFY(!exported);
+        QVERIFY(typed);
+        QVERIFY2(asked.contains(QStringLiteral("kept.mp4")), qPrintable(asked));
+        QFile f(existing);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArray("not to be replaced"));
+        f.close();
+
+        // Cancelled from the progress dialog.
+        const QString file = dir_.filePath("simple-save/cancelled.mp4");
+        QTimer::singleShot(0, &button, [&button] {
+            if (auto* progress = button.findChild<QProgressDialog*>()) emit progress->canceled();  // (its Cancel button)
+        });
+        QString why;
+        QVERIFY(!button.exportTo(ExportShape::Widescreen, file, &why));
+        QCOMPARE(why, QString("The export was cancelled"));
+        QFile::remove(file);
+        QFile::remove(existing);
     }
 
     void editorStateHandsBackExpressions() {
@@ -26998,6 +27076,100 @@ print("added " .. ui.name)
             QVERIFY(shown > 0);  // (the panels laid out as in Full, not all put away)
             third->close();
         }
+        win_->activateWindow();
+    }
+
+    void simpleFullSwitchPanelsAsTheyWere() {
+        // Two panels with one title tabbed together, the first shown: back from Simple, that one is still the one shown
+        // (not its namesake). A window started in Simple (the mode remembered) and then switched to Full has the panels
+        // and tabs a window started in Full has.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        mode->analyseMedia = false;
+        const QByteArray layoutWas = win_->saveState(1);
+        auto* one = new QDockWidget(QStringLiteral("Notes"), win_.get());
+        one->setObjectName(QStringLiteral("testNotesOne"));
+        auto* two = new QDockWidget(QStringLiteral("Notes"), win_.get());
+        two->setObjectName(QStringLiteral("testNotesTwo"));
+        for (QDockWidget* d : {one, two}) d->setWidget(new QLabel(d->objectName(), d));
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            mode->analyseMedia = true;
+            appSettings().remove("simple");
+            delete one;
+            delete two;
+            win_->restoreState(layoutWas, 1);
+        });
+        win_->addDockWidget(Qt::RightDockWidgetArea, one);
+        win_->tabifyDockWidget(one, two);
+        one->show();
+        two->show();
+        one->raise();
+        // The panel shown in the group's tab bar (Qt keeps each tab's panel as its data).
+        auto shownPanel = [&]() -> QDockWidget* {
+            for (QTabBar* bar : win_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (!bar->isVisible() || bar->currentIndex() < 0) continue;
+                const quintptr id = bar->tabData(bar->currentIndex()).value<quintptr>();
+                for (QDockWidget* d : {one, two})
+                    if (id == reinterpret_cast<quintptr>(d)) return d;
+            }
+            return nullptr;
+        };
+        QTRY_COMPARE(shownPanel(), one);
+        mode->setSimple(true);
+        two->raise();  // (as Qt may raise another tab when the one shown is hidden)
+        mode->setSimple(false);
+        QTRY_COMPARE(shownPanel(), one);
+        mode->setSimple(false);
+        delete one;
+        delete two;
+        one = two = nullptr;
+        win_->restoreState(layoutWas, 1);
+
+        // Started in Simple, then Full; and started in Full: the same panels shown, in the same places, the same tabs.
+        const QVariant stateWas = appSettings().value("window/state"), geometryWas = appSettings().value("window/geometry");
+        auto putBack = qScopeGuard([&] {
+            appSettings().setValue("window/state", stateWas);
+            appSettings().setValue("window/geometry", geometryWas);
+        });
+        appSettings().setValue("window/state", win_->saveState(1));
+        auto shape = [](MainWindow* w) {
+            QStringList out;
+            for (QDockWidget* d : w->findChildren<QDockWidget*>())
+                out << "panel " + d->objectName() + (d->isVisible() ? " shown" : "") + (d->isFloating() ? " floating" : "") + " in " +
+                           QString::number(int(w->dockWidgetArea(d)));
+            for (QToolBar* t : w->findChildren<QToolBar*>()) out << "toolbar " + t->objectName() + (t->isVisible() ? " shown" : "");
+            for (QTabBar* bar : w->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
+                if (bar->isVisible() && bar->currentIndex() >= 0) out << "tab " + bar->tabText(bar->currentIndex());
+            out.sort();
+            return out;
+        };
+        QStringList startedFull;
+        {
+            appSettings().setValue("simple/mode", QStringLiteral("full"));
+            auto w = std::make_unique<MainWindow>();
+            QVERIFY(!w->simpleMode()->isSimple());
+            w->show();
+            QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+            QApplication::processEvents();
+            startedFull = shape(w.get());
+            w->close();
+        }
+        {
+            appSettings().setValue("simple/mode", QStringLiteral("simple"));
+            auto w = std::make_unique<MainWindow>();
+            QVERIFY(w->simpleMode()->isSimple());
+            w->simpleMode()->analyseMedia = false;
+            w->show();
+            QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+            QApplication::processEvents();
+            w->simpleMode()->setSimple(false);
+            QApplication::processEvents();
+            const QStringList startedSimple = shape(w.get());
+            QCOMPARE(startedSimple, startedFull);
+            w->close();
+        }
+        appSettings().remove("simple");
         win_->activateWindow();
     }
 

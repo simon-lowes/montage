@@ -108,6 +108,16 @@ QString clock(double seconds) {
 
 QAction* command(QWidget* window, const char* id) { return keymap::find(window, QString::fromLatin1(id)); }
 
+// The panel a tab of one of the window's groups of tabbed panels stands for (Qt keeps the panel's address as the
+// tab's data), or null when that names none of the window's panels.
+QDockWidget* tabPanel(QMainWindow* window, const QTabBar* bar, int i) {
+    const quintptr id = bar->tabData(i).value<quintptr>();
+    if (!id) return nullptr;
+    for (QDockWidget* d : window->findChildren<QDockWidget*>())
+        if (reinterpret_cast<quintptr>(d) == id) return d;
+    return nullptr;
+}
+
 }  // namespace
 
 // ---- The Simple view ------------------------------------------------------------------------------------------------
@@ -603,7 +613,8 @@ void SimpleMode::enter() {
         if (auto* w = qobject_cast<QWidget*>(o); w && !w->isWindow()) stack_.emplace_back(w);
     tabsShown_.clear();
     for (QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
-        if (bar->isVisible() && bar->currentIndex() >= 0) tabsShown_ << bar->tabText(bar->currentIndex());
+        if (bar->isVisible() && bar->currentIndex() >= 0)
+            tabsShown_.push_back({tabPanel(window_, bar, bar->currentIndex()), bar->tabText(bar->currentIndex())});
     for (QDockWidget* d : window_->findChildren<QDockWidget*>())
         if (!d->isHidden()) d->hide();
     for (QToolBar* t : window_->findChildren<QToolBar*>())
@@ -679,11 +690,17 @@ void SimpleMode::leave() {
     window_->statusBar()->setVisible(statusBarShown_);
     window_->restoreState(fullState_, 1);
     fullState_.clear();
-    // Each group's tab as it was, then the stack as it was: lowering each widget in turn from the top puts them back
-    // in their order, and a panel lowered never becomes its group's tab.
+    // Each group's tab as it was (by its panel; by its title only where Qt names no panel), then the stack as it was:
+    // lowering each widget in turn from the top puts them back in their order, and a panel lowered never becomes its
+    // group's tab.
     for (QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly))
-        for (int i = 0; i < bar->count(); ++i)
-            if (tabsShown_.contains(bar->tabText(i)) && bar->currentIndex() != i) bar->setCurrentIndex(i);
+        for (int i = 0; i < bar->count(); ++i) {
+            QDockWidget* panel = tabPanel(window_, bar, i);
+            const bool shown = std::any_of(tabsShown_.begin(), tabsShown_.end(), [&](const auto& t) {
+                return t.first && panel ? t.first == panel : t.second == bar->tabText(i);
+            });
+            if (shown && bar->currentIndex() != i) bar->setCurrentIndex(i);
+        }
     for (auto it = stack_.rbegin(); it != stack_.rend(); ++it)
         if (QWidget* w = *it; w && w->parentWidget() == window_ && !w->isWindow()) w->lower();
     stack_.clear();

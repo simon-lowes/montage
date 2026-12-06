@@ -10,6 +10,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #include "ARA_Library/Dispatch/ARAHostDispatch.h"
@@ -623,19 +624,22 @@ void noteArchiveSaved(Id effect, const std::string& archive) {
     if (auto it = gLive.find(effect); it != gLive.end()) it->second.archive = archive;
 }
 
-void dropSessionsNotIn(const Project& p) {
-    std::map<Id, std::string> present;  // effect -> its archive
-    for (const Sequence& s : p.sequences)
-        for (const auto* tracks : {&s.videoTracks, &s.audioTracks})
-            for (const Track& t : *tracks)
-                for (const Clip& c : t.clips)
-                    for (const Effect& e : c.effects)
-                        if (e.type == "ara") present[e.id] = e.s("archive");
+void dropSessionsNotIn(const Project& p) { dropSessionsNotIn(std::vector<const Project*>{&p}); }
+
+void dropSessionsNotIn(const std::vector<const Project*>& projects) {
+    std::set<std::pair<Id, std::string>> present;  // effect, its archive
+    for (const Project* p : projects)
+        for (const Sequence& s : p->sequences)
+            for (const auto* tracks : {&s.videoTracks, &s.audioTracks})
+                for (const Track& t : *tracks)
+                    for (const Clip& c : t.clips)
+                        for (const Effect& e : c.effects)
+                            if (e.type == "ara") present.insert({e.id, e.s("archive")});
     std::vector<std::shared_ptr<Session>> closing;  // closed outside the lock
     {
         std::lock_guard lock(gLiveMutex);
         for (auto it = gLive.begin(); it != gLive.end();) {
-            if (auto e = present.find(it->first); e != present.end() && e->second == it->second.archive) {
+            if (present.count({it->first, it->second.archive})) {
                 ++it;
                 continue;
             }

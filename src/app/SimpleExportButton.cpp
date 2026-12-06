@@ -4,8 +4,10 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMenu>
+#include <QMessageBox>
 #include <QStandardPaths>
 #include <atomic>
+#include <memory>
 
 #include "EditorState.h"
 #include "Settings.h"
@@ -65,10 +67,25 @@ bool SimpleExportButton::exportShape(ExportShape shape) {
         return false;
     }
     const QString suggested = QString::fromStdString(simpleExportPath(lastFolder().toStdString(), *s, shape));
-    const QString path = QFileDialog::getSaveFileName(window(), tr("Save the video"), suggested, tr("Video (*.mp4)"));
+    // (the dialog adds ".mp4" to a name typed without it, so the file it asks about overwriting is the one written)
+    QFileDialog dialog(window(), tr("Save the video"), suggested, tr("Video (*.mp4)"));
+    dialog.setObjectName(QStringLiteral("simpleExportSave"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setFileMode(QFileDialog::AnyFile);
+    dialog.setDefaultSuffix(QStringLiteral("mp4"));
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return false;
+    QString path = dialog.selectedFiles().constFirst();
     if (path.isEmpty()) return false;
+    if (!path.endsWith(QStringLiteral(".mp4"), Qt::CaseInsensitive)) {
+        // (a name with another ending kept by the dialog: the file is written as .mp4, so asked about here)
+        path += QStringLiteral(".mp4");
+        if (QFileInfo::exists(path) &&
+            QMessageBox::question(window(), tr("Save the video"), tr("%1 already exists. Replace it?").arg(QFileInfo(path).fileName()),
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return false;
+    }
     appSettings().setValue(QString::fromLatin1(kFolderKey), QFileInfo(path).absolutePath());
-    return exportTo(shape, path.endsWith(QStringLiteral(".mp4"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".mp4"));
+    return exportTo(shape, path);
 }
 
 bool SimpleExportButton::exportTo(ExportShape shape, const QString& path, QString* error) {
@@ -83,10 +100,11 @@ bool SimpleExportButton::exportTo(ExportShape shape, const QString& path, QStrin
     const Id cut = s->id;
     const std::string file = path.toStdString();
     std::string why;
-    const bool ok = withProgress<bool>(window(), tr("Saving the video..."), [&project, cut, shape, file, &why](const auto& progress) {
-        std::atomic<bool> cancel{false};
-        return simpleExport(project, cut, shape, file, [&](double f) { cancel = !progress(f, QString()); }, &cancel, &why);
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    const bool ok = withProgress<bool>(window(), tr("Saving the video..."), [&project, cut, shape, file, &why, cancelled](const auto& progress) {
+        return simpleExport(project, cut, shape, file, [&](double f) { *cancelled = !progress(f, QString()); }, cancelled.get(), &why);
     });
+    if (!ok && cancelled->load()) return fail(tr("The export was cancelled"));
     if (!ok)
         return fail(why.empty() ? tr("The video could not be saved") : tr("The video could not be saved: %1").arg(QString::fromStdString(why)));
     state_->message(tr("Saved %1").arg(QDir::toNativeSeparators(path)), 8000);

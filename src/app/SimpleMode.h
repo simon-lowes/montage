@@ -26,6 +26,7 @@
 
 class QAction;
 class QButtonGroup;
+class QDockWidget;
 class QLabel;
 class QListView;
 class QMainWindow;
@@ -211,7 +212,8 @@ private:
     std::vector<std::pair<QPointer<QAction>, QList<QKeySequence>>> keys_;
     std::vector<std::pair<QPointer<QShortcut>, QList<QKeySequence>>> shortcuts_;
     std::vector<QPointer<QWidget>> stack_;            // the window's widgets, bottom to top
-    QStringList tabsShown_;                           // the tab shown in each group of tabbed panels
+    std::vector<std::pair<QPointer<QDockWidget>, QString>> tabsShown_;  // the tab shown in each group of tabbed panels
+                                                                         // (its panel, and its title)
 };
 
 }  // namespace montage

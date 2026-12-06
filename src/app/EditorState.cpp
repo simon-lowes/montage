@@ -52,13 +52,21 @@ std::vector<EditorState*>& liveStates() {
     static std::vector<EditorState*> states;
     return states;
 }
+
+// Closes the ARA documents of effects in no live editor state's project (audio/AraHost.h): another state's change or
+// going leaves the others' open.
+void dropUnusedAraSessions() {
+    std::vector<const Project*> kept;
+    for (const EditorState* e : liveStates()) kept.push_back(&e->project());
+    ara::dropSessionsNotIn(kept);
+}
 }  // namespace
 
 EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaultProject()) {
     // Clips playing chosen channels of a file need those decoded too (the whole file is decoded on import).
     connect(this, &EditorState::projectChanged, this, &EditorState::startClipAudioDecodes);
     // ARA documents of effects no longer in the project (a clip deleted, an undo) close (audio/AraHost.h).
-    connect(this, &EditorState::projectChanged, this, [this] { ara::dropSessionsNotIn(project_); });
+    connect(this, &EditorState::projectChanged, this, [] { dropUnusedAraSessions(); });
     liveStates().push_back(this);
     // Expressions evaluated on this (the window's) thread outside a render belong to the open project (core/Expression.h).
     setExpressionFallback([]() -> ExpressionContext {
@@ -141,7 +149,7 @@ EditorState::~EditorState() {
         MediaPool::instance().setReadyCallback(nullptr);
         ara::dropAllSessions();  // plug-ins closed while the application is still there
     } else {
-        ara::dropSessionsNotIn(liveStates().back()->project_);  // (this one's, the newest's kept)
+        dropUnusedAraSessions();  // (this one's; an older state's are kept when it is not the last)
     }
     releaseLock();
 }
