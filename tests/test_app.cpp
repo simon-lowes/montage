@@ -28192,6 +28192,95 @@ print("added " .. ui.name)
         QVERIFY(panel->waiting(2));
     }
 
+    void ideaTitlesStopWithTheirSource() {
+        // The language model's title for an idea already answered stops when its source goes (as when the window
+        // closes), so quitting does not wait for it. A language model installed after the source started is looked for
+        // then; one that does not load is not tried again. (The model here is a stand-in: whether it is installed, and
+        // its loading counted.)
+        state()->newProject();
+        const char* said[] = {"a dog on the beach", "the dog in the park", "sunset on the beach",
+                              "a dog asleep on the sofa", "waves on the beach", "the park at noon"};
+        for (int i = 0; i < 6; ++i) {
+            QImage still(160, 90, QImage::Format_RGB32);
+            still.fill(QColor::fromHsv(i * 50, 200, 200));
+            const QString path = dir_.filePath(QStringLiteral("idea-title-%1.png").arg(i));
+            QVERIFY(still.save(path));
+            const Id id = state()->importFiles({path}).at(0);
+            state()->mutableProject().findMedia(id)->shots = {{0, 1, said[i]}};
+        }
+        struct Title {
+            std::atomic<bool> hold{false}, entered{false}, finished{false}, stopped{false};
+            std::atomic<int> steps{0};
+            std::atomic<qint64> took{0};
+        };
+        auto title = std::make_shared<Title>();
+        auto installed = std::make_shared<std::atomic<bool>>(false);
+        auto loads = std::make_shared<std::atomic<int>>(0);
+        QPointer<IdeaSource> source = new IdeaSource(state(), 7);
+        auto gone = qScopeGuard([&] {
+            title->hold = false;
+            delete source.data();
+            QThreadPool::globalInstance()->waitForDone(60000);
+        });
+        source->setLanguageModelLookup([installed] { return installed->load(); },
+                                       [loads] {
+                                           ++*loads;
+                                           return std::shared_ptr<LanguageModel>();  // (it does not load)
+                                       });
+        source->titleHook = [title](const std::atomic<bool>& stop) {
+            ++title->steps;
+            if (!title->hold) return;
+            title->entered = true;
+            QElapsedTimer t;
+            t.start();
+            while (!stop.load() && t.elapsed() < 30000) QThread::msleep(2);
+            title->took = t.elapsed();
+            title->stopped = stop.load();
+            title->finished = true;
+        };
+        auto waitFor = [](const std::function<bool()>& done, int ms) {
+            QElapsedTimer t;
+            t.start();
+            while (!done() && t.elapsed() < ms) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                QThread::msleep(5);
+            }
+            return done();
+        };
+        // One idea asked for and answered (a whole cut, so a title is made for it); then its title step runs out.
+        auto askOne = [&] {
+            auto got = std::make_shared<std::optional<std::optional<ideas::Idea>>>();
+            source->source().ask({}, [got](std::optional<ideas::Idea> idea) { *got = std::move(idea); });
+            if (!waitFor([&] { return got->has_value(); }, 60000) || !**got || (**got)->kind == ideas::Kind::Polish) return false;
+            return true;
+        };
+        auto askAndFinish = [&] {
+            const int steps = title->steps;
+            if (!askOne() || !waitFor([&] { return title->steps > steps; }, 20000)) return false;
+            QThreadPool::globalInstance()->waitForDone(60000);
+            return true;
+        };
+        // Not installed: nothing loaded.
+        QVERIFY(askAndFinish());
+        QCOMPARE(loads->load(), 0);
+        // Installed since: loaded, once, though it does not load.
+        installed->store(true);
+        QVERIFY(askAndFinish());
+        QCOMPARE(loads->load(), 1);
+        QVERIFY(askAndFinish());
+        QCOMPARE(loads->load(), 1);
+
+        // A title step held after its idea was answered: the source going stops it at once.
+        title->hold = true;
+        QVERIFY(askOne());
+        QVERIFY(waitFor([&] { return title->entered.load(); }, 20000));
+        QVERIFY(!title->finished);
+        delete source.data();
+        QVERIFY(waitFor([&] { return title->finished.load(); }, 20000));
+        QVERIFY(title->stopped);
+        QVERIFY2(title->took < 15000, qPrintable(QString::number(title->took)));
+    }
+
     void ideaCardsByKeyboard() {
         // The Ideas panel driven by the keyboard alone, with ideas made here from a project's own media (each a
         // different cut), counting what the panel asks for.
