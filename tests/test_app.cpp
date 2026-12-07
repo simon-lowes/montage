@@ -11351,8 +11351,9 @@ private slots:
 
     void simpleExportAsksAboutTheFileWritten() {
         // A name typed without ".mp4" where that name with ".mp4" exists: the save question asks before replacing it, and
-        // answered no, nothing is written. An export cancelled from its progress dialog says it was cancelled, not that
-        // the video could not be saved.
+        // answered no, nothing is written. The dialog is given no default suffix (Qt adds one to a GTK or portal dialog's
+        // answer after that dialog asked only about the name typed). An export cancelled from its progress dialog says it
+        // was cancelled, not that the video could not be saved.
         EditorState state;
         state.newProject();
         SimpleExportButton button(&state);
@@ -11377,14 +11378,16 @@ private slots:
             f.write("not to be replaced");
         }
         QString asked;
+        QString suffix = QStringLiteral("unread");
         bool typed = false;
         whenModal<QFileDialog>(&button, [&](QFileDialog* d) {
             typed = true;
+            suffix = d->defaultSuffix();
             // Asked about replacing it: no.
             whenModal<QMessageBox>(&button, [&](QMessageBox* box) {
                 asked = box->text();
                 box->button(QMessageBox::No) ? box->button(QMessageBox::No)->click() : box->reject();
-                // (the save dialog stays open after a no: closed here)
+                // (a save dialog still open after a no is closed here)
                 whenModal<QFileDialog>(&button, [](QFileDialog* again) { again->reject(); });
             });
             d->setDirectory(dir_.filePath("simple-save"));
@@ -11395,6 +11398,7 @@ private slots:
         const bool exported = button.exportShape(ExportShape::Widescreen);
         QVERIFY(!exported);
         QVERIFY(typed);
+        QVERIFY2(suffix.isEmpty(), qPrintable(suffix));
         QVERIFY2(asked.contains(QStringLiteral("kept.mp4")), qPrintable(asked));
         QFile f(existing);
         QVERIFY(f.open(QIODevice::ReadOnly));
