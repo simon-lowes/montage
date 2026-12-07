@@ -22761,6 +22761,23 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(x.ready(now += 1000).empty());
         QVERIFY(y.ready(now += 1000).empty());
         QVERIFY(z.ready(now += 1000).empty());
+        // Nightly 7 Dec: two folders wired into each other before the upgrade, the first one's encode in its ledger as
+        // encodes were written then (by the bare name, size and time of the file it was made from). The second does not
+        // take that encode for a file of its own; it would, were a file of that name in its output another one.
+        for (const char* d : {"p", "q"}) QVERIFY(QDir().mkpath(root + "/" + d));
+        QVERIFY(write(root + "/p/old.wav", "source") && write(root + "/q/old.m4a", "aac"));
+        const QFileInfo old(root + "/p/old.wav");
+        auto oldLedger = [&](qint64 size) {
+            const QJsonObject entry{{"size", double(size)}, {"modified", double(old.lastModified().toMSecsSinceEpoch())}, {"output", root + "/q/old.m4a"}};
+            return write(root + "/q/.montage-encoded.json", QJsonDocument(QJsonObject{{"files", QJsonObject{{"old.wav", entry}}}}).toJson());
+        };
+        QVERIFY(oldLedger(old.size() + 1));
+        EncodeFolderScan other({root + "/q", "Audio - WAV 24-bit", root + "/p"}, 0);
+        QCOMPARE(other.ready(now += 1000), std::vector<QString>{"old.m4a"});
+        QVERIFY(oldLedger(old.size()));
+        EncodeFolderScan p({root + "/p", "Audio - AAC (M4A)", root + "/q"}, 0), q({root + "/q", "Audio - WAV 24-bit", root + "/p"}, 0);
+        QVERIFY(p.ready(now += 1000).empty());
+        QVERIFY(q.ready(now += 1000).empty());
         QDir(root).removeRecursively();
     }
 

@@ -89,9 +89,14 @@ void EncodeFolderScan::readWiredOutputs() {
     wiredStamps_.clear();
     wiredOutputs_.clear();
     // Each ledger read once: by its folder's pathKey(), its encodes by their outputs' pathKey()s, with the file each was
-    // made from ("" for an entry of before, by bare name, which names no folder).
-    std::map<QString, std::map<QString, QString>> ledgers;
-    auto ledgerIn = [&](const QString& folder) -> const std::map<QString, QString>& {
+    // made from ("" for an entry of before, by bare name, which names no folder: `before` has that entry).
+    struct Made {
+        QString input;
+        QJsonObject before;  // (an entry of before: the size and time of the file it was made from, named by `name`)
+        QString name;
+    };
+    std::map<QString, std::map<QString, Made>> ledgers;
+    auto ledgerIn = [&](const QString& folder) -> const std::map<QString, Made>& {
         const auto [it, fresh] = ledgers.try_emplace(pathKey(folder));
         if (!fresh) return it->second;
         const QString path = QDir(folder).filePath(QStringLiteral(".montage-encoded.json"));
@@ -99,9 +104,11 @@ void EncodeFolderScan::readWiredOutputs() {
         QFile f(path);
         if (!f.open(QIODevice::ReadOnly)) return it->second;
         const QJsonObject all = QJsonDocument::fromJson(f.readAll()).object();
-        for (const QJsonValue& v : all.value("files").toObject()) it->second.try_emplace(pathKey(v.toObject().value("output").toString()));
+        const QJsonObject files = all.value("files").toObject();
+        for (auto e = files.begin(); e != files.end(); ++e)
+            it->second.try_emplace(pathKey(e.value().toObject().value("output").toString()), Made{{}, e.value().toObject(), e.key()});
         for (const QJsonValue& v : all.value("encodes").toArray())
-            it->second[pathKey(v.toObject().value("output").toString())] = v.toObject().value("input").toString();
+            it->second[pathKey(v.toObject().value("output").toString())] = Made{v.toObject().value("input").toString(), {}, {}};
         return it->second;
     };
     const QString path = QDir(folder_.input).filePath(QStringLiteral(".montage-encoded.json"));
@@ -111,11 +118,21 @@ void EncodeFolderScan::readWiredOutputs() {
     }
     wiredStamps_.emplace_back(ledgerPath(), stamp_);  // (this folder's own encodes, as ledger_ has them, are looked for too)
     const QString outputKey = pathKey(folder_.output);
-    for (const auto& [output, input] : ledgerIn(folder_.input)) {
+    for (const auto& [output, made] : ledgerIn(folder_.input)) {
+        // (an entry of before names the file it was made from by its bare name, in the input of the folder that made
+        // it: a loop when this folder's output has that very file, of that size and time, as two folders wired into
+        // each other have; it names no folder to follow further back)
+        if (made.input.isEmpty()) {
+            const QFileInfo was(QDir(folder_.output).filePath(made.name));
+            if (!made.name.isEmpty() && was.isFile() && double(was.size()) == made.before.value("size").toDouble() &&
+                double(was.lastModified().toMSecsSinceEpoch()) == made.before.value("modified").toDouble())
+                wiredOutputs_.insert(output);
+            continue;
+        }
         // The file it was made from, the one that was made from, and so on (each found in the ledger kept beside it,
         // at most 16 folders back): a loop when it was made from a file in this folder's output (two folders wired
         // into each other), or when one of them is an encode written here (a loop through others).
-        QString from = input;
+        QString from = made.input;
         std::set<QString> seen;
         for (int step = 0; step < 16 && !from.isEmpty(); ++step) {
             const QString folder = QFileInfo(from).absolutePath(), fromKey = pathKey(from);
@@ -124,9 +141,9 @@ void EncodeFolderScan::readWiredOutputs() {
                 break;
             }
             if (!seen.insert(fromKey).second) break;
-            const std::map<QString, QString>& there = ledgerIn(folder);
-            const auto made = there.find(fromKey);
-            from = made == there.end() ? QString() : made->second;
+            const std::map<QString, Made>& there = ledgerIn(folder);
+            const auto back = there.find(fromKey);
+            from = back == there.end() ? QString() : back->second.input;
         }
     }
 }
