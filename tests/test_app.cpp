@@ -19017,7 +19017,7 @@ const auto seq = [this] { return state()->sequence(); };
         // Work nobody asked for (a background kind, as Simple mode's analysis) never keeps a task someone started
         // waiting: those count only each other against how many may run at once, background work runs only in a place
         // left over, and its result for another project is let go without a word (nightly 6 Dec). A Cancel in the
-        // dialog of a task started again while it ran leaves the task to the one who started it.
+        // dialog of a task started again while it ran stops it, unless another dialog still waits on it.
         const int atOnce = jobs::atOnce();
         jobs::setAtOnce(2);
         auto putBack = qScopeGuard([atOnce] { jobs::setAtOnce(atOnce); });
@@ -19035,7 +19035,11 @@ const auto seq = [this] { return state()->sequence(); };
         background.background = true;
         DialogJobs::registerKind(QStringLiteral("test-background"), background);
         DialogJobs::registerKind(QStringLiteral("test-asked"), TaskKind{hold, applyNothing, false, {}});
-        TaskKind once{hold, applyNothing, false, {}, true};
+        auto appliedOnce = std::make_shared<std::atomic<int>>(0);
+        TaskKind once{hold, [appliedOnce](EditorState*, const QJsonObject&, const QJsonObject&) {
+            ++*appliedOnce;
+            return QJsonObject{{"message", "Applied"}};
+        }, false, {}, true};
         DialogJobs::registerKind(QStringLiteral("test-once"), once);
         DialogJobs jobsHere;
         auto running = [&](const QString& id) {
@@ -19082,29 +19086,63 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY2(said[0].contains("another project is open"), qPrintable(said[0]));
         QVERIFY(jobsHere.offeredNote(bg).isEmpty());
 
-        // The same task started twice: one task. Cancel in the second one's dialog leaves it running for the first.
+        // The same task started twice is one task. Its first asker left it to run in the background, and it was asked
+        // for again behind a dialog: Cancel there stops it, and nothing of it is applied (nightly 7 Dec: the dialog said
+        // it was cancelled, the task ran on and its result was applied later).
         release->store(false);
-        const QString first = jobsHere.start(&state, "test-once", "Once", QJsonObject{{"media", "1"}});
-        QTimer cancelIt;
-        connect(&cancelIt, &QTimer::timeout, this, [&] {
+        QString button;
+        QTimer press;
+        connect(&press, &QTimer::timeout, this, [&] {
             for (QWidget* w : QApplication::topLevelWidgets())
-                if (w->objectName() == QLatin1String("jobProgress") && w->isVisible())
-                    if (auto* c = w->findChild<QPushButton*>("jobCancel")) {
-                        cancelIt.stop();
-                        c->click();
+                if (w->objectName() == QLatin1String("jobProgress") && w->isVisible() && !w->property("outer").toBool())
+                    if (auto* b = w->findChild<QPushButton*>(button)) {
+                        press.stop();
+                        b->click();
+                        return;
                     }
         });
-        cancelIt.start(20);
+        button = QStringLiteral("jobBackground");
+        press.start(20);
+        const TaskOutcome first = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", "1"}}, nullptr);
+        press.stop();
+        QCOMPARE(first.how, TaskOutcome::Background);
+        QVERIFY(running(first.id));
+        button = QStringLiteral("jobCancel");
+        press.start(20);
         const TaskOutcome second = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", "1"}}, nullptr);
-        cancelIt.stop();
-        QCOMPARE(second.id, first);
+        press.stop();
+        QCOMPARE(second.id, first.id);
         QCOMPARE(second.how, TaskOutcome::Cancelled);
-        QVERIFY(running(first));
-        // A Cancel from its only asker stops it.
-        cancelIt.start(20);
-        const TaskOutcome only = jobsHere.watch(first, nullptr);
-        cancelIt.stop();
-        QCOMPARE(only.how, TaskOutcome::Cancelled);
+        QTRY_VERIFY(jobsHere.tasks().empty());
+        QTest::qWait(100);
+        QCOMPARE(appliedOnce->load(), 0);
+
+        // Waited on behind two dialogs (asked for again from inside the first one's wait): Cancel in one leaves it to the
+        // other, which is given its result.
+        const QString both = jobsHere.start(&state, "test-once", "Once", QJsonObject{{"media", "2"}});
+        TaskOutcome inner;
+        QTimer askAgain;
+        connect(&askAgain, &QTimer::timeout, this, [&] {
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (w->objectName() == QLatin1String("jobProgress") && w->isVisible()) {
+                    askAgain.stop();
+                    w->setProperty("outer", true);
+                    press.start(20);
+                    inner = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", "2"}}, nullptr);
+                    press.stop();
+                    QVERIFY(running(both));
+                    release->store(true);
+                    return;
+                }
+        });
+        askAgain.start(20);
+        const TaskOutcome outer = jobsHere.watch(both, nullptr);
+        askAgain.stop();
+        QCOMPARE(inner.id, both);
+        QCOMPARE(inner.how, TaskOutcome::Cancelled);
+        QCOMPARE(outer.how, TaskOutcome::Done);
+        QCOMPARE(outer.applied.value("message").toString(), QStringLiteral("Applied"));
+        QCOMPARE(appliedOnce->load(), 1);
         QTRY_VERIFY(jobsHere.tasks().empty());
     }
 

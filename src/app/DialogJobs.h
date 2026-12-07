@@ -131,6 +131,8 @@ public:
     QString startOn(const Project& project, EditorState* state, const QString& kind, const QString& title, const QJsonObject& input);
     // Waits for it behind a progress dialog with Cancel and Run in Background. Done: its result was applied (as
     // `applied` says). Background: the dialog was closed and the task goes on; its result is applied when it ends.
+    // Cancelled: Cancel stopped it, unless another progress dialog was waiting on it too (the same task asked for again,
+    // TaskKind::onceAtATime): then it goes on for that one.
     TaskOutcome watch(const QString& id, QWidget* parent);
     TaskOutcome run(EditorState* state, const QString& kind, const QString& title, const QJsonObject& input, QWidget* parent) {
         return watch(start(state, kind, title, input), parent);
@@ -214,7 +216,6 @@ private:
         bool started = false, watched = false, resumed = false, saidPaused = false;
         bool goOn = false;  // paused, asked to go on, and waiting for a place (as many run at once as jobs may)
         bool background = false;  // (its kind's)
-        int askers = 1;           // those that started it (the same task started again, onceAtATime, is one more)
         int watchers = 0;         // progress dialogs waiting on it (watch)
     };
     struct Offered {
