@@ -334,9 +334,25 @@ QString sizeText(int64_t bytes) {
     return Text::tr("%1 MB").arg(QLocale().toString(double(bytes) / 1e6, 'f', 0));
 }
 
-// Whether the pack is on this computer (the speech model also when the Transcribe dialog downloaded it).
-bool ready(const ModelPack& pack) {
-    if (pack.id == transcriptionModel().id) return !transcriptionModelPath().empty();
+// Where the speech model is, without checking a file of the Transcribe dialog's on the window's thread (nightly 7 Dec:
+// its 140 MB were hashed there the first time Simple mode looked): until it is checked, "", and once it is, Simple mode
+// looks again and brings its offer of models up to date.
+std::string speechModelFile() {
+    return transcriptionModelPathChecked([] {
+        if (QCoreApplication* app = QCoreApplication::instance())
+            QMetaObject::invokeMethod(app, [] {
+                for (SimpleAnalysis* a : instances()) {
+                    a->rescan();
+                    emit a->modelsChecked();
+                }
+            }, Qt::QueuedConnection);
+    });
+}
+
+// Whether the pack is on this computer (the speech model also when the Transcribe dialog downloaded it). `wait`: a
+// file of the Transcribe dialog's is checked now, as one asked for by hand (Get more ideas) waits for.
+bool ready(const ModelPack& pack, bool wait = false) {
+    if (pack.id == transcriptionModel().id) return !(wait ? transcriptionModelPath() : speechModelFile()).empty();
     return pack.installed();
 }
 
@@ -351,7 +367,7 @@ void registerSimpleAnalysisTaskKind() {
 
 bool simpleAnalysisAvailable(AnalysisKind k) {
     switch (k) {
-    case AnalysisKind::Transcript: return transcriberAvailable() && !transcriptionModelPath().empty();
+    case AnalysisKind::Transcript: return transcriberAvailable() && !speechModelFile().empty();
     case AnalysisKind::Shots: return describeAvailable() && describeModel().installed();
     case AnalysisKind::Visual: return visualSearchAvailable() && visualModel().installed();
     default: return true;
@@ -552,7 +568,7 @@ void SimpleAnalysis::rescan() {
         if (offline && !offlineLook_.isActive()) offlineLook_.start();
         auto start = [&](const QJsonArray& files, const QStringList& keys) {
             if (files.isEmpty() || !jobs) return;
-            const QJsonObject input{{"files", files}, {"speechModel", QString::fromStdString(transcriptionModelPath())}};
+            const QJsonObject input{{"files", files}, {"speechModel", QString::fromStdString(speechModelFile())}};
             const QString id = jobs->start(state_, QString::fromLatin1(kSimpleAnalysisKind), tr("Looking through media for ideas"), input);
             if (id.isEmpty()) return;  // (not started: asked for again at the next look)
             for (const QString& key : keys) queued_.insert(key);
@@ -576,10 +592,10 @@ std::vector<OptionalModel> simpleModels() {
     return out;
 }
 
-std::vector<OptionalModel> missingSimpleModels() {
+std::vector<OptionalModel> missingSimpleModels(bool wait) {
     std::vector<OptionalModel> out;
     for (OptionalModel& m : simpleModels())
-        if (!ready(m.pack) && modelLicenceAccepted(m.pack.licence)) out.push_back(std::move(m));
+        if (!ready(m.pack, wait) && modelLicenceAccepted(m.pack.licence)) out.push_back(std::move(m));
     return out;
 }
 
@@ -665,7 +681,7 @@ int64_t ModelOfferDialog::totalBytes() const {
 
 bool ModelOfferDialog::allInstalled() const {
     for (const OptionalModel& m : offered_)
-        if (!ready(m.pack)) return false;
+        if (!ready(m.pack, true)) return false;
     return true;
 }
 
@@ -684,7 +700,7 @@ void ModelOfferDialog::download() {
 }
 
 void ModelOfferDialog::next() {
-    while (index_ < offered_.size() && ready(offered_[index_].pack)) done_ += offered_[index_++].pack.bytes();
+    while (index_ < offered_.size() && ready(offered_[index_].pack, true)) done_ += offered_[index_++].pack.bytes();
     if (stopped_ || index_ >= offered_.size()) {
         finish();
         return;
@@ -729,11 +745,11 @@ void ModelOfferDialog::finish() {
 }
 
 bool offerSimpleModels(QWidget* parent) {
-    std::vector<OptionalModel> missing = missingSimpleModels();
+    std::vector<OptionalModel> missing = missingSimpleModels(true);
     if (missing.empty()) return true;
     ModelOfferDialog d(std::move(missing), parent);
     d.exec();
-    return !simpleModelsMissing();
+    return missingSimpleModels(true).empty();
 }
 
 }  // namespace montage

@@ -73,6 +73,8 @@ signals:
     void analysedBatch();
     // Nothing is waiting any more.
     void idle();
+    // A model file found at another address has been checked (what is missing may have changed).
+    void modelsChecked();
 
 private:
     void projectChanged();
@@ -105,8 +107,10 @@ struct OptionalModel {
     QString what;  // what it is for, a sentence
 };
 std::vector<OptionalModel> simpleModels();
-// Those not yet on this computer (whose licence is accepted).
-std::vector<OptionalModel> missingSimpleModels();
+// Those not yet on this computer (whose licence is accepted). Without `wait`, the speech model downloaded by the
+// Transcribe dialog counts as missing until its file has been checked (off the window's thread; then
+// SimpleAnalysis::modelsChecked).
+std::vector<OptionalModel> missingSimpleModels(bool wait = false);
 bool simpleModelsMissing();
 int64_t missingSimpleModelBytes();
 

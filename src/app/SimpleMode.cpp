@@ -593,6 +593,7 @@ void SimpleMode::build() {
     // The project's media looked through in the background while Simple is shown; new results may make ideas.
     analysis_ = new SimpleAnalysis(state_, window_);
     connect(analysis_, &SimpleAnalysis::analysedBatch, view_, [this] { view_->ideas()->refresh(true); });  // (once for a look's results)
+    connect(analysis_, &SimpleAnalysis::modelsChecked, view_, &SimpleView::refreshModelsOffer);
     // A cut too complex for the story row: "Open in Full mode".
     connect(view_->storyRow(), &StoryRow::openInFullMode, this, [this] { setSimple(false); });
 }

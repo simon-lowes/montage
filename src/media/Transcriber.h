@@ -35,6 +35,10 @@ const ModelPack& transcriptionModel();
 // Where Simple mode's speech model is: the pack's file, else the same model downloaded from the Transcribe dialog
 // (when its size matches); "" when neither is on this computer.
 std::string transcriptionModelPath();
+// The same without waiting for the Transcribe dialog's file to be checked (a model's SHA-256, best kept off the
+// window's thread): until it has been, "", the check is made on a thread of its own, and `checked` is called on that
+// thread once it is done.
+std::string transcriptionModelPathChecked(const std::function<void()>& checked);
 bool transcriberAvailable();  // built with whisper.cpp
 // True if the file starts like a ggml whisper model (catches error pages saved as models).
 bool isWhisperModelFile(const std::string& path);

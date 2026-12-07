@@ -19372,6 +19372,41 @@ const auto seq = [this] { return state()->sequence(); };
         jobsNow->suspend();
     }
 
+    void speechModelCheckedOffTheWindowThread() {
+        // A speech model found where the Transcribe dialog downloads it is checked against its SHA-256 on a thread of its
+        // own, not on the window's (nightly 7 Dec: Simple mode hashed its 140 MB there the first time it looked): until
+        // then it is not there, and once it is checked Simple mode is told. A file of the right size but other contents
+        // is still refused.
+        QTemporaryDir empty, dialogs;
+        const auto guard = noSimpleModels(empty.path());
+        qputenv("MONTAGE_WHISPER_MODELS", QFile::encodeName(dialogs.path()));  // (put back with the rest by `guard`)
+        QFile fake(dialogs.path() + "/ggml-base.bin");
+        QVERIFY(fake.open(QIODevice::WriteOnly) && fake.resize(transcriptionModel().files.at(0).bytes));  // (sparse: nothing written)
+        fake.close();
+        std::atomic<bool> called{false};
+        std::thread::id where;
+        QVERIFY(transcriptionModelPathChecked([&] { where = std::this_thread::get_id(), called = true; }).empty());
+        QVERIFY(waitFor([&] { return called.load(); }, 300000));
+        QVERIFY(where != std::this_thread::get_id());
+        QVERIFY(transcriptionModelPath().empty());  // (checked: refused, without hashing again)
+        // Simple mode asking for it: told once the check is made, and the model still missing.
+        QFile other(dialogs.path() + "/ggml-base.bin");
+        QVERIFY(other.open(QIODevice::ReadWrite) && other.seek(5) && other.write("x", 1) == 1 && other.flush());  // (a new file to check)
+        QVERIFY(other.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
+        other.close();
+        QWidget window;
+        EditorState state;
+        SimpleAnalysis simple(&state, &window);
+        QSignalSpy checked(&simple, &SimpleAnalysis::modelsChecked);
+        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QVERIFY(checked.wait(300000));
+        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QCOMPARE(checked.size(), 1);
+        bool speechMissing = false;
+        for (const OptionalModel& m : missingSimpleModels()) speechMissing = speechMissing || m.pack.id == transcriptionModel().id;
+        QVERIFY(speechMissing || !modelLicenceAccepted(transcriptionModel().licence));
+    }
+
     void analysesSharedOnce() {
         // The same analysis of the same file asked for by two tasks at once is worked out once and given to both (4 Dec
         // item 19: Simple mode's own analyses, a file in two selections, the beats of two clips of one file); not
