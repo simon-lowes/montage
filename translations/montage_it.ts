@@ -14247,7 +14247,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Finding a new idea…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ricerca di una nuova idea…</translation>
     </message>
 </context>
 <context>
@@ -14312,7 +14312,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Finding ideas for your video…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ricerca di idee per il tuo video…</translation>
     </message>
 </context>
 <context>
@@ -33260,11 +33260,11 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>%1 already exists. Replace it?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 esiste già. Sostituirlo?</translation>
     </message>
     <message>
         <source>The export was cancelled</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;esportazione è stata annullata</translation>
     </message>
 </context>
 <context>
@@ -34553,7 +34553,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>The titles row holds titles: drop pictures and videos on the story row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La riga dei titoli contiene solo titoli: trascina immagini e video sulla riga della storia</translation>
     </message>
 </context>
 <context>

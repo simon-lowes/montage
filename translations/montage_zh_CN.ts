@@ -14200,7 +14200,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Finding a new idea…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">正在寻找新点子…</translation>
     </message>
 </context>
 <context>
@@ -14263,7 +14263,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Finding ideas for your video…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">正在为你的视频寻找点子…</translation>
     </message>
 </context>
 <context>
@@ -31361,7 +31361,8 @@ with rate control per segment, and image sequences. The sound is rendered once, 
     <message>
         <source>How many jobs render side by side (each with its own progress and cancel); also how many
 background calls MCP runs at once</source>
-        <translation type="unfinished">并行渲染任务数，各有独立进度及取消操作；同时决定 MCP 后台调用并行数</translation>
+        <translation type="unfinished">并行渲染任务数（各有独立进度及取消操作）；同时决定
+MCP 后台调用并行数</translation>
     </message>
     <message>
         <source>Waiting (stopped part way: renders again)</source>
@@ -33060,11 +33061,11 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>%1 already exists. Replace it?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 已存在。要替换吗？</translation>
     </message>
     <message>
         <source>The export was cancelled</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">导出已取消</translation>
     </message>
 </context>
 <context>
@@ -34347,7 +34348,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>The titles row holds titles: drop pictures and videos on the story row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">标题行只放标题：请把图片和视频拖到故事行上</translation>
     </message>
 </context>
 <context>
