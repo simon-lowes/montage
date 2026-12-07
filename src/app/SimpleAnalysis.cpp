@@ -72,12 +72,12 @@ std::string compact(const QJsonValue& v) {
 // when two tasks ask for it at once (AnalysisTasks.h analyseShared): one taken up after a restart beside a new one, or
 // the Transcribe dialog's beside this.
 bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJsonObject& input, const std::function<void(double)>& progress,
-                const std::atomic<bool>* cancel, const std::atomic<bool>* paused, QJsonValue* out, std::string* error) {
+                const std::atomic<bool>* cancel, const std::atomic<bool>* paused, bool background, QJsonValue* out, std::string* error) {
     switch (k) {
     case AnalysisKind::SceneCuts:
-        return analyseShared("simple-cuts\n" + m.path, cancel, paused, [&](QJsonValue* v, std::string* e) {
+        return analyseShared("simple-cuts\n" + m.path, cancel, paused, [&](const std::function<void(double)>& said, QJsonValue* v, std::string* e) {
             std::string err;
-            const std::vector<double> cuts = detectSceneCuts(m.path, 0.5, progress, cancel, &err);
+            const std::vector<double> cuts = detectSceneCuts(m.path, 0.5, said, cancel, &err);
             if (cancel && cancel->load()) return false;
             if (cuts.empty() && err.empty()) {
                 // (none found, or none could be looked for: a file that cannot be opened is not one without a cut)
@@ -90,9 +90,9 @@ bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJso
             }
             *v = numbers(cuts);
             return true;
-        }, out, error);
+        }, out, error, progress, background);
     case AnalysisKind::Liveliness:
-        return analyseShared("simple-liveliness\n" + m.path, cancel, paused, [&](QJsonValue* v, std::string* e) {
+        return analyseShared("simple-liveliness\n" + m.path, cancel, paused, [&](const std::function<void(double)>& said, QJsonValue* v, std::string* e) {
             // The scores render/Highlights adds, so that Best moments and Auto Highlights need not work them out
             // again; and the loudness of the whole file, for levelling. The sound is read a second at a time (a long
             // recording is never held whole) and a stop is heard within that.
@@ -101,11 +101,11 @@ bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJso
                 if (e) *e = "The video has no length";
                 return false;
             }
-            progress(0);
+            said(0);
             bool heard = true, seen = true;
             const std::vector<double> loud = m.hasAudio ? highlightSoundScores(m.path, windows, cancel, &heard) : std::vector<double>(windows, 0.0);
             if (cancel && cancel->load()) return false;
-            progress(0.3);
+            said(0.3);
             const std::vector<double> moving = highlightMotionScores(m.path, windows, cancel, &seen);
             if (cancel && cancel->load()) return false;
             // (a file that cannot be read is not lively nowhere: it could not be analysed)
@@ -113,7 +113,7 @@ bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJso
                 if (e) *e = heard ? "Its pictures could not be read" : "Its sound could not be read";
                 return false;
             }
-            progress(0.8);
+            said(0.8);
             double lufs = 0;
             if (m.hasAudio) {
                 LoudnessMeter meter(48000);
@@ -126,16 +126,16 @@ bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJso
             }
             *v = QJsonObject{{"loudness", numbers(loud)}, {"movement", numbers(moving)}, {"lufs", lufs}};
             return true;
-        }, out, error);
+        }, out, error, progress, background);
     case AnalysisKind::Beats:
         // (as the Beats panel finds them, and found once with it: the beats of one file are the same for every clip)
         progress(0);
-        return analyseMediaFile(QStringLiteral("beats"), p, m, {}, progress, cancel, out, error, paused);
+        return analyseMediaFile(QStringLiteral("beats"), p, m, {}, progress, cancel, out, error, paused, background);
     case AnalysisKind::Transcript:
         return analyseMediaFile(QStringLiteral("transcript"), p, m, QJsonObject{{"model", input.value("speechModel").toString()}},
-                                progress, cancel, out, error, paused);
-    case AnalysisKind::Shots: return analyseMediaFile(QStringLiteral("shots"), p, m, {}, progress, cancel, out, error, paused);
-    case AnalysisKind::Visual: return analyseMediaFile(QStringLiteral("visual"), p, m, {}, progress, cancel, out, error, paused);
+                                progress, cancel, out, error, paused, background);
+    case AnalysisKind::Shots: return analyseMediaFile(QStringLiteral("shots"), p, m, {}, progress, cancel, out, error, paused, background);
+    case AnalysisKind::Visual: return analyseMediaFile(QStringLiteral("visual"), p, m, {}, progress, cancel, out, error, paused, background);
     }
     return false;
 }
@@ -188,7 +188,7 @@ bool runSimpleAnalysis(TaskRun& t) {
             else {
                 const int at = step;
                 ok = analyseOne(k, *t.project, *m, t.input, [&t, at, n](double x) { t.progress((at + std::clamp(x, 0.0, 1.0)) / n); },
-                                t.cancel, t.paused, &v, &err);
+                                t.cancel, t.paused, t.background, &v, &err);
                 if (!ok && isOffline(*m)) gone = true;  // (gone while it was read: not a file that cannot be read)
             }
             if (t.cancelled()) return finish(true);

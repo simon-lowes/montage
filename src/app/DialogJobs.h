@@ -48,6 +48,7 @@ struct TaskRun {
     std::function<void(double)> progress;    // how far it is, 0 to 1 (a paused task waits in here)
     const std::atomic<bool>* cancel = nullptr;
     const std::atomic<bool>* paused = nullptr;  // set while it is paused (it waits in `progress` meanwhile)
+    bool background = false;                 // work nobody asked for (TaskKind::background)
     QJsonObject result;                      // kept as result.json when it ends well
     std::string error;
     // A part finished by an earlier run of this job (kept in its folder), so that it is not worked out again.

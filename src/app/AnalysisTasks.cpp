@@ -112,9 +112,11 @@ std::string sharedKey(const QString& analysis, const Project& p, const MediaItem
 }
 
 bool analyse(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options, const std::function<void(double)>& progress,
-             const std::atomic<bool>* cancel, QJsonValue* out, std::string* error, const std::atomic<bool>* paused = nullptr) {
-    return analyseShared(sharedKey(analysis, p, m, options), cancel, paused,
-                         [&](QJsonValue* v, std::string* e) { return analyseNow(analysis, p, m, options, progress, cancel, v, e); }, out, error);
+             const std::atomic<bool>* cancel, QJsonValue* out, std::string* error, const std::atomic<bool>* paused = nullptr, bool background = false) {
+    return analyseShared(
+        sharedKey(analysis, p, m, options), cancel, paused,
+        [&](const std::function<void(double)>& said, QJsonValue* v, std::string* e) { return analyseNow(analysis, p, m, options, said, cancel, v, e); },
+        out, error, progress, background);
 }
 
 // The work, off the interface thread: each file in turn, those finished by an earlier run passed over.
@@ -144,7 +146,8 @@ bool runAnalysis(TaskRun& t) {
         }
         std::string err;
         const bool ok = analyse(analysis, *t.project, *m, options,
-                                [&t, i, n](double f) { t.progress((double(i) + std::clamp(f, 0.0, 1.0)) / n); }, t.cancel, &v, &err, t.paused);
+                                [&t, i, n](double f) { t.progress((double(i) + std::clamp(f, 0.0, 1.0)) / n); }, t.cancel, &v, &err, t.paused,
+                                t.background);
         if (t.cancelled()) return false;
         if (ok) {
             t.keepPart(part, v);
@@ -264,8 +267,8 @@ TaskOutcome runMediaAnalysis(EditorState* state, const QJsonObject& input, const
 
 bool analyseMediaFile(const QString& analysis, const Project& p, const MediaItem& m, const QJsonObject& options,
                       const std::function<void(double)>& progress, const std::atomic<bool>* cancel, QJsonValue* out,
-                      std::string* error, const std::atomic<bool>* paused) {
-    return analyse(analysis, p, m, options, progress ? progress : [](double) {}, cancel, out, error, paused);
+                      std::string* error, const std::atomic<bool>* paused, bool background) {
+    return analyse(analysis, p, m, options, progress ? progress : [](double) {}, cancel, out, error, paused, background);
 }
 
 namespace {
@@ -280,6 +283,8 @@ struct Flight {
     // The working task's (valid while it works: a waiter reads them only before `done`).
     const std::atomic<bool>* paused = nullptr;
     const std::atomic<bool>* cancel = nullptr;
+    bool background = false;
+    std::atomic<double> progress{0};  // how far it is, 0 to 1, for those waiting to say
 };
 std::mutex gFlightsLock;
 std::map<std::string, std::shared_ptr<Flight>> gFlights;
@@ -289,8 +294,9 @@ bool held(const std::atomic<bool>* flag) { return flag && flag->load(); }
 
 }  // namespace
 
-bool analyseShared(const std::string& key, const std::atomic<bool>* cancel, const std::atomic<bool>* paused,
-                   const std::function<bool(QJsonValue*, std::string*)>& work, QJsonValue* out, std::string* error) {
+bool analyseShared(const std::string& key, const std::atomic<bool>* cancel, const std::atomic<bool>* paused, const SharedWork& work,
+                   QJsonValue* out, std::string* error, const std::function<void(double)>& progress, bool background) {
+    const std::function<void(double)> report = progress ? progress : [](double) {};
     for (;;) {
         std::shared_ptr<Flight> f;
         bool lead = false;
@@ -301,6 +307,7 @@ bool analyseShared(const std::string& key, const std::atomic<bool>* cancel, cons
                 slot = std::make_shared<Flight>();
                 slot->paused = paused;
                 slot->cancel = cancel;
+                slot->background = background;
                 lead = true;
             }
             f = slot;
@@ -309,7 +316,10 @@ bool analyseShared(const std::string& key, const std::atomic<bool>* cancel, cons
             ++gWorkRuns;
             QJsonValue v;
             std::string err;
-            const bool ok = work(&v, &err);
+            const bool ok = work([&](double x) {
+                f->progress = std::clamp(x, 0.0, 1.0);
+                report(x);
+            }, &v, &err);
             {
                 std::lock_guard l(gFlightsLock);
                 if (const auto it = gFlights.find(key); it != gFlights.end() && it->second == f) gFlights.erase(it);
@@ -327,9 +337,23 @@ bool analyseShared(const std::string& key, const std::atomic<bool>* cancel, cons
             if (error) *error = err;
             return ok;
         }
+        // Waiting, it says how far the one working on it is (nightly 7 Dec: a Transcribe waiting on Simple mode's
+        // background run sat at 0 %). Not waited for: one being stopped, or one paused, which may wait for this task's
+        // place; but background work does not take over from a paused task someone asked for, which never waits for
+        // background work's place (DialogJobs counts theirs alone): the pause is theirs (nightly 7 Dec: pausing a
+        // Transcribe made Simple mode's waiting analysis transcribe the file itself).
+        auto mayTakeOver = [&] { return held(f->cancel) || (held(f->paused) && (f->background || !background)); };
+        double said = -1;
         std::unique_lock l(f->m);
-        while (!f->done && !held(f->paused) && !held(f->cancel)) {
+        while (!f->done && !mayTakeOver()) {
             if (held(cancel)) return false;
+            if (const double now = f->progress.load(); now != said) {
+                said = now;
+                l.unlock();
+                report(now);  // (a waiter paused itself waits in here)
+                l.lock();
+                if (f->done || mayTakeOver()) break;
+            }
             f->cv.wait_for(l, std::chrono::milliseconds(20));
         }
         if (f->done) {
@@ -343,10 +367,9 @@ bool analyseShared(const std::string& key, const std::atomic<bool>* cancel, cons
             }
             continue;  // (the one working was stopped: this one works it out now)
         }
-        // The one working on it is paused or being stopped: not waited for (it may wait for this task's place).
         l.unlock();
         ++gWorkRuns;
-        return work(out, error);
+        return work(report, out, error);
     }
 }
 

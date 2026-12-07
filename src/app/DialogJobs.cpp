@@ -579,8 +579,9 @@ void DialogJobs::startTask(Task& t) {
     const QString id = t.id;
     connect(&t.watcher, &QFutureWatcher<bool>::finished, this, [this, id] { taskFinished(id); });
     // (everything the thread touches is shared with it, so it may outlive this object's wait in suspend())
-    t.watcher.setFuture(QtConcurrent::run(taskThreads(), [sh = t.shared, run = kind.run] {
+    t.watcher.setFuture(QtConcurrent::run(taskThreads(), [sh = t.shared, run = kind.run, background = t.background] {
         TaskRun r;
+        r.background = background;
         r.project = sh->project;
         r.input = sh->input;
         r.folder = sh->folder;

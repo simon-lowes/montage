@@ -19375,16 +19375,17 @@ const auto seq = [this] { return state()->sequence(); };
     void analysesSharedOnce() {
         // The same analysis of the same file asked for by two tasks at once is worked out once and given to both (4 Dec
         // item 19: Simple mode's own analyses, a file in two selections, the beats of two clips of one file); not
-        // waited for when the one working on it is paused or stopped; and a waiter stopped returns at once.
+        // waited for when the one working on it is paused or stopped (by background work, only when that one is
+        // background work too); a waiter stopped returns at once, and one waiting says how far the work is.
         std::atomic<int> works{0};
         std::atomic<bool> go{false};
-        auto slow = [&](QJsonValue* v, std::string*) {
+        auto slow = [&](const std::function<void(double)>&, QJsonValue* v, std::string*) {
             ++works;
             while (!go.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             *v = 42;
             return true;
         };
-        auto quick = [&](QJsonValue* v, std::string*) {
+        auto quick = [&](const std::function<void(double)>&, QJsonValue* v, std::string*) {
             ++works;
             *v = 7;
             return true;
@@ -19422,7 +19423,7 @@ const auto seq = [this] { return state()->sequence(); };
 
         // The one working on it is stopped: the waiter works it out.
         std::atomic<bool> stopA{false};
-        auto stoppable = [&](QJsonValue*, std::string* e) {
+        auto stoppable = [&](const std::function<void(double)>&, QJsonValue*, std::string* e) {
             ++works;
             while (!stopA.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             *e = "stopped";
@@ -19442,7 +19443,7 @@ const auto seq = [this] { return state()->sequence(); };
 
         // A failure is the waiter's too; a waiter stopped returns at once.
         go = false;
-        auto failing = [&](QJsonValue*, std::string* e) {
+        auto failing = [&](const std::function<void(double)>&, QJsonValue*, std::string* e) {
             ++works;
             while (!go.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             *e = "It could not be read";
@@ -19464,6 +19465,55 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(!okA && !okB);
         QCOMPARE(eb, std::string("It could not be read"));
         QCOMPARE(works.load(), 7);
+
+        // A waiter says how far the one working on it is (nightly 7 Dec: a Transcribe waiting on Simple mode's
+        // background run of the same file sat at 0 %).
+        go = false;
+        auto reporting = [&](const std::function<void(double)>& said, QJsonValue* v, std::string*) {
+            ++works;
+            said(0.25);
+            while (!go.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            *v = 9;
+            return true;
+        };
+        std::thread h([&] { okA = analyseShared(key, nullptr, nullptr, reporting, &va, &ea); });
+        QVERIFY(waitFor([&] { return works.load() == 8; }, 10000));
+        std::atomic<double> heard{-1};
+        std::thread i([&] { okB = analyseShared(key, nullptr, nullptr, quick, &vb, &eb, [&](double x) { heard = x; }); });
+        QVERIFY(waitFor([&] { return heard.load() == 0.25; }, 10000));
+        go = true;
+        h.join();
+        i.join();
+        QVERIFY(okA && okB);
+        QCOMPARE(vb.toInt(), 9);
+        QCOMPARE(works.load(), 8);
+
+        // Background work waiting on a paused task someone asked for waits on (the pause is theirs: nightly 7 Dec,
+        // pausing a Transcribe made Simple mode's analysis waiting on it transcribe the file itself), and is given its
+        // result once it goes on. Waiting on background work that is paused, background work works it out itself.
+        go = false;
+        std::atomic<bool> pausedLead{true};
+        std::thread j([&] { okA = analyseShared(key, nullptr, &pausedLead, slow, &va, &ea); });
+        QVERIFY(waitFor([&] { return works.load() == 9; }, 10000));
+        std::thread k([&] { okB = analyseShared(key, nullptr, nullptr, quick, &vb, &eb, {}, true); });
+        QTest::qWait(150);
+        QCOMPARE(works.load(), 9);
+        pausedLead = false;
+        go = true;
+        j.join();
+        k.join();
+        QVERIFY(okA && okB);
+        QCOMPARE(vb.toInt(), 42);
+        QCOMPARE(works.load(), 9);
+        go = false;
+        pausedLead = true;
+        std::thread l([&] { okA = analyseShared(key, nullptr, &pausedLead, slow, &va, &ea, {}, true); });
+        QVERIFY(waitFor([&] { return works.load() == 10; }, 10000));
+        QVERIFY(analyseShared(key, nullptr, nullptr, quick, &vb, &eb, {}, true));
+        QCOMPARE(vb.toInt(), 7);
+        QCOMPARE(works.load(), 11);
+        go = true;
+        l.join();
     }
 
     void simpleModelDownloadsVerified() {
