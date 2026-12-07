@@ -1124,6 +1124,11 @@ private slots:
             const Clip* c = edit::clipById(as, base.created[0]);
             QVERIFY(c && c->effects.size() == 2);
             QCOMPARE(c->effects[1].s("input.Matte"), "track:" + std::to_string(as.videoTracks[1].id));
+            // Nightly 7 Dec: an input given as a number past any id is no bin item, named as it was given (it was turned
+            // into an integer first: -9223372036854775808 on x86).
+            r = call("montage_add_effect", {{"project", project}, {"clip", double(base.created[0])}, {"effect", "ofx:org.montage.test.matte/1"},
+                                            {"inputs", QJsonObject{{"Matte", 1e300}}}});
+            QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("No bin item 1e+300"), QJsonDocument(r).toJson().constData());
         }
 
         // On-screen controls (drawn with the Draw Suite): a 400 x 200 frame shown at its own size, y down in the view.

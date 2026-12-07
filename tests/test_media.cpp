@@ -4613,6 +4613,12 @@ private slots:
             r = call("montage_cdl", {{"project", project}, {"action", "get"}, {"clip", nonsense}});
             QVERIFY2(r.value("isError").toBool() && text(r).contains("No clip"), qPrintable(text(r)));
         }
+        // Nightly 7 Dec: where such a number is refused, it is named as it was given, not as the integer it was turned
+        // into (-9223372036854775808 for 1e300 on x86).
+        r = call("montage_vfx_shots", {{"project", project}, {"action", "set_status"}, {"status", "approved"}, {"clips", QJsonArray{1e300}}});
+        QVERIFY2(r.value("isError").toBool() && text(r).contains("Clip 1e+300 is not a VFX shot"), qPrintable(text(r)));
+        r = call("montage_fdl", {{"project", project}, {"action", "list"}, {"media", QJsonArray{1e300}}});
+        QVERIFY2(r.value("isError").toBool() && text(r).contains("No media 1e+300"), qPrintable(text(r)));
         // Set by hand, in a camera log, then out as a collection and back by id.
         r = call("montage_cdl", {{"project", project}, {"action", "set"}, {"clip", clipB}, {"slope", 1.1}, {"offset", QJsonArray{0.01, 0, -0.01}},
                                  {"saturation", 1.2}, {"space", "ACEScct"}, {"id", "A001C002"}});
@@ -36878,6 +36884,9 @@ private slots:
         QVERIFY(!refused(r) && !r.value("structuredContent").toObject().value("objects").toArray()[1].toObject().value("subtract").toBool());
         QVERIFY(refused(call({{"clip", clipId}, {"effect", effectId}, {"object", 0}, {"subtract", true}})));
         QVERIFY(refused(call({{"clip", clipId}, {"effect", effectId}, {"object", 9}})));
+        // (an object that is not a whole number, or past any int, is refused, not turned into one: 0.5 was taken as 0)
+        for (const double odd : {0.5, 1e300, -1e300, 4294967296.0})
+            QVERIFY2(refused(call({{"clip", clipId}, {"effect", effectId}, {"object", odd}})), qPrintable(QString::number(odd)));
         QVERIFY(refused(call({{"clip", clipId}, {"effect", effectId}, {"points", QJsonArray{QJsonValue(QJsonArray{1.5, 0.2, 1})}}})));
         QVERIFY(refused(call({{"clip", clipId}, {"effect", effectId + 1000}})));
         QVERIFY(refused(call({{"clip", clipId}, {"effect", effectId}, {"object", 1}, {"remove", true}, {"name", "Kept"}})));
@@ -38051,6 +38060,10 @@ private slots:
         QVERIFY(call("montage_pan_follow", {{"project", project}, {"clip", double(a.id)}, {"width", 2}}).value("isError").toBool());
         QVERIFY(call("montage_pan_follow", {{"project", project}, {"clip", double(a.id)}, {"x", "0.5"}, {"y", "0.5"}}).value("isError").toBool());
         QVERIFY(call("montage_pan_follow", {{"project", project}, {"clip", double(a.id)}, {"at", 20.5}}).value("isError").toBool());
+        // (a frame past what a frame number holds is not a whole frame: it was turned into one before it was checked)
+        const QJsonObject huge = call("montage_pan_follow", {{"project", project}, {"clip", double(a.id)}, {"at", 1e300}});
+        QVERIFY2(huge.value("isError").toBool() && huge.value("content").toArray().at(0).toObject().value("text").toString().contains("a whole number"),
+                 QJsonDocument(huge).toJson().constData());
         // By default from the shot's subject (where it lands depends on the platform's decoder, so only roughly).
         QJsonObject res = call("montage_pan_follow", {{"project", project}, {"clip", double(a.id)}, {"at", 20}, {"size", "medium"}});
         QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());

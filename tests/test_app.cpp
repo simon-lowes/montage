@@ -13590,6 +13590,10 @@ private slots:
         QVERIFY(!r.value("structuredContent").toObject().value("ok").toBool());
         QVERIFY(call("montage_export_imf", {{"project", dir_.filePath("imf.montage")}, {"folder", dir_.filePath("mcp-imf")}, {"colour", "sepia"}})
                     .value("isError").toBool());
+        // A target frame past what a frame number holds is refused before anything is written (it was turned into one).
+        r = call("montage_export_imf", {{"project", dir_.filePath("imf.montage")}, {"folder", dir_.filePath("mcp-imf-huge")}, {"target_frames", QJsonArray{1e300}}});
+        QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("target_frames are whole frame numbers"), QJsonDocument(r).toJson().constData());
+        QVERIFY(!QFileInfo::exists(dir_.filePath("mcp-imf-huge")));
         // An archival master over MCP: ACES pictures, the output transform named, a target frame and its ACES Metadata File.
         if (exrAvailable()) {
             r = call("montage_export_imf", {{"project", dir_.filePath("imf.montage")}, {"folder", dir_.filePath("mcp-aces")}, {"title", "Archive"},
