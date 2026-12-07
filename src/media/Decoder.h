@@ -217,8 +217,9 @@ AudioBufferPtr decodeAudio(const std::string& path, int sampleRate, std::string*
 // from `sink` stops early (still a success).
 bool decodeAudioBlocks(const std::string& path, int sampleRate, size_t block, const std::function<bool(const std::vector<float>& mono)>& sink,
                        std::string* error = nullptr, const std::atomic<bool>* cancel = nullptr);
-// The same in stereo (interleaved, `block` frames at a time), or with `channels` those channels (as decodeAudio reads
-// them, made whole first); from `from` seconds (the first block starts there; the file is read from a little before).
+// The same in stereo (interleaved, `block` frames at a time), or with `channels` those channels, as decodeAudio reads
+// them (a conformed file's sound too), without holding all of it; from `from` seconds (the first block starts there;
+// the file is read from a little before, except a conformed file's sound with its pitch kept, made from its start).
 bool decodeAudioStereoBlocks(const std::string& path, int sampleRate, size_t block,
                              const std::function<bool(const std::vector<float>& stereo)>& sink, std::string* error = nullptr,
                              const std::atomic<bool>* cancel = nullptr, const std::vector<int>& channels = {}, double from = 0);

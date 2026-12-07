@@ -10326,6 +10326,15 @@ private slots:
         AudioBufferPtr voice = decodeAudio(master.path, sr, nullptr, nullptr, {2, 5});  // stream 2's left, stream 3's right
         QVERIFY(level(*voice, 0, 440) > 0.1 && level(*voice, 0, 880) < 0.01);
         QVERIFY(level(*voice, 1, 880) > 0.1 && level(*voice, 1, 440) < 0.01);
+        // The same channels read a block at a time (each stream decoded beside the others) are the same samples.
+        for (const auto& [picked, whole] : {std::pair{std::vector<int>{4}, music}, std::pair{std::vector<int>{2, 5}, voice}}) {
+            std::vector<float> got;
+            QVERIFY2(decodeAudioStereoBlocks(master.path, sr, 3000, [&](const std::vector<float>& b) { return got.insert(got.end(), b.begin(), b.end()), true; },
+                                             &err, nullptr, picked),
+                     err.c_str());
+            QCOMPARE(got.size(), whole->samples.size());
+            for (size_t i = 0; i < got.size(); ++i) QVERIFY2(std::fabs(got[i] - whole->samples[i]) < 1e-6f, qPrintable(QString::number(i)));
+        }
         // Over MCP: list, set, split pairs, and a media's mode.
         Project mp = makeDefaultProject();
         MediaItem pm = probeOrFail(mp, wav);
@@ -10361,6 +10370,117 @@ private slots:
         QVERIFY(loadProject(project.toStdString(), after));
         QCOMPARE(after.findMedia(pm.id)->audioChannelMode, std::string("mono"));
         QCOMPARE(after.active()->audioTracks.at(1).clips.at(0).channels, (std::vector<int>{2, 3}));
+    }
+
+    // A conformed file's sound and chosen channels read a block at a time are the sound decodeAudio makes of them, from
+    // the start or from a moment, and only a little of it is held while it is read.
+    void audioBlocksOfConformedAndPickedSound() {
+        const int rate = 48000;
+        // Six seconds of a tone gliding from 300 to 800 Hz with a little noise.
+        std::vector<float> x(size_t(rate) * 6);
+        std::mt19937 rng(7);
+        std::normal_distribution<float> noise(0, 0.01f);
+        double phase = 0;
+        for (size_t i = 0; i < x.size(); ++i) {
+            phase += 2 * M_PI * (300 + 500 * double(i) / double(x.size())) / rate;
+            x[i] = 0.4f * float(std::sin(phase)) + noise(rng);
+        }
+        const std::string wav = path("blocks-glide.wav");
+        QVERIFY(writeMonoWav(wav, x, rate));
+        std::string err;
+        auto streamed = [&](const std::string& file, const std::vector<int>& channels, double from) {
+            std::vector<float> got;
+            err.clear();
+            if (!decodeAudioStereoBlocks(file, rate, 3000, [&](const std::vector<float>& b) { return got.insert(got.end(), b.begin(), b.end()), true; },
+                                         &err, nullptr, channels, from))
+                got.assign(1, 99.0f);
+            return got;
+        };
+        // `got` against `whole` from frame `skip` on: every sample within `tolerance`, and as many frames give or take
+        // `slack`. Given some slack (read from a moment and resampled from there, so up to half a sample off), also
+        // closer to it there than a frame either side.
+        auto matches = [](const std::vector<float>& got, const AudioBuffer& whole, int64_t skip, float tolerance, int64_t slack) {
+            const int64_t want = whole.frames() - skip, have = int64_t(got.size() / 2), n = std::min(have, want);
+            if (std::llabs(have - want) > slack) return QString("%1 frames, not %2").arg(have).arg(want);
+            for (int64_t i = 0; i < n * 2; ++i)
+                if (std::fabs(got[size_t(i)] - whole.samples[size_t(skip * 2 + i)]) > tolerance)
+                    return QString("sample %1: %2, not %3").arg(i).arg(got[size_t(i)]).arg(whole.samples[size_t(skip * 2 + i)]);
+            if (slack > 0) {
+                auto off = [&](int64_t by) {
+                    double sum = 0;
+                    for (int64_t i = 2; i < n - 2; ++i) sum += std::pow(got[size_t(i * 2)] - whole.samples[size_t((skip + i + by) * 2)], 2);
+                    return sum;
+                };
+                if (off(0) >= off(-1) || off(0) >= off(1)) return QString("a frame out: %1 against %2 and %3").arg(off(0)).arg(off(-1)).arg(off(1));
+            }
+            return QString();
+        };
+        for (const bool keepPitch : {true, false})
+            for (const auto& [fps, fileFps] : {std::pair{24, 30}, std::pair{30, 24}}) {
+                Interpretation in;
+                in.fps = Rational{fps, 1};
+                in.fileFps = Rational{fileFps, 1};
+                in.keepPitch = keepPitch;
+                const std::string conformed = interpretedPath(wav, in);
+                const QString what = QString("%1 from %2, pitch %3").arg(fps).arg(fileFps).arg(keepPitch ? "kept" : "moved");
+                AudioBufferPtr whole = decodeAudio(conformed, rate, &err);
+                QVERIFY2(whole, err.c_str());
+                QVERIFY2(std::llabs(whole->frames() - std::llround(6.0 * rate * fileFps / fps)) < 2400, qPrintable(what));
+                QString why = matches(streamed(conformed, {}, 0), *whole, 0, 1e-6f, 0);
+                QVERIFY2(why.isEmpty(), qPrintable(what + ": " + why + " " + QString::fromStdString(err)));
+                // From 1.5 seconds: with its pitch kept, the same grains (made from the start); varispeed, read from
+                // a little before, so within what resampling from there leaves.
+                why = matches(streamed(conformed, {}, 1.5), *whole, rate * 3 / 2, keepPitch ? 1e-6f : 0.06f, keepPitch ? 0 : 2);
+                QVERIFY2(why.isEmpty(), qPrintable(what + " from 1.5 s: " + why + " " + QString::fromStdString(err)));
+                // A channel chosen from it as well.
+                AudioBufferPtr picked = decodeAudio(conformed, rate, &err, nullptr, {0});
+                QVERIFY2(picked, err.c_str());
+                why = matches(streamed(conformed, {0}, 0), *picked, 0, 1e-6f, 0);
+                QVERIFY2(why.isEmpty(), qPrintable(what + ", channel 1: " + why + " " + QString::fromStdString(err)));
+            }
+        // A channel chosen from a file of one stream, from the start and from 2 seconds.
+        AudioBufferPtr picked = decodeAudio(wav, rate, &err, nullptr, {0});
+        QVERIFY2(picked, err.c_str());
+        QString why = matches(streamed(wav, {0}, 0), *picked, 0, 1e-6f, 0);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        why = matches(streamed(wav, {0}, 2), *picked, rate * 2, 0.06f, 2);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        // A channel it does not have is refused as decodeAudio refuses it.
+        QVERIFY(streamed(wav, {1}, 0) == std::vector<float>{99.0f} && err == "The file has no audio channel 2");
+#ifdef Q_OS_LINUX
+        // Ten minutes at 8 kHz, read at 48 kHz (230 MB of stereo whole): by the first block, little more is held than
+        // before it was asked for, conformed (either way) or with a channel chosen.
+        {
+            std::vector<float> longer(size_t(8000) * 600);
+            for (size_t i = 0; i < longer.size(); ++i) longer[i] = 0.3f * float(std::sin(2 * M_PI * 440 * double(i) / 8000));
+            const std::string tenMinutes = path("blocks-ten-minutes.wav");
+            QVERIFY(writeMonoWav(tenMinutes, longer, 8000));
+            longer = {};
+            auto resident = [] {  // (bytes, from the kernel's VmRSS line)
+                QFile status("/proc/self/status");
+                if (status.open(QIODevice::ReadOnly))
+                    for (const QByteArray& line : status.readAll().split('\n'))
+                        if (line.startsWith("VmRSS:")) return line.mid(6).trimmed().split(' ').value(0).toLongLong() * 1024;
+                return 0LL;
+            };
+            Interpretation in;
+            in.fps = Rational{24, 1};
+            in.fileFps = Rational{25, 1};
+            for (const bool keepPitch : {true, false}) {
+                in.keepPitch = keepPitch;
+                for (const auto& [file, channels] : {std::pair{interpretedPath(tenMinutes, in), std::vector<int>{}}, std::pair{tenMinutes, std::vector<int>{0}}}) {
+                    const long long before = resident();
+                    long long grew = -1;
+                    QVERIFY2(decodeAudioStereoBlocks(file, rate, 4096, [&](const std::vector<float>&) { return grew = resident() - before, false; }, &err, nullptr,
+                                                     channels),
+                             err.c_str());
+                    QVERIFY2(grew >= 0 && grew < 100 << 20, qPrintable(QString("%1 %2: %3 MB").arg(QString::fromStdString(file)).arg(channels.size()).arg(grew >> 20)));
+                }
+            }
+            std::remove(tenMinutes.c_str());
+        }
+#endif
+        std::remove(wav.c_str());
     }
 
     void audioVisualiserAndAnimateToAudio() {

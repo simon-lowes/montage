@@ -34,18 +34,6 @@ struct Guide {
     }
 };
 
-// Sum of a[i] * b[i] for i in [0, len) by `stride`, both read as zero outside their signal.
-double dot(const std::vector<float>& s, int64_t a, int64_t b, int64_t len, int64_t stride) {
-    const int64_t n = int64_t(s.size());
-    double sum = 0;
-    for (int64_t i = 0; i < len; i += stride) {
-        const int64_t x = a + i, y = b + i;
-        if (x < 0 || y < 0 || x >= n || y >= n) continue;
-        sum += double(s[size_t(x)]) * double(s[size_t(y)]);
-    }
-    return sum;
-}
-
 struct Job {
     bool done = false;
     AudioBufferPtr result;
@@ -62,39 +50,53 @@ int stretchHop(int sampleRate) { return std::max(64, int(std::lround(sampleRate 
 
 namespace {
 
+// Where a grain centred on its source position would start (`nominal`) starts, given where the last one started
+// (`prev`; none: the lowest int64_t): where it carries on from that one, or where it best matches it nearby, lined up
+// on the guide read through `coarse` (its mono averaged over four samples) and `mono`, each zero outside the sound.
+// (One way for the whole sound and as it streams, so both take their grains from the same places.)
+template <class Coarse, class Mono>
+int64_t lineUp(int64_t nominal, int64_t prev, int hop, const Coarse& coarse, const Mono& mono) {
+    if (prev == std::numeric_limits<int64_t>::min()) return nominal;
+    const int64_t N = int64_t(hop) * 2;
+    const int64_t tolerance = hop / 2;  // how far a grain may move to line up
+    // Where the last grain would have carried on: the grain here that matches it best.
+    const int64_t natural = prev + hop;
+    if (std::llabs(natural - nominal) <= tolerance) return natural;  // it already continues there (speed 1, or close)
+    int64_t start = nominal;
+    double best = -1e300;
+    for (int64_t d = -tolerance; d <= tolerance; d += 4) {
+        const int64_t a = natural / 4, b = (nominal + d) / 4;
+        double c = 0;
+        for (int64_t i = 0; i < N / 4; ++i) c += double(coarse(a + i)) * double(coarse(b + i));
+        if (c > best) best = c, start = nominal + d;
+    }
+    const int64_t around = start;
+    best = -1e300;
+    for (int64_t d = -3; d <= 3; ++d) {
+        double c = 0;
+        for (int64_t i = 0; i < N; i += 2) c += double(mono(natural + i)) * double(mono(around + d + i));
+        if (c > best) best = c, start = around + d;
+    }
+    return start;
+}
+
 std::vector<int64_t> grainStarts(const Guide& guide, const std::vector<double>& positions, int hop, int64_t outFrames,
                                  const std::atomic<bool>* cancel, const std::vector<int64_t>& locked = {}) {
     std::vector<int64_t> starts;
     if (outFrames <= 0 || positions.empty() || hop <= 0) return starts;
-    const int64_t N = int64_t(hop) * 2, half = hop;
-    const int64_t tolerance = hop / 2;  // how far a grain may move to line up
+    const int64_t half = hop;
     int64_t prev = std::numeric_limits<int64_t>::min();  // where the last grain started in the source
     const int64_t grains = outFrames / hop + 2;
     starts.reserve(size_t(grains));
+    auto read = [](const std::vector<float>& s) {
+        return [&s](int64_t i) { return i < 0 || i >= int64_t(s.size()) ? 0.0f : s[size_t(i)]; };
+    };
+    const auto coarse = read(guide.coarse), mono = read(guide.mono);
     for (int64_t k = 0; k < grains; ++k) {
         if (cancel && (k & 255) == 0 && cancel->load()) break;
         const double at = positions[size_t(std::min<int64_t>(k, int64_t(positions.size()) - 1))];
         const int64_t nominal = int64_t(std::llround(at)) - half;  // the grain centred on its source position
-        int64_t start = nominal;
-        if (prev != std::numeric_limits<int64_t>::min() && !std::binary_search(locked.begin(), locked.end(), k)) {
-            // Where the last grain would have carried on: the grain here that matches it best.
-            const int64_t natural = prev + hop;
-            if (std::llabs(natural - nominal) <= tolerance) {
-                start = natural;  // it already continues there (speed 1, or close)
-            } else {
-                double best = -1e300;
-                for (int64_t d = -tolerance; d <= tolerance; d += 4) {
-                    const double c = dot(guide.coarse, (natural) / 4, (nominal + d) / 4, N / 4, 1);
-                    if (c > best) best = c, start = nominal + d;
-                }
-                const int64_t coarse = start;
-                best = -1e300;
-                for (int64_t d = -3; d <= 3; ++d) {
-                    const double c = dot(guide.mono, natural, coarse + d, N, 2);
-                    if (c > best) best = c, start = coarse + d;
-                }
-            }
-        }
+        const int64_t start = std::binary_search(locked.begin(), locked.end(), k) ? nominal : lineUp(nominal, prev, hop, coarse, mono);
         prev = start;
         starts.push_back(start);
     }
@@ -143,6 +145,104 @@ void wsolaStretch(const AudioBuffer& in, const std::vector<double>& positions, i
     std::vector<int64_t> starts;
     if (outFrames > 0 && !positions.empty() && in.frames() > 0) starts = grainStarts(Guide(in), positions, hop, outFrames, cancel);
     wsolaOverlapAdd(in, starts, hop, 0, outFrames, out);
+}
+
+SteadyStretch::SteadyStretch(int channels, int hop, double speed, Sink sink)
+    : nch_(std::max(1, channels)), hop_(std::max(1, hop)), speed_(speed), sink_(std::move(sink)), prev_(std::numeric_limits<int64_t>::min()) {
+    const int64_t N = int64_t(hop_) * 2;
+    window_.resize(size_t(N));
+    for (int64_t i = 0; i < N; ++i) window_[size_t(i)] = float(0.5 - 0.5 * std::cos(2 * M_PI * double(i) / double(N)));
+}
+
+float SteadyStretch::mono(int64_t at) const {
+    // (as Guide reads it: zero outside the sound; what grains could still read is kept)
+    if (at < base_ || at >= total_) return 0.0f;
+    return mono_[size_t(at - base_)];
+}
+
+float SteadyStretch::coarse(int64_t at) const {
+    if (at < 0 || at * 4 + 3 >= total_) return 0.0f;
+    return 0.25f * (mono(at * 4) + mono(at * 4 + 1) + mono(at * 4 + 2) + mono(at * 4 + 3));
+}
+
+bool SteadyStretch::push(const float* samples, size_t frames) {
+    if (stopped_ || ended_) return !stopped_;
+    src_.insert(src_.end(), samples, samples + frames * size_t(nch_));
+    mono_.reserve(mono_.size() + frames);
+    for (size_t i = 0; i < frames; ++i) {
+        const float* p = samples + i * size_t(nch_);
+        mono_.push_back(nch_ == 2 ? 0.5f * (p[0] + p[1]) : p[0]);
+    }
+    total_ += int64_t(frames);
+    return grains(false);
+}
+
+bool SteadyStretch::finish() {
+    if (stopped_ || ended_) return !stopped_;
+    ended_ = true;
+    return grains(true);
+}
+
+bool SteadyStretch::grains(bool all) {
+    const int64_t N = int64_t(hop_) * 2, half = hop_, tolerance = hop_ / 2;
+    // (as wsolaStretch: the source's frames / speed frames made, from frames / hop + 2 grains)
+    const int64_t outFrames = all ? int64_t(std::llround(double(total_) / speed_)) : -1;
+    const int64_t count = all ? std::max<int64_t>(0, outFrames) / hop_ + 2 : std::numeric_limits<int64_t>::max();
+    const auto coarseAt = [this](int64_t i) { return coarse(i); };
+    const auto monoAt = [this](int64_t i) { return mono(i); };
+    for (; next_ < count && (all ? outFrames > 0 && total_ > 0 : true); ++next_) {
+        const int64_t k = next_;
+        const int64_t nominal = int64_t(std::llround(double(k) * hop_ * speed_)) - half;
+        const int64_t natural = prev_ == std::numeric_limits<int64_t>::min() ? nominal : prev_ + hop_;
+        // Every sample it could read is here (or the source has ended, and what is past it reads as nothing).
+        if (!all && std::max(natural, nominal + tolerance + 3) + N + 4 > total_) break;
+        const int64_t start = lineUp(nominal, prev_, hop_, coarseAt, monoAt);
+        prev_ = start;
+        // Overlapped in at k * hop - half, as wsolaOverlapAdd does (nothing before the start of the sound).
+        const int64_t o0 = k * hop_ - half;
+        const int64_t end = o0 + N - given_;
+        if (end > int64_t(weight_.size())) {
+            acc_.resize(size_t(end) * size_t(nch_), 0.0f);
+            weight_.resize(size_t(end), 0.0f);
+        }
+        for (int64_t i = 0; i < N; ++i) {
+            const int64_t o = o0 + i, s = start + i;
+            if (o < 0) continue;
+            const float w = window_[size_t(i)];
+            weight_[size_t(o - given_)] += w;
+            if (s < 0 || s >= total_) continue;
+            const float* in = &src_[size_t(s - base_) * size_t(nch_)];
+            for (int c = 0; c < nch_; ++c) acc_[size_t(o - given_) * size_t(nch_) + size_t(c)] += w * in[c];
+        }
+        // What no later grain reaches is done; the source before what the next grain could read is not needed again.
+        if (!all && !give(k * hop_)) return false;
+        const int64_t keep = std::min(prev_ + hop_, int64_t(std::llround(double(k + 1) * hop_ * speed_)) - half - tolerance) - 16;
+        if (keep - base_ > 65536) {
+            const int64_t drop = keep - base_;
+            src_.erase(src_.begin(), src_.begin() + std::ptrdiff_t(drop * nch_));
+            mono_.erase(mono_.begin(), mono_.begin() + std::ptrdiff_t(drop));
+            base_ += drop;
+        }
+    }
+    return all ? give(std::max<int64_t>(0, outFrames)) : true;
+}
+
+bool SteadyStretch::give(int64_t until) {
+    if (until <= given_) return true;
+    const int64_t n = until - given_;
+    if (int64_t(weight_.size()) < n) {  // (the end: no grain reached it)
+        acc_.resize(size_t(n) * size_t(nch_), 0.0f);
+        weight_.resize(size_t(n), 0.0f);
+    }
+    for (int64_t o = 0; o < n; ++o)
+        if (weight_[size_t(o)] > 1e-6f)
+            for (int c = 0; c < nch_; ++c) acc_[size_t(o) * size_t(nch_) + size_t(c)] /= weight_[size_t(o)];
+    const bool more = sink_(acc_.data(), size_t(n));
+    acc_.erase(acc_.begin(), acc_.begin() + std::ptrdiff_t(n * nch_));
+    weight_.erase(weight_.begin(), weight_.begin() + std::ptrdiff_t(n));
+    given_ = until;
+    if (!more) stopped_ = true;
+    return more;
 }
 
 int stretchesRunning() { return gRunning.load(); }
