@@ -18906,6 +18906,72 @@ const auto seq = [this] { return state()->sequence(); };
         simple.setActive(false);
     }
 
+    void simpleAnalysisSharedThroughUndo() {
+        // What the background analysis found is given to every state undo and redo can bring back as one copy they
+        // share, as they shared the one before (nightly 7 Dec: each state was given a copy of its own for every result,
+        // some 60 MB for an hour-long file's analysis across 500 states). Facts set only in those states leave the
+        // project as it would be saved unchanged, so it is not marked as modified.
+        QTemporaryDir empty, files;
+        const auto guard = noSimpleModels(empty.path());
+        const QString footage = simpleFootage(files.path());
+        QVERIFY(!footage.isEmpty());
+        EditorState state;
+        state.newProject();
+        SimpleAnalysis simple(&state, nullptr);
+        const Id video = importAsMedia(state, footage);
+        QVERIFY(video);
+        for (int i = 0; i < 40; ++i)
+            state.edit("Marker", [i](Project&, Sequence& s) {
+                s.markers.push_back(Marker{FrameTime(i), 0, "Marker", "", 1});
+                return true;
+            });
+        for (int i = 0; i < 10; ++i) state.undo();  // (states to redo, too)
+        auto done = [&] {
+            const MediaItem* m = state.project().findMedia(video);
+            return m && analysisDone(*m, AnalysisKind::SceneCuts) && analysisDone(*m, AnalysisKind::Liveliness);
+        };
+        // Each state's stored analysis of the file, and how many states have the file (none is changed).
+        auto kept = [&](int* states) {
+            std::set<const StoredAnalysis*> seen;
+            *states = 0;
+            state.amendFacts([&](Project& p) {
+                if (const MediaItem* m = p.findMedia(video)) seen.insert(m->analysis.get()), ++*states;
+                return false;
+            });
+            return seen;
+        };
+        simple.setActive(true);
+        QVERIFY(waitFor(done, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        int states = 0;
+        std::set<const StoredAnalysis*> seen = kept(&states);
+        QCOMPARE(states, 41);  // the project, 30 states to undo to after the import and 10 to redo
+        QCOMPARE(seen.size(), size_t(1));
+        QCOMPARE(*seen.begin(), state.project().findMedia(video)->analysis.get());
+        // Found again after its file changed: shared again.
+        emit state.mediaFileChanged(video);
+        QCOMPARE(kept(&states), std::set<const StoredAnalysis*>{nullptr});
+        QVERIFY(waitFor(done, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        seen = kept(&states);
+        QCOMPARE(seen.size(), size_t(1));
+        QCOMPARE(*seen.begin(), state.project().findMedia(video)->analysis.get());
+        simple.setActive(false);
+        // A fact set only in states undo can bring back: not modified.
+        QVERIFY(state.save(files.path() + "/shared.montage"));
+        int calls = 0;
+        QVERIFY(!state.amendFacts([&](Project& p) {
+            if (calls++ == 0) return false;  // (the project itself comes first)
+            MediaItem* m = p.findMedia(video);
+            if (!m) return false;
+            m->analysis.reset();
+            return true;
+        }));
+        QVERIFY(calls > 1);
+        QVERIFY(!state.isModified());
+        QCOMPARE(kept(&states).size(), size_t(2));
+    }
+
     void simpleAnalysisOfflineAndUnreadable() {
         // A file on a drive that is not plugged in is not analysed (nightly 6 Dec: it was kept as analysed, every score
         // zero, for good), and is once the drive is back. A file that cannot be decoded is noted as not analysable,

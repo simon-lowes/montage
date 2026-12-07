@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cmath>
 #include <set>
+#include <unordered_map>
 
 #include "AnalysisTasks.h"
 #include "DialogJobs.h"
@@ -153,10 +154,10 @@ bool runSimpleAnalysis(TaskRun& t) {
     for (const QJsonValue& f : files) steps += int(f.toObject().value("analyses").toArray().size());
     const double n = std::max(1, steps);
     int step = 0;
+    // (a file found offline is in neither: it is asked for again once it is back)
     QJsonObject items, failed;
-    QJsonArray offline;
     auto finish = [&](bool stopped) {
-        t.result = QJsonObject{{"items", items}, {"failed", failed}, {"offline", offline}};
+        t.result = QJsonObject{{"items", items}, {"failed", failed}};
         if (stopped) t.result["stopped"] = true;
         return true;
     };
@@ -202,7 +203,6 @@ bool runSimpleAnalysis(TaskRun& t) {
                 failed[id] = bad;
             }
         }
-        if (gone) offline.append(id);
     }
     return finish(false);
 }
@@ -250,13 +250,42 @@ QJsonObject applySimpleAnalysis(EditorState* state, const QJsonObject& input, co
         }
         files.push_back(std::move(file));
     }
+    // Each state's item is given the same results: where states shared one stored analysis, they share the new one
+    // (nightly 7 Dec: a copy for each of hundreds of undo states, for every result).
+    std::unordered_map<Id, size_t> byId;
+    for (size_t i = 0; i < files.size(); ++i) byId.emplace(files[i].id, i);
+    // (old one -> new one; the old one held meanwhile, so no new one is made where it was)
+    using Made = std::pair<std::shared_ptr<const StoredAnalysis>, std::shared_ptr<const StoredAnalysis>>;
+    std::vector<std::map<const StoredAnalysis*, Made>> made(files.size());
     int calls = 0, changedHere = 0;
     state->amendFacts([&](Project& p) {
         const bool current = calls++ == 0;  // (the project itself comes first)
         bool any = false;
-        for (const File& f : files) {
-            MediaItem* m = p.findMedia(f.id);
-            if (!m || m->path != f.path) continue;
+        for (MediaItem& item : p.media) {
+            const auto at = byId.find(item.id);
+            if (at == byId.end() || item.path != files[at->second].path) continue;
+            const File& f = files[at->second];
+            MediaItem* m = &item;
+            bool changed = false;
+            // (what an item holds besides its stored analysis is set in each state: it is shared, or small; one made
+            // meanwhile is kept)
+            for (auto it = f.done.begin(); it != f.done.end(); ++it) {
+                AnalysisKind k{};
+                if (!analysisFromName(it.key().toStdString(), &k)) continue;
+                if (k == AnalysisKind::Transcript && !m->transcript && f.transcript) m->transcript = f.transcript, changed = true;
+                if (k == AnalysisKind::Shots && m->shots.empty() && !f.shots.empty()) setShotDescriptions(*m, f.shots), changed = true;
+                if (k == AnalysisKind::Visual && (!m->visual || m->visual->samples.empty()) && f.visual && f.visual != m->visual)
+                    m->visual = f.visual, changed = true;
+            }
+            auto& mine = made[at->second];
+            const std::shared_ptr<const StoredAnalysis> held = m->analysis;
+            const StoredAnalysis* was = held.get();
+            if (const auto known = mine.find(was); known != mine.end()) {
+                if (known->second.second != m->analysis) m->analysis = known->second.second, changed = true;
+                any = any || changed;
+                if (current && changed) ++changedHere;
+                continue;
+            }
             StoredAnalysis a = m->analysis ? *m->analysis : StoredAnalysis{};
             for (auto it = f.done.begin(); it != f.done.end(); ++it) {
                 AnalysisKind k{};
@@ -281,14 +310,8 @@ QJsonObject applySimpleAnalysis(EditorState* state, const QJsonObject& input, co
                     break;
                 }
                 case AnalysisKind::Transcript:
-                    if (!m->transcript) m->transcript = f.transcript;  // (one made meanwhile is kept)
-                    break;
                 case AnalysisKind::Shots:
-                    if (m->shots.empty()) setShotDescriptions(*m, f.shots);
-                    break;
-                case AnalysisKind::Visual:
-                    if (!m->visual || m->visual->samples.empty()) m->visual = f.visual;
-                    break;
+                case AnalysisKind::Visual: break;  // (set above)
                 }
                 a.markDone(k);
             }
@@ -296,11 +319,10 @@ QJsonObject applySimpleAnalysis(EditorState* state, const QJsonObject& input, co
                 AnalysisKind k{};
                 if (analysisFromName(it.key().toStdString(), &k)) a.markFailed(k, it.value().toString().toStdString());
             }
-            if (!m->analysis || !(*m->analysis == a)) {
-                m->analysis = std::make_shared<const StoredAnalysis>(std::move(a));
-                any = true;
-                if (current) ++changedHere;
-            }
+            if (!m->analysis || !(*m->analysis == a)) m->analysis = std::make_shared<const StoredAnalysis>(std::move(a)), changed = true;
+            mine[was] = {held, m->analysis};
+            any = any || changed;
+            if (current && changed) ++changedHere;
         }
         return any;
     });
