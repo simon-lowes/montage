@@ -80,16 +80,43 @@ const ModelPack& transcriptionModel() {
 namespace {
 
 // Whether `path` is the pack's file: checked against its SHA-256 (a file of the same size from another address is not
-// trusted), once for each file as it is (its size and when it was written), not at every look.
-bool sameModelFile(const std::string& path, const ModelFile& f) {
-    static std::mutex lock;
-    static std::map<std::string, std::pair<QString, bool>> checked;  // path -> (size:written, verified)
+// trusted), once for each file as it is (its size and when it was written), not at every look. Given `later`, the
+// check is not waited for: until it has been made (on a thread of its own), false, and `later` is called once it has.
+bool sameModelFile(const std::string& path, const ModelFile& f, const std::function<void()>* later = nullptr) {
+    // (never destroyed: a check on its own thread may still be running as Montage quits)
+    static auto& lock = *new std::mutex;
+    static auto& checked = *new std::map<std::string, std::pair<QString, bool>>;  // path -> (size:written, verified)
+    static auto& checking = *new std::map<std::string, std::pair<QString, std::vector<std::function<void()>>>>;  // path -> (stamp, to call)
     const QFileInfo fi(QString::fromStdString(path));
     if (fi.size() != f.bytes) return false;
     const QString stamp = QString::number(fi.size()) + QLatin1Char(':') + QString::number(fi.lastModified().toMSecsSinceEpoch());
     {
         std::lock_guard l(lock);
         if (const auto it = checked.find(path); it != checked.end() && it->second.first == stamp) return it->second.second;
+        if (later) {
+            auto [it, fresh] = checking.try_emplace(path);
+            if (!fresh && it->second.first == stamp) {
+                if (*later) it->second.second.push_back(*later);
+                return false;
+            }
+            it->second.first = stamp;
+            it->second.second.clear();
+            if (*later) it->second.second.push_back(*later);
+            std::thread([path, f, stamp] {
+                const bool ok = modelFileVerified(path, f);
+                std::vector<std::function<void()>> call;
+                {
+                    std::lock_guard l(lock);
+                    checked[path] = {stamp, ok};
+                    if (const auto it = checking.find(path); it != checking.end() && it->second.first == stamp) {
+                        call = std::move(it->second.second);
+                        checking.erase(it);
+                    }
+                }
+                for (const auto& c : call) c();
+            }).detach();
+            return false;
+        }
     }
     const bool ok = modelFileVerified(path, f);
     std::lock_guard l(lock);
@@ -105,6 +132,14 @@ std::string transcriptionModelPath() {
     // The same model downloaded by the Transcribe dialog, whose address can be changed in Preferences.
     const std::string other = whisperModelPath("base");
     if (!other.empty() && sameModelFile(other, pack.files[0])) return other;
+    return {};
+}
+
+std::string transcriptionModelPathChecked(const std::function<void()>& checked) {
+    const ModelPack& pack = transcriptionModel();
+    if (pack.installed()) return pack.path(pack.files[0]);
+    const std::string other = whisperModelPath("base");
+    if (!other.empty() && sameModelFile(other, pack.files[0], &checked)) return other;
     return {};
 }
 

@@ -377,11 +377,17 @@ IdeasPanel::IdeasPanel(EditorState* state, PlaybackController* program, std::fun
     connect(state_, &EditorState::projectChanged, this, ended);
     connect(state_, &EditorState::sequenceSwitched, this, ended);
     connect(state_, &EditorState::projectChanged, this, [this] { QTimer::singleShot(0, this, [this] { refresh(); }); });
-    // Another sequence or project: an idea being made for the one before is stopped, and asked for again.
-    connect(state_, &EditorState::sequenceSwitched, this, [this] {
+    // Another sequence or project: an idea being made for the one before is stopped, and asked for again. (A project
+    // that replaces this one with the same sequence active, as remote grading's or one read again from disk does, says
+    // so only by its generation.)
+    auto another = [this] {
         if (!asking_) return;
         stopAsking(true);
         QTimer::singleShot(0, this, [this] { pump(); });
+    };
+    connect(state_, &EditorState::sequenceSwitched, this, another);
+    connect(state_, &EditorState::projectChanged, this, [this, another] {
+        if (asking_ && asking_->generation != state_->projectGeneration()) another();
     });
 }
 
@@ -401,7 +407,11 @@ void IdeasPanel::setSource(Source source) {
 
 void IdeasPanel::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
-    if (stale_) QTimer::singleShot(0, this, [this] { refresh(); });
+    // (asks wait while the panel is hidden: those queued then start now, with no edit needed)
+    QTimer::singleShot(0, this, [this] {
+        if (stale_) refresh();
+        pump();
+    });
 }
 
 std::vector<ideas::Idea> IdeasPanel::onScreen(int except) const {
@@ -413,12 +423,15 @@ std::vector<ideas::Idea> IdeasPanel::onScreen(int except) const {
 
 namespace {
 
-// The media and what is known about them (analysis, transcript, shot descriptions): what ideas are made from.
+// What ideas are made from: the media and what is known about them (analysis, transcript, shot descriptions), and the
+// cut they are for (the active sequence, as proposal::stateOf has it: a polish idea is checked against that).
 QByteArray materialSignature(const Project& p) {
     QByteArray sig;
     for (const MediaItem& m : p.media)
         sig += QByteArray::number(qlonglong(m.id)) + ':' + QByteArray::number(m.analysis != nullptr) + QByteArray::number(m.transcript != nullptr) +
                QByteArray::number(qlonglong(m.shots.size())) + ';';
+    sig += QByteArray::number(qulonglong(p.activeSequence));
+    if (const Sequence* s = p.findSequence(p.activeSequence)) sig += ' ' + QByteArray::fromStdString(proposal::stateOf(*s));
     return sig;
 }
 
@@ -714,7 +727,8 @@ void IdeasPanel::pump() {
     a.onScreen = onScreen(w.slot);
     if (w.kind == AskFor::Adjust) a.from = w.from, a.settings = w.settings;
     w.token = ++askToken_;
-    w.material = materialSignature(state_->project()) + QByteArray::number(qulonglong(state_->project().activeSequence));
+    w.material = materialSignature(state_->project());
+    w.generation = state_->projectGeneration();
     const int slot = w.slot, token = w.token;
     asking_ = std::move(w);
     showSlot(slot);
@@ -729,17 +743,17 @@ void IdeasPanel::answered(int token, std::optional<ideas::Idea> idea) {
     const Wanted w = std::move(*asking_);
     asking_.reset();
     Slot& s = slots_[size_t(w.slot)];
-    const QByteArray now = materialSignature(state_->project()) + QByteArray::number(qulonglong(state_->project().activeSequence));
-    if (idea && !proposal::check(state_->project(), idea->plan).empty()) {
-        // Made for the project as it was: asked for again when it has changed since (else nothing came of it).
-        idea.reset();
-        if (now != w.material) {
-            Wanted again = w;
-            wanted_.push_front(std::move(again));
-            showSlot(w.slot);
-            pump();
-            return;
-        }
+    const QByteArray now = materialSignature(state_->project());
+    // (made for the project as it was: an idea it no longer takes counts as none)
+    if (idea && !proposal::check(state_->project(), idea->plan).empty()) idea.reset();
+    if (!idea && now != w.material) {
+        // Nothing for what the project was, and what ideas are made from has changed since (an edit to the cut a polish
+        // idea was made for, media added): asked for again.
+        Wanted again = w;
+        wanted_.push_front(std::move(again));
+        showSlot(w.slot);
+        pump();
+        return;
     }
     switch (w.kind) {
     case AskFor::Fill:

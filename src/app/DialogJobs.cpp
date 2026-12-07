@@ -536,10 +536,8 @@ QString DialogJobs::startOn(const Project& project, EditorState* state, const QS
         const ProjectMark mark = markOf(state ? state : state_.data());
         for (const auto& t : tasks_)
             if (t->kind == kind && t->input == input && t->project.known == mark.known && t->project.thisSession == mark.thisSession &&
-                t->project.generation == mark.generation && t->project.path == mark.path) {
-                ++t->askers;  // (a Cancel in this one's dialog leaves the task to the one who started it)
+                t->project.generation == mark.generation && t->project.path == mark.path)
                 return t->id;
-            }
     }
     auto t = std::make_unique<Task>();
     t->kind = kind;
@@ -581,8 +579,9 @@ void DialogJobs::startTask(Task& t) {
     const QString id = t.id;
     connect(&t.watcher, &QFutureWatcher<bool>::finished, this, [this, id] { taskFinished(id); });
     // (everything the thread touches is shared with it, so it may outlive this object's wait in suspend())
-    t.watcher.setFuture(QtConcurrent::run(taskThreads(), [sh = t.shared, run = kind.run] {
+    t.watcher.setFuture(QtConcurrent::run(taskThreads(), [sh = t.shared, run = kind.run, background = t.background] {
         TaskRun r;
+        r.background = background;
         r.project = sh->project;
         r.input = sh->input;
         r.folder = sh->folder;
@@ -800,11 +799,12 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
             left = true;
             loop.quit();
         });
-        // (a task started again while it ran, onceAtATime, is the first asker's too: Cancel here leaves it to them)
+        // (a task started again while it ran, onceAtATime, may be waited on behind another progress dialog too: Cancel
+        // here leaves it to that one. Nobody else waiting on it (its first asker left it to run in the background), Cancel
+        // stops it: nightly 7 Dec, the dialog said it was cancelled and its result was applied later.)
         bool released = false;
         auto cancelThis = [&] {
-            if (Task* x = task(id); x && x->askers > 1) {
-                --x->askers;
+            if (Task* x = task(id); x && x->watchers > 1) {
                 released = true;
                 loop.quit();
             } else {
@@ -878,6 +878,11 @@ void DialogJobs::setPaused(const QString& id, bool paused) {
         if (!t->goOn) t->shared->paused = paused;
     }
     emit tasksChanged();
+}
+
+bool DialogJobs::stopping(const QString& id) const {
+    const Task* t = task(id);
+    return t && t->shared->cancel.load();
 }
 
 void DialogJobs::stop(const QString& id) {

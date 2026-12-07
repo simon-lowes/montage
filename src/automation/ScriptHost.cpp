@@ -423,26 +423,53 @@ std::vector<DWORD> consoleOf(DWORD root) {
     return its;
 }
 
+// Whether the program `pid` is a Windows program, one with windows and no console (its file's subsystem, as its PE
+// header names it): false when that cannot be told.
+bool windowsProgram(DWORD pid) {
+    const HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return false;
+    std::vector<wchar_t> image(32768);
+    DWORD n = DWORD(image.size());
+    const BOOL named = QueryFullProcessImageNameW(h, 0, image.data(), &n);
+    CloseHandle(h);
+    if (!named || n == 0 || n >= image.size()) return false;
+    image[n] = L'\0';
+    const HANDLE f = CreateFileW(image.data(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    unsigned char head[4096];
+    DWORD got = 0;
+    const BOOL read = ReadFile(f, head, DWORD(sizeof head), &got, nullptr);
+    CloseHandle(f);
+    if (!read || got < 0x40 || head[0] != 'M' || head[1] != 'Z') return false;
+    // ("PE\0\0" where the DOS header says, its file header's 20 bytes, then the optional header, with the subsystem 68
+    // bytes in, in both its 32-bit and 64-bit forms)
+    const quint64 pe = quint64(head[0x3c]) | quint64(head[0x3d]) << 8 | quint64(head[0x3e]) << 16 | quint64(head[0x3f]) << 24;
+    if (pe + 4 + 20 + 70 > got || std::memcmp(head + pe, "PE\0\0", 4) != 0) return false;
+    const unsigned subsystem = unsigned(head[pe + 4 + 20 + 68]) | unsigned(head[pe + 4 + 20 + 69]) << 8;
+    return subsystem == 2;  // (IMAGE_SUBSYSTEM_WINDOWS_GUI)
+}
+
 // Ends what the program `p` started, and what they started in turn (Windows keeps no process group: the programs are
 // found by who started them, each started after its starter, so a number used again by a later program is not taken
 // for one of them). The shell's program would otherwise outlive it: "ping -t" run through cmd /c went on writing. Only
 // those in the shell's console are ended, as a console's Ctrl+C would end them: a program started with "start" has a
 // console of its own (or, a window's, none) and is left running, as Lua's own leaves it. (When the console cannot be
-// told, every one but a program that started its own console host, as "start" does, and what it started.)
+// told, every one but a program with a console of its own, one whose console host it started after it began, as
+// "start" gives one, or a Windows program, which has none, and what they started.)
 void endStarted(const QProcess& p) {
     const qint64 root = p.processId();
     if (root <= 0) return;
     const std::vector<DWORD> console = consoleOf(DWORD(root));
     const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return;
-    std::vector<std::pair<DWORD, DWORD>> all;  // (program, its starter)
-    std::vector<DWORD> consoleHosts;           // the starters of console hosts: programs with a console of their own
+    std::vector<std::pair<DWORD, DWORD>> all;           // (program, its starter)
+    std::vector<std::pair<DWORD, DWORD>> consoleHosts;  // (console host, its starter): a program with a console of its own
     PROCESSENTRY32W e{};
     e.dwSize = sizeof e;
     for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e)) {
         all.emplace_back(e.th32ProcessID, e.th32ParentProcessID);
         if (_wcsicmp(e.szExeFile, L"conhost.exe") == 0 || _wcsicmp(e.szExeFile, L"OpenConsole.exe") == 0)
-            consoleHosts.push_back(e.th32ParentProcessID);
+            consoleHosts.emplace_back(e.th32ProcessID, e.th32ParentProcessID);
     }
     CloseHandle(snap);
     auto started = [](DWORD pid) -> ULONGLONG {
@@ -454,21 +481,31 @@ void endStarted(const QProcess& p) {
         CloseHandle(h);
         return at;
     };
+    // (a console host started before the program began was another's, whose number the program has now; one whose
+    // start cannot be told is taken as its own)
+    auto ownConsole = [&](DWORD pid) {
+        const ULONGLONG at = started(pid);
+        return std::any_of(consoleHosts.begin(), consoleHosts.end(), [&](const auto& h) {
+            if (h.second != pid) return false;
+            const ULONGLONG hostAt = started(h.first);
+            return hostAt == 0 || hostAt >= at;
+        });
+    };
     std::vector<DWORD> tree{DWORD(root)};
-    std::vector<bool> own{false};  // (a program with a console of its own, or started by one)
+    std::vector<bool> own{false};  // (a program with a console of its own or none, or started by one)
     for (size_t i = 0; i < tree.size(); ++i) {
         const ULONGLONG starterAt = started(tree[i]);
         for (const auto& [pid, starter] : all)
             if (starter == tree[i] && pid != tree[i] && std::find(tree.begin(), tree.end(), pid) == tree.end() && started(pid) >= starterAt) {
                 tree.push_back(pid);
-                own.push_back(own[i] || std::find(consoleHosts.begin(), consoleHosts.end(), pid) != consoleHosts.end());
+                own.push_back(console.empty() && (own[i] || ownConsole(pid) || windowsProgram(pid)));
             }
     }
     for (size_t i = tree.size(); i-- > 1;) {
         if (!console.empty() && std::find(console.begin(), console.end(), tree[i]) == console.end()) continue;
         // (the shell's console not told, as when this process has a console the shell does not share, Qt having
         // started it without a window: a program whose console host it started has a console of its own, as "start"
-        // gives one, and it and what it started are left)
+        // gives one, and a Windows program has none; it and what it started are left)
         if (console.empty() && own[i]) continue;
         if (const HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, tree[i])) {
             TerminateProcess(h, 1);

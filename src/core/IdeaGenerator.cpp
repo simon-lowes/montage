@@ -34,17 +34,18 @@ std::string fileKey(const Project& p, Id id) {
     return what.empty() ? std::string() : hashedKey(what);
 }
 
-// The most files the preferences remember for each reason; past it, those named least often are let go (never one in
-// `keep`, just named again).
+// The most files the preferences remember for each reason; past it, those named least often are let go (one in `keep`,
+// just named again, only when the rest are gone: one idea of more files than that keeps that many of its own).
 constexpr size_t kMostFiles = 64;
 
 void prune(std::map<std::string, int>& files, const std::set<std::string>& keep = {}) {
     while (files.size() > kMostFiles) {
-        auto least = files.end();
-        for (auto it = files.begin(); it != files.end(); ++it)
-            if (!keep.count(it->first) && (least == files.end() || it->second < least->second)) least = it;
-        if (least == files.end()) break;
-        files.erase(least);
+        auto least = files.end(), leastKept = files.end();
+        for (auto it = files.begin(); it != files.end(); ++it) {
+            auto& which = keep.count(it->first) ? leastKept : least;
+            if (which == files.end() || it->second < which->second) which = it;
+        }
+        files.erase(least != files.end() ? least : leastKept);
     }
 }
 

@@ -48,6 +48,7 @@ struct TaskRun {
     std::function<void(double)> progress;    // how far it is, 0 to 1 (a paused task waits in here)
     const std::atomic<bool>* cancel = nullptr;
     const std::atomic<bool>* paused = nullptr;  // set while it is paused (it waits in `progress` meanwhile)
+    bool background = false;                 // work nobody asked for (TaskKind::background)
     QJsonObject result;                      // kept as result.json when it ends well
     std::string error;
     // A part finished by an earlier run of this job (kept in its folder), so that it is not worked out again.
@@ -131,6 +132,8 @@ public:
     QString startOn(const Project& project, EditorState* state, const QString& kind, const QString& title, const QJsonObject& input);
     // Waits for it behind a progress dialog with Cancel and Run in Background. Done: its result was applied (as
     // `applied` says). Background: the dialog was closed and the task goes on; its result is applied when it ends.
+    // Cancelled: Cancel stopped it, unless another progress dialog was waiting on it too (the same task asked for again,
+    // TaskKind::onceAtATime): then it goes on for that one.
     TaskOutcome watch(const QString& id, QWidget* parent);
     TaskOutcome run(EditorState* state, const QString& kind, const QString& title, const QJsonObject& input, QWidget* parent) {
         return watch(start(state, kind, title, input), parent);
@@ -151,6 +154,7 @@ public:
     // the file it was in).
     bool isFor(const QString& id, const EditorState* state) const;
     void setPaused(const QString& id, bool paused);  // (it waits at its next report of progress)
+    bool stopping(const QString& id) const;          // asked to stop, and still winding down
     static int taskThreadsInUse();                   // threads of the tasks' pool held now (a paused task holds none)
     void stop(const QString& id);
     bool moveUp(const QString& id);                  // a waiting one, before the one ahead of it
@@ -214,7 +218,6 @@ private:
         bool started = false, watched = false, resumed = false, saidPaused = false;
         bool goOn = false;  // paused, asked to go on, and waiting for a place (as many run at once as jobs may)
         bool background = false;  // (its kind's)
-        int askers = 1;           // those that started it (the same task started again, onceAtATime, is one more)
         int watchers = 0;         // progress dialogs waiting on it (watch)
     };
     struct Offered {

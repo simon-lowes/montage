@@ -11351,8 +11351,9 @@ private slots:
 
     void simpleExportAsksAboutTheFileWritten() {
         // A name typed without ".mp4" where that name with ".mp4" exists: the save question asks before replacing it, and
-        // answered no, nothing is written. An export cancelled from its progress dialog says it was cancelled, not that
-        // the video could not be saved.
+        // answered no, nothing is written. The dialog is given no default suffix (Qt adds one to a GTK or portal dialog's
+        // answer after that dialog asked only about the name typed). An export cancelled from its progress dialog says it
+        // was cancelled, not that the video could not be saved.
         EditorState state;
         state.newProject();
         SimpleExportButton button(&state);
@@ -11377,14 +11378,16 @@ private slots:
             f.write("not to be replaced");
         }
         QString asked;
+        QString suffix = QStringLiteral("unread");
         bool typed = false;
         whenModal<QFileDialog>(&button, [&](QFileDialog* d) {
             typed = true;
+            suffix = d->defaultSuffix();
             // Asked about replacing it: no.
             whenModal<QMessageBox>(&button, [&](QMessageBox* box) {
                 asked = box->text();
                 box->button(QMessageBox::No) ? box->button(QMessageBox::No)->click() : box->reject();
-                // (the save dialog stays open after a no: closed here)
+                // (a save dialog still open after a no is closed here)
                 whenModal<QFileDialog>(&button, [](QFileDialog* again) { again->reject(); });
             });
             d->setDirectory(dir_.filePath("simple-save"));
@@ -11395,6 +11398,7 @@ private slots:
         const bool exported = button.exportShape(ExportShape::Widescreen);
         QVERIFY(!exported);
         QVERIFY(typed);
+        QVERIFY2(suffix.isEmpty(), qPrintable(suffix));
         QVERIFY2(asked.contains(QStringLiteral("kept.mp4")), qPrintable(asked));
         QFile f(existing);
         QVERIFY(f.open(QIODevice::ReadOnly));
@@ -13586,6 +13590,10 @@ private slots:
         QVERIFY(!r.value("structuredContent").toObject().value("ok").toBool());
         QVERIFY(call("montage_export_imf", {{"project", dir_.filePath("imf.montage")}, {"folder", dir_.filePath("mcp-imf")}, {"colour", "sepia"}})
                     .value("isError").toBool());
+        // A target frame past what a frame number holds is refused before anything is written (it was turned into one).
+        r = call("montage_export_imf", {{"project", dir_.filePath("imf.montage")}, {"folder", dir_.filePath("mcp-imf-huge")}, {"target_frames", QJsonArray{1e300}}});
+        QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("target_frames are whole frame numbers"), QJsonDocument(r).toJson().constData());
+        QVERIFY(!QFileInfo::exists(dir_.filePath("mcp-imf-huge")));
         // An archival master over MCP: ACES pictures, the output transform named, a target frame and its ACES Metadata File.
         if (exrAvailable()) {
             r = call("montage_export_imf", {{"project", dir_.filePath("imf.montage")}, {"folder", dir_.filePath("mcp-aces")}, {"title", "Archive"},
@@ -18902,6 +18910,72 @@ const auto seq = [this] { return state()->sequence(); };
         simple.setActive(false);
     }
 
+    void simpleAnalysisSharedThroughUndo() {
+        // What the background analysis found is given to every state undo and redo can bring back as one copy they
+        // share, as they shared the one before (nightly 7 Dec: each state was given a copy of its own for every result,
+        // some 60 MB for an hour-long file's analysis across 500 states). Facts set only in those states leave the
+        // project as it would be saved unchanged, so it is not marked as modified.
+        QTemporaryDir empty, files;
+        const auto guard = noSimpleModels(empty.path());
+        const QString footage = simpleFootage(files.path());
+        QVERIFY(!footage.isEmpty());
+        EditorState state;
+        state.newProject();
+        SimpleAnalysis simple(&state, nullptr);
+        const Id video = importAsMedia(state, footage);
+        QVERIFY(video);
+        for (int i = 0; i < 40; ++i)
+            state.edit("Marker", [i](Project&, Sequence& s) {
+                s.markers.push_back(Marker{FrameTime(i), 0, "Marker", "", 1});
+                return true;
+            });
+        for (int i = 0; i < 10; ++i) state.undo();  // (states to redo, too)
+        auto done = [&] {
+            const MediaItem* m = state.project().findMedia(video);
+            return m && analysisDone(*m, AnalysisKind::SceneCuts) && analysisDone(*m, AnalysisKind::Liveliness);
+        };
+        // Each state's stored analysis of the file, and how many states have the file (none is changed).
+        auto kept = [&](int* states) {
+            std::set<const StoredAnalysis*> seen;
+            *states = 0;
+            state.amendFacts([&](Project& p) {
+                if (const MediaItem* m = p.findMedia(video)) seen.insert(m->analysis.get()), ++*states;
+                return false;
+            });
+            return seen;
+        };
+        simple.setActive(true);
+        QVERIFY(waitFor(done, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        int states = 0;
+        std::set<const StoredAnalysis*> seen = kept(&states);
+        QCOMPARE(states, 41);  // the project, 30 states to undo to after the import and 10 to redo
+        QCOMPARE(seen.size(), size_t(1));
+        QCOMPARE(*seen.begin(), state.project().findMedia(video)->analysis.get());
+        // Found again after its file changed: shared again.
+        emit state.mediaFileChanged(video);
+        QCOMPARE(kept(&states), std::set<const StoredAnalysis*>{nullptr});
+        QVERIFY(waitFor(done, 120000));
+        QTRY_COMPARE(simple.pending(), 0);
+        seen = kept(&states);
+        QCOMPARE(seen.size(), size_t(1));
+        QCOMPARE(*seen.begin(), state.project().findMedia(video)->analysis.get());
+        simple.setActive(false);
+        // A fact set only in states undo can bring back: not modified.
+        QVERIFY(state.save(files.path() + "/shared.montage"));
+        int calls = 0;
+        QVERIFY(!state.amendFacts([&](Project& p) {
+            if (calls++ == 0) return false;  // (the project itself comes first)
+            MediaItem* m = p.findMedia(video);
+            if (!m) return false;
+            m->analysis.reset();
+            return true;
+        }));
+        QVERIFY(calls > 1);
+        QVERIFY(!state.isModified());
+        QCOMPARE(kept(&states).size(), size_t(2));
+    }
+
     void simpleAnalysisOfflineAndUnreadable() {
         // A file on a drive that is not plugged in is not analysed (nightly 6 Dec: it was kept as analysed, every score
         // zero, for good), and is once the drive is back. A file that cannot be decoded is noted as not analysable,
@@ -19013,7 +19087,7 @@ const auto seq = [this] { return state()->sequence(); };
         // Work nobody asked for (a background kind, as Simple mode's analysis) never keeps a task someone started
         // waiting: those count only each other against how many may run at once, background work runs only in a place
         // left over, and its result for another project is let go without a word (nightly 6 Dec). A Cancel in the
-        // dialog of a task started again while it ran leaves the task to the one who started it.
+        // dialog of a task started again while it ran stops it, unless another dialog still waits on it.
         const int atOnce = jobs::atOnce();
         jobs::setAtOnce(2);
         auto putBack = qScopeGuard([atOnce] { jobs::setAtOnce(atOnce); });
@@ -19031,7 +19105,11 @@ const auto seq = [this] { return state()->sequence(); };
         background.background = true;
         DialogJobs::registerKind(QStringLiteral("test-background"), background);
         DialogJobs::registerKind(QStringLiteral("test-asked"), TaskKind{hold, applyNothing, false, {}});
-        TaskKind once{hold, applyNothing, false, {}, true};
+        auto appliedOnce = std::make_shared<std::atomic<int>>(0);
+        TaskKind once{hold, [appliedOnce](EditorState*, const QJsonObject&, const QJsonObject&) {
+            ++*appliedOnce;
+            return QJsonObject{{"message", "Applied"}};
+        }, false, {}, true};
         DialogJobs::registerKind(QStringLiteral("test-once"), once);
         DialogJobs jobsHere;
         auto running = [&](const QString& id) {
@@ -19078,29 +19156,63 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY2(said[0].contains("another project is open"), qPrintable(said[0]));
         QVERIFY(jobsHere.offeredNote(bg).isEmpty());
 
-        // The same task started twice: one task. Cancel in the second one's dialog leaves it running for the first.
+        // The same task started twice is one task. Its first asker left it to run in the background, and it was asked
+        // for again behind a dialog: Cancel there stops it, and nothing of it is applied (nightly 7 Dec: the dialog said
+        // it was cancelled, the task ran on and its result was applied later).
         release->store(false);
-        const QString first = jobsHere.start(&state, "test-once", "Once", QJsonObject{{"media", "1"}});
-        QTimer cancelIt;
-        connect(&cancelIt, &QTimer::timeout, this, [&] {
+        QString button;
+        QTimer press;
+        connect(&press, &QTimer::timeout, this, [&] {
             for (QWidget* w : QApplication::topLevelWidgets())
-                if (w->objectName() == QLatin1String("jobProgress") && w->isVisible())
-                    if (auto* c = w->findChild<QPushButton*>("jobCancel")) {
-                        cancelIt.stop();
-                        c->click();
+                if (w->objectName() == QLatin1String("jobProgress") && w->isVisible() && !w->property("outer").toBool())
+                    if (auto* b = w->findChild<QPushButton*>(button)) {
+                        press.stop();
+                        b->click();
+                        return;
                     }
         });
-        cancelIt.start(20);
+        button = QStringLiteral("jobBackground");
+        press.start(20);
+        const TaskOutcome first = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", "1"}}, nullptr);
+        press.stop();
+        QCOMPARE(first.how, TaskOutcome::Background);
+        QVERIFY(running(first.id));
+        button = QStringLiteral("jobCancel");
+        press.start(20);
         const TaskOutcome second = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", "1"}}, nullptr);
-        cancelIt.stop();
-        QCOMPARE(second.id, first);
+        press.stop();
+        QCOMPARE(second.id, first.id);
         QCOMPARE(second.how, TaskOutcome::Cancelled);
-        QVERIFY(running(first));
-        // A Cancel from its only asker stops it.
-        cancelIt.start(20);
-        const TaskOutcome only = jobsHere.watch(first, nullptr);
-        cancelIt.stop();
-        QCOMPARE(only.how, TaskOutcome::Cancelled);
+        QTRY_VERIFY(jobsHere.tasks().empty());
+        QTest::qWait(100);
+        QCOMPARE(appliedOnce->load(), 0);
+
+        // Waited on behind two dialogs (asked for again from inside the first one's wait): Cancel in one leaves it to the
+        // other, which is given its result.
+        const QString both = jobsHere.start(&state, "test-once", "Once", QJsonObject{{"media", "2"}});
+        TaskOutcome inner;
+        QTimer askAgain;
+        connect(&askAgain, &QTimer::timeout, this, [&] {
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (w->objectName() == QLatin1String("jobProgress") && w->isVisible()) {
+                    askAgain.stop();
+                    w->setProperty("outer", true);
+                    press.start(20);
+                    inner = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", "2"}}, nullptr);
+                    press.stop();
+                    QVERIFY(running(both));
+                    release->store(true);
+                    return;
+                }
+        });
+        askAgain.start(20);
+        const TaskOutcome outer = jobsHere.watch(both, nullptr);
+        askAgain.stop();
+        QCOMPARE(inner.id, both);
+        QCOMPARE(inner.how, TaskOutcome::Cancelled);
+        QCOMPARE(outer.how, TaskOutcome::Done);
+        QCOMPARE(outer.applied.value("message").toString(), QStringLiteral("Applied"));
+        QCOMPARE(appliedOnce->load(), 1);
         QTRY_VERIFY(jobsHere.tasks().empty());
     }
 
@@ -19165,19 +19277,154 @@ const auto seq = [this] { return state()->sequence(); };
         jobsNow->suspend();
     }
 
+    // A store holding a task of Simple mode's left half-way through `project`'s footage by a Montage that stopped as a
+    // crash stops it (the shot changes made, the liveliness not). The project is saved with the footage in it.
+    static bool simpleTaskCutShort(const QString& store, const QString& project, const QString& footage) {
+        auto cleanup = qScopeGuard([] { qunsetenv("MONTAGE_JOBS_PAUSE_AT"); });
+        QString id;
+        {
+            QWidget window;
+            auto* jobsThen = new DialogJobs(&window, store);
+            EditorState state;
+            state.newProject();
+            if (!importAsMedia(state, footage) || !state.save(project)) return false;
+            jobsThen->setState(&state);
+            auto simple = std::make_unique<SimpleAnalysis>(&state, &window);
+            qputenv("MONTAGE_JOBS_PAUSE_AT", "0.55");
+            simple->setActive(true);
+            qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+            if (!waitFor([&] { return !jobsThen->tasks().empty() && jobsThen->tasks().front().paused; }, 120000)) return false;
+            id = jobsThen->tasks().front().id;
+            simple.reset();
+            jobsThen->suspend();
+            delete jobsThen;
+        }
+        jobs::Record r;
+        if (!jobs::load(id, r, store)) return false;
+        r.pid = 0x3ffffff0;
+        r.process = QStringLiteral("gone");
+        return jobs::save(r, store) && jobs::load(id, r, store) && r.status == QLatin1String("interrupted");
+    }
+
+    void simpleAnalysisTakenUpWhenStartedInSimpleMode() {
+        // Montage started in Simple mode takes up the task left running when it stopped and makes it Simple mode's own,
+        // though Simple mode is shown, and looks for work, before the project is opened (nightly 7 Dec: it stopped the
+        // task as another project's, and everything was analysed again). The window is built, and the project opened,
+        // as Montage's start does.
+        QTemporaryDir empty, files, store;
+        const auto guard = noSimpleModels(empty.path());
+        const QString footage = simpleFootage(files.path());
+        QVERIFY(!footage.isEmpty());
+        const QString project = files.path() + "/started-simple.montage";
+        const int runs = SimpleAnalysis::runs();
+        QVERIFY(simpleTaskCutShort(store.path(), project, footage));
+        QCOMPARE(SimpleAnalysis::runs(), runs + 1);
+        const QByteArray storeWas = qgetenv("MONTAGE_JOBS_DIR");
+        const QVariant modeWas = appSettings().value("simple/mode");
+        auto putBack = qScopeGuard([&] {
+            qputenv("MONTAGE_JOBS_DIR", storeWas);
+            if (modeWas.isValid()) appSettings().setValue("simple/mode", modeWas);
+            else appSettings().remove("simple/mode");
+            win_->activateWindow();
+        });
+        qputenv("MONTAGE_JOBS_DIR", QFile::encodeName(store.path()));
+        appSettings().setValue("simple/mode", QStringLiteral("simple"));
+        {
+            auto w = std::make_unique<MainWindow>();
+            QVERIFY(w->simpleMode()->isSimple());
+            w->show();
+            QApplication::processEvents();
+            QVERIFY(w->openProject(project));
+            const Id video = w->state()->project().media.front().id;
+            QVERIFY(waitFor([&] { return analysisDone(*w->state()->project().findMedia(video), AnalysisKind::Liveliness); }, 120000));
+            QVERIFY(analysisDone(*w->state()->project().findMedia(video), AnalysisKind::SceneCuts));
+            QCOMPARE(SimpleAnalysis::runs(), runs + 2);  // the shot changes before the stop, the liveliness after it
+            int analyses = 0;
+            for (const jobs::Record& j : jobs::all("app", store.path())) analyses += j.kind == QLatin1String(kSimpleAnalysisKind) ? 1 : 0;
+            QCOMPARE(analyses, 1);
+            w->simpleMode()->setSimple(false);
+            w->state()->newProject();
+        }
+
+        // Started with nothing opened, and the untitled project it started with used instead: the task, another
+        // project's, is stopped then.
+        QTemporaryDir store2;
+        const QString project2 = files.path() + "/left-closed.montage";
+        QVERIFY(simpleTaskCutShort(store2.path(), project2, footage));
+        QWidget window;
+        auto* jobsNow = new DialogJobs(&window, store2.path());
+        EditorState state;
+        jobsNow->setState(&state);
+        QCOMPARE(jobsNow->resume(), 1);
+        QCOMPARE(jobsNow->tasks().size(), size_t(1));
+        jobsNow->setPaused(jobsNow->tasks().front().id, true);  // (held part-way, so that it is still there to be looked at)
+        SimpleAnalysis simple(&state, &window);
+        simple.setActive(true);
+        QTest::qWait(300);
+        QCOMPARE(jobsNow->tasks().size(), size_t(1));
+        QVERIFY(!jobsNow->stopping(jobsNow->tasks().front().id));
+        state.edit("Marker", [](Project&, Sequence& s) {
+            s.markers.push_back(Marker{10, 0, "Used", "", 1});
+            return true;
+        });
+        QTRY_VERIFY(jobsNow->tasks().empty());
+        jobs::Record r;
+        for (const jobs::Record& j : jobs::all("app", store2.path()))
+            if (j.kind == QLatin1String(kSimpleAnalysisKind)) r = j;
+        QCOMPARE(r.status, QStringLiteral("cancelled"));
+        simple.setActive(false);
+        jobsNow->suspend();
+    }
+
+    void speechModelCheckedOffTheWindowThread() {
+        // A speech model found where the Transcribe dialog downloads it is checked against its SHA-256 on a thread of its
+        // own, not on the window's (nightly 7 Dec: Simple mode hashed its 140 MB there the first time it looked): until
+        // then it is not there, and once it is checked Simple mode is told. A file of the right size but other contents
+        // is still refused.
+        QTemporaryDir empty, dialogs;
+        const auto guard = noSimpleModels(empty.path());
+        qputenv("MONTAGE_WHISPER_MODELS", QFile::encodeName(dialogs.path()));  // (put back with the rest by `guard`)
+        QFile fake(dialogs.path() + "/ggml-base.bin");
+        QVERIFY(fake.open(QIODevice::WriteOnly) && fake.resize(transcriptionModel().files.at(0).bytes));  // (sparse: nothing written)
+        fake.close();
+        std::atomic<bool> called{false};
+        std::thread::id where;
+        QVERIFY(transcriptionModelPathChecked([&] { where = std::this_thread::get_id(), called = true; }).empty());
+        QVERIFY(waitFor([&] { return called.load(); }, 300000));
+        QVERIFY(where != std::this_thread::get_id());
+        QVERIFY(transcriptionModelPath().empty());  // (checked: refused, without hashing again)
+        // Simple mode asking for it: told once the check is made, and the model still missing.
+        QFile other(dialogs.path() + "/ggml-base.bin");
+        QVERIFY(other.open(QIODevice::ReadWrite) && other.seek(5) && other.write("x", 1) == 1 && other.flush());  // (a new file to check)
+        QVERIFY(other.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
+        other.close();
+        QWidget window;
+        EditorState state;
+        SimpleAnalysis simple(&state, &window);
+        QSignalSpy checked(&simple, &SimpleAnalysis::modelsChecked);
+        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QVERIFY(checked.wait(300000));
+        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QCOMPARE(checked.size(), 1);
+        bool speechMissing = false;
+        for (const OptionalModel& m : missingSimpleModels()) speechMissing = speechMissing || m.pack.id == transcriptionModel().id;
+        QVERIFY(speechMissing || !modelLicenceAccepted(transcriptionModel().licence));
+    }
+
     void analysesSharedOnce() {
         // The same analysis of the same file asked for by two tasks at once is worked out once and given to both (4 Dec
         // item 19: Simple mode's own analyses, a file in two selections, the beats of two clips of one file); not
-        // waited for when the one working on it is paused or stopped; and a waiter stopped returns at once.
+        // waited for when the one working on it is paused or stopped (by background work, only when that one is
+        // background work too); a waiter stopped returns at once, and one waiting says how far the work is.
         std::atomic<int> works{0};
         std::atomic<bool> go{false};
-        auto slow = [&](QJsonValue* v, std::string*) {
+        auto slow = [&](const std::function<void(double)>&, QJsonValue* v, std::string*) {
             ++works;
             while (!go.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             *v = 42;
             return true;
         };
-        auto quick = [&](QJsonValue* v, std::string*) {
+        auto quick = [&](const std::function<void(double)>&, QJsonValue* v, std::string*) {
             ++works;
             *v = 7;
             return true;
@@ -19215,7 +19462,7 @@ const auto seq = [this] { return state()->sequence(); };
 
         // The one working on it is stopped: the waiter works it out.
         std::atomic<bool> stopA{false};
-        auto stoppable = [&](QJsonValue*, std::string* e) {
+        auto stoppable = [&](const std::function<void(double)>&, QJsonValue*, std::string* e) {
             ++works;
             while (!stopA.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             *e = "stopped";
@@ -19235,7 +19482,7 @@ const auto seq = [this] { return state()->sequence(); };
 
         // A failure is the waiter's too; a waiter stopped returns at once.
         go = false;
-        auto failing = [&](QJsonValue*, std::string* e) {
+        auto failing = [&](const std::function<void(double)>&, QJsonValue*, std::string* e) {
             ++works;
             while (!go.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             *e = "It could not be read";
@@ -19257,6 +19504,55 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(!okA && !okB);
         QCOMPARE(eb, std::string("It could not be read"));
         QCOMPARE(works.load(), 7);
+
+        // A waiter says how far the one working on it is (nightly 7 Dec: a Transcribe waiting on Simple mode's
+        // background run of the same file sat at 0 %).
+        go = false;
+        auto reporting = [&](const std::function<void(double)>& said, QJsonValue* v, std::string*) {
+            ++works;
+            said(0.25);
+            while (!go.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            *v = 9;
+            return true;
+        };
+        std::thread h([&] { okA = analyseShared(key, nullptr, nullptr, reporting, &va, &ea); });
+        QVERIFY(waitFor([&] { return works.load() == 8; }, 10000));
+        std::atomic<double> heard{-1};
+        std::thread i([&] { okB = analyseShared(key, nullptr, nullptr, quick, &vb, &eb, [&](double x) { heard = x; }); });
+        QVERIFY(waitFor([&] { return heard.load() == 0.25; }, 10000));
+        go = true;
+        h.join();
+        i.join();
+        QVERIFY(okA && okB);
+        QCOMPARE(vb.toInt(), 9);
+        QCOMPARE(works.load(), 8);
+
+        // Background work waiting on a paused task someone asked for waits on (the pause is theirs: nightly 7 Dec,
+        // pausing a Transcribe made Simple mode's analysis waiting on it transcribe the file itself), and is given its
+        // result once it goes on. Waiting on background work that is paused, background work works it out itself.
+        go = false;
+        std::atomic<bool> pausedLead{true};
+        std::thread j([&] { okA = analyseShared(key, nullptr, &pausedLead, slow, &va, &ea); });
+        QVERIFY(waitFor([&] { return works.load() == 9; }, 10000));
+        std::thread k([&] { okB = analyseShared(key, nullptr, nullptr, quick, &vb, &eb, {}, true); });
+        QTest::qWait(150);
+        QCOMPARE(works.load(), 9);
+        pausedLead = false;
+        go = true;
+        j.join();
+        k.join();
+        QVERIFY(okA && okB);
+        QCOMPARE(vb.toInt(), 42);
+        QCOMPARE(works.load(), 9);
+        go = false;
+        pausedLead = true;
+        std::thread l([&] { okA = analyseShared(key, nullptr, &pausedLead, slow, &va, &ea, {}, true); });
+        QVERIFY(waitFor([&] { return works.load() == 10; }, 10000));
+        QVERIFY(analyseShared(key, nullptr, nullptr, quick, &vb, &eb, {}, true));
+        QCOMPARE(vb.toInt(), 7);
+        QCOMPARE(works.load(), 11);
+        go = true;
+        l.join();
     }
 
     void simpleModelDownloadsVerified() {
@@ -22465,6 +22761,23 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(x.ready(now += 1000).empty());
         QVERIFY(y.ready(now += 1000).empty());
         QVERIFY(z.ready(now += 1000).empty());
+        // Nightly 7 Dec: two folders wired into each other before the upgrade, the first one's encode in its ledger as
+        // encodes were written then (by the bare name, size and time of the file it was made from). The second does not
+        // take that encode for a file of its own; it would, were a file of that name in its output another one.
+        for (const char* d : {"p", "q"}) QVERIFY(QDir().mkpath(root + "/" + d));
+        QVERIFY(write(root + "/p/old.wav", "source") && write(root + "/q/old.m4a", "aac"));
+        const QFileInfo old(root + "/p/old.wav");
+        auto oldLedger = [&](qint64 size) {
+            const QJsonObject entry{{"size", double(size)}, {"modified", double(old.lastModified().toMSecsSinceEpoch())}, {"output", root + "/q/old.m4a"}};
+            return write(root + "/q/.montage-encoded.json", QJsonDocument(QJsonObject{{"files", QJsonObject{{"old.wav", entry}}}}).toJson());
+        };
+        QVERIFY(oldLedger(old.size() + 1));
+        EncodeFolderScan other({root + "/q", "Audio - WAV 24-bit", root + "/p"}, 0);
+        QCOMPARE(other.ready(now += 1000), std::vector<QString>{"old.m4a"});
+        QVERIFY(oldLedger(old.size()));
+        EncodeFolderScan p({root + "/p", "Audio - AAC (M4A)", root + "/q"}, 0), q({root + "/q", "Audio - WAV 24-bit", root + "/p"}, 0);
+        QVERIFY(p.ready(now += 1000).empty());
+        QVERIFY(q.ready(now += 1000).empty());
         QDir(root).removeRecursively();
     }
 
@@ -28060,6 +28373,225 @@ print("added " .. ui.name)
         QThreadPool::globalInstance()->waitForDone(30000);
         QCoreApplication::processEvents();
         QCOMPARE(panel->cardCount(), 0);
+    }
+
+    void ideasAskedAgainWhenTheCutChanges() {
+        // An idea being made when the cut is edited: a polish idea made for the cut as it was is not shown and its card
+        // is asked for again (as it is when nothing came for the cut as it was), so the card fills. An idea being made
+        // when a project with the same sequence active replaces this one (as remote grading's does) is stopped and asked
+        // for again, and what it gives is not shown. Asks still waiting when Simple mode is left start when it comes
+        // back, with nothing edited.
+        appSettings().remove("simple");
+        proposal::clearDismissed();
+        SimpleMode* mode = win_->simpleMode();
+        mode->analyseMedia = false;  // (nothing lands in the project meanwhile)
+        state()->newProject();
+        std::vector<Id> stills;
+        for (int i = 0; i < 3; ++i) {
+            QImage still(160, 90, QImage::Format_RGB32);
+            still.fill(QColor::fromHsv(i * 100, 200, 200));
+            const QString path = dir_.filePath(QStringLiteral("idea-cut-%1.png").arg(i));
+            QVERIFY(still.save(path));
+            stills.push_back(state()->importFiles({path}).at(0));
+        }
+        QVERIFY(state()->edit("Story", [&](Project& p, Sequence& s) {
+            for (Id m : stills)
+                if (!simple::addToStory(p, s, m, 99).ok) return false;
+            return true;
+        }));
+        // A stand-in for the source off the window's thread: each ask is kept, to be answered here.
+        struct Asked {
+            IdeasPanel::Source::Ask ask;
+            std::function<void(std::optional<ideas::Idea>)> done;
+        };
+        std::vector<Asked> asked;
+        int cancels = 0;
+        IdeasPanel::Source source;
+        source.ask = [&](const IdeasPanel::Source::Ask& a, std::function<void(std::optional<ideas::Idea>)> done) {
+            asked.push_back({a, std::move(done)});
+        };
+        source.cancel = [&] { ++cancels; };
+        // A polish idea for the cut as it is now.
+        int made = 0;
+        auto polish = [&] {
+            const Sequence& cut = *state()->sequence();
+            ideas::Idea i;
+            i.recipe = "test-polish";
+            i.recipeName = "Test polish";
+            i.kind = ideas::Kind::Polish;
+            i.seed = uint64_t(made);
+            i.plan.title = "Polish number " + std::to_string(++made);
+            i.plan.polished = std::make_shared<proposal::PolishedCut>(proposal::PolishedCut{cut, proposal::stateOf(cut)});
+            i.plan.moments = proposal::momentsOf(state()->project(), cut);
+            i.fingerprint = proposal::fingerprint(state()->project(), i.plan);
+            i.key = i.fingerprint + " " + std::to_string(made);
+            i.why = "Your cut, tidied";
+            i.seconds = 3;
+            return i;
+        };
+        mode->setSimple(true);
+        auto back = qScopeGuard([&] {
+            if (mode->view()) mode->view()->ideas()->setSource(mode->view()->ideaSource()->source());
+            mode->setSimple(false);
+            mode->analyseMedia = true;
+            appSettings().remove("simple");
+            proposal::clearDismissed();
+        });
+        IdeasPanel* panel = mode->view()->ideas();
+        QVERIFY(panel && panel->isVisible());
+        panel->setSource(source);
+        QCoreApplication::processEvents();
+        QCOMPARE(int(asked.size()), 1);  // (one at a time: the other cards wait their turn)
+        QVERIFY(panel->waiting(0) && panel->waiting(1) && panel->waiting(2));
+        QVERIFY(proposal::check(state()->project(), polish().plan).empty());
+
+        // The cut edited while the first card's idea is made: the idea, made for the cut as it was, is not shown, and
+        // the card is asked for again.
+        const ideas::Idea stale = polish();
+        QVERIFY(state()->edit("Mute", [](Project&, Sequence& s) {
+            s.videoTracks.at(0).muted = true;
+            return true;
+        }));
+        QCoreApplication::processEvents();
+        QCOMPARE(int(asked.size()), 1);
+        asked[0].done(stale);
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 0);
+        QCOMPARE(int(asked.size()), 2);
+        QVERIFY(panel->waiting(0));
+        // Nothing for the cut as it was, edited again meanwhile: asked for again too.
+        QVERIFY(state()->edit("Unmute", [](Project&, Sequence& s) {
+            s.videoTracks.at(0).muted = false;
+            return true;
+        }));
+        QCoreApplication::processEvents();
+        asked[1].done(std::nullopt);
+        QCoreApplication::processEvents();
+        QCOMPARE(int(asked.size()), 3);
+        QVERIFY(panel->waiting(0));
+        // An idea for the cut as it is: shown, and the next card asked for.
+        const ideas::Idea fresh = polish();
+        asked[2].done(fresh);
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 1);
+        QCOMPARE(panel->shown(0)->key, fresh.key);
+        QCOMPARE(int(asked.size()), 4);
+        QVERIFY(!panel->waiting(0) && panel->waiting(1));
+
+        // A project with the same sequence active replaces this one while the second card's idea is made: that ask is
+        // stopped and made again, and what it still gives is not shown.
+        const int stopped = cancels;
+        const Id active = state()->project().activeSequence;
+        state()->followProject(Project(state()->project()));
+        QCOMPARE(state()->project().activeSequence, active);
+        QCoreApplication::processEvents();
+        QCOMPARE(cancels, stopped + 1);
+        QCOMPARE(int(asked.size()), 5);
+        asked[3].done(polish());
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 1);
+        QVERIFY(panel->waiting(1));
+
+        // Simple mode left while that idea is made, and the idea comes meanwhile: the third card is not asked for while
+        // the panel is hidden, and is asked for once Simple mode is back, with nothing edited.
+        mode->setSimple(false);
+        asked[4].done(polish());
+        QCoreApplication::processEvents();
+        QCOMPARE(int(asked.size()), 5);
+        mode->setSimple(true);
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 2);
+        QCOMPARE(int(asked.size()), 6);
+        QVERIFY(panel->waiting(2));
+    }
+
+    void ideaTitlesStopWithTheirSource() {
+        // The language model's title for an idea already answered stops when its source goes (as when the window
+        // closes), so quitting does not wait for it. A language model installed after the source started is looked for
+        // then; one that does not load is not tried again. (The model here is a stand-in: whether it is installed, and
+        // its loading counted.)
+        state()->newProject();
+        const char* said[] = {"a dog on the beach", "the dog in the park", "sunset on the beach",
+                              "a dog asleep on the sofa", "waves on the beach", "the park at noon"};
+        for (int i = 0; i < 6; ++i) {
+            QImage still(160, 90, QImage::Format_RGB32);
+            still.fill(QColor::fromHsv(i * 50, 200, 200));
+            const QString path = dir_.filePath(QStringLiteral("idea-title-%1.png").arg(i));
+            QVERIFY(still.save(path));
+            const Id id = state()->importFiles({path}).at(0);
+            state()->mutableProject().findMedia(id)->shots = {{0, 1, said[i]}};
+        }
+        struct Title {
+            std::atomic<bool> hold{false}, entered{false}, finished{false}, stopped{false};
+            std::atomic<int> steps{0};
+            std::atomic<qint64> took{0};
+        };
+        auto title = std::make_shared<Title>();
+        auto installed = std::make_shared<std::atomic<bool>>(false);
+        auto loads = std::make_shared<std::atomic<int>>(0);
+        QPointer<IdeaSource> source = new IdeaSource(state(), 7);
+        auto gone = qScopeGuard([&] {
+            title->hold = false;
+            delete source.data();
+            QThreadPool::globalInstance()->waitForDone(60000);
+        });
+        source->setLanguageModelLookup([installed] { return installed->load(); },
+                                       [loads] {
+                                           ++*loads;
+                                           return std::shared_ptr<LanguageModel>();  // (it does not load)
+                                       });
+        source->titleHook = [title](const std::atomic<bool>& stop) {
+            ++title->steps;
+            if (!title->hold) return;
+            title->entered = true;
+            QElapsedTimer t;
+            t.start();
+            while (!stop.load() && t.elapsed() < 30000) QThread::msleep(2);
+            title->took = t.elapsed();
+            title->stopped = stop.load();
+            title->finished = true;
+        };
+        auto waitFor = [](const std::function<bool()>& done, int ms) {
+            QElapsedTimer t;
+            t.start();
+            while (!done() && t.elapsed() < ms) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                QThread::msleep(5);
+            }
+            return done();
+        };
+        // One idea asked for and answered (a whole cut, so a title is made for it); then its title step runs out.
+        auto askOne = [&] {
+            auto got = std::make_shared<std::optional<std::optional<ideas::Idea>>>();
+            source->source().ask({}, [got](std::optional<ideas::Idea> idea) { *got = std::move(idea); });
+            if (!waitFor([&] { return got->has_value(); }, 60000) || !**got || (**got)->kind == ideas::Kind::Polish) return false;
+            return true;
+        };
+        auto askAndFinish = [&] {
+            const int steps = title->steps;
+            if (!askOne() || !waitFor([&] { return title->steps > steps; }, 20000)) return false;
+            QThreadPool::globalInstance()->waitForDone(60000);
+            return true;
+        };
+        // Not installed: nothing loaded.
+        QVERIFY(askAndFinish());
+        QCOMPARE(loads->load(), 0);
+        // Installed since: loaded, once, though it does not load.
+        installed->store(true);
+        QVERIFY(askAndFinish());
+        QCOMPARE(loads->load(), 1);
+        QVERIFY(askAndFinish());
+        QCOMPARE(loads->load(), 1);
+
+        // A title step held after its idea was answered: the source going stops it at once.
+        title->hold = true;
+        QVERIFY(askOne());
+        QVERIFY(waitFor([&] { return title->entered.load(); }, 20000));
+        QVERIFY(!title->finished);
+        delete source.data();
+        QVERIFY(waitFor([&] { return title->finished.load(); }, 20000));
+        QVERIFY(title->stopped);
+        QVERIFY2(title->took < 15000, qPrintable(QString::number(title->took)));
     }
 
     void ideaCardsByKeyboard() {

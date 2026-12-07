@@ -315,6 +315,18 @@ Id jsonId(const QJsonValue& v) {
     return d >= 1 && d <= 9007199254740992.0 && d == std::floor(d) ? Id(d) : 0;
 }
 
+// Whether a JSON value is a whole number from -2^53 to 2^53 (one that an integer holds as it is; anything past that,
+// turned into one, is undefined).
+bool wholeJsonNumber(const QJsonValue& v) {
+    const double d = v.toDouble();
+    return v.isDouble() && d == std::floor(d) && std::fabs(d) <= 9007199254740992.0;
+}
+
+// A JSON number as given, for a message: whole ones without a point, others as written (1e+300 stays that).
+QString jsonNumberText(const QJsonValue& v) {
+    return wholeJsonNumber(v) ? QString::number(qint64(v.toDouble())) : QString::number(v.toDouble(), 'g', 15);
+}
+
 QString str(const QJsonObject& a, const char* key, const QString& def = {}) {
     const QJsonValue v = a.value(key);
     return v.isString() ? v.toString() : def;
@@ -5189,7 +5201,7 @@ void McpServer::Impl::addTools() {
                     const std::string key = ofx::inputKey(it.key().toStdString());
                     if (!plugin->strings.count(key))
                         throw ArgError{QStringLiteral("%1 has no input \"%2\" (see montage_list_effects)").arg(QString::fromStdString(d.label), it.key())};
-                    const QString v = it.value().isDouble() ? QString::number(qint64(it.value().toDouble())) : it.value().toString();
+                    const QString v = it.value().isDouble() ? jsonNumberText(it.value()) : it.value().toString();
                     std::string connection;
                     if (v == "mask") connection = "mask";
                     else if (v.startsWith('V') || v.startsWith('v')) {
@@ -13071,9 +13083,10 @@ void McpServer::Impl::addTools() {
                 e->object = withNewObject(l.project, s, c, *e, kind == "new_cut", &which);
                 if (!e->object) throw ArgError{"The mask has no object to cut out of yet: pick its first (\"object\": 0)"};
             } else if (ov.isDouble()) {
-                which = int(ov.toDouble());
                 const int n = e->object ? e->object->count() : 1;
-                if (which < 0 || which >= n) throw ArgError{QStringLiteral("The mask has %1 object(s): \"object\" is 0 to %2").arg(n).arg(n - 1)};
+                if (!wholeJsonNumber(ov) || ov.toDouble() < 0 || ov.toDouble() >= n)
+                    throw ArgError{QStringLiteral("The mask has %1 object(s): \"object\" is 0 to %2").arg(n).arg(n - 1)};
+                which = int(ov.toDouble());
             }
             if (a.value("remove").toBool()) {
                 if (!e->object) throw ArgError{"The mask has no objects yet"};
@@ -13748,8 +13761,7 @@ void McpServer::Impl::addTools() {
             st.sadm = a.value("sadm").toBool();
             st.adm = a.value("adm").toBool();
             for (const QJsonValue& v : a.value("target_frames").toArray()) {
-                if (!v.isDouble() || v.toDouble() != std::floor(v.toDouble()) || v.toDouble() < 0)
-                    throw ArgError{QStringLiteral("target_frames are whole frame numbers")};
+                if (!wholeJsonNumber(v) || v.toDouble() < 0) throw ArgError{QStringLiteral("target_frames are whole frame numbers")};
                 st.targetFrames.push_back(FrameTime(v.toDouble()));
             }
             const QString folder = absolute(need(a, "folder"));
@@ -15655,8 +15667,7 @@ void McpServer::Impl::addTools() {
             const Clip& c = clipArg(l, a);
             const auto loc = edit::locate(l.seq(), c.id);
             if (!loc || loc->track.kind != TrackKind::Audio) throw ArgError{"clip is an audio clip"};
-            if (a.contains("at") && (!a.value("at").isDouble() || std::floor(a.value("at").toDouble()) != a.value("at").toDouble()))
-                throw ArgError{"at is a timeline frame (a whole number)"};
+            if (a.contains("at") && !wholeJsonNumber(a.value("at"))) throw ArgError{"at is a timeline frame (a whole number)"};
             const FrameTime at = a.contains("at") ? FrameTime(a.value("at").toDouble()) : c.start + c.duration / 2;
             if (at < c.start || at >= c.end()) throw ArgError{"at is a frame inside the clip"};
             if (a.contains("x") != a.contains("y")) throw ArgError{"Give both x and y, or neither"};
@@ -15999,7 +16010,7 @@ void McpServer::Impl::addTools() {
             std::vector<VfxShotRecord*> chosen;
             for (const QJsonValue& v : a.value("clips").toArray()) {
                 VfxShotRecord* r = vfxShotOfClip(s, jsonId(v));
-                if (!r) return fail(QStringLiteral("Clip %1 is not a VFX shot").arg(qint64(v.toDouble())));
+                if (!r) return fail(QStringLiteral("Clip %1 is not a VFX shot").arg(jsonNumberText(v)));
                 chosen.push_back(r);
             }
             for (const QJsonValue& v : a.value("shots").toArray()) {
@@ -16129,7 +16140,7 @@ void McpServer::Impl::addTools() {
             std::vector<MediaItem*> media;
             for (const QJsonValue& v : a.value("media").toArray()) {
                 MediaItem* m = v.isDouble() ? l.project.findMedia(jsonId(v)) : &projectMedia(l.project, v.toString());
-                if (!m) return fail(QStringLiteral("No media %1").arg(qint64(v.toDouble())));
+                if (!m) return fail(QStringLiteral("No media %1").arg(jsonNumberText(v)));
                 media.push_back(m);
             }
             std::vector<Id> clips;

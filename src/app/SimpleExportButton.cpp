@@ -67,17 +67,17 @@ bool SimpleExportButton::exportShape(ExportShape shape) {
         return false;
     }
     const QString suggested = QString::fromStdString(simpleExportPath(lastFolder().toStdString(), *s, shape));
-    // (the dialog adds ".mp4" to a name typed without it, so the file it asks about overwriting is the one written)
+    // (no default suffix: Qt adds one to a platform dialog's answer after it closes, and a GTK or portal dialog has then
+    // asked only about the name typed; whoever adds ".mp4" asks about the file it names)
     QFileDialog dialog(window(), tr("Save the video"), suggested, tr("Video (*.mp4)"));
     dialog.setObjectName(QStringLiteral("simpleExportSave"));
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setFileMode(QFileDialog::AnyFile);
-    dialog.setDefaultSuffix(QStringLiteral("mp4"));
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return false;
     QString path = dialog.selectedFiles().constFirst();
     if (path.isEmpty()) return false;
     if (!path.endsWith(QStringLiteral(".mp4"), Qt::CaseInsensitive)) {
-        // (a name with another ending kept by the dialog: the file is written as .mp4, so asked about here)
+        // (a name typed without ".mp4", or with another ending: the file is written as .mp4, so asked about here)
         path += QStringLiteral(".mp4");
         if (QFileInfo::exists(path) &&
             QMessageBox::question(window(), tr("Save the video"), tr("%1 already exists. Replace it?").arg(QFileInfo(path).fileName()),

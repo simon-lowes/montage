@@ -282,7 +282,8 @@ bool EditorState::amendFacts(const std::function<bool(Project&)>& fn) {
     history_.forEachState([&](Project& p) { any = fn(p) || any; });
     if (gesture_) any = fn(gesture_->origin) || any;
     if (!any) return false;
-    if (!readOnly_) history_.touch();
+    // (only states undo can bring back changed: the project as it would be saved did not, so it is not modified)
+    if (!readOnly_ && changed) history_.touch();
     if (changed) emit projectChanged();
     emit fileStateChanged();
     return changed;

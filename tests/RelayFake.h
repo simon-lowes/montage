@@ -77,6 +77,10 @@ public:
     // the way naming its own in answer to every sending would; the rest a new one each time, sent ahead of those, and
     // only once requests have come under madeUpNewAfter of the kept ones (one on the way sees which are tried).
     std::atomic<int> madeUpKept{0}, madeUpNewAfter{0};
+    // Made up only in answer to the client's own sending of a request (the nonce it is sent under not one made up on the
+    // way), not to those it sends beside it under a nonce made up; and this many more new ones after the relay's own.
+    std::atomic<bool> madeUpFirstOnly{false};
+    std::atomic<int> madeUpAfter{0};
     // The relay's nonce: a request signed with any other is answered 438 Stale Nonce, unsigned, with the relay's
     // (RFC 8489). Raising nonceAge gives the relay a new nonce, as when its nonce's time is up.
     std::atomic<int> nonceAge{0};
@@ -518,10 +522,11 @@ private:
         };
         // (made up by someone on the way ahead of the relay's own answer to a Refresh that keeps the address)
         const bool keeping = type == 0x0004 && c.back && !(lifetimeGiven && lifetime == 0);
-        auto madeUp = [&] {
+        auto madeUp = [&](bool after = false) {
             const int code = madeUpChallenge;
             if (!keeping || !code) return;
-            const int each = madeUpEach, kept = std::clamp(madeUpKept.load(), 0, each);
+            if (madeUpFirstOnly && nonceGiven.startsWith("a nonce made up on the way")) return;
+            const int each = after ? madeUpAfter.load() : madeUpEach.load(), kept = after ? 0 : std::clamp(madeUpKept.load(), 0, each);
             if (kept && nonceGiven.startsWith("a nonce made up on the way, kept ")) keptAsked_.insert(nonceGiven);
             const bool news = !kept || keptAsked_.size() >= madeUpNewAfter;
             for (int j = 0; j < each; ++j) {
@@ -542,7 +547,8 @@ private:
             ++staleNonces;
             note(QStringLiteral("%1 asks %2 with a stale nonce").arg(c.fromPort).arg(type, 4, 16, QChar('0')));
             madeUp();
-            return challenge(QByteArray::fromHex("0426"));
+            challenge(QByteArray::fromHex("0426"));
+            return madeUp(true);
         }
         // The login: its key is the MD5 of user:realm:password, and the request's HMAC-SHA1 under it must be right.
         const QByteArray key = QCryptographicHash::hash(user + ":" + realm + ":" + passwordOf(user), QCryptographicHash::Md5);

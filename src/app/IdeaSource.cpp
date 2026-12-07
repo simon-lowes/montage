@@ -15,16 +15,19 @@
 namespace montage {
 
 // What the asks share with the window: the language model, loaded once (on a worker, the first time a title or a theme
-// is wanted), and used by one at a time.
+// is wanted once it is installed), and used by one at a time.
 struct IdeaSource::Shared {
     std::mutex model;
-    bool looked = false;
+    std::function<bool()> installed = [] { return languageModelAvailable() && ::montage::languageModel().installed(); };
+    std::function<std::shared_ptr<LanguageModel>()> load = [] { return installedLanguageModel(); };
+    bool tried = false;
     std::shared_ptr<LanguageModel> loaded;
-    // (with `model` held)
+    // (with `model` held) Looked for again while it is not installed, so one downloaded after startup is used from then
+    // on; one installed that fails to load is not tried again.
     LanguageModel* languageModel() {
-        if (!looked) {
-            looked = true;
-            loaded = installedLanguageModel();
+        if (!tried && installed()) {
+            tried = true;
+            loaded = load();
         }
         return loaded.get();
     }
@@ -64,7 +67,20 @@ IdeaSource::IdeaSource(EditorState* state, uint64_t seed, QObject* parent)
     });
 }
 
-IdeaSource::~IdeaSource() { cancel(); }
+IdeaSource::~IdeaSource() {
+    cancel();
+    // (the language model's titles for ideas already answered too: quitting does not wait for them)
+    for (const std::weak_ptr<std::atomic<bool>>& t : titling_)
+        if (const auto stop = t.lock()) stop->store(true);
+}
+
+void IdeaSource::setLanguageModelLookup(std::function<bool()> installed, std::function<std::shared_ptr<LanguageModel>()> load) {
+    std::lock_guard lock(shared_->model);
+    shared_->installed = std::move(installed);
+    shared_->load = std::move(load);
+    shared_->tried = false;
+    shared_->loaded.reset();
+}
 
 void IdeaSource::cancel() {
     if (running_) running_->store(true);
@@ -93,7 +109,8 @@ IdeasPanel::Source IdeaSource::source() {
         auto gen = std::make_shared<ideas::IdeaGenerator>(*self->generator_);
         std::shared_ptr<Shared> shared = self->shared_;
         const std::function<void()> hook = self->workHook;
-        QThreadPool::globalInstance()->start([self, stop, project, gen, shared, hook, a, done]() {
+        const std::function<void(const std::atomic<bool>&)> titleHook = self->titleHook;
+        QThreadPool::globalInstance()->start([self, stop, project, gen, shared, hook, titleHook, a, done]() {
             if (hook) hook();
             ideas::Material m = ideas::materialOf(*project);
             m.cancel = stop.get();
@@ -105,12 +122,16 @@ IdeasPanel::Source IdeaSource::source() {
                     if (!self || stop->load()) return;  // (stopped: what it made is for a project or sequence gone)
                     self->generator_->adopt(*gen);
                     if (self->running_ == stop) self->running_.reset();
+                    // (its title may still be being made: stopped when the source goes)
+                    std::erase_if(self->titling_, [](const std::weak_ptr<std::atomic<bool>>& t) { return t.expired(); });
+                    if (idea && idea->kind != ideas::Kind::Polish) self->titling_.push_back(stop);
                     done(idea);
                 },
                 Qt::QueuedConnection);
             // Then the language model's title, when it is installed (the card keeps the template's meanwhile).
             if (!idea || idea->kind == ideas::Kind::Polish || stop->load()) return;
             std::lock_guard lock(shared->model);
+            if (titleHook) titleHook(*stop);
             LanguageModel* model = shared->languageModel();
             if (!model || stop->load()) return;
             const IdeaTitle t = ideaTitle(titleRequest(*project, *idea), model, stop.get());

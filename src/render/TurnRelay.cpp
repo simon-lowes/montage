@@ -959,19 +959,21 @@ struct RelayBridge::Impl {
             const bool usable = n && !n->isEmpty() && !inUse && (answerCode == 438 || waiting.logins == 0) && (!rl || *rl == realm);
             if (usable) {
                 const int order = unsure.answerOrder.try_emplace(id, int(unsure.answerOrder.size()) + 1).first->second;
-                const int latest = int(unsure.answerOrder.size());
                 auto named = std::find_if(unsure.named.begin(), unsure.named.end(), [&](const Unsigned::Named& e) { return e.nonce == *n; });
                 if (named == unsure.named.end()) {
                     if (int(unsure.named.size()) >= kNoncesKept) {
-                        // (full: an untried nonce first named in answer to the sending answered last, the last named of
-                        // those, makes way. One named in answer to an earlier sending is kept: the relay names its own
-                        // in answer to every sending, so once a second one is answered its nonce never makes way, and
-                        // as tried nonces stay, at most kNoncesKept - 1 are tried before it, however many are made up
-                        // and named in answer to every sending)
-                        auto newest = unsure.named.end();
+                        // (full: an untried nonce named in answer to one sending only makes way, the one whose sending
+                        // was answered first, the first named of those; one named in answer to two sendings never
+                        // does. On one sending the relay's nonce looks like any made up, and made-up ones before and
+                        // after it may keep it out of that sending's list; but the relay names its own in answer to
+                        // every sending, so when a later one is answered it takes the place of one named only in
+                        // answer to the first, and the next answer makes it one that stays. As tried nonces stay too,
+                        // at most kNoncesKept - 1 are tried before it, however many are made up and named in answer to
+                        // every sending)
+                        auto oldest = unsure.named.end();
                         for (auto e = unsure.named.begin(); e != unsure.named.end(); ++e)
-                            if (!e->tried && e->first == latest) newest = e;
-                        if (newest != unsure.named.end()) unsure.named.erase(newest);
+                            if (!e->tried && e->by.size() == 1 && (oldest == unsure.named.end() || e->first < oldest->first)) oldest = e;
+                        if (oldest != unsure.named.end()) unsure.named.erase(oldest);
                     }
                     named = unsure.named.end();  // (the end as it is now)
                     if (int(unsure.named.size()) < kNoncesKept) {
