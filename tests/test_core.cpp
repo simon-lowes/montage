@@ -9437,8 +9437,8 @@ private slots:
 
     void ideasPreferencesBounded() {
         // What the idea preferences remember of footage is bounded and names no file: two hundred files dismissed as the
-        // wrong people and the wrong music leave at most 64 of each, as hashes, never a path; preferences an earlier
-        // version kept by path are read and hashed. The dismissed store keeps the newest 2000. A music setting that is
+        // wrong people and the wrong music leave at most 64 of each, as hashes, never a path, and so does one idea of a
+        // hundred files dismissed as the wrong people; preferences an earlier version kept by path are read and hashed. The dismissed store keeps the newest 2000. A music setting that is
         // not a whole number from 1 names no media.
         using namespace montage::ideas;
         Project p = makeDefaultProject();
@@ -9471,6 +9471,18 @@ private slots:
         QVERIFY(prefs.ideaWeight(p, proposal::EditPlan{.moments = {{last, 0, 4}}}) < 1);
         QVERIFY(prefs.musicWeight(p, last) < prefs.musicWeight(p, 0));
         QVERIFY(IdeaPreferences::fromJson(o) == prefs);
+        // One idea of a hundred files, the wrong people: 64 of them kept, as they are read back.
+        {
+            IdeaPreferences wide;
+            Idea crowd;
+            crowd.recipe = "test-order-shot";
+            crowd.kind = Kind::Moments;
+            crowd.seconds = 400;
+            for (size_t i = 0; i < 100; ++i) crowd.plan.moments.push_back({p.media[i].id, 0, 4});
+            wide.learnDismissed(crowd, WrongPeople, p);
+            QCOMPARE(wide.toJson().value("people").toObject().size(), 64);
+            QVERIFY(IdeaPreferences::fromJson(wide.toJson()) == wide);
+        }
         // Kept by path, as before: read as its hash, and it still names that file.
         const std::string oldPath = p.media.front().path;
         QJsonObject older{{"people", QJsonObject{{QString::fromStdString(oldPath), 3}}}};
