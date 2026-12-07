@@ -879,6 +879,11 @@ void DialogJobs::setPaused(const QString& id, bool paused) {
     emit tasksChanged();
 }
 
+bool DialogJobs::stopping(const QString& id) const {
+    const Task* t = task(id);
+    return t && t->shared->cancel.load();
+}
+
 void DialogJobs::stop(const QString& id) {
     Task* t = task(id);
     if (!t) return;

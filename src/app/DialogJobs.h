@@ -153,6 +153,7 @@ public:
     // the file it was in).
     bool isFor(const QString& id, const EditorState* state) const;
     void setPaused(const QString& id, bool paused);  // (it waits at its next report of progress)
+    bool stopping(const QString& id) const;          // asked to stop, and still winding down
     static int taskThreadsInUse();                   // threads of the tasks' pool held now (a paused task holds none)
     void stop(const QString& id);
     bool moveUp(const QString& id);                  // a waiting one, before the one ahead of it

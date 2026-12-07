@@ -471,12 +471,17 @@ void SimpleAnalysis::rescan() {
     if (active_) {
         DialogJobs* jobs = DialogJobs::of(window_);
         // Taken up after a restart: an analysis of this project's left running when Montage stopped goes on, and is
-        // this window's (not asked for again beside it); one of another project's is stopped.
+        // this window's (not asked for again beside it); one of another project's is stopped. While the project open
+        // is still the one Montage started with, untitled and untouched, it is left to run: the project it is for may
+        // be opened next, as the command line and the start window open one once the window is up (nightly 7 Dec: Montage
+        // started in Simple mode stopped it before its project was opened, and everything was analysed again). One
+        // being stopped (Simple mode left a moment ago) is not taken back.
         if (jobs)
             for (const DialogJobs::TaskInfo& t : jobs->tasks()) {
-                if (t.kind != QLatin1String(kSimpleAnalysisKind) || tasks_.count(t.id) || !jobs->takenUp(t.id)) continue;
+                if (t.kind != QLatin1String(kSimpleAnalysisKind) || tasks_.count(t.id) || !jobs->takenUp(t.id) || jobs->stopping(t.id)) continue;
                 if (!jobs->isFor(t.id, state_)) {
-                    jobs->stop(t.id);
+                    const bool startedWith = state_->projectGeneration() == 0 && state_->filePath().isEmpty() && !state_->isModified();
+                    if (!startedWith) jobs->stop(t.id);
                     continue;
                 }
                 QStringList keys;

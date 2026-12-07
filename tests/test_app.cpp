@@ -19207,6 +19207,105 @@ const auto seq = [this] { return state()->sequence(); };
         jobsNow->suspend();
     }
 
+    // A store holding a task of Simple mode's left half-way through `project`'s footage by a Montage that stopped as a
+    // crash stops it (the shot changes made, the liveliness not). The project is saved with the footage in it.
+    static bool simpleTaskCutShort(const QString& store, const QString& project, const QString& footage) {
+        auto cleanup = qScopeGuard([] { qunsetenv("MONTAGE_JOBS_PAUSE_AT"); });
+        QString id;
+        {
+            QWidget window;
+            auto* jobsThen = new DialogJobs(&window, store);
+            EditorState state;
+            state.newProject();
+            if (!importAsMedia(state, footage) || !state.save(project)) return false;
+            jobsThen->setState(&state);
+            auto simple = std::make_unique<SimpleAnalysis>(&state, &window);
+            qputenv("MONTAGE_JOBS_PAUSE_AT", "0.55");
+            simple->setActive(true);
+            qunsetenv("MONTAGE_JOBS_PAUSE_AT");
+            if (!waitFor([&] { return !jobsThen->tasks().empty() && jobsThen->tasks().front().paused; }, 120000)) return false;
+            id = jobsThen->tasks().front().id;
+            simple.reset();
+            jobsThen->suspend();
+            delete jobsThen;
+        }
+        jobs::Record r;
+        if (!jobs::load(id, r, store)) return false;
+        r.pid = 0x3ffffff0;
+        r.process = QStringLiteral("gone");
+        return jobs::save(r, store) && jobs::load(id, r, store) && r.status == QLatin1String("interrupted");
+    }
+
+    void simpleAnalysisTakenUpWhenStartedInSimpleMode() {
+        // Montage started in Simple mode takes up the task left running when it stopped and makes it Simple mode's own,
+        // though Simple mode is shown, and looks for work, before the project is opened (nightly 7 Dec: it stopped the
+        // task as another project's, and everything was analysed again). The window is built, and the project opened,
+        // as Montage's start does.
+        QTemporaryDir empty, files, store;
+        const auto guard = noSimpleModels(empty.path());
+        const QString footage = simpleFootage(files.path());
+        QVERIFY(!footage.isEmpty());
+        const QString project = files.path() + "/started-simple.montage";
+        const int runs = SimpleAnalysis::runs();
+        QVERIFY(simpleTaskCutShort(store.path(), project, footage));
+        QCOMPARE(SimpleAnalysis::runs(), runs + 1);
+        const QByteArray storeWas = qgetenv("MONTAGE_JOBS_DIR");
+        const QVariant modeWas = appSettings().value("simple/mode");
+        auto putBack = qScopeGuard([&] {
+            qputenv("MONTAGE_JOBS_DIR", storeWas);
+            if (modeWas.isValid()) appSettings().setValue("simple/mode", modeWas);
+            else appSettings().remove("simple/mode");
+            win_->activateWindow();
+        });
+        qputenv("MONTAGE_JOBS_DIR", QFile::encodeName(store.path()));
+        appSettings().setValue("simple/mode", QStringLiteral("simple"));
+        {
+            auto w = std::make_unique<MainWindow>();
+            QVERIFY(w->simpleMode()->isSimple());
+            w->show();
+            QApplication::processEvents();
+            QVERIFY(w->openProject(project));
+            const Id video = w->state()->project().media.front().id;
+            QVERIFY(waitFor([&] { return analysisDone(*w->state()->project().findMedia(video), AnalysisKind::Liveliness); }, 120000));
+            QVERIFY(analysisDone(*w->state()->project().findMedia(video), AnalysisKind::SceneCuts));
+            QCOMPARE(SimpleAnalysis::runs(), runs + 2);  // the shot changes before the stop, the liveliness after it
+            int analyses = 0;
+            for (const jobs::Record& j : jobs::all("app", store.path())) analyses += j.kind == QLatin1String(kSimpleAnalysisKind) ? 1 : 0;
+            QCOMPARE(analyses, 1);
+            w->simpleMode()->setSimple(false);
+            w->state()->newProject();
+        }
+
+        // Started with nothing opened, and the untitled project it started with used instead: the task, another
+        // project's, is stopped then.
+        QTemporaryDir store2;
+        const QString project2 = files.path() + "/left-closed.montage";
+        QVERIFY(simpleTaskCutShort(store2.path(), project2, footage));
+        QWidget window;
+        auto* jobsNow = new DialogJobs(&window, store2.path());
+        EditorState state;
+        jobsNow->setState(&state);
+        QCOMPARE(jobsNow->resume(), 1);
+        QCOMPARE(jobsNow->tasks().size(), size_t(1));
+        jobsNow->setPaused(jobsNow->tasks().front().id, true);  // (held part-way, so that it is still there to be looked at)
+        SimpleAnalysis simple(&state, &window);
+        simple.setActive(true);
+        QTest::qWait(300);
+        QCOMPARE(jobsNow->tasks().size(), size_t(1));
+        QVERIFY(!jobsNow->stopping(jobsNow->tasks().front().id));
+        state.edit("Marker", [](Project&, Sequence& s) {
+            s.markers.push_back(Marker{10, 0, "Used", "", 1});
+            return true;
+        });
+        QTRY_VERIFY(jobsNow->tasks().empty());
+        jobs::Record r;
+        for (const jobs::Record& j : jobs::all("app", store2.path()))
+            if (j.kind == QLatin1String(kSimpleAnalysisKind)) r = j;
+        QCOMPARE(r.status, QStringLiteral("cancelled"));
+        simple.setActive(false);
+        jobsNow->suspend();
+    }
+
     void analysesSharedOnce() {
         // The same analysis of the same file asked for by two tasks at once is worked out once and given to both (4 Dec
         // item 19: Simple mode's own analyses, a file in two selections, the beats of two clips of one file); not
