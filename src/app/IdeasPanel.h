@@ -73,7 +73,8 @@ public:
     // Asks for an idea for each empty card (up to ideas::kMaxOnScreen).
     void fill();
     // Ideas no longer valid in the project (their media gone) are dropped from the cards' lists; then empty cards are
-    // filled, when the media or what is known about them changed since the last try found nothing (or when forced).
+    // filled, when the media, what is known about them or the cut changed since the last try found nothing (or when
+    // forced).
     void refresh(bool force = false);
 
     int cardCount() const;  // cards showing an idea
@@ -135,6 +136,7 @@ private:
         ideas::Settings settings;
         int token = 0;
         QByteArray material;  // what the project was when asked
+        uint64_t generation = 0;  // and which project (EditorState::projectGeneration)
     };
     void want(Wanted w);
     void pump();
@@ -150,7 +152,7 @@ private:
     QLabel* empty_ = nullptr;
     int previewSlot_ = -1;
     bool stale_ = false;  // (refreshed when next shown: ideas are only made while the panel shows)
-    QByteArray triedFor_;  // the media (and what is known of them) when filling last left a card empty
+    QByteArray triedFor_;  // the media (and what is known of them) and the cut when filling last left a card empty
     std::optional<Wanted> asking_;
     std::deque<Wanted> wanted_;
     int askToken_ = 0;

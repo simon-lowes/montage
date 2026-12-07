@@ -28062,6 +28062,136 @@ print("added " .. ui.name)
         QCOMPARE(panel->cardCount(), 0);
     }
 
+    void ideasAskedAgainWhenTheCutChanges() {
+        // An idea being made when the cut is edited: a polish idea made for the cut as it was is not shown and its card
+        // is asked for again (as it is when nothing came for the cut as it was), so the card fills. An idea being made
+        // when a project with the same sequence active replaces this one (as remote grading's does) is stopped and asked
+        // for again, and what it gives is not shown. Asks still waiting when Simple mode is left start when it comes
+        // back, with nothing edited.
+        appSettings().remove("simple");
+        proposal::clearDismissed();
+        SimpleMode* mode = win_->simpleMode();
+        mode->analyseMedia = false;  // (nothing lands in the project meanwhile)
+        state()->newProject();
+        std::vector<Id> stills;
+        for (int i = 0; i < 3; ++i) {
+            QImage still(160, 90, QImage::Format_RGB32);
+            still.fill(QColor::fromHsv(i * 100, 200, 200));
+            const QString path = dir_.filePath(QStringLiteral("idea-cut-%1.png").arg(i));
+            QVERIFY(still.save(path));
+            stills.push_back(state()->importFiles({path}).at(0));
+        }
+        QVERIFY(state()->edit("Story", [&](Project& p, Sequence& s) {
+            for (Id m : stills)
+                if (!simple::addToStory(p, s, m, 99).ok) return false;
+            return true;
+        }));
+        // A stand-in for the source off the window's thread: each ask is kept, to be answered here.
+        struct Asked {
+            IdeasPanel::Source::Ask ask;
+            std::function<void(std::optional<ideas::Idea>)> done;
+        };
+        std::vector<Asked> asked;
+        int cancels = 0;
+        IdeasPanel::Source source;
+        source.ask = [&](const IdeasPanel::Source::Ask& a, std::function<void(std::optional<ideas::Idea>)> done) {
+            asked.push_back({a, std::move(done)});
+        };
+        source.cancel = [&] { ++cancels; };
+        // A polish idea for the cut as it is now.
+        int made = 0;
+        auto polish = [&] {
+            const Sequence& cut = *state()->sequence();
+            ideas::Idea i;
+            i.recipe = "test-polish";
+            i.recipeName = "Test polish";
+            i.kind = ideas::Kind::Polish;
+            i.seed = uint64_t(made);
+            i.plan.title = "Polish number " + std::to_string(++made);
+            i.plan.polished = std::make_shared<proposal::PolishedCut>(proposal::PolishedCut{cut, proposal::stateOf(cut)});
+            i.plan.moments = proposal::momentsOf(state()->project(), cut);
+            i.fingerprint = proposal::fingerprint(state()->project(), i.plan);
+            i.key = i.fingerprint + " " + std::to_string(made);
+            i.why = "Your cut, tidied";
+            i.seconds = 3;
+            return i;
+        };
+        mode->setSimple(true);
+        auto back = qScopeGuard([&] {
+            if (mode->view()) mode->view()->ideas()->setSource(mode->view()->ideaSource()->source());
+            mode->setSimple(false);
+            mode->analyseMedia = true;
+            appSettings().remove("simple");
+            proposal::clearDismissed();
+        });
+        IdeasPanel* panel = mode->view()->ideas();
+        QVERIFY(panel && panel->isVisible());
+        panel->setSource(source);
+        QCoreApplication::processEvents();
+        QCOMPARE(int(asked.size()), 1);  // (one at a time: the other cards wait their turn)
+        QVERIFY(panel->waiting(0) && panel->waiting(1) && panel->waiting(2));
+        QVERIFY(proposal::check(state()->project(), polish().plan).empty());
+
+        // The cut edited while the first card's idea is made: the idea, made for the cut as it was, is not shown, and
+        // the card is asked for again.
+        const ideas::Idea stale = polish();
+        QVERIFY(state()->edit("Mute", [](Project&, Sequence& s) {
+            s.videoTracks.at(0).muted = true;
+            return true;
+        }));
+        QCoreApplication::processEvents();
+        QCOMPARE(int(asked.size()), 1);
+        asked[0].done(stale);
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 0);
+        QCOMPARE(int(asked.size()), 2);
+        QVERIFY(panel->waiting(0));
+        // Nothing for the cut as it was, edited again meanwhile: asked for again too.
+        QVERIFY(state()->edit("Unmute", [](Project&, Sequence& s) {
+            s.videoTracks.at(0).muted = false;
+            return true;
+        }));
+        QCoreApplication::processEvents();
+        asked[1].done(std::nullopt);
+        QCoreApplication::processEvents();
+        QCOMPARE(int(asked.size()), 3);
+        QVERIFY(panel->waiting(0));
+        // An idea for the cut as it is: shown, and the next card asked for.
+        const ideas::Idea fresh = polish();
+        asked[2].done(fresh);
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 1);
+        QCOMPARE(panel->shown(0)->key, fresh.key);
+        QCOMPARE(int(asked.size()), 4);
+        QVERIFY(!panel->waiting(0) && panel->waiting(1));
+
+        // A project with the same sequence active replaces this one while the second card's idea is made: that ask is
+        // stopped and made again, and what it still gives is not shown.
+        const int stopped = cancels;
+        const Id active = state()->project().activeSequence;
+        state()->followProject(Project(state()->project()));
+        QCOMPARE(state()->project().activeSequence, active);
+        QCoreApplication::processEvents();
+        QCOMPARE(cancels, stopped + 1);
+        QCOMPARE(int(asked.size()), 5);
+        asked[3].done(polish());
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 1);
+        QVERIFY(panel->waiting(1));
+
+        // Simple mode left while that idea is made, and the idea comes meanwhile: the third card is not asked for while
+        // the panel is hidden, and is asked for once Simple mode is back, with nothing edited.
+        mode->setSimple(false);
+        asked[4].done(polish());
+        QCoreApplication::processEvents();
+        QCOMPARE(int(asked.size()), 5);
+        mode->setSimple(true);
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->cardCount(), 2);
+        QCOMPARE(int(asked.size()), 6);
+        QVERIFY(panel->waiting(2));
+    }
+
     void ideaCardsByKeyboard() {
         // The Ideas panel driven by the keyboard alone, with ideas made here from a project's own media (each a
         // different cut), counting what the panel asks for.
