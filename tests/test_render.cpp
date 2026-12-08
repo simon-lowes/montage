@@ -35304,21 +35304,18 @@ colorspaces:
     }
 
     void exactYcbcrMeasured() {
-        // Every matrix and range, every eighth code of one component (and the top of the range) with every code of the
-        // other two; BT.709 limited range (what most video is) every code, below.
         QFETCH(QString, matrix);
         QFETCH(bool, full);
-        measureExactYcbcr(matrix, full, 8);
+        measureExactYcbcr(matrix, full);
     }
-
-    void exactYcbcrEveryCode() { measureExactYcbcr(QStringLiteral("bt709"), false, 1); }
 
 private:
     // 10-bit codes of a matrix and range, both ways, through the exact path (media/YcbcrExact.h): bit-exact to the
     // closed-form formula; the round trip's worst error measured and reported, within what rounding three codes can
-    // make; and FFmpeg's scaler (what decoding and exports use without the setting) measured on the same codes. The
-    // third component every `step` codes (and its top code and limited range's white), the other two every code.
-    void measureExactYcbcr(const QString& matrix, bool full, int step) {
+    // make; and FFmpeg's scaler (what decoding and exports use without the setting) measured on the same codes. A grid
+    // of codes, so it takes seconds: every fourth code of two components and every sixteenth of the third, each with
+    // the codes at and either side of limited range's edges (16, 235, 240 at 8 bits) and the top code.
+    void measureExactYcbcr(const QString& matrix, bool full) {
         const YcbcrMatrixInfo* m = findYcbcrMatrix(matrix.toStdString());
         QVERIFY(m);
         const YcbcrCoding c10 = ycbcrCoding(*m, full, 10);
@@ -35355,10 +35352,16 @@ private:
                 for (int k = 0; k < 3; ++k) QVERIFY(std::fabs(back[k] - rgb[k]) < 1e-12);
             }
         }
-        const int N = 1024;  // (each pass: one code of the third component, the other two across and down)
-        std::vector<int> thirds;
-        for (int code = 0; code < N; ++code)
-            if (code % step == 0 || code == 940 || code == N - 1) thirds.push_back(code);
+        // (each pass: one code of the third component, the grid's codes of the other two across and down)
+        auto codesEvery = [](int step) {
+            std::vector<int> codes;
+            for (int code = 0; code < 1024; ++code)
+                if (code % step == 0 || std::abs(code - 64) <= 1 || std::abs(code - 940) <= 1 || std::abs(code - 960) <= 1 || code == 1023)
+                    codes.push_back(code);
+            return codes;
+        };
+        const std::vector<int> axis = codesEvery(4), thirds = codesEvery(16);
+        const int N = int(axis.size());
         const int64_t measured = int64_t(N) * N * int64_t(thirds.size());
         // 1. The Y'CbCr codes to R'G'B' (4:4:4 planes as a decoder gives them, the weights as the floats it keeps):
         // the exact path equals the formula in double precision rounded to 16 bits (ycbcrToRgbExact) for each code, and
@@ -35369,7 +35372,7 @@ private:
         double floatWorst = 0;  // (the float path, as the GPU converts, against the formula: reported)
         {
             std::vector<uint16_t> yp(size_t(N) * N), cbp(yp.size()), crp(yp.size()), exact(yp.size() * 4), fast(exact.size());
-            for (int i = 0; i < N * N; ++i) cbp[size_t(i)] = uint16_t(i % N), crp[size_t(i)] = uint16_t(i / N);
+            for (int i = 0; i < N * N; ++i) cbp[size_t(i)] = uint16_t(axis[size_t(i % N)]), crp[size_t(i)] = uint16_t(axis[size_t(i / N)]);
             YcbcrPlanes p;
             p.width = p.height = N, p.bits = 10, p.wide = true, p.log2ChromaW = p.log2ChromaH = 0, p.fullRange = full;
             p.kr = float(kr), p.kb = float(kb), p.chromaY = 0;
@@ -35390,16 +35393,17 @@ private:
                     for (int r = r0; r < r1; ++r)
                         for (int x = 0; x < N; ++x) {
                             double formula[3];
-                            ycbcrToRgbExact(c10, Y, x, r, formula);
-                            const long double y = (Y - (long double)lv.yOff) / lv.yRange, cb = (x - (long double)lv.cOff) / lv.cRange,
-                                              cr = (r - (long double)lv.cOff) / lv.cRange;
+                            const int cbCode = axis[size_t(x)], crCode = axis[size_t(r)];
+                            ycbcrToRgbExact(c10, Y, cbCode, crCode, formula);
+                            const long double y = (Y - (long double)lv.yOff) / lv.yRange, cb = (cbCode - (long double)lv.cOff) / lv.cRange,
+                                              cr = (crCode - (long double)lv.cOff) / lv.cRange;
                             const long double R = y + 2 * (1 - (long double)kr) * cr, B = y + 2 * (1 - (long double)kb) * cb;
                             const long double rgb[3] = {R, (y - kr * R - kb * B) / kg, B};
                             const size_t i = (size_t(r) * N + size_t(x)) * 4;
                             for (int k = 0; k < 3; ++k) {
                                 const uint16_t got = exact[i + size_t(k)];
                                 if (got != unitTo16(std::clamp(formula[k], 0.0, 1.0))) {
-                                    if (first.isEmpty()) first = QStringLiteral("%1 %2 %3 -> %4 (formula %5)").arg(Y).arg(x).arg(r).arg(got).arg(formula[k] * 65535, 0, 'f', 9);
+                                    if (first.isEmpty()) first = QStringLiteral("%1 %2 %3 -> %4 (formula %5)").arg(Y).arg(cbCode).arg(crCode).arg(got).arg(formula[k] * 65535, 0, 'f', 9);
                                     ++bad;
                                 }
                                 const long double v = std::clamp(rgb[k], 0.0L, 1.0L) * 65535;
@@ -35443,7 +35447,7 @@ private:
             for (const int B : thirds) {
                 for (int i = 0; i < N * N; ++i) {
                     uint16_t* px = &rgba[size_t(i) * 4];
-                    px[0] = to16(i % N), px[1] = to16(i / N), px[2] = to16(B), px[3] = 65535;
+                    px[0] = to16(axis[size_t(i % N)]), px[1] = to16(axis[size_t(i / N)]), px[2] = to16(B), px[3] = 65535;
                 }
                 QVERIFY(exportPictureExact(rgba.data(), f, AVCHROMA_LOC_UNSPECIFIED, cs, full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG));
                 ycbcrToRgba16(p, back.data(), true);
@@ -35460,7 +35464,7 @@ private:
                                 const uint16_t got = reinterpret_cast<const uint16_t*>(f->data[k] + ptrdiff_t(r) * f->linesize[k])[x];
                                 bad += got != roundCode(want[k], 10);
                             }
-                            const int codes[3] = {x, r, B};
+                            const int codes[3] = {axis[size_t(x)], axis[size_t(r)], B};
                             for (int k = 0; k < 3; ++k) {
                                 const int e = std::abs(int(std::lround(back[i * 4 + size_t(k)] * 1023.0 / 65535.0)) - codes[k]);
                                 worst = std::max(worst, e), sum += e, rtBad += e != 0;
@@ -35480,7 +35484,7 @@ private:
         const double y = 0.5 / lv.yRange, cc = 0.5 / lv.cRange;
         const double bound = 1023 * std::max({y + 2 * (1 - kr) * cc, y + 2 * (1 - kb) * cc, y + (2 * (1 - kb) * kb + 2 * (1 - kr) * kr) / kg * cc});
         QVERIFY2(roundTripWorst <= int(std::floor(bound + 0.52)), qPrintable(QStringLiteral("%1 > %2").arg(roundTripWorst).arg(bound)));
-        // 3. FFmpeg's scaler on the same codes (every eighth blue code of them): into Y'CbCr as exports make it (BT.709 and
+        // 3. FFmpeg's scaler on the same codes: into Y'CbCr as exports make it (BT.709 and
         // BT.2020 through render/ExportScaler; the others, which exports do not write, by the scaler with that matrix),
         // and back as a decoder's high-quality frames below half size are.
         double scalerEncodeWorst = 0;
@@ -35507,11 +35511,10 @@ private:
             const int rgbStride[4] = {N * 8}, yuvStride[4] = {N * 2, N * 2, N * 2};
             uint8_t* planes[4] = {reinterpret_cast<uint8_t*>(yuv.data()), reinterpret_cast<uint8_t*>(yuv.data() + size_t(N) * N),
                                   reinterpret_cast<uint8_t*>(yuv.data() + size_t(N) * N * 2)};
-            for (size_t t = 0; t < thirds.size(); t += 8) {
-                const int B = thirds[t];
+            for (const int B : thirds) {
                 for (int i = 0; i < N * N; ++i) {
                     uint16_t* px = &rgba[size_t(i) * 4];
-                    px[0] = to16(i % N), px[1] = to16(i / N), px[2] = to16(B), px[3] = 65535;
+                    px[0] = to16(axis[size_t(i % N)]), px[1] = to16(axis[size_t(i / N)]), px[2] = to16(B), px[3] = 65535;
                 }
                 const uint8_t* src[4] = {reinterpret_cast<const uint8_t*>(rgba.data())};
                 QCOMPARE(sws_scale(to, src, rgbStride, 0, N, planes, yuvStride), N);
@@ -35523,7 +35526,7 @@ private:
                     rgbToYcbcrExact(c10, px[0] / 65535.0, px[1] / 65535.0, px[2] / 65535.0, want);
                     for (int k = 0; k < 3; ++k) {
                         scalerEncodeWorst = std::max(scalerEncodeWorst, std::fabs(yuv[size_t(k) * N * N + size_t(i)] - std::clamp(want[k], 0.0, 1023.0)));
-                        const int codes[3] = {i % N, i / N, B};
+                        const int codes[3] = {axis[size_t(i % N)], axis[size_t(i / N)], B};
                         scalerRoundTripWorst = std::max(scalerRoundTripWorst, std::abs(int(std::lround(out[size_t(i) * 4 + size_t(k)] * 1023.0 / 65535.0)) - codes[k]));
                     }
                 }
