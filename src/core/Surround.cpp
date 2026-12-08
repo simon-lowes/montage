@@ -57,22 +57,29 @@ const std::vector<Speaker>& layoutSpeakers(const std::string& layout) {
     if (layout == "ambix") return ambix;
     // Higher orders: the components by ACN number.
     auto components = [](int order) {
-        static const char* names[] = {"W", "Y", "Z", "X", "ACN4", "ACN5", "ACN6", "ACN7", "ACN8",
-                                      "ACN9", "ACN10", "ACN11", "ACN12", "ACN13", "ACN14", "ACN15"};
+        // (Speakers name themselves with lasting strings: W, Y, Z, X, then ACN4 to ACN35.)
+        static const std::vector<std::string> names = [] {
+            std::vector<std::string> v = {"W", "Y", "Z", "X"};
+            for (int n = 4; n < ambisonicChannels(kMaxAmbisonicOrder); ++n) v.push_back("ACN" + std::to_string(n));
+            return v;
+        }();
         std::vector<Speaker> out;
-        for (int n = 0; n < ambisonicChannels(order); ++n) out.push_back({names[n], 0, false, n == 0 ? 1.0 : 0.0, 0, ""});
+        for (int n = 0; n < ambisonicChannels(order); ++n) out.push_back({names[size_t(n)].c_str(), 0, false, n == 0 ? 1.0 : 0.0, 0, ""});
         return out;
     };
-    static const std::vector<Speaker> ambix2 = components(2), ambix3 = components(3);
+    static const std::vector<Speaker> ambix2 = components(2), ambix3 = components(3), ambix4 = components(4), ambix5 = components(5);
     if (layout == "ambix2") return ambix2;
     if (layout == "ambix3") return ambix3;
+    if (layout == "ambix4") return ambix4;
+    if (layout == "ambix5") return ambix5;
     return stereo;
 }
 
 int layoutChannels(const std::string& layout) { return int(layoutSpeakers(layout).size()); }
 
 const std::vector<std::string>& audioLayouts() {
-    static const std::vector<std::string> l = {"stereo", "5.1", "7.1", "5.1.2", "5.1.4", "7.1.2", "7.1.4", "ambix", "ambix2", "ambix3"};
+    static const std::vector<std::string> l = {"stereo", "5.1",  "7.1",    "5.1.2",  "5.1.4", "7.1.2",
+                                               "7.1.4",  "ambix", "ambix2", "ambix3", "ambix4", "ambix5"};
     return l;
 }
 
@@ -82,6 +89,8 @@ int ambisonicOrder(const std::string& layout) {
     if (layout == "ambix") return 1;
     if (layout == "ambix2") return 2;
     if (layout == "ambix3") return 3;
+    if (layout == "ambix4") return 4;
+    if (layout == "ambix5") return 5;
     return 0;
 }
 

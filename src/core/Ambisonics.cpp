@@ -20,7 +20,8 @@ void direction(double angle, double elevation, double& x, double& y, double& z) 
     z = std::sin(el);
 }
 
-// The real spherical harmonics to third order at a unit direction, ACN order, SN3D (no Condon-Shortley phase).
+// The real spherical harmonics to fifth order at a unit direction, ACN order, SN3D (no Condon-Shortley phase): the
+// first three orders written out, as they always were.
 void harmonics(int order, double x, double y, double z, double* out) {
     out[0] = 1;
     if (order < 1) return;
@@ -41,6 +42,34 @@ void harmonics(int order, double x, double y, double z, double* out) {
     out[13] = c * x * (5 * z * z - 1);
     out[14] = 0.5 * b * z * (x * x - y * y);
     out[15] = a * x * (x * x - 3 * y * y);
+    if (order < 4) return;
+    // Fourth and fifth order from the recurrences: for degree m ≥ 0, (x + iy)^m gives cos(m·azimuth) and
+    // sin(m·azimuth) times cos^m(elevation), and the rest of the associated Legendre function (no Condon-Shortley
+    // phase) is a polynomial in z, P̃(m, m) = (2m - 1)!!, P̃(m + 1, m) = (2m + 1) z P̃(m, m), and
+    // (l - m) P̃(l, m) = (2l - 1) z P̃(l - 1, m) - (l + m - 1) P̃(l - 2, m). SN3D scales each by
+    // sqrt((2 - δ(m, 0)) (l - m)! / (l + m)!).
+    double cm[kMaxAmbisonicOrder + 1], sm[kMaxAmbisonicOrder + 1];
+    cm[0] = 1, sm[0] = 0;
+    for (int m = 1; m <= order; ++m) cm[m] = cm[m - 1] * x - sm[m - 1] * y, sm[m] = sm[m - 1] * x + cm[m - 1] * y;
+    double fact[2 * kMaxAmbisonicOrder + 1];
+    fact[0] = 1;
+    for (int i = 1; i <= 2 * order; ++i) fact[i] = fact[i - 1] * i;
+    for (int m = 0; m <= order; ++m) {
+        double pmm = 1;
+        for (int k = 1; k <= 2 * m - 1; k += 2) pmm *= k;
+        double prev2 = 0, prev1 = pmm;  // P̃(l - 2, m), P̃(l - 1, m) as l climbs from m
+        for (int l = m; l <= order; ++l) {
+            double p;
+            if (l == m) p = pmm;
+            else if (l == m + 1) p = (2 * m + 1) * z * pmm;
+            else p = ((2 * l - 1) * z * prev1 - (l + m - 1) * prev2) / (l - m);
+            if (l > m) prev2 = prev1, prev1 = p;
+            if (l < 4) continue;
+            const double n = std::sqrt((m == 0 ? 1.0 : 2.0) * fact[l - m] / fact[l + m]);
+            out[l * l + l + m] = n * p * cm[m];
+            if (m > 0) out[l * l + l - m] = n * p * sm[m];
+        }
+    }
 }
 
 // Directions spread evenly over the sphere (a Fibonacci lattice), as unit vectors.
@@ -61,9 +90,20 @@ double maxRe(int order, int l) {
     case 0: return 1;
     case 1: return x;
     case 2: return 0.5 * (3 * x * x - 1);
-    default: return 0.5 * (5 * x * x * x - 3 * x);
+    case 3: return 0.5 * (5 * x * x * x - 3 * x);
+    default: {
+        // Legendre's recurrence: k P(k) = (2k - 1) x P(k - 1) - (k - 1) P(k - 2).
+        double p2 = 0.5 * (3 * x * x - 1), p3 = 0.5 * (5 * x * x * x - 3 * x);
+        for (int k = 4; k <= l; ++k) {
+            const double p = ((2 * k - 1) * x * p3 - (k - 1) * p2) / k;
+            p2 = p3, p3 = p;
+        }
+        return p3;
+    }
     }
 }
+
+constexpr int kMaxChannels = (kMaxAmbisonicOrder + 1) * (kMaxAmbisonicOrder + 1);
 
 int degreeOf(int acn) { return int(std::sqrt(double(acn) + 1e-9)); }
 
@@ -109,7 +149,7 @@ std::array<float, 4> foaEncode(double angle, double elevation, double focus) {
 
 void ambisonicEncode(int order, double angle, double elevation, float* out, double focus) {
     order = std::clamp(order, 0, kMaxAmbisonicOrder);
-    double x, y, z, h[16];
+    double x, y, z, h[kMaxChannels];
     direction(angle, elevation, x, y, z);
     harmonics(order, x, y, z, h);
     const double f = std::clamp(focus, 0.0, 1.0);
@@ -175,7 +215,7 @@ AmbisonicRotation ambisonicRotation(int order, const FoaRotation& turn) {
             const int w = 2 * l + 1, first = l * l;
             std::vector<double> a(size_t(w) * size_t(k));  // (2l + 1) × grid
             for (int j = 0; j < k; ++j) {
-                double h[16];
+                double h[kMaxChannels];
                 harmonics(l, grid[size_t(j)][0], grid[size_t(j)][1], grid[size_t(j)][2], h);
                 for (int i = 0; i < w; ++i) a[size_t(i * k + j)] = h[first + i];
             }
@@ -192,12 +232,12 @@ AmbisonicRotation ambisonicRotation(int order, const FoaRotation& turn) {
         return out;
     }();
     const int k = int(grid.size());
-    std::vector<double> turned(size_t(k) * 16);
+    std::vector<double> turned(size_t(k) * kMaxChannels);
     for (int j = 0; j < k; ++j) {
         const auto& d = grid[size_t(j)];
         double v[3];
         for (int i = 0; i < 3; ++i) v[i] = turn.m[i][0] * d[0] + turn.m[i][1] * d[1] + turn.m[i][2] * d[2];
-        harmonics(r.order, v[0], v[1], v[2], &turned[size_t(j) * 16]);
+        harmonics(r.order, v[0], v[1], v[2], &turned[size_t(j) * kMaxChannels]);
     }
     for (int l = 1; l <= r.order; ++l) {
         const int w = 2 * l + 1, first = l * l;
@@ -206,7 +246,7 @@ AmbisonicRotation ambisonicRotation(int order, const FoaRotation& turn) {
         for (int i = 0; i < w; ++i)
             for (int c = 0; c < w; ++c) {
                 double s = 0;
-                for (int j = 0; j < k; ++j) s += turned[size_t(j) * 16 + size_t(first + i)] * pinv[size_t(l)][size_t(j * w + c)];
+                for (int j = 0; j < k; ++j) s += turned[size_t(j) * kMaxChannels + size_t(first + i)] * pinv[size_t(l)][size_t(j * w + c)];
                 m[size_t(i * w + c)] = float(s);
             }
     }
@@ -215,7 +255,7 @@ AmbisonicRotation ambisonicRotation(int order, const FoaRotation& turn) {
 
 void ambisonicRotate(const AmbisonicRotation& r, float* field) {
     if (r.identity) return;
-    float tmp[7];
+    float tmp[2 * kMaxAmbisonicOrder + 1];
     for (int l = 1; l <= r.order; ++l) {
         const int w = 2 * l + 1;
         float* f = field + l * l;
@@ -312,7 +352,7 @@ std::vector<float> allradDecoder(int order, const std::vector<std::array<double,
         for (double v : g) power += v * v;
         if (power <= 0) continue;
         const double norm = 1 / std::sqrt(power);
-        double h[16];
+        double h[kMaxChannels];
         harmonics(order, d[0], d[1], d[2], h);
         for (int i = 0; i < nreal; ++i) {
             const double gi = g[size_t(i)] * norm;
@@ -328,7 +368,7 @@ std::vector<float> allradDecoder(int order, const std::vector<std::array<double,
     // power kept, on average over all directions.
     std::vector<double> diffuse(size_t(ns), 0.0);
     for (const auto& d : grid) {
-        double h[16];
+        double h[kMaxChannels];
         harmonics(order, d[0], d[1], d[2], h);
         for (int s = 0; s < ns; ++s) {
             double v = 0;
@@ -350,7 +390,8 @@ std::vector<float> allradDecoder(int order, const std::vector<std::array<double,
 }
 
 const std::vector<std::array<double, 2>>& binauralDirections() {
-    // Lebedev's 50-point grid (integrates the products of the harmonics to third order exactly), as angle, elevation.
+    // Lebedev's 50-point grid (exact to degree 11, so it integrates the products of the harmonics to fifth order
+    // exactly), as angle, elevation.
     static const std::vector<std::array<double, 2>> dirs = [] {
         std::vector<std::array<double, 3>> v;
         for (int a = 0; a < 3; ++a)
@@ -454,7 +495,7 @@ AmbisonicBinaural::AmbisonicBinaural(int order, double sampleRate, std::shared_p
     // (a sampling decode, max-rE weighted: order l by (2l + 1) times its weight, at Lebedev's weights).
     filters_.assign(size_t(channels_) * 2 * size_t(length_), 0.0f);
     for (size_t k = 0; k < dirs.size(); ++k) {
-        double x, y, z, h[16];
+        double x, y, z, h[kMaxChannels];
         direction(dirs[k][0], dirs[k][1], x, y, z);
         harmonics(order_, x, y, z, h);
         const float* irs[2] = {&hrirs_->left[k * size_t(length_)], &hrirs_->right[k * size_t(length_)]};
@@ -473,7 +514,7 @@ AmbisonicBinaural::AmbisonicBinaural(int order, double sampleRate, std::shared_p
     double energy = 0;
     std::vector<double> ear(static_cast<size_t>(length_));
     for (size_t k = 0; k < dirs.size(); ++k) {
-        double x, y, z, h[16];
+        double x, y, z, h[kMaxChannels];
         direction(dirs[k][0], dirs[k][1], x, y, z);
         harmonics(order_, x, y, z, h);
         for (int e = 0; e < 2; ++e) {

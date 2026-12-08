@@ -9,6 +9,7 @@
 #include <iterator>
 #include <utility>
 
+#include "core/Ambisonics.h"
 #include "core/Interpretation.h"
 
 namespace montage {
@@ -25,7 +26,7 @@ std::string audioKey(const std::string& path, const std::vector<int>& channels) 
 }
 
 std::string ambisonicAudioKey(const std::string& path, int order) {
-    return path + kChannelMark + (order > 1 ? "ambix" + std::to_string(std::min(order, 3)) : std::string("ambix"));
+    return path + kChannelMark + (order > 1 ? "ambix" + std::to_string(std::min(order, kMaxAmbisonicOrder)) : std::string("ambix"));
 }
 
 int ambisonicAudioKeyOrder(const std::string& key) {
@@ -33,8 +34,7 @@ int ambisonicAudioKeyOrder(const std::string& key) {
     if (mark == std::string::npos) return 0;
     const std::string tail = key.substr(mark + 1);
     if (tail == "ambix") return 1;
-    if (tail == "ambix2") return 2;
-    if (tail == "ambix3") return 3;
+    if (tail.size() == 6 && tail.compare(0, 5, "ambix") == 0 && tail[5] >= '2' && tail[5] <= '0' + kMaxAmbisonicOrder) return tail[5] - '0';
     return 0;
 }
 

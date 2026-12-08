@@ -18,9 +18,12 @@ namespace montage {
 // written again beside itself and swapped in.
 bool writeSpatialAudioBox(const std::string& path, int order, std::string* error = nullptr);
 
-// The ambisonic order the first audio track with an SA3D box declares, or 0 when none has one (or the file is not
-// MP4/MOV).
-int readSpatialAudioBox(const std::string& path);
+// The ambisonic order the first audio track with an SA3D box declares, or 0 when none has one, the file is not MP4/MOV,
+// or the box is not one Montage can play (a type other than periphonic, an ordering other than ACN, a normalisation
+// other than SN3D, or a channel count or map that does not fit the order). `channelMap`, if given, is set to the
+// box's map: for each ACN component in turn, the track's channel that holds it (0, 1, 2 ... as exports write it).
+// `present`, if given, says whether there was a box at all (one Montage can play or not).
+int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap = nullptr, bool* present = nullptr);
 
 // Adds `boxes` (whole boxes, one after another) at the end of the first video track's sample entry, as
 // writeSpatialAudioBox adds its box.

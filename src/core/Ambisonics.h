@@ -1,8 +1,8 @@
 // Montage — ambisonic (spatial) audio, as Premiere's VR audio, Resolve's Fairlight ambisonics and YouTube's spatial
 // audio take it: AmbiX (ACN channel order, SN3D normalisation) from first order (four channels W, Y, Z, X, as 360°
-// cameras and ambisonic microphones record) to third order (16 channels, as Zylia's and Eigenmike's arrays and spatial
-// mixes carry). The sound field turns with the view (yaw right, pitch up, roll clockwise, as Reframe 360° aims its
-// view), sounds are placed in it from a direction, and it is heard as two virtual cardioid microphones (speakers), on
+// cameras and ambisonic microphones record) to fifth order (36 channels; third order's 16 as most microphone arrays
+// and spatial mixes carry, fourth and fifth as the largest arrays and higher-order mixes do). The sound field turns
+// with the view (yaw right, pitch up, roll clockwise, as Reframe 360° aims its view), sounds are placed in it from a direction, and it is heard as two virtual cardioid microphones (speakers), on
 // a surround layout's speakers (an AllRAD decoder), or binaurally (headphones: through head-related impulse responses,
 // a spherical-head model's or measured ones from a SOFA file).
 //
@@ -19,11 +19,11 @@
 namespace montage {
 
 constexpr int kFoaChannels = 4;  // W, Y, Z, X
-constexpr int kMaxAmbisonicOrder = 3;
+constexpr int kMaxAmbisonicOrder = 5;
 
-// (order + 1)²: 4, 9, 16.
+// (order + 1)²: 4, 9, 16, 25, 36.
 inline int ambisonicChannels(int order) { return (order + 1) * (order + 1); }
-// The highest order `channels` hold (1 to 3), or 0 under four.
+// The highest order `channels` hold (1 to 5), or 0 under four.
 int ambisonicOrderForChannels(int channels);
 // The order a file marked as an ambisonic field of `marked` order is played at: no higher than its `channels` hold;
 // 0 if it is not played as a field (not marked, or under four channels).
@@ -77,7 +77,8 @@ struct Hrirs {
     std::vector<std::array<double, 2>> directions;  // angle, elevation
     std::vector<float> left, right;                  // directions × length
 };
-// The virtual speakers a binaural decode hears the field through: 50 directions spread evenly over the sphere.
+// The virtual speakers a binaural decode hears the field through: 50 directions spread evenly over the sphere
+// (Lebedev's grid, which sums the products of the harmonics to fifth order exactly).
 const std::vector<std::array<double, 2>>& binauralDirections();
 // A spherical head (Brown and Duda's model: the interaural delay and the head's shadow as a first-order shelf) at
 // those directions.

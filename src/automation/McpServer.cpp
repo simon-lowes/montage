@@ -2466,7 +2466,7 @@ void McpServer::Impl::addTools() {
             "project":{"type":"string","description":"Path of the .montage file to write"},
             "media":{"type":"array","items":{"type":"string"},"description":"Media files, in order"},
             "width":{"type":"integer"},"height":{"type":"integer"},"fps":{"type":"number"},
-            "audio_layout":{"type":"string","enum":["stereo","5.1","7.1","5.1.2","5.1.4","7.1.2","7.1.4","ambix","ambix2","ambix3"],"default":"stereo"},
+            "audio_layout":{"type":"string","enum":["stereo","5.1","7.1","5.1.2","5.1.4","7.1.2","7.1.4","ambix","ambix2","ambix3","ambix4","ambix5"],"default":"stereo"},
             "film_gauge":{"type":"string","enum":["35mm-4perf","35mm-3perf","35mm-2perf","16mm","65mm-5perf"],"description":"For a cut going back to film: the gauge its feet and frames, burn-ins and film lists count in"}},
             "required":["project"]})json",
         false, [](const QJsonObject& a) {
@@ -2495,7 +2495,7 @@ void McpServer::Impl::addTools() {
             if (a.contains("audio_layout")) {
                 const std::string layout = a.value("audio_layout").toString().toStdString();
                 if (std::find(audioLayouts().begin(), audioLayouts().end(), layout) == audioLayouts().end())
-                    throw ArgError{"\"audio_layout\" must be stereo, 5.1, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4, ambix, ambix2 or ambix3"};
+                    throw ArgError{"\"audio_layout\" must be stereo, 5.1, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4, ambix, ambix2, ambix3, ambix4 or ambix5"};
                 s.audioLayout = layout;
             }
             if (a.contains("film_gauge")) {
@@ -10199,8 +10199,8 @@ void McpServer::Impl::addTools() {
 
     add("montage_set_surround", "Set up a surround mix",
         "Mix the active sequence in stereo, 5.1 (L R C LFE Ls Rs), 7.1 (L R C LFE Lb Rb Ls Rs), an immersive layout with "
-        "overhead speakers (5.1.2, 5.1.4, 7.1.2 with its overhead pair at the sides, 7.1.4) or an ambisonic field (ambix, ambix2, ambix3: "
-        "first to third order), and place audio tracks among the speakers or in the field. A "
+        "overhead speakers (5.1.2, 5.1.4, 7.1.2 with its overhead pair at the sides, 7.1.4) or an ambisonic field (ambix, ambix2 to ambix5: "
+        "first to fifth order), and place audio tracks among the speakers or in the field. A "
         "position is an angle (0 straight ahead, 90 right, -90 left, 180 behind) and a distance (1 at the speakers, 0 spread "
         "over all of them); height (0 at the ear to 1 overhead) lifts it in immersive layouts; width narrows a stereo track "
         "to a point (0, e.g. dialogue in the centre speaker); lfe_db sends it to the subwoofer (-100 off); object makes the "
@@ -10210,7 +10210,7 @@ void McpServer::Impl::addTools() {
         "master; an empty path stops it moving. A track routed to a bus is placed by its bus. Export with montage_render "
         "(downmix_stereo for a stereo copy).",
         R"json({"type":"object","properties":{"project":{"type":"string"},
-            "layout":{"type":"string","enum":["stereo","5.1","7.1","5.1.2","5.1.4","7.1.2","7.1.4","ambix","ambix2","ambix3"]},
+            "layout":{"type":"string","enum":["stereo","5.1","7.1","5.1.2","5.1.4","7.1.2","7.1.4","ambix","ambix2","ambix3","ambix4","ambix5"]},
             "tracks":{"type":"array","items":{"type":"object","properties":{
                 "track":{"type":"string","description":"Audio track, e.g. A1"},"angle":{"type":"number","default":0},
                 "distance":{"type":"number","default":1},"height":{"type":"number","default":0},"width":{"type":"number","default":1},
@@ -10224,7 +10224,7 @@ void McpServer::Impl::addTools() {
             if (a.contains("layout")) {
                 const std::string layout = a.value("layout").toString().toStdString();
                 if (std::find(audioLayouts().begin(), audioLayouts().end(), layout) == audioLayouts().end())
-                    throw ArgError{"\"layout\" must be stereo, 5.1, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4, ambix, ambix2 or ambix3"};
+                    throw ArgError{"\"layout\" must be stereo, 5.1, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4, ambix, ambix2, ambix3, ambix4 or ambix5"};
                 s.audioLayout = layout;
             }
             QJsonArray out;
@@ -15670,18 +15670,18 @@ void McpServer::Impl::addTools() {
 
     add("montage_ambisonics", "Ambisonic audio",
         "Ambisonic (spatial) sound, as Premiere's VR audio, Fairlight and YouTube's spatial audio take it: AmbiX (ACN, SN3D) "
-        "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to third (16 channels), found from a file's "
+        "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to fifth (36 channels), found from a file's "
         "spatial audio metadata or marked here with `media` and `ambisonic` (to `order`, default the highest its channels "
         "hold). With `clip` (an audio clip of ambisonic media): turn its field with `yaw` (degrees right), `pitch` (up) and "
         "`roll` (clockwise), keyed at `at` when given; `follow_view` (default true) turns it with the linked picture's "
         "Reframe 360° view so the sound follows the picture; `decode` binaural (headphones, the default) or stereo "
         "(speakers) in a stereo mix (a surround mix decodes it to its speakers, AllRAD). A sequence whose audio layout is "
-        "\"ambix\", \"ambix2\" or \"ambix3\" (montage_set_surround layout) mixes to a field of that order (tracks placed in "
+        "\"ambix\" or \"ambix2\" to \"ambix5\" (montage_set_surround layout) mixes to a field of that order (tracks placed in "
         "it by their surround panner, ambisonic clips added as they are) and exports as PCM (or AAC) in MP4 or MOV with "
         "the SA3D box YouTube reads (first order). `hrtf` picks what binaural listening hears through: \"head\" (a "
         "spherical-head model), \"ku100\" (SADIE II's measured KU100 dummy head, once downloaded) or a SOFA file's path.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"media":{"type":"number"},"ambisonic":{"type":"boolean"},
-            "order":{"type":"integer","minimum":1,"maximum":3},
+            "order":{"type":"integer","minimum":1,"maximum":5},
             "clip":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"roll":{"type":"number"},"at":{"type":"integer"},
             "follow_view":{"type":"boolean"},"decode":{"type":"string","enum":["binaural","stereo"]},"hrtf":{"type":"string"}},"required":["project"]})json",
         false, [](const QJsonObject& a) {

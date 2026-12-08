@@ -37702,6 +37702,191 @@ private slots:
         }
     }
 
+    void fifthOrderAmbisonicFiles() {
+        const int rate = 48000;
+        // A fifth-order field (36 channels, ACN, SN3D) of a 3 kHz tone from 60° left and 20° up, as a plain WAV.
+        float want[36];
+        ambisonicEncode(5, -60, 20, want);
+        auto writeField = [&](const std::string& file, const float* g, double hz) {
+            QByteArray data;
+            for (int i = 0; i < rate; ++i) {
+                const float v = 0.3f * float(std::sin(2 * M_PI * hz * i / double(rate)));
+                for (int k = 0; k < 36; ++k) {
+                    const int16_t q = int16_t(std::lround(std::clamp(v * g[k], -1.0f, 1.0f) * 32767));
+                    data.append(reinterpret_cast<const char*>(&q), 2);
+                }
+            }
+            auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [](uint16_t v) { return std::string(reinterpret_cast<const char*>(&v), 2); };
+            const std::string fmt = u16(1) + u16(36) + u32(uint32_t(rate)) + u32(uint32_t(rate * 72)) + u16(72) + u16(16);
+            const std::string chunks = "fmt " + u32(16) + fmt + "data" + u32(uint32_t(data.size())) + data.toStdString();
+            QFile f(QString::fromStdString(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray::fromStdString("RIFF" + u32(uint32_t(4 + chunks.size())) + "WAVE" + chunks));
+        };
+        const std::string fifth = path("hoa5.wav");
+        writeField(fifth, want, 3000);
+        // Each channel's share of W (its sign too): the component's SN3D gain when the channels are in ACN order and
+        // normalised so.
+        auto shares = [](const std::vector<float>& b, int nch) {
+            std::vector<double> out(size_t(nch), 0.0);
+            double w = 0;
+            for (size_t i = 4800; i < 24000; ++i) {
+                const double x = b[i * size_t(nch)];
+                w += x * x;
+                for (int k = 0; k < nch; ++k) out[size_t(k)] += x * b[i * size_t(nch) + size_t(k)];
+            }
+            for (double& v : out) v /= std::max(w, 1e-12);
+            return out;
+        };
+        auto sameField = [&](const std::vector<float>& b, int nch, const float* gains, double tol, const char* what) {
+            const auto s = shares(b, nch);
+            for (int k = 0; k < nch; ++k)
+                QVERIFY2(std::fabs(s[size_t(k)] - gains[k]) < tol, qPrintable(QString("%1 ch%2 %3 %4").arg(what).arg(k).arg(s[size_t(k)]).arg(gains[k])));
+        };
+        std::string err;
+        MediaItem m;
+        QVERIFY(probeMedia(fifth, m));
+        QCOMPARE(m.channels, 36);
+        // Decoded at its order, in ACN order and SN3D as written; at fourth order its first 25.
+        AudioBufferPtr b = decodeAmbisonic(fifth, rate, &err);
+        QVERIFY2(b && b->channels == 36, err.c_str());
+        sameField(b->samples, 36, want, 2e-3, "wav");
+        AudioBufferPtr four = decodeAmbisonic(fifth, rate, &err, nullptr, 4);
+        QVERIFY(four && four->channels == 25);
+        sameField(four->samples, 25, want, 2e-3, "fourth");
+        QCOMPARE(ambisonicAudioKeyOrder(ambisonicAudioKey(fifth, 5)), 5);
+        QCOMPARE(ambisonicAudioKeyOrder(ambisonicAudioKey(fifth, 4)), 4);
+        QCOMPARE(ambisonicAudioKeyOrder(ambisonicAudioKey(fifth, 9)), 5);
+        QCOMPARE(MediaPool::instance().audio(ambisonicAudioKey(fifth, 5), rate)->channels, 36);
+        QCOMPARE(MediaPool::instance().audio(ambisonicAudioKey(fifth, 4), rate)->channels, 25);
+
+        auto fieldSequence = [&](Project& p, const std::string& file, int order, const std::string& layout) -> Sequence& {
+            p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.fps = Rational{25, 1};
+            s.audioLayout = layout;
+            MediaItem mi = probeOrFail(p, file);
+            mi.ambisonic = order;
+            p.media.push_back(mi);
+            Clip c = makeClip(p, mi, TrackKind::Audio, s);
+            c.duration = 25;
+            edit::overwrite(p, s, {TrackKind::Audio, 0}, c);
+            return s;
+        };
+        auto mixLayout = [&](const Project& p, const Sequence& s) {
+            std::vector<float> out(size_t(rate) * size_t(layoutChannels(s.audioLayout)));
+            AudioMixer mixer;
+            mixer.mixLayout(p, s, 0, rate, out.data());
+            return out;
+        };
+        Project p;
+        {
+            // In a fifth-order mix the field is kept whole; in a third-order one cut to its first 16.
+            Sequence& s = fieldSequence(p, fifth, 5, "ambix5");
+            auto out = mixLayout(p, s);
+            sameField(out, 36, want, 2e-3, "mix");
+            s.audioLayout = "ambix3";
+            out = mixLayout(p, s);
+            sameField(out, 16, want, 2e-3, "third");
+        }
+        {
+            // On 7.1.4, decoded by AllRAD at fifth order: from the left side (Ls, -90°) the left surround is loudest,
+            // the right side hears almost nothing and the LFE nothing.
+            const std::string left = path("hoa5-left.wav");
+            float g[36];
+            ambisonicEncode(5, -90, 0, g);
+            writeField(left, g, 1000);
+            Sequence& s = fieldSequence(p, left, 5, "7.1.4");
+            auto out = mixLayout(p, s);
+            const auto& sp = layoutSpeakers("7.1.4");
+            std::vector<double> e(sp.size(), 0.0);
+            for (int i = 4800; i < 24000; ++i)
+                for (size_t c = 0; c < sp.size(); ++c) e[c] += double(out[size_t(i) * sp.size() + c]) * out[size_t(i) * sp.size() + c];
+            const size_t loudest = size_t(std::max_element(e.begin(), e.end()) - e.begin());
+            QCOMPARE(QString(sp[loudest].name), QString("Ls"));
+            QVERIFY2(e[7] < 0.01 * e[6] && e[3] == 0, qPrintable(QString("%1 %2").arg(e[7]).arg(e[6])));
+        }
+        {
+            // Exported as a fifth-order field: PCM in MOV with an SA3D box of order 5 (ACN, SN3D, the channels in
+            // place), which Montage reads back as the field it mixed; AAC takes its first order; IAMF its first three.
+            Sequence& s = fieldSequence(p, fifth, 5, "ambix5");
+            QCOMPARE(exportAudioLayout("ambix5", "pcm_s24le"), std::string("ambix5"));
+            QCOMPARE(exportAudioLayout("ambix5", "aac"), std::string("ambix"));
+            for (const auto& [codec, file] : {std::pair<std::string, std::string>{"pcm_s24le", path("hoa5.mov")}, {"aac", path("hoa5.mp4")}}) {
+                const int order = codec == "aac" ? 1 : 5, nch = ambisonicChannels(order);
+                ExportSettings st;
+                st.path = file;
+                st.videoCodec = "none";
+                st.audioCodec = codec;
+                st.in = 0;
+                st.out = 25;
+                QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), (codec + ": " + err).c_str());
+                std::vector<int> map;
+                QCOMPARE(readSpatialAudioBox(file, &map), order);
+                QCOMPARE(int(map.size()), nch);
+                for (int k = 0; k < nch; ++k) QCOMPARE(map[size_t(k)], k);
+                MediaItem back;
+                QVERIFY(probeMedia(file, back));
+                QCOMPARE(back.channels, nch);
+                QCOMPARE(back.ambisonic, order);
+                AudioBufferPtr fb = decodeAmbisonic(file, rate, &err);
+                QVERIFY2(fb && fb->channels == nch, err.c_str());
+                sameField(fb->samples, nch, want, codec == "aac" ? 0.05 : 2e-3, codec.c_str());
+            }
+            // A Spatial Audio box whose channels are in another order (each ACN component's channel named): read in ACN
+            // order. One with a normalisation other than SN3D is not taken for a field.
+            const std::string moved = path("hoa5-moved.mov"), other = path("hoa5-n3d.mov");
+            QFile::remove(QString::fromStdString(moved));
+            QFile::remove(QString::fromStdString(other));
+            QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(moved)));
+            QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(other)));
+            std::vector<int> perm(36);
+            for (int k = 0; k < 36; ++k) perm[size_t(k)] = k;
+            std::swap(perm[1], perm[3]);
+            std::swap(perm[25], perm[35]);
+            std::swap(perm[9], perm[20]);
+            auto patch = [&](const std::string& file, const std::function<void(QByteArray&, qsizetype)>& change) {
+                QFile f(QString::fromStdString(file));
+                QVERIFY(f.open(QIODevice::ReadWrite));
+                QByteArray all = f.readAll();
+                const qsizetype at = all.indexOf("SA3D");
+                QVERIFY(at > 4);
+                change(all, at + 4);  // the box's version, then on
+                QVERIFY(f.seek(0));
+                QCOMPARE(f.write(all), all.size());
+            };
+            patch(moved, [&](QByteArray& all, qsizetype body) {
+                for (int k = 0; k < 36; ++k)
+                    for (int i = 0; i < 4; ++i) all[body + 12 + 4 * k + i] = char(i == 3 ? perm[size_t(k)] : 0);
+            });
+            patch(other, [&](QByteArray& all, qsizetype body) { all[body + 7] = 1; });
+            std::vector<int> map;
+            QCOMPARE(readSpatialAudioBox(moved, &map), 5);
+            QVERIFY(map == perm);
+            MediaItem back;
+            QVERIFY(probeMedia(moved, back));
+            QCOMPARE(back.ambisonic, 5);
+            AudioBufferPtr fb = decodeAmbisonic(moved, rate, &err);
+            QVERIFY2(fb && fb->channels == 36, err.c_str());
+            // The file holds the field in ACN order, so component k now comes from channel perm[k].
+            float permuted[36];
+            for (int k = 0; k < 36; ++k) permuted[k] = want[perm[size_t(k)]];
+            sameField(fb->samples, 36, permuted, 2e-3, "moved");
+            bool boxed = false;
+            QCOMPARE(readSpatialAudioBox(other, nullptr, &boxed), 0);
+            QVERIFY(boxed);
+            MediaItem n3d;  // (probeMedia starts from what it is given)
+            QVERIFY(probeMedia(other, n3d));
+            QCOMPARE(n3d.ambisonic, 0);
+            IamfSettings ist;
+            ist.codec = "lpcm";
+            IamfResult r;
+            QVERIFY2(exportIamf(p, s, ist, path("hoa5-iamf.mp4"), &r, {}, &err), err.c_str());
+            QVERIFY(r.layout == "ambix3" && r.channels == 16 && r.substreams == 16);
+        }
+    }
+
     void ambisonicReviewFixes() {
         const int rate = 48000;
         // A four-channel 16-bit WAV of a field.

@@ -1014,11 +1014,15 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         m.sampleRate = st->codecpar->sample_rate;
         m.channels = st->codecpar->ch_layout.nb_channels;
         // Ambisonic sound: the file's spatial audio metadata (MP4 SA3D) gives its layout as ambisonic components.
-        if (st->codecpar->ch_layout.order == AV_CHANNEL_ORDER_AMBISONIC && m.channels >= kFoaChannels)
+        // (Reading AAC to find its layout replaces that with the decoder's speakers: the box itself is read then. A box
+        // Montage cannot play, in another normalisation or channel order, is not taken for a field, whatever FFmpeg
+        // makes of it.)
+        const bool mov = m.channels >= kFoaChannels && std::strstr(fmt->iformat->name, "mov");
+        bool boxed = false;
+        const int boxOrder = mov ? readSpatialAudioBox(uninterpretedPath(path), nullptr, &boxed) : 0;
+        if (st->codecpar->ch_layout.order == AV_CHANNEL_ORDER_AMBISONIC && m.channels >= kFoaChannels && !(boxed && boxOrder <= 0))
             m.ambisonic = ambisonicOrderForChannels(m.channels);
-        // (Reading AAC to find its layout replaces that with the decoder's speakers: the box itself is read then.)
-        if (!m.ambisonic && m.channels >= kFoaChannels && std::strstr(fmt->iformat->name, "mov"))
-            m.ambisonic = std::min(readSpatialAudioBox(uninterpretedPath(path)), ambisonicOrderForChannels(m.channels));
+        if (!m.ambisonic && boxOrder > 0) m.ambisonic = std::min(boxOrder, ambisonicOrderForChannels(m.channels));
         if (dur <= 0 && st->duration > 0) dur = double(st->duration) * av_q2d(st->time_base);
         m.audioStreams.clear();
         for (unsigned i = 0; i < fmt->nb_streams; ++i)
@@ -3423,18 +3427,21 @@ AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::str
         if (error) *error = "Ambisonic sound needs at least four channels";
         return nullptr;
     }
-    // ACN order as decoded, to the highest order the channels hold (third at most): a decoder that names four
+    // ACN order as decoded, to the highest order the channels hold (fifth at most): a decoder that names four
     // channels as speakers (AAC's 4.0) gives them in its own channel order, which is the order FFmpeg's encoders took
-    // them in (and Montage's exports write).
+    // them in (and Montage's exports write). An MP4 or MOV file's Spatial Audio box may say its channels are in
+    // another order (each ACN component's channel), which FFmpeg does not follow: they are put in order here.
     av_channel_layout_uninit(&layout);
     const int nch = ambisonicChannels(std::clamp(std::min(maxOrder, ambisonicOrderForChannels(n)), 1, kMaxAmbisonicOrder));
+    std::vector<int> map;
+    if (readSpatialAudioBox(uninterpretedPath(path), &map) <= 0 || int(map.size()) != n) map.clear();
     auto buf = std::make_shared<AudioBuffer>();
     buf->sampleRate = sampleRate;
     buf->channels = nch;
     const size_t frames = raw.size() / size_t(n);
     buf->samples.resize(frames * size_t(nch));
     for (size_t i = 0; i < frames; ++i)
-        for (int k = 0; k < nch; ++k) buf->samples[i * size_t(nch) + size_t(k)] = raw[i * size_t(n) + size_t(k)];
+        for (int k = 0; k < nch; ++k) buf->samples[i * size_t(nch) + size_t(k)] = raw[i * size_t(n) + size_t(map.empty() ? k : map[size_t(k)])];
     return buf;
 }
 

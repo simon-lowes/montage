@@ -14,7 +14,7 @@ namespace montage {
 
 namespace {
 
-// The most channels measured (a third-order ambisonic field, a 22.2 bed).
+// The most channels measured (a 22.2 bed; of a larger ambisonic field, the first 24, its W among them).
 constexpr int kMeterChannels = 24;
 
 // K-weighting: a high shelf (head effects) followed by a high-pass (RLB),
@@ -323,7 +323,7 @@ double LeqMMeter::weightingDb(double f) {
 }
 
 struct LeqMMeter::Impl {
-    int fs = 48000, channels = 1;
+    int fs = 48000, channels = 1, stride = 1;  // (the first kMeterChannels of `stride` measured)
     std::vector<double> gains;
     int n = 0, taps = 0, block = 0;  // FFT size, FIR length, input frames per block
     AVTXContext* fwd = nullptr;
@@ -375,6 +375,7 @@ struct LeqMMeter::Impl {
 LeqMMeter::LeqMMeter(int sampleRate, int channels, const double* gains) : d_(std::make_unique<Impl>()) {
     Impl& d = *d_;
     d.fs = std::max(1, sampleRate);
+    d.stride = std::max(1, channels);
     d.channels = std::clamp(channels, 1, kMeterChannels);
     d.gains.assign(size_t(d.channels), 1.0);
     if (gains)
@@ -416,7 +417,7 @@ void LeqMMeter::add(const float* data, int64_t frames) {
     Impl& d = *d_;
     if (!d.fwd || !d.inv) return;
     for (int64_t i = 0; i < frames; ++i) {
-        for (int ch = 0; ch < d.channels; ++ch) d.pending[size_t(ch)][d.filled] = double(data[i * d.channels + ch]) * d.gains[size_t(ch)];
+        for (int ch = 0; ch < d.channels; ++ch) d.pending[size_t(ch)][d.filled] = double(data[i * d.stride + ch]) * d.gains[size_t(ch)];
         if (++d.filled == size_t(d.block)) {
             d.flush(d.filled, false, d.energy, d.tail);
             d.filled = 0;
