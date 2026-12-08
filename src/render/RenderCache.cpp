@@ -1,6 +1,8 @@
 #include "RenderCache.h"
 #include "CleanPlate.h"
 #include "TrimPasses.h"
+#include "CompositeRender.h"
+#include "VolumeMask.h"
 #include "core/GradeGraph.h"
 #include "media/LipSync.h"
 #include "media/MotionDeblur.h"
@@ -139,6 +141,17 @@ void addClipAt(QCryptographicHash& h, const Project& p, const Sequence& seq, con
         if (const int m = cleanPlateTrack(seq, c, t); m >= 0)
             if (const Clip* pc = edit::clipAt(seq, TrackRef{TrackKind::Video, m}, t); pc && pc->enabled) {
                 h.addData(QByteArray("|plate"));
+                addClipAt(h, p, seq, *pc, t, o, depth + 1);
+            }
+    // Its volume masks' depth or position passes (render/VolumeMask.h) and its compositing graph's Keyers' clean plates,
+    // muted or not.
+    std::vector<int> reads = volumePassTracks(seq, c, t);
+    for (int m : compositePlateTracks(seq, c, t))
+        if (std::find(reads.begin(), reads.end(), m) == reads.end()) reads.push_back(m);
+    if (depth < 4)
+        for (int m : reads)
+            if (const Clip* pc = edit::clipAt(seq, TrackRef{TrackKind::Video, m}, t); pc && pc->enabled) {
+                h.addData(QByteArray("|pass") + QByteArray::number(m));
                 addClipAt(h, p, seq, *pc, t, o, depth + 1);
             }
     // Its colour groups' grades run on it too (and their graphs).

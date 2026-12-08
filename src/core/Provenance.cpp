@@ -81,7 +81,7 @@ void effectUses(Provenance& out, const Effect& e) {
     const long s = std::lround(e.p("mask.shape", 0));
     if (s == 3 && e.object) add(out, {"Object Mask", "EdgeTAM", AiRole::Assisted});
     if (s == 4) add(out, {"People Matte", "MODNet", AiRole::Assisted});
-    if (e.p("mask.depth", 0) > 0.5) add(out, {"Depth", "Depth Anything V2", AiRole::Assisted});
+    if (e.p("mask.depth", 0) > 0.5 || (e.p("mask.volume", 0) > 0.5 && std::lround(e.p("mask.volume_source", 0)) == 2)) add(out, {"Depth", "Depth Anything V2", AiRole::Assisted});
 }
 
 void mediaUses(Provenance& out, const MediaItem& m) {

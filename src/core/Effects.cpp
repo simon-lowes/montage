@@ -148,7 +148,7 @@ std::vector<EffectInfo> buildCatalog() {
                  {choice("matte", "Mask Input", {"Alpha", "Luma", "Inverted Alpha", "Inverted Luma"}, 0)}, {}});
     c.back().hidden = true;
     c.push_back({"composite_track", "Track", EffectCategory::VideoFilter, "Composite",
-                 {choice("follow", "Follow", {"Position", "Position and Scale", "Position, Scale and Rotation", "Corner Pin"}, 2),
+                 {choice("follow", "Follow", {"Position", "Position and Scale", "Position, Scale and Rotation", "Corner Pin", "Surface Track"}, 2),
                   num("reference", "Reference Frame", -1000000, 1000000, 0, 1)},
                  {}});
     c.back().hidden = true;
@@ -1633,6 +1633,31 @@ const EffectInfo& maskInfo() {
                     pct("mask.depth_low", "Depth From (far)", 0, 100, 50),
                     pct("mask.depth_high", "Depth To (near)", 0, 100, 100),
                     pct("mask.depth_soft", "Depth Softness", 0, 100, 10),
+                    // A volume in the scene's space (render/VolumeMask.h): a sphere, box or noise field selecting each
+                    // pixel by its point in 3D, from a depth or position pass on another track or the estimated depth.
+                    boolean("mask.volume", "Volume Mask (3D)"),
+                    choice("mask.volume_shape", "Volume Shape", {"Sphere", "Box", "Noise"}, 0),
+                    choice("mask.volume_source", "Positions From", {"Depth Pass Track", "Position Pass Track", "Estimated Depth"}, 0),
+                    num("mask.volume_track", "Pass Track (V number, 0: the one above)", 0, 99, 0, 1),
+                    boolean("mask.volume_hide", "Hide the Pass Track", true),
+                    choice("mask.volume_map", "Depth Pass Values", {"Values Are Depth", "White Is Near", "White Is Far"}, 0),
+                    num("mask.volume_near", "Nearest Depth", 0, 1000000, 1),
+                    num("mask.volume_far", "Farthest Depth", 0, 1000000, 100),
+                    num("mask.volume_fov", "Camera Field of View (degrees across)", 1, 170, 50, 0.1),
+                    num("mask.volume_x", "Volume Center X", -1000000, 1000000, 0),
+                    num("mask.volume_y", "Volume Center Y", -1000000, 1000000, 0),
+                    num("mask.volume_z", "Volume Center Z (away from the camera)", -1000000, 1000000, 10),
+                    num("mask.volume_radius", "Sphere Radius", 0, 1000000, 2),
+                    num("mask.volume_w", "Box Width", 0, 1000000, 4),
+                    num("mask.volume_h", "Box Height", 0, 1000000, 4),
+                    num("mask.volume_d", "Box Depth", 0, 1000000, 4),
+                    angle("mask.volume_rx", "Box Tilt (X)"),
+                    angle("mask.volume_ry", "Box Turn (Y)"),
+                    angle("mask.volume_rz", "Box Roll (Z)"),
+                    num("mask.volume_soft", "Volume Softness", 0, 1000000, 0.5),
+                    num("mask.volume_scale", "Noise Size", 0.001, 1000000, 1),
+                    pct("mask.volume_threshold", "Noise Threshold", 0, 100, 50),
+                    num("mask.volume_evolution", "Noise Evolution", -1000000, 1000000, 0),
                     boolean("mask.show", "Show Mask")};
         return m;
     }();
@@ -1645,7 +1670,7 @@ bool supportsMask(const std::string& effectType) {
 }
 
 bool hasMask(const Effect& e, FrameTime t) {
-    return e.p("mask.shape", t) > 0.5 || e.p("mask.qualify", t) > 0.5 || e.p("mask.depth", t) > 0.5;
+    return e.p("mask.shape", t) > 0.5 || e.p("mask.qualify", t) > 0.5 || e.p("mask.depth", t) > 0.5 || e.p("mask.volume", t) > 0.5;
 }
 
 bool needsFaces(const Effect& e) {
@@ -1665,7 +1690,8 @@ bool needsCryptomatte(const Effect& e, FrameTime t) {
 
 bool needsDepth(const Effect& e, FrameTime t) {
     if (!e.enabled) return false;
-    return e.type == "depth_blur" || e.type == "depth_fog" || e.type == "depth_map" || e.type == "relight" || e.p("mask.depth", t) > 0.5;
+    return e.type == "depth_blur" || e.type == "depth_fog" || e.type == "depth_map" || e.type == "relight" || e.p("mask.depth", t) > 0.5 ||
+           (e.p("mask.volume", t) > 0.5 && std::lround(e.p("mask.volume_source", t, 0)) == 2);  // (a volume placed by the estimated depth)
 }
 
 const std::vector<HdrZone>& hdrZones() {

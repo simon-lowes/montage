@@ -49,6 +49,7 @@
 #include "PaintFx.h"
 #include "Processing.h"
 #include "SurfaceTrack.h"
+#include "VolumeMask.h"
 #include "Restoration.h"
 #include "FilmScan.h"
 #include "FrameRepair.h"
@@ -2001,6 +2002,52 @@ CleanPlateContext cleanPlateFor(const Project& p, const Sequence& seq, const Cli
     return out;
 }
 
+// The clean plate a compositing graph's Keyer `keyer` (Clean Plate: Track) of clip `c` keys against: the picture on its
+// plate track at t as its source gives it (as cleanPlateFor makes a clip's), in `space` (the colours the clip's layers
+// come in, where the graph is drawn).
+CleanPlateContext graphPlateFor(const Project& p, const Sequence& seq, const Clip& c, const Effect& keyer, FrameTime t, const RenderOptions& o,
+                                const ColorSpace* space) {
+    CleanPlateContext out;
+    out.space = space;
+    out.clip = uint64_t(c.id), out.media = uint64_t(c.mediaId);
+    const int m = compositePlateTrack(seq, c, keyer, t - c.start);
+    if (m < 0 || std::find(tMakingPlate.begin(), tMakingPlate.end(), &c) != tMakingPlate.end()) return out;
+    const Clip* pc = clipAt(seq.videoTracks[size_t(m)], t);
+    if (!pc || !pc->enabled) return out;
+    tMakingPlate.push_back(&c);
+    ClipSource ps;
+    const bool made = clipSource(p, seq, *pc, t, o, nullptr, false, ps) && !ps.src.empty();
+    tMakingPlate.pop_back();
+    if (made) out.plate = std::make_shared<const Image>(std::move(ps.src));
+    return out;
+}
+
+// The clips whose volume masks' passes are being made on this thread (as tMakingPlate).
+thread_local std::vector<Id> tMakingPass;
+
+// What the volume masks of clip `c` read their positions from (render/VolumeMask.h): the picture on each pass track at
+// t as its source gives it (before that clip's own effects, in the colours the sequence's clips come in), made when a
+// mask first asks for it, once a track. (`c`, `p`, `seq` and `o` must outlive the scope it is set in.)
+VolumePassContext volumePassesFor(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o) {
+    VolumePassContext out;
+    auto made = std::make_shared<std::map<int, std::shared_ptr<const Image>>>();
+    out.pass = [&p, &seq, &c, t, &o, made](int v) -> std::shared_ptr<const Image> {
+        const int m = volumePassTrack(seq, c, v);
+        if (m < 0) return nullptr;
+        if (auto it = made->find(m); it != made->end()) return it->second;
+        std::shared_ptr<const Image>& kept = (*made)[m];
+        const Clip* pc = clipAt(seq.videoTracks[size_t(m)], t);
+        if (!pc || !pc->enabled || std::find(tMakingPass.begin(), tMakingPass.end(), c.id) != tMakingPass.end()) return kept;
+        tMakingPass.push_back(c.id);
+        ClipSource ps;
+        const bool ok = clipSource(p, seq, *pc, t, o, nullptr, false, ps) && !ps.src.empty();
+        tMakingPass.pop_back();
+        if (ok) kept = std::make_shared<const Image>(std::move(ps.src));
+        return kept;
+    };
+    return out;
+}
+
 // `below` is what the tracks under the clip have made so far, for adjustment layers; `displayReferred` is told whether
 // the layer came in display-referred (graded scene-referred: graphics, a display-referred clip).
 Image clipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o,
@@ -2011,6 +2058,7 @@ Image clipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
     ClipSource cs;
     if (!clipSource(p, seq, c, t, o, below, false, cs)) return {};
     CleanPlateScope plateScope(cleanPlateFor(p, seq, c, t, o));
+    VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its volume masks' depth or position passes)
     Image layer = finishClipLayer(seq, c, o, cs);
     if (displayReferred) *displayReferred = cs.displayReferred;
     return layer;
@@ -2157,6 +2205,10 @@ std::vector<bool> hiddenMatteTracks(const Sequence& seq, FrameTime t) {
                 if (const int m = matteTrack(seq, ti, *c, *e, t); m >= 0) hidden[size_t(m)] = true;
             // A Keyer's clean plate.
             if (const int m = cleanPlateTrack(seq, *c, t, true); m >= 0) hidden[size_t(m)] = true;
+            // A volume mask's depth or position pass.
+            for (int m : volumePassTracks(seq, *c, t, true)) hidden[size_t(m)] = true;
+            // A compositing graph's Keyer's clean plate.
+            for (int m : compositePlateTracks(seq, *c, t, true)) hidden[size_t(m)] = true;
             // A track an OpenFX plugin takes as an input (a matte, a second picture), as a track matte's is.
             for (const Effect& e : c->effects)
                 if (e.enabled && e.type == "ofx")
@@ -2406,7 +2458,7 @@ bool maskSeesPicture(const Effect& e, FrameTime lt) {
     const int shape = int(std::lround(e.p("mask.shape", lt)));
     if (shape == 3 || shape == 4 || shape == 7 || (shape > 0 && shape != 6 && e.p("mask.refine", lt) > 0)) return true;  // (maskRefine's)
     if ((shape == 1 || shape == 2 || shape == 5) && e.p("mask.surface", lt) > 0.5) return true;
-    return e.p("mask.qualify", lt) > 0.5 || e.p("mask.depth", lt) > 0.5;
+    return e.p("mask.qualify", lt) > 0.5 || e.p("mask.depth", lt) > 0.5 || hasVolumeMask(e, lt);
 }
 
 // Displace by Layer's settings on clip `c` at t, with the edges of the clip's picture on a W x H canvas: false when
@@ -2905,6 +2957,8 @@ Image compositeLayer(const Project& p, const Sequence& seq, const Clip& c, Frame
     };
     host.shown = [](const Image& img) { return asShown(img); };
     host.drawing = [](Id id) { return std::find(tCompositing.begin(), tCompositing.end(), id) != tCompositing.end(); };
+    host.plate = [&, space = &currentWorkingSpace()](const Effect& keyer) { return graphPlateFor(p, seq, c, keyer, t, o, space); };
+    VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its nodes' volume masks' passes, by the clip's track)
     return renderCompositeGraph(p, seq, c, t, o, host, displayReferred);
 }
 
@@ -3328,6 +3382,7 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
     canvasSize.width = W, canvasSize.height = H;
     if (!clipSource(p, seq, c, t, o, adjustment ? &canvasSize : nullptr, true, cs)) return GpuLayerResult::Nothing;
     CleanPlateScope plateScope(cleanPlateFor(p, seq, c, t, o));  // (a Keyer's plate track, made here as clipLayer makes it)
+    VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its volume masks' passes, as clipLayer has them)
     // What the models find in the clip's picture, for the effects and masks that work from it, as finishClipLayer has
     // them: the source's picture is made on the CPU for a model to read (once, and only when one is asked), while the
     // GPU draws from the decoded frame. An adjustment layer's picture and a Shape layer's are the GPU's alone: theirs
@@ -3536,12 +3591,31 @@ struct GpuGraph {
         l.place = pl;
         return whole(std::move(l));
     }
-    // The node's effects (from `from`) as colour steps, as runEffects runs them on its picture.
-    bool effects(const std::vector<Effect>& fx, size_t from, std::vector<gpu::ColorOp>& ops) {
+    // Whether an effect works from the surface track (CompositeRender's seesSurface).
+    bool seesSurface(const Effect& e) const {
+        return e.enabled && (e.type == "surface_track" || e.p("mask.surface", lt) > 0.5 || (e.type == "paint" && e.p("surface", lt) > 0.5));
+    }
+    // The clip's media time at clip frame f (-1: it has no media), as the CPU's graph gives it to those effects.
+    double mediaSeconds(FrameTime f) const {
+        if (!c.mediaId) return -1;
+        return c.sourceFrameAt(c.start + std::clamp<FrameTime>(f, 0, std::max<FrameTime>(0, c.duration - 1))) / seq.fpsValue();
+    }
+    // The node's effects (from `from`) as colour steps, as runEffects runs them on its picture: a Keyer's clean plate
+    // from its plate track, and the surface track for those that follow it, as there.
+    bool effects(const std::vector<Effect>& fx, size_t from, std::vector<gpu::ColorOp>& ops, const CompositeNode* node = nullptr) {
+        SurfaceContext surface;
+        for (size_t i = from; i < fx.size() && !surface.track; ++i)
+            if (seesSurface(fx[i])) surface.track = compositeSurfaceTrack(seq, c, node);
+        if (surface.track) surface.mediaSeconds = [this](FrameTime f) { return mediaSeconds(f); };
+        const double seconds = surface.track ? mediaSeconds(lt) : -1;
+        SurfaceScope surfaceScope(std::move(surface));
         for (size_t i = from; i < fx.size(); ++i) {
             const Effect& e = fx[i];
             if (!e.enabled) continue;
             if (needsDepth(e, lt) || needsPersonMatte(e, lt) || needsFaces(e)) return refuse("a node's effect that finds depth, people or faces in its picture");
+            std::optional<CleanPlateScope> plate;
+            if (compositePlateTrack(seq, c, e, lt) >= 0) plate.emplace(graphPlateFor(p, seq, c, e, t, o, &currentWorkingSpace()));
+            const SourceSecondsScope time(seesSurface(e) ? seconds : -1);
             if (!gpuColorOps(e, lt, ops, W, H, o.scale)) {
                 const EffectInfo* info = findEffectInfo(e.type);
                 return refuse("a node's effect " + (info ? info->displayName : e.type));
@@ -3553,7 +3627,7 @@ struct GpuGraph {
     bool input(const CompositeNode& n, gpu::Layer& out) {
         if (!inputPicture(n, out)) return false;
         std::vector<gpu::ColorOp> ops;
-        if (!effects(n.effects, 0, ops)) return false;
+        if (!effects(n.effects, 0, ops, &n)) return false;
         if (!ops.empty()) out = withOps(std::move(out), std::move(ops));
         return true;
     }
@@ -3666,6 +3740,12 @@ struct GpuGraph {
                 if (needsDepth(*settings, lt) || needsPersonMatte(*settings, lt)) return refuse("a mask node's depth or people, found in its picture");
                 gpu::ColorOp cut;
                 cut.kind = gpu::ColorOp::Cut;
+                // (bent with the surface track when asked, as the CPU's mask node is)
+                SurfaceContext surface;
+                if (seesSurface(*settings)) surface.track = compositeSurfaceTrack(seq, c, n);
+                if (surface.track) surface.mediaSeconds = [this](FrameTime f) { return mediaSeconds(f); };
+                const SourceSecondsScope time(surface.track ? mediaSeconds(lt) : -1);
+                SurfaceScope surfaceScope(std::move(surface));
                 if (!gpuMask(*settings, lt, cut, W, H, o.scale, true, true)) return refuse("a mask node's mask");
                 std::vector<gpu::ColorOp> ops;
                 ops.push_back(std::move(cut));
@@ -3686,6 +3766,7 @@ struct GpuGraph {
             const Clip* f = edit::clipById(seq, n->follow);
             if (f && settings) {
                 const int follow = int(std::lround(settings->p("follow", lt, 2)));
+                if (follow == 4) return refuse("a track node following a surface track");
                 if (follow == 3) {
                     // (through the followed clip's Corner Pin, at that clip's own time)
                     for (const Effect& cp : f->effects)
@@ -3729,7 +3810,7 @@ struct GpuGraph {
             };
             for (const Effect& e : graded.effects) {
                 if (e.node) runGraph();
-                else if (e.enabled && !effects(std::vector<Effect>{e}, 0, ops)) return false;
+                else if (e.enabled && !effects(std::vector<Effect>{e}, 0, ops, n)) return false;
             }
             runGraph();
             if (!ok) return refuse("a grade node's colour nodes");
@@ -3742,7 +3823,7 @@ struct GpuGraph {
                 from = 1;
             }
             std::vector<gpu::ColorOp> ops;  // (a key's keyers, an effect node's effects, a grade's without colour nodes)
-            if (!effects(n->effects, from, ops)) return false;
+            if (!effects(n->effects, from, ops, n)) return false;
             made = withOps(std::move(made), std::move(ops));
         }
         done[key] = made;
@@ -3762,6 +3843,7 @@ GpuLayerResult gpuGraphLayer(const Project& p, const Sequence& seq, const Clip& 
         ~Inside() { tCompositing.pop_back(); }
     } inside(c.id);
     const SourceSecondsScope noMedia(-1);  // (a node's object mask has no media time, as on the CPU)
+    VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its nodes' volume masks' passes, as on the CPU)
     const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
     GpuGraph g{p, seq, c, t, t - c.start, o, seq.width, seq.height, W, H, {}, {}, {}};
     std::optional<gpu::Layer> made;

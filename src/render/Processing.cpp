@@ -39,6 +39,7 @@
 #include "GpuCompositor.h"
 #include "QualityCheck.h"
 #include "Restoration.h"
+#include "VolumeMask.h"
 #include "FilmScan.h"
 #include "GrainMatch.h"
 #include "LensBlur.h"
@@ -1671,20 +1672,31 @@ double maskRefine(const Effect& e, FrameTime t, double pixelScale, double& radiu
     return shape > 0 && shape != 6 ? std::clamp(e.p("mask.refine", t) / 100.0, 0.0, 1.0) : 0.0;
 }
 
+// Whether a mask is limited by where things are: the frame's depths ranged, or a volume in 3D (render/VolumeMask.h).
+bool maskRanged(const Effect& e, FrameTime t) { return e.p("mask.depth", t) > 0.5 || hasVolumeMask(e, t); }
+
 // A mask's range of distances at each pixel: 1 between From and To, falling to 0 over the softness either side.
-// Nothing (all 0) without the frame's depth.
+// Nothing (all 0) without the frame's depth. Times its volume's field, when it has one.
 std::vector<float> maskDepthRange(const Effect& e, FrameTime t, int W, int H) {
-    std::vector<float> range(size_t(W) * size_t(H), 0.0f);
-    const DepthMap* depth = currentDepth();
-    if (!depth) return range;
-    const double lo = e.p("mask.depth_low", t, 50) / 100, hi = e.p("mask.depth_high", t, 100) / 100;
-    const double ramp = std::max(1e-4, e.p("mask.depth_soft", t, 10) / 100);
-    const std::vector<float> d = depth->resized(W, H);
-    for (size_t i = 0; i < range.size(); ++i) {
-        const double v = d[i];
-        const double out = v < lo ? lo - v : v > hi ? v - hi : 0.0;
-        const double k = std::clamp(1.0 - out / ramp, 0.0, 1.0);
-        range[i] = float(k * k * (3 - 2 * k));
+    std::vector<float> range;
+    if (e.p("mask.depth", t) > 0.5) {
+        range.assign(size_t(W) * size_t(H), 0.0f);
+        if (const DepthMap* depth = currentDepth()) {
+            const double lo = e.p("mask.depth_low", t, 50) / 100, hi = e.p("mask.depth_high", t, 100) / 100;
+            const double ramp = std::max(1e-4, e.p("mask.depth_soft", t, 10) / 100);
+            const std::vector<float> d = depth->resized(W, H);
+            for (size_t i = 0; i < range.size(); ++i) {
+                const double v = d[i];
+                const double out = v < lo ? lo - v : v > hi ? v - hi : 0.0;
+                const double k = std::clamp(1.0 - out / ramp, 0.0, 1.0);
+                range[i] = float(k * k * (3 - 2 * k));
+            }
+        }
+    }
+    if (hasVolumeMask(e, t)) {
+        const std::vector<float> field = volumeMaskField(e, t, W, H);
+        if (range.empty()) return field;
+        for (size_t i = 0; i < range.size() && i < field.size(); ++i) range[i] *= field[i];
     }
     return range;
 }
@@ -1693,7 +1705,7 @@ std::vector<float> maskDepthRange(const Effect& e, FrameTime t, int W, int H) {
 std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, double pixelScale, double sourceSeconds) {
     if (img.empty() || !hasMask(e, t)) return {};
     std::vector<float> range;
-    if (e.p("mask.depth", t) > 0.5) range = maskDepthRange(e, t, img.width, img.height);
+    if (maskRanged(e, t)) range = maskDepthRange(e, t, img.width, img.height);
     return matteFromShape(e, t, img, pixelScale, maskShape(e, t, img.width, img.height, pixelScale, sourceSeconds), range);
 }
 
@@ -1743,7 +1755,7 @@ std::vector<float> matteFromShape(const Effect& e, FrameTime t, const Image& img
                 }
         });
     }
-    if (e.p("mask.depth", t) > 0.5 && range.size() == matte.size())
+    if (maskRanged(e, t) && range.size() == matte.size())
         for (size_t i = 0; i < matte.size(); ++i) matte[i] *= range[i];
     const bool invert = e.p("mask.invert", t) > 0.5;
     const float opacity = float(std::clamp(e.p("mask.opacity", t, 100) / 100.0, 0.0, 1.0));
@@ -3690,7 +3702,7 @@ bool gpuMask(const Effect& e, FrameTime t, gpu::ColorOp& op, int width, int heig
     // As effectMatte makes it: the shape (an object's from its segmentation, the people's, a Cryptomatte's) with its
     // holes closed, bent with the surface, and the range of depths here; the qualifier, inverting and fading there.
     op.masked = true;
-    const bool depthRange = e.p("mask.depth", t) > 0.5;
+    const bool depthRange = maskRanged(e, t);  // (its depths ranged, or its volume)
     if ((shape > 0 || depthRange) && width > 0 && height > 0) {
         op.mask = shape > 0 ? maskShape(e, t, width, height, pixelScale, tSourceSeconds) : std::vector<float>(size_t(width) * size_t(height), 1.0f);
         std::vector<float> range;
@@ -3786,7 +3798,7 @@ bool gpuPasteOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
         f.passes.push_back(pastePass(PastePlan{}, show));
         if (sized) {
             auto shape = std::make_shared<const std::vector<float>>(maskShape(e, t, width, height, pixelScale, tSourceSeconds));
-            auto range = std::make_shared<const std::vector<float>>(e.p("mask.depth", t) > 0.5 ? maskDepthRange(e, t, width, height) : std::vector<float>{});
+            auto range = std::make_shared<const std::vector<float>>(maskRanged(e, t) ? maskDepthRange(e, t, width, height) : std::vector<float>{});
             const ExpressionContext where = currentExpressionContext();
             f.prepare = [effect = e, t, pixelScale, where, shape, range, show, seamless, sx, sy](const Image& picture, gpu::ColorOp& step) {
                 ExpressionScope expressions(where.project, where.sequence, where.clip, where.cancel);

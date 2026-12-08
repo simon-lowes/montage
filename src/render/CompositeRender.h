@@ -10,9 +10,13 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "CleanPlate.h"
 #include "Compositor.h"
+#include "SurfaceTrack.h"
 #include "core/Model.h"
 #include "media/DeepImage.h"
 #include "media/Image.h"
@@ -52,7 +56,18 @@ struct CompositeHost {
     std::function<bool(Id)> drawing;
     // A picture as the frame's display shows it (graded scene-referred; else as it is), for mattes and the models.
     std::function<Image(const Image&)> shown;
+    // The clean plate a node's Keyer set to Clean Plate: Track keys against (render/CleanPlate.h): the picture on its
+    // plate track (compositePlateTrack) as its source gives it, and the space that picture is in. None: no plate.
+    std::function<CleanPlateContext(const Effect& keyer)> plate;
 };
+
+// The track (index) a graph node's Keyer `e` (Clean Plate: Track) of clip `c` takes its plate from at clip frame lt
+// (its Plate Track, a V number, 0 the one above the clip's own), or -1.
+int compositePlateTrack(const Sequence& seq, const Clip& c, const Effect& e, FrameTime lt);
+// Those of every node of `c`'s graph at sequence time t; with `hiddenOnly`, those to be hidden from the frame.
+std::vector<int> compositePlateTracks(const Sequence& seq, const Clip& c, FrameTime t, bool hiddenOnly = false);
+// The surface track a graph's node sees (its own Surface Tracker's, when tracked, else its clip's), or null.
+std::shared_ptr<const SurfaceTrack> compositeSurfaceTrack(const Sequence& seq, const Clip& c, const CompositeNode* n);
 
 // The clip an input node of `c`'s graph shows its media or generator as: placed as a new clip would be, over `c`'s span.
 Clip compositeInputClip(const Clip& c, const CompositeNode& n);

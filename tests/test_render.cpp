@@ -51,6 +51,7 @@
 #include "core/ShapeContents.h"
 #include "render/MeshWarp.h"
 #include "render/SurfaceTrack.h"
+#include "render/VolumeMask.h"
 #include "render/ColorChart.h"
 #include "render/CleanPlate.h"
 #include "render/Fdl.h"
@@ -44192,6 +44193,486 @@ colorspaces:
         QVERIFY2(near(px(32, 18)[1], 0.75f), show(px(32, 18)));
     }
 
+    void volumeMasksInSequence() { volumeMasksInSequenceCase(false); }
+
+    void gpuVolumeMasks() {
+        // The volume masks' case in a sequence drawn on the GPU as well.
+        std::string why;
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        volumeMasksInSequenceCase(true);
+    }
+
+private slots:
+    void compositeGraphPlateAndSurface() {
+        // A shot of a red subject moving across an uneven green screen (brighter to the right, bluer lower down), as PNG
+        // frames, and the screen alone as a still on V2: the clean plate.
+        const int W = 96, H = 54, N = 8;
+        QTemporaryDir dir;
+        auto screenAt = [&](int x, int y, float* c) {
+            c[0] = 0.10f + 0.06f * x / W, c[1] = 0.45f + 0.40f * x / W, c[2] = 0.15f + 0.12f * y / H;
+        };
+        auto subjectAt = [&](int f, int x, int y) { return std::hypot(x + 0.5 - (20.0 + 6.0 * f), y + 0.5 - 27.0) <= 9.0; };
+        auto picture = [&](int f) {
+            QImage img(W, H, QImage::Format_RGB888);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    float c[3];
+                    screenAt(x, y, c);
+                    if (f >= 0 && subjectAt(f, x, y)) c[0] = 0.8f, c[1] = 0.3f, c[2] = 0.25f;
+                    img.setPixel(x, y, qRgb(int(std::lround(c[0] * 255)), int(std::lround(c[1] * 255)), int(std::lround(c[2] * 255))));
+                }
+            return img;
+        };
+        QDir().mkpath(dir.filePath("shot"));
+        for (int f = 0; f < N; ++f) QVERIFY(picture(f).save(dir.filePath(QStringLiteral("shot/shot_%1.png").arg(f, 4, 10, QChar('0')))));
+        QVERIFY(picture(-1).save(dir.filePath("plate.png")));
+        Project p = makeDefaultProject();
+        ImageSequence run;
+        QVERIFY(detectImageSequence(dir.filePath("shot/shot_0000.png").toStdString(), run));
+        MediaItem shot, plate;
+        QVERIFY(probeMedia(imageSequencePath(run), shot) && probeMedia(dir.filePath("plate.png").toStdString(), plate));
+        shot.id = p.newId(), plate.id = p.newId();
+        p.media.push_back(shot);
+        p.media.push_back(plate);
+        const Rational fps = shot.fps.valid() ? shot.fps : Rational{25, 1};
+        p.sequences.push_back(makeSequence(p, "Graph", W, H, fps));
+        Sequence& s = p.sequences.back();
+        while (s.videoTracks.size() < 2) edit::addTrack(p, s, TrackKind::Video);
+        QVERIFY(edit::placeMedia(p, s, shot.id, 0, 0, N, {TrackKind::Video, 0}, {}, false).ok);
+        QVERIFY(edit::placeMedia(p, s, plate.id, 0, 0, N, {TrackKind::Video, 1}, {}, false).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        Effect key = makeEffect(p, "screen_key");
+        key.params["key.r"] = 0.13, key.params["key.g"] = 0.65, key.params["key.b"] = 0.21;
+        key.params["clean_plate"] = 2.0;
+        RenderOptions o;
+        auto frames = [&]() {
+            std::vector<Image> out;
+            for (int f = 0; f < N; ++f) out.push_back(renderProgramFrame(p, s, f, o));
+            return out;
+        };
+        auto worstBetween = [](const std::vector<Image>& a, const std::vector<Image>& b) {
+            double w = 0;
+            for (size_t f = 0; f < a.size() && f < b.size(); ++f) {
+                if (a[f].px.size() != b[f].px.size()) return 1.0;
+                for (size_t i = 0; i < a[f].px.size(); ++i) w = std::max(w, double(std::fabs(a[f].px[i] - b[f].px[i])));
+            }
+            return a.size() == b.size() ? w : 1.0;
+        };
+        auto greenest = [](const Image& im) {
+            float m = 0;
+            for (size_t i = 0; i < im.px.size(); i += 4) m = std::max(m, im.px[i + 1]);
+            return m;
+        };
+        // The Keyer on the clip: against the hidden plate the whole uneven screen goes, the subject stays where it is on
+        // each frame.
+        edit::clipById(s, id)->effects = {key};
+        const std::vector<Image> perClip = frames();
+        for (int f = 0; f < N; ++f) {
+            const Image& im = perClip[size_t(f)];
+            float screenLeft = 0;
+            int subjectRight = 0, subjectPixels = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    if (!subjectAt(f, x, y)) screenLeft = std::max(screenLeft, im.at(x, y)[1]);
+                    else if (std::hypot(x + 0.5 - (20.0 + 6.0 * f), y + 0.5 - 27.0) < 7) subjectPixels++, subjectRight += im.at(x, y)[0] > 0.5f;
+                }
+            QVERIFY2(screenLeft < 0.02f && subjectRight == subjectPixels && subjectPixels > 100,
+                     qPrintable(QString("frame %1: %2 left, %3 of %4").arg(f).arg(screenLeft).arg(subjectRight).arg(subjectPixels)));
+        }
+        // The same Keyer in a graph's key node instead: the same frames.
+        edit::clipById(s, id)->effects.clear();
+        int in = 0, k = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "key", in, &k).ok);
+        auto keyNode = [&]() { return findCompositeNode(edit::clipById(s, id)->composite, k); };
+        key.id = p.newId();
+        keyNode()->effects = {key};
+        clearCompositeCache();
+        const std::vector<Image> inGraph = frames();
+        QVERIFY2(worstBetween(perClip, inGraph) < 1e-6, qPrintable(QString::number(worstBetween(perClip, inGraph))));
+        // Against the screen colour alone, parts of the uneven screen stay; with the plate track shown, it covers the frame.
+        keyNode()->effects[0].params["clean_plate"] = 0.0;
+        QVERIFY(greenest(renderProgramFrame(p, s, 3, o)) > 0.05f);
+        keyNode()->effects[0].params["clean_plate"] = 2.0;
+        keyNode()->effects[0].params["plate_hide"] = 0.0;
+        QVERIFY(greenest(renderProgramFrame(p, s, 3, o)) > 0.8f);
+        keyNode()->effects[0].params["plate_hide"] = 1.0;
+        // By its V number, the plate on V2 (and V3, empty, is no plate: the screen colour alone).
+        keyNode()->effects[0].params["plate_track"] = 2.0;
+        QVERIFY(worstBetween(perClip, frames()) < 1e-6);
+        keyNode()->effects[0].params["plate_track"] = 3.0;
+        QVERIFY(greenest(renderProgramFrame(p, s, 3, o)) > 0.05f);
+        keyNode()->effects[0].params["plate_track"] = 0.0;
+        // What is kept of the key node knows its plate: with the plate clip switched off the node is keyed again, as the
+        // clip's own Keyer is then.
+        const Id owner = keyNode()->id;
+        renderProgramFrame(p, s, 3, o);
+        const uint64_t before = compositeNodeRenders(owner);
+        renderProgramFrame(p, s, 3, o);
+        QCOMPARE(compositeNodeRenders(owner), before);
+        s.videoTracks[1].clips[0].enabled = false;
+        const Image noPlate = renderProgramFrame(p, s, 3, o);
+        QVERIFY(compositeNodeRenders(owner) > before);
+        QVERIFY(greenest(noPlate) > 0.05f);
+        {
+            const CompositeGraph graph = edit::clipById(s, id)->composite;
+            edit::clipById(s, id)->composite = {};
+            edit::clipById(s, id)->effects = {key};
+            QVERIFY(worstBetween({renderProgramFrame(p, s, 3, o)}, {noPlate}) < 1e-6);
+            edit::clipById(s, id)->effects.clear();
+            edit::clipById(s, id)->composite = graph;
+        }
+        s.videoTracks[1].clips[0].enabled = true;
+
+        // A surface track on the shot (made here: the surface sliding right and bulging about its middle) on the clip's
+        // Surface Tracker, which shows nothing itself.
+        s.videoTracks[1].clips.clear();
+        edit::clipById(s, id)->composite = {};
+        SurfaceTrack track;
+        track.width = W, track.height = H;
+        track.frameSeconds = 1.0 / fps.toDouble();
+        track.mesh = buildWarpMesh(W, H, 150);
+        for (int f = 0; f < N; ++f) {
+            std::vector<MeshPoint> at = track.mesh.rest;
+            for (MeshPoint& v : at) {
+                const double bulge = std::exp(-(std::pow(v[0] - 48, 2) + std::pow(v[1] - 27, 2)) / 400.0);
+                v[0] += f * 1.5 + f * 0.6 * bulge, v[1] += f * 0.5 * bulge;
+            }
+            track.frames.push_back(std::move(at));
+        }
+        Effect tracker = makeEffect(p, "surface_track");
+        tracker.params["mode"] = 4.0;
+        tracker.strings["track"] = surfaceTrackToString(track);
+        // An invert through an ellipse bent with the surface: in an effect node as on the clip.
+        Effect inv = makeEffect(p, "invert");
+        inv.params["mask.shape"] = 1.0, inv.params["mask.x"] = 0.5, inv.params["mask.w"] = 0.3, inv.params["mask.h"] = 0.4;
+        inv.params["mask.feather"] = 3.0, inv.params["mask.surface"] = 1.0;
+        edit::clipById(s, id)->effects = {tracker, inv};
+        const std::vector<Image> bentOnClip = frames();
+        edit::clipById(s, id)->effects = {tracker};
+        int fx = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "effect", in, &fx).ok);
+        inv.id = p.newId();
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects = {inv};
+        clearCompositeCache();
+        const std::vector<Image> bentInGraph = frames();
+        QVERIFY2(worstBetween(bentOnClip, bentInGraph) < 1e-6, qPrintable(QString::number(worstBetween(bentOnClip, bentInGraph))));
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects[0].params["mask.surface"] = 0.0;
+        QVERIFY(renderProgramFrame(p, s, N - 1, o).px != bentInGraph.back().px);  // (bent: not where the plain ellipse is)
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects[0].params["mask.surface"] = 1.0;
+        // The node's own Surface Tracker is the one it sees (the clip's being without one).
+        edit::clipById(s, id)->effects.clear();
+        tracker.id = p.newId();
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects = {tracker, inv};
+        QVERIFY(worstBetween(bentOnClip, frames()) < 1e-6);
+
+        // A track node following the clip's surface track: a dot on the track's reference frame carried with the surface,
+        // its centre within a pixel of where the track carries that point on each frame.
+        edit::clipById(s, id)->effects = {tracker};
+        edit::clipById(s, id)->composite = {};
+        QImage dot(W, H, QImage::Format_RGBA8888);
+        dot.fill(Qt::transparent);
+        const double dx = 44.5, dy = 25.5;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                if (std::hypot(x + 0.5 - dx, y + 0.5 - dy) <= 3.0) dot.setPixelColor(x, y, Qt::white);
+        QVERIFY(dot.save(dir.filePath("dot.png")));
+        MediaItem dotMedia;
+        QVERIFY(probeMedia(dir.filePath("dot.png").toStdString(), dotMedia));
+        dotMedia.id = p.newId();
+        p.media.push_back(dotMedia);
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        CompositeNode input = *findCompositeNode(edit::clipById(s, id)->composite, in);
+        input.source = "media", input.media = dotMedia.id;
+        QVERIFY(edit::setCompositeNode(p, s, id, input).ok);
+        int tr = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "track", in, &tr).ok);
+        CompositeNode follow = *findCompositeNode(edit::clipById(s, id)->composite, tr);
+        follow.follow = id;
+        QVERIFY(edit::setCompositeNode(p, s, id, follow).ok);
+        compositeSettings(*findCompositeNode(edit::clipById(s, id)->composite, tr))->params["follow"] = 4.0;
+        for (int f = 0; f < N; ++f) {
+            const Image im = renderProgramFrame(p, s, f, o);
+            double sum = 0, sx = 0, sy = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double v = im.at(x, y)[1];
+                    sum += v, sx += v * (x + 0.5), sy += v * (y + 0.5);
+                }
+            const MeshPoint want = surfaceCarry(track, 0, f, {MeshPoint{dx, dy}})[0];
+            QVERIFY2(sum > 10 && std::hypot(sx / sum - want[0], sy / sum - want[1]) < 1.0,
+                     qPrintable(QString("frame %1: (%2, %3) for (%4, %5)").arg(f).arg(sx / std::max(sum, 1e-9)).arg(sy / std::max(sum, 1e-9)).arg(want[0]).arg(want[1])));
+            if (f == N - 1) QVERIFY(std::hypot(want[0] - dx, want[1] - dy) > 8);  // (it moved)
+        }
+    }
+
+    void volumeMasks() {
+        // A depth pass (the distance along the view: a plane leaning away to the right, with a bump) seen through a pinhole
+        // camera 50 degrees across, and the points it puts in 3D, worked out here on their own.
+        const int W = 96, H = 54;
+        const double fov = 50, f = (W / 2.0) / std::tan(fov * M_PI / 360);
+        auto zAt = [&](int x, int y) {
+            return double(float(8.0 + 4.0 * x / W + 1.5 * std::exp(-((x - 40.0) * (x - 40.0) + (y - 25.0) * (y - 25.0)) / 120.0)));
+        };
+        auto pointAt = [&](int x, int y, double z) {
+            return std::array<double, 3>{(x + 0.5 - W / 2.0) / f * z, -(y + 0.5 - H / 2.0) / f * z, z};
+        };
+        Image depthPass(W, H), positionPass(W, H), whiteNear(W, H), picture(W, H);
+        const double nearD = 5, farD = 20;
+        DepthMap estimated;
+        estimated.width = W, estimated.height = H;
+        estimated.values.resize(size_t(W) * H);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const double z = zAt(x, y);
+                const auto pt = pointAt(x, y, z);
+                const float v = float((farD - z) / (farD - nearD));
+                for (int k = 0; k < 3; ++k) {
+                    depthPass.at(x, y)[k] = float(z);
+                    positionPass.at(x, y)[k] = float(pt[size_t(k)]);
+                    whiteNear.at(x, y)[k] = v;
+                    picture.at(x, y)[k] = 0.2f;
+                }
+                depthPass.at(x, y)[3] = positionPass.at(x, y)[3] = whiteNear.at(x, y)[3] = picture.at(x, y)[3] = 1;
+                estimated.values[size_t(y) * W + x] = v;
+            }
+        Project p;
+        Effect e = makeEffect(p, "invert");
+        e.params["mask.volume"] = 1.0;
+        e.params["mask.volume_x"] = 0.5, e.params["mask.volume_y"] = -0.3, e.params["mask.volume_z"] = 10.2;
+        e.params["mask.volume_radius"] = 1.6, e.params["mask.volume_soft"] = 0.0, e.params["mask.volume_fov"] = fov;
+        std::shared_ptr<const Image> pass = std::make_shared<const Image>(depthPass);
+        std::vector<int> asked;
+        VolumePassScope scope({[&](int v) {
+            asked.push_back(v);
+            return pass;
+        }});
+        auto matte = [&](const Effect& fx) { return effectMatte(fx, 0, picture, 1.0); };
+        auto sphereOut = [&](const std::array<double, 3>& q) { return std::hypot(q[0] - 0.5, q[1] + 0.3, q[2] - 10.2) - 1.6; };
+        // A sphere with no softness selects exactly the pixels whose point is inside it.
+        std::vector<float> m = matte(e);
+        QCOMPARE(int(m.size()), W * H);
+        int inside = 0, wrong = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const bool in = sphereOut(pointAt(x, y, zAt(x, y))) <= 0;
+                inside += in;
+                wrong += (m[size_t(y) * W + x] == 1.0f) != in || (m[size_t(y) * W + x] != 0.0f && !in);
+            }
+        QVERIFY2(wrong == 0 && inside > 100 && inside < W * H - 100, qPrintable(QString("%1 wrong, %2 inside").arg(wrong).arg(inside)));
+        QVERIFY(!asked.empty() && asked.front() == 0);  // (the pass track: the one above)
+        // With a softness of 0.8 the field falls from 1 at the surface to 0 at 0.8 beyond it, smoothly (smoothstep).
+        e.params["mask.volume_soft"] = 0.8;
+        m = matte(e);
+        double worst = 0;
+        int between = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const double d = sphereOut(pointAt(x, y, zAt(x, y)));
+                const double k = std::clamp(1 - d / 0.8, 0.0, 1.0);
+                const double want = d <= 0 ? 1 : d >= 0.8 ? 0 : k * k * (3 - 2 * k);
+                worst = std::max(worst, std::fabs(m[size_t(y) * W + x] - want));
+                between += want > 0.1 && want < 0.9;
+            }
+        QVERIFY2(worst < 1e-5 && between > 50, qPrintable(QString("%1 off, %2 between").arg(worst).arg(between)));
+        const std::vector<float> softSphere = m;
+        // A position pass of the same points selects the same; so does a depth pass of white near and black far between the
+        // near and far distances, and the estimated depth mapped the same way.
+        auto worstAgainst = [&](const std::vector<float>& a) {
+            double w = 0;
+            for (size_t i = 0; i < a.size() && i < softSphere.size(); ++i) w = std::max(w, double(std::fabs(a[i] - softSphere[i])));
+            return a.size() == softSphere.size() ? w : 1.0;
+        };
+        Effect byPosition = e;
+        byPosition.params["mask.volume_source"] = 1.0;
+        pass = std::make_shared<const Image>(positionPass);
+        QVERIFY2(worstAgainst(matte(byPosition)) < 1e-3, qPrintable(QString::number(worstAgainst(matte(byPosition)))));
+        Effect mapped = e;
+        mapped.params["mask.volume_map"] = 1.0, mapped.params["mask.volume_near"] = nearD, mapped.params["mask.volume_far"] = farD;
+        pass = std::make_shared<const Image>(whiteNear);
+        QVERIFY2(worstAgainst(matte(mapped)) < 1e-3, qPrintable(QString::number(worstAgainst(matte(mapped)))));
+        Effect byEstimate = mapped;
+        byEstimate.params["mask.volume_source"] = 2.0;
+        QVERIFY(needsDepth(byEstimate, 0) && !needsDepth(e, 0));
+        {
+            DepthScope depth(std::make_shared<const DepthMap>(estimated));
+            QVERIFY2(worstAgainst(matte(byEstimate)) < 1e-3, qPrintable(QString::number(worstAgainst(matte(byEstimate)))));
+        }
+        pass = std::make_shared<const Image>(depthPass);
+        // A box turned about all three axes: exactly the points inside it, by its own axes worked out here as matrices.
+        Effect box = e;
+        box.params["mask.volume_shape"] = 1.0, box.params["mask.volume_soft"] = 0.0;
+        box.params["mask.volume_x"] = 0.0, box.params["mask.volume_y"] = 0.2, box.params["mask.volume_z"] = 10.0;
+        box.params["mask.volume_w"] = 3.0, box.params["mask.volume_h"] = 1.5, box.params["mask.volume_d"] = 2.0;
+        box.params["mask.volume_rx"] = 20.0, box.params["mask.volume_ry"] = 35.0, box.params["mask.volume_rz"] = -15.0;
+        auto rot = [](int axis, double deg) {
+            const double r = deg * M_PI / 180, c = std::cos(r), s = std::sin(r);
+            std::array<std::array<double, 3>, 3> mm{};
+            if (axis == 0) mm = {{{1, 0, 0}, {0, c, -s}, {0, s, c}}};
+            if (axis == 1) mm = {{{c, 0, s}, {0, 1, 0}, {-s, 0, c}}};
+            if (axis == 2) mm = {{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}};
+            return mm;
+        };
+        auto mul = [](const std::array<std::array<double, 3>, 3>& a, const std::array<std::array<double, 3>, 3>& b) {
+            std::array<std::array<double, 3>, 3> c{};
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    for (int k = 0; k < 3; ++k) c[size_t(i)][size_t(j)] += a[size_t(i)][size_t(k)] * b[size_t(k)][size_t(j)];
+            return c;
+        };
+        const auto R = mul(rot(2, -15), mul(rot(1, 35), rot(0, 20)));  // (turned about X, then Y, then Z)
+        m = matte(box);
+        inside = wrong = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const auto q = pointAt(x, y, zAt(x, y));
+                const double d[3] = {q[0], q[1] - 0.2, q[2] - 10};
+                double local[3] = {0, 0, 0};  // (R transposed, its inverse)
+                for (int i = 0; i < 3; ++i)
+                    for (int k = 0; k < 3; ++k) local[i] += R[size_t(k)][size_t(i)] * d[k];
+                const bool in = std::fabs(local[0]) <= 1.5 && std::fabs(local[1]) <= 0.75 && std::fabs(local[2]) <= 1.0;
+                inside += in;
+                wrong += (m[size_t(y) * W + x] == 1.0f) != in;
+            }
+        QVERIFY2(wrong == 0 && inside > 50, qPrintable(QString("box: %1 wrong, %2 inside").arg(wrong).arg(inside)));
+        // A noise field: about half in at a threshold of 50 %, the same each time, moving with its evolution, all in at 0 %.
+        Effect noise = e;
+        noise.params["mask.volume_shape"] = 2.0, noise.params["mask.volume_scale"] = 0.7, noise.params["mask.volume_soft"] = 0.0;
+        const std::vector<float> n1 = matte(noise);
+        QVERIFY(matte(noise) == n1);
+        const double share = std::count(n1.begin(), n1.end(), 1.0f) / double(n1.size());
+        QVERIFY2(share > 0.15 && share < 0.85 && std::count(n1.begin(), n1.end(), 0.0f) + std::count(n1.begin(), n1.end(), 1.0f) == long(n1.size()),
+                 qPrintable(QString::number(share)));
+        noise.params["mask.volume_evolution"] = 0.37;
+        const std::vector<float> n2 = matte(noise);
+        size_t moved = 0;
+        for (size_t i = 0; i < n1.size(); ++i) moved += n1[i] != n2[i];
+        QVERIFY2(moved > n1.size() / 20, qPrintable(QString::number(moved)));
+        noise.params["mask.volume_soft"] = 0.3;
+        const std::vector<float> n3 = matte(noise);
+        QVERIFY(std::any_of(n3.begin(), n3.end(), [](float v) { return v > 0.05f && v < 0.95f; }));
+        noise.params["mask.volume_threshold"] = 0.0;
+        for (float v : matte(noise)) QCOMPARE(v, 1.0f);
+        // Inverted, the outside; with no pass to read, nothing is selected (everything, inverted).
+        Effect inverted = e;
+        inverted.params["mask.invert"] = 1.0;
+        m = matte(inverted);
+        for (size_t i = 0; i < m.size(); ++i) QVERIFY(std::fabs(m[i] - (1 - softSphere[i])) < 1e-6f);
+        pass = nullptr;
+        for (float v : matte(e)) QCOMPARE(v, 0.0f);
+        for (float v : matte(inverted)) QCOMPARE(v, 1.0f);
+        pass = std::make_shared<const Image>(depthPass);
+        // The GPU's form of the mask (drawn here and sent as a texture) is the same field.
+        {
+            gpu::ColorOp op;
+            QVERIFY(gpuMask(e, 0, op, W, H, 1.0));
+            QVERIFY(op.mask == softSphere);
+        }
+        // Without the volume, masks are as before (an old project's effects have none of its settings).
+        Effect plain = makeEffect(p, "invert");
+        QVERIFY(!hasMask(plain, 0) && !hasVolumeMask(plain, 0));
+        plain.params["mask.shape"] = 1.0;
+        const std::vector<float> ellipse = matte(plain);
+        plain.params["mask.volume_radius"] = 5.0;  // (settings of a volume that is off change nothing)
+        QVERIFY(matte(plain) == ellipse);
+    }
+
+private:
+    void volumeMasksInSequenceCase(bool onGpu) {
+        // The depth pass as a 32-bit OpenEXR on V2 (read as the sequence's own colours, so its values stay as written),
+        // a grey clip on V1 inverted inside a sphere: exactly the pixels inside it, the pass track hidden.
+        const int W = 96, H = 54;
+        const double fov = 50, f = (W / 2.0) / std::tan(fov * M_PI / 360);
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H;
+        QTemporaryDir dir;
+        std::vector<ExrOutLayer> layers(1);
+        layers[0].channels = {"R", "G", "B", "A"};
+        layers[0].fullFloat = true;
+        layers[0].data.resize(size_t(W) * H * 4);
+        std::vector<double> zs(size_t(W) * H);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const float z = float(8.0 + 4.0 * x / W + 1.5 * std::exp(-((x - 40.0) * (x - 40.0) + (y - 25.0) * (y - 25.0)) / 120.0));
+                zs[size_t(y) * W + x] = z;
+                for (int k = 0; k < 3; ++k) layers[0].data[(size_t(y) * W + x) * 4 + size_t(k)] = z;
+                layers[0].data[(size_t(y) * W + x) * 4 + 3] = 1;
+            }
+        std::string err;
+        const std::string file = (dir.path() + "/depth.exr").toStdString();
+        QVERIFY2(writeExr(file, W, H, layers, "zip", {}, &err), err.c_str());
+        MediaItem depth;
+        QVERIFY(probeMedia(file, depth));
+        depth.id = p.newId();
+        depth.colorOverride = s.colorSpace;
+        p.media.push_back(depth);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, colorClip(p, 0.2f, 0.2f, 0.2f, 0, 20)).ok);
+        while (s.videoTracks.size() < 2) edit::addTrack(p, s, TrackKind::Video);
+        QVERIFY(edit::placeMedia(p, s, depth.id, 0, 0, 20, {TrackKind::Video, 1}, {}, false).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        Effect e = makeEffect(p, "invert");
+        e.params["mask.volume"] = 1.0;
+        e.params["mask.volume_x"] = 0.5, e.params["mask.volume_y"] = -0.3, e.params["mask.volume_z"] = 10.2;
+        e.params["mask.volume_radius"] = 1.6, e.params["mask.volume_soft"] = 0.0, e.params["mask.volume_fov"] = fov;
+        edit::clipById(s, id)->effects = {e};
+        RenderOptions o;
+        auto check = [&](const QString& what) {
+            const Image img = renderProgramFrame(p, s, 2, o);
+            int wrong = 0, inside = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double z = zs[size_t(y) * W + x];
+                    const double q[3] = {(x + 0.5 - W / 2.0) / f * z, -(y + 0.5 - H / 2.0) / f * z, z};
+                    const bool in = std::hypot(q[0] - 0.5, q[1] + 0.3, q[2] - 10.2) <= 1.6;
+                    inside += in;
+                    wrong += std::fabs(img.at(x, y)[0] - (in ? 0.8f : 0.2f)) > 2e-3f;
+                }
+            QVERIFY2(wrong == 0 && inside > 100, qPrintable(QString("%1: %2 wrong, %3 inside").arg(what).arg(wrong).arg(inside)));
+        };
+        check("the track above");
+        edit::clipById(s, id)->effects[0].params["mask.volume_track"] = 2.0;
+        check("V2 by number");
+        // The pass shown when it is not to be hidden; no pass where the track is empty: nothing inverted.
+        edit::clipById(s, id)->effects[0].params["mask.volume_hide"] = 0.0;
+        QVERIFY(renderProgramFrame(p, s, 2, o).at(5, 5)[0] > 1.0f);
+        edit::clipById(s, id)->effects[0].params["mask.volume_hide"] = 1.0;
+        QVERIFY(std::fabs(renderProgramFrame(p, s, 25, o).at(5, 5)[0]) < 1e-6f);  // (past both clips)
+        // A compositing graph's effect node with the same mask finds the pass by the graph's clip's track.
+        Effect moved = edit::clipById(s, id)->effects[0];
+        edit::clipById(s, id)->effects.clear();
+        int in = 0, fx = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "effect", in, &fx).ok);
+        moved.id = p.newId();
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects = {moved};
+        clearCompositeCache();
+        check("a graph's effect node");
+        // With the pass clip switched off the node is drawn again, with no pass: nothing inverted (what is kept of it is
+        // known by its pass too).
+        s.videoTracks[1].clips[0].enabled = false;
+        {
+            const Image img = renderProgramFrame(p, s, 2, o);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) QVERIFY(std::fabs(img.at(x, y)[0] - 0.2f) < 2e-3f);
+        }
+        s.videoTracks[1].clips[0].enabled = true;
+        check("the pass back");
+        // On the GPU: the same picture, made there.
+        if (onGpu) {
+            RenderOptions g;
+            g.gpu = true;
+            gpu::resetStats();
+            const Image a = renderProgramFrame(p, s, 2, o), b = renderProgramFrame(p, s, 2, g);
+            double worst = 0;
+            for (size_t i = 0; i < a.px.size(); ++i) worst = std::max(worst, double(std::fabs(a.px[i] - b.px[i])));
+            QVERIFY2(worst < 1.0 / 1023, qPrintable(QString::number(worst)));
+            QVERIFY2(gpu::stats().cpuFrames == 0, gpu::stats().lastFallback.c_str());
+        }
+    }
+
+private slots:
     void draftingAudioDescription() {
         if (!describeAvailable()) QSKIP("Built without ONNX Runtime");
         if (!describeModel().installed()) QSKIP("Picture description model not installed (set MONTAGE_DESCRIBE_MODEL)");

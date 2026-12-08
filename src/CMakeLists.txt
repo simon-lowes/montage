@@ -312,6 +312,7 @@ add_library(montage_engine STATIC
   render/PaintFx.h render/PaintFx.cpp
   render/MeshWarp.h render/MeshWarp.cpp
   render/SurfaceTrack.h render/SurfaceTrack.cpp
+  render/VolumeMask.h render/VolumeMask.cpp
   render/TemporalFx.h render/TemporalFx.cpp
   render/Deconvolve.h render/Deconvolve.cpp
   render/Exporter.h render/Exporter.cpp render/ExportScaler.h render/ExportScaler.cpp
