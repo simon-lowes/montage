@@ -6676,6 +6676,150 @@
         <source>Lit as Drawn Alone (in the 3D layers&apos; scene)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Above Threshold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band %1 Attack (ms)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band %1 Dynamics</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band %1 Range (dB)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band %1 Ratio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band %1 Release (ms)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Band %1 Threshold (dB)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Below Threshold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Each Side Its Own</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every Channel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Find in Speech</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>High Band Attack (ms)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>High Band Dynamics</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>High Band Range (dB)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>High Band Ratio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>High Band Release (ms)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>High Band Threshold (dB)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Low Band Attack (ms)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Low Band Dynamics</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Low Band Range (dB)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Low Band Ratio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Low Band Release (ms)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Low Band Threshold (dB)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right Decay at 1 kHz (s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right Decay at 125 Hz (s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right Decay at 2 kHz (s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right Decay at 250 Hz (s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right Decay at 4 kHz (s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right Decay at 500 Hz (s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right Decay at 8 kHz (s)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right Room Level (dB)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ring On Past the Clip&apos;s End</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Static</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>True Stereo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Works In</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wow Rate in Speech (Hz, 0 = find)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>InterpretFootageDialog</name>
@@ -7296,10 +7440,6 @@ Download it now?</source>
         <translation type="unfinished">Aggiungere &quot; %1&quot; al dizionario</translation>
     </message>
     <message>
-        <source>Separation is into 2, 3, 4 or 5 stems</source>
-        <translation type="unfinished">La separazione è in 2, 3, 4 o 5 steli</translation>
-    </message>
-    <message>
         <source>This project is open read-only</source>
         <translation type="unfinished">Questo progetto è aperto in sola lettura</translation>
     </message>
@@ -7310,10 +7450,6 @@ Download it now?</source>
     <message>
         <source>This build of Montage has no ONNX Runtime</source>
         <translation type="unfinished">Questa costruzione di Montage non ha runtime ONNX</translation>
-    </message>
-    <message>
-        <source>Separating dialogue, music and effects uses Bandit v2 (Watcharasupat, Wu and Lerch; the model is licensed CC BY-SA 4.0), which runs on this computer.</source>
-        <translation type="unfinished">Separare il dialogo, la musica e gli effetti utilizza Bandit v2 (Watcharasupat, Wu e Lerch; il modello è concesso in licenza CC BY-SA 4.0), che viene eseguito su questo computer.</translation>
     </message>
     <message>
         <source>Separating stems uses Spleeter (Deezer Research, MIT), which runs on this computer.</source>
@@ -7618,6 +7754,25 @@ Download it now?</source>
         <source>Cannot add %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Separation is into 2, 3, 4 or 5 stems or two speakers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Separating dialogue, music and effects uses Bandit v2 (Watcharasupat, Wu and Orife; the model is licensed CC BY-SA 4.0), which runs on this computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Separating speakers uses Conv-TasNet (Luo and Mesgarani) as trained by Joris Cosentino on LibriSpeech&apos;s voices (the model is licensed CC BY-SA 4.0), which runs on this computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Separated %n clip(s) into two speakers each</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>TangentControl</name>
@@ -7632,6 +7787,30 @@ Download it now?</source>
     <message>
         <source>Previous Node</source>
         <translation type="unfinished">Nodo precedente</translation>
+    </message>
+    <message>
+        <source>Next Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Previous Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Primaries Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>HDR Palette Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Curves Mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Colour Warper Mode</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -10308,6 +10487,46 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>Move into Colour Group</source>
         <translation type="unfinished">Sposta nel gruppo colori</translation>
     </message>
+    <message>
+        <source>Show only some of the clips</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>All clips</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Graded</source>
+        <translation type="unfinished">Graduato</translation>
+    </message>
+    <message>
+        <source>Not graded</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flagged</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Label: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Group: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A clip moves along its own track: drop it before a clip on the same track</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reorder Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (graded)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ColorWarperEditor</name>
@@ -12333,6 +12552,86 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>Parametric EQ</source>
         <translation type="unfinished">EQ parametrico</translation>
     </message>
+    <message>
+        <source>Static: the gain stays where it is set. Above or below threshold: the band&apos;s gain moves by up to the range while the sound in its band is louder (or quieter) than the threshold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Static</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Above Threshold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Below Threshold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dynamics</source>
+        <translation type="unfinished">Dinamica</translation>
+    </message>
+    <message>
+        <source>Threshold</source>
+        <translation type="unfinished">Soglia</translation>
+    </message>
+    <message>
+        <source>How far the gain moves: below 0 a cut, above 0 a boost</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Range</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ratio</source>
+        <translation type="unfinished">Rapporto</translation>
+    </message>
+    <message>
+        <source> ms</source>
+        <translation type="unfinished"> ms</translation>
+    </message>
+    <message>
+        <source>Attack</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Release</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make EQ Band Dynamic</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make EQ Band Static</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change EQ Band Threshold</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change EQ Band Range</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change EQ Band Ratio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change EQ Band Attack</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change EQ Band Release</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>• Dynamics makes the picked band&apos;s gain move with the sound in its band: by up to its range (a cut or a boost) while that sound is above the threshold (or below it), and not at all otherwise. On a track, the EQ&apos;s Sidechain lets its dynamic bands follow another track instead.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ExportDialog</name>
@@ -13470,6 +13769,15 @@ Do you want to replace it?</source>
         <source>How much finer than the rest: at 100 %, a fifth of the encoder&apos;s quantiser range</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Exact Y′CbCr conversion (slower)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every Y′CbCr code worked out from the matrix and range formulas in double precision and rounded,
+rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr formats, 8 to 16 bits)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::FootageNotesDialog</name>
@@ -13673,6 +13981,74 @@ Grabbed %4
         <source>Saved the still to %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>New Shared Album…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Shared Album</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name (every project lists it):</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Split Screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show the selected stills at once in the Program monitor, each in its part of the frame (drag the divider to see the picture)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy to Album</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (shared)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>JPEG XL, 16-bit HDR (*.jxl)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>OpenEXR, half float (*.exr)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>OpenEXR, half float HDR (*.exr)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A shared album: every project&apos;s Gallery lists it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>
+HDR kept as OpenEXR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select two or more stills (up to %1) for a split screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stills %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pick the stills to copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Copied %n still(s) to %1</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>montage::GettingStartedDialog</name>
@@ -13752,10 +14128,6 @@ Grabbed %4
     <message>
         <source>Use Nodes</source>
         <translation type="unfinished">Usa nodi</translation>
-    </message>
-    <message>
-        <source>Put the clip&apos;s colour effects in nodes, one each, in series</source>
-        <translation type="unfinished">Mettere gli effetti di colore della clip nei nodi, uno ciascuno, in serie</translation>
     </message>
     <message>
         <source>Serial</source>
@@ -13896,6 +14268,225 @@ Grabbed %4
     <message>
         <source>Flatten Nodes</source>
         <translation type="unfinished">Nodi appiattiti</translation>
+    </message>
+    <message>
+        <source>This grade&apos;s effects run as a list. Use Nodes to put its colour effects in nodes, one each.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In</source>
+        <translation type="unfinished">In</translation>
+    </message>
+    <message>
+        <source>the compound&apos;s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Out</source>
+        <translation type="unfinished">Fuori</translation>
+    </message>
+    <message>
+        <source>alpha linked</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> · own space</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>into Y′, Cb, Cr</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>into R, G, B</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>joins Y′, Cb, Cr</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>joins R, G, B</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n node(s) inside</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>matte: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>matte: offline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Whose nodes are shown: the clip&apos;s own grade, or its colour group&apos;s before or after it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation type="unfinished">Clip</translation>
+    </message>
+    <message>
+        <source>Group pre-clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Group post-clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Up</source>
+        <translation type="unfinished">Risali</translation>
+    </message>
+    <message>
+        <source>Back out of the compound node shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Put the colour effects in nodes, one each, in series</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Splitter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add a splitter after the picked node, a node for each channel and a combiner</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Red, Green, Blue</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Luma and Colour Differences (Y′CbCr)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Compound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep the picked nodes (Ctrl+click to pick several) as one compound node; save or insert one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Matte</source>
+        <translation type="unfinished">Matte</translation>
+    </message>
+    <message>
+        <source>Key the picked node by a picture from the bin</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make Compound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished">Apri</translation>
+    </message>
+    <message>
+        <source>Expand</source>
+        <translation type="unfinished">Espandi</translation>
+    </message>
+    <message>
+        <source>Save Compound…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save Compound Node</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation type="unfinished">Nome:</translation>
+    </message>
+    <message>
+        <source>Insert %1</source>
+        <translation type="unfinished">Inserisci %1</translation>
+    </message>
+    <message>
+        <source>No saved compound nodes yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Its Luma</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Its Alpha</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No pictures in the bin</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Splitter and Combiner</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Compound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Expand Compound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use Key as Clip&apos;s Alpha</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clip&apos;s Own Alpha</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make Compound Node</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Expand Compound Node</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pick a compound node to save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not save the compound node: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saved compound node &quot;%1&quot;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not a compound node: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Insert Compound Node</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pick the corrector the matte keys</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Matte</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Key as Alpha</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -16160,6 +16751,61 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>The clip or its effect is gone: the analysis was not applied</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (Pre-Clip Node)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (Post-Clip Node)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pre-Clip, Outside the Nodes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Post-Clip, Outside the Nodes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gives the picture&apos;s luma and colour differences (Y′, Cb, Cr) as three grey pictures, to grade apart.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gives the picture&apos;s red, green and blue as three grey pictures, to grade apart.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Joins Y′, Cb and Cr again, each from its input.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Joins red, green and blue again, each from its input.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n node(s) kept as one. Double-click it in the Nodes panel to open it.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>A key from &quot;%1&quot; (its %2).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>alpha</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>luma</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A key from a bin item that is no longer there: none.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -24617,6 +25263,49 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>kept off because Montage closed while starting it, though %1 asks for it on</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Match EQ and Level to Reference…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select the clip that sounds right and choose Clip › Set Voice Reference first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Matching EQ and level...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Match EQ and Level</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Match EQ and Level to Reference</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make the selected clips&apos; tone and loudness those of the reference clip, as a Parametric EQ you can edit:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Listen to the louder moments only (speech)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>At most</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>bands</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Each trim target (%n pass(es); HDR as 10-bit HEVC when H.264 is chosen)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -25330,10 +26019,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">Importa livelli come still</translation>
     </message>
     <message>
-        <source>The file&apos;s channels are an ambisonic field (AmbiX: ACN order, SN3D), to the highest order they hold: four for first order, nine for second, 16 for third</source>
-        <translation type="unfinished">I canali del file sono un campo ambissonico (AmbiX: ACN order, SN3D), al massimo ordine che tengono: quattro per il primo ordine, nove per il secondo, 16 per il terzo</translation>
-    </message>
-    <message>
         <source>Stereo Mix</source>
         <translation type="unfinished">Stereo Mix</translation>
     </message>
@@ -25631,6 +26316,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Top left</source>
         <translation type="unfinished">In alto a sinistra</translation>
+    </message>
+    <message>
+        <source>The file&apos;s channels are an ambisonic field (AmbiX: ACN order, SN3D), to the highest order they hold: four for first order, nine for second, 16 for third, 25 for fourth, 36 for fifth</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -26718,6 +27407,86 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Start</source>
         <translation type="unfinished">Inizio</translation>
+    </message>
+    <message>
+        <source>Measure with a probe</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Montage shows patches on the chosen screen and reads each through your measuring program (one that reads the probe once when run with -e -O and prints “Result is XYZ”), then makes a calibration LUT for Rec. 709, D65 and BT.1886 and sets it as the screen&apos;s.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The measuring program, installed separately</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measuring program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Program</source>
+        <translation type="unfinished">Programma</translation>
+    </message>
+    <message>
+        <source>Your own arguments for it, put before Montage&apos;s (a display type, a correction file)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Arguments</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> s</source>
+        <translation type="unfinished"> s</translation>
+    </message>
+    <message>
+        <source>How long a patch is shown before it is read, for the display to settle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Settle time</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measure</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Uses the screen chosen under Show on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose the measuring program first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose a screen under Show on: the probe measures a screen.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measuring…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measuring: %1 %</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The LUT could not be saved: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Calibrated: &#x2000; %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation type="unfinished">Fermato</translation>
     </message>
 </context>
 <context>
@@ -29195,6 +29964,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The folder your project and sequence templates are kept in; Montage&apos;s data folder unless one is chosen.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exact Y′CbCr conversion</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Video is converted from Y′CbCr by the matrix and range formulas in double precision at every size and quality (slower), rather than by the faster approximation used for draft and small pictures.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -32084,6 +32861,17 @@ background calls MCP runs at once</source>
     </message>
 </context>
 <context>
+    <name>montage::ScopeGrading</name>
+    <message>
+        <source>No clip at the playhead to grade</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Grade on the Scopes</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::ScopesWidget</name>
     <message>
         <source>Scopes</source>
@@ -32229,6 +33017,12 @@ works on, in its working space; read when the playhead stops</source>
     <message>
         <source>Outside Rec.709 %1 % · P3 %2 %</source>
         <translation type="unfinished">Esternamente Rec.709 %1 % · P3 %2 %</translation>
+    </message>
+    <message>
+        <source>Drag a trace up or down to grade it: lift in the shadows, gamma in the mid-tones, gain in the highlights
+(the waveform moves all three channels, a parade panel its own); drag on the vectorscope to move the colour
+wheel of the colours pressed. Escape gives a drag up.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -33038,6 +33832,14 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Shutter angle:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ambisonics (fourth order, 25 channels)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ambisonics (fifth order, 36 channels)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -34224,16 +35026,56 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
         <translation type="unfinished">Muti la clip originale</translation>
     </message>
     <message>
-        <source>Each stem goes on its own track (with the Dialogue, Music or Effects role), linked with the clip. Bandit v2 runs on this computer, slower than real time without a GPU; the model is downloaded the first time (447 MB). Dialogue comes out cleanest: music and effects are less exact on real film mixes, so check an M&amp;E built from them.</source>
-        <translation type="unfinished">&amp;Ogni stelo va sulla propria traccia (con il ruolo Dialogo, Musica o Effetti), collegato con il clip. Bandit v2 funziona su questo computer, più lento del tempo reale senza una GPU; il modello viene scaricato la prima volta (447 MB). Il dialogo viene fuori più pulito: musica ed effetti sono meno esatti sui mix di film reali, quindi controllare un ME costruito da loro.</translation>
-    </message>
-    <message>
         <source>Each stem goes on its own track, linked with the clip. Spleeter (Deezer Research) runs on this computer; the model is downloaded the first time (73 to 183 MB).</source>
         <translation type="unfinished">Ogni stelo va sulla propria pista, collegato con il clip. Spleeter (Deezer Research) funziona su questo computer; il modello viene scaricato la prima volta (da 73 a 183 MB).</translation>
     </message>
     <message>
         <source>Separate</source>
         <translation type="unfinished">Separa</translation>
+    </message>
+    <message>
+        <source>Two voices talking over each other (one track each)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>English</source>
+        <translation type="unfinished">Inglese</translation>
+    </message>
+    <message>
+        <source>Many languages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>German</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>French</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spanish</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mandarin Chinese</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faroese</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dialogue language:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Each stem goes on its own track (with the Dialogue, Music or Effects role), linked with the clip. Bandit v2 runs on this computer, slower than real time without a GPU; the model for the dialogue&apos;s language is downloaded the first time (447 MB each). Dialogue comes out cleanest: music and effects are less exact on real film mixes, so check an M&amp;E built from them. For a language not listed, the many-language model is the one to choose.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Each voice goes on its own track (with the Dialogue role), linked with the clip, heard as mono at 16 kHz. Conv-TasNet runs on this computer; the model is downloaded the first time (20 MB). It was trained on clean read speech: a voice that moves, music or a noisy room under the voices make it less exact.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -34555,6 +35397,10 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
         <source>The titles row holds titles: drop pictures and videos on the story row</source>
         <translation type="unfinished">La riga dei titoli contiene solo titoli: trascina immagini e video sulla riga della storia</translation>
     </message>
+    <message>
+        <source>Swap Clips</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::StoryboardView</name>
@@ -34657,6 +35503,10 @@ Right-click: width, LFE, height and audio object.</source>
     <message>
         <source>%1 (Tangent)</source>
         <translation type="unfinished">%1 (Tangent)</translation>
+    </message>
+    <message>
+        <source>Panel map %1 not used: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -36176,6 +37026,14 @@ so the jump in the picture morphs across instead of cutting</source>
     <message>
         <source>Copy Trim</source>
         <translation type="unfinished">Copia trim</translation>
+    </message>
+    <message>
+        <source>Side by Side</source>
+        <translation type="unfinished">Side by Side</translation>
+    </message>
+    <message>
+        <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
