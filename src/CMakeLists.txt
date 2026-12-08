@@ -210,6 +210,7 @@ add_library(montage_engine STATIC
   render/ModelRender.h render/ModelRender.cpp
   render/ModelClip.h render/ModelClip.cpp
   render/Layer3D.h render/Layer3D.cpp
+  render/SceneView3D.h render/SceneView3D.cpp
   render/ShapeLayers.h render/ShapeLayers.cpp
   render/ShapeRaster.h render/ShapeRaster.cpp
   render/SplatRender.h render/SplatRender.cpp

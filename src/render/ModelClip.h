@@ -39,6 +39,13 @@ bool splatClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameT
                     std::string* error = nullptr, bool draft = false);
 // What a splat clip's cleaning settings keep at its frame `lt` (its crop box among them; the draft share not).
 SplatFilter splatClipFilter(const Clip& c, FrameTime lt);
+// Where a model or splat clip puts its file in the world at t (seen through its camera's kind of scene): `place`,
+// and the bounds (`lo`, `hi`) of the file's model at rest or of the splats it is sized by, in the file. `splats`: it
+// is Gaussian splats. False with `error` when the file cannot be read.
+bool modelClipPlacement(const Sequence& seq, const Clip& c, FrameTime t, Mat4& place, std::array<double, 3>& lo,
+                        std::array<double, 3>& hi, bool& splats, std::string* error = nullptr);
+// The camera solve a clip's 3D Camera Tracker carries (null: none), parsed once while its text is the same.
+std::shared_ptr<const CameraSolve> parsedCameraSolve(const Clip& c);
 
 // The clip's picture (premultiplied, in Rec.709 as other generators draw) and the depth of what is drawn (in front of
 // the camera: pixels for its own camera, the scene's units for a solved or a file's one; 0 where nothing), w x h.

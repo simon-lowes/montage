@@ -260,6 +260,9 @@
 #include <QAccessible>
 #include <QFileDialog>
 #include "CompositeNodePanel.h"
+#include "SceneViewPanel.h"
+#include "media/CameraSolve.h"
+#include "render/Layer3D.h"
 #include "GradeNodePanel.h"
 #include "CompareDialog.h"
 #include "MergeDialog.h"
@@ -11135,6 +11138,122 @@ private slots:
         state()->undo();
         QVERIFY(clipNamed(*state()->sequence(), "Red")->gradeVersions.empty());
         state()->setSelection({}, false);
+    }
+
+    void sceneViewPanel() {
+        // Two tracks over the demo: footage carrying a camera solve, and a card seen through it.
+        loadDemo();
+        CameraSolve solve;
+        solve.width = 640, solve.height = 360, solve.focal = 500, solve.fps = state()->sequence()->fpsValue();
+        for (int i = 0; i < 20; ++i) {
+            SolvedCamera c;
+            c.valid = true;
+            c.C = {0.05 * i, -1.2, 0};
+            solve.cameras.push_back(c);
+        }
+        for (int i = 0; i < 60; ++i) {
+            SolvedPoint q;
+            q.X = {std::sin(i * 1.3) * 4, -std::fabs(std::cos(i * 0.7)) * 2.5, 5 + (i % 9) * 0.9};
+            q.track = i;
+            solve.points.push_back(q);
+        }
+        Id footage = 0, card = 0, layer = 0;
+        int footageTrack = -1;
+        QVERIFY(state()->edit("Scene", [&](Project& p, Sequence& s) {
+            footageTrack = int(s.videoTracks.size());
+            s.videoTracks.push_back(makeTrack(p, TrackKind::Video, "Footage"));
+            s.videoTracks.push_back(makeTrack(p, TrackKind::Video, "Card"));
+            Clip f = makeGeneratorClip(p, "color", 20);
+            Effect tracker = makeEffect(p, "camera_track");
+            tracker.strings["solve"] = cameraSolveToString(solve);
+            f.effects.push_back(tracker);
+            footage = f.id;
+            s.videoTracks[size_t(footageTrack)].clips.push_back(f);
+            Clip c = makeGeneratorClip(p, "gradient", 20);
+            Effect l = makeEffect(p, "layer_3d");
+            l.params["camera"] = 1, l.params["width"] = 2, l.params["pos_x"] = 0.4, l.params["pos_y"] = -0.5, l.params["pos_z"] = 6;
+            layer = l.id;
+            c.effects.push_back(l);
+            card = c.id;
+            s.videoTracks[size_t(footageTrack) + 1].clips.push_back(c);
+            return true;
+        }));
+        state()->setPlayhead(4);
+        auto* dock = win_->findChild<QDockWidget*>("sceneView");
+        QVERIFY(dock);
+        dock->setFloating(true);
+        dock->resize(720, 520);
+        dock->show();
+        auto* panel = win_->findChild<SceneViewPanel*>();
+        QVERIFY(panel);
+        panel->setWorld("solve:" + std::to_string(footageTrack));
+        QApplication::processEvents();
+        QCOMPARE(panel->view().points.size(), solve.points.size());
+        panel->frameAll();
+        QApplication::processEvents();
+
+        // Each solved point drawn where the view's camera sees the point the solve put there.
+        CameraSolve parsed;
+        QVERIFY(cameraSolveFromString(cameraSolveToString(solve), parsed));
+        const QImage shot = panel->canvas()->grab().toImage();
+        QVERIFY(!shot.isNull());
+        const qreal dpr = shot.devicePixelRatio();
+        int seen = 0, drawn = 0;
+        for (const SolvedPoint& q : parsed.points) {
+            QPointF at;
+            if (!panel->projected({q.X.x, q.X.y, q.X.z}, at)) continue;
+            const int x = int(std::floor(at.x())), y = int(std::floor(at.y()));
+            if (x < 2 || y < 2 || x >= panel->canvas()->width() - 2 || y >= panel->canvas()->height() - 2) continue;
+            ++seen;
+            drawn += shot.pixelColor(int(x * dpr), int(y * dpr)) == QColor(200, 200, 200);
+        }
+        QVERIFY2(seen >= 40 && drawn >= seen * 9 / 10, qPrintable(QString("%1 of %2").arg(drawn).arg(seen)));
+        // (and nothing where nothing is: a corner of the view)
+        QCOMPARE(shot.pixelColor(int(3 * dpr), int((panel->canvas()->height() - 3) * dpr)), QColor(30, 32, 36));
+
+        // The card dragged: selected, its Position changed as the Inspector changes it (and nothing else), the
+        // Inspector showing the new values, one undo step putting them back.
+        auto cardLayer = [&]() -> const Effect& { return edit::clipById(*state()->sequence(), card)->effects.at(0); };
+        const Effect before = cardLayer();
+        const SceneViewItem* item = nullptr;
+        for (const SceneViewItem& it : panel->view().items)
+            if (it.kind == SceneViewItem::Kind::Card) item = &it;
+        QVERIFY(item);
+        QPointF from;
+        QVERIFY(panel->projected(item->at, from));
+        const QPoint press = from.toPoint(), release = press + QPoint(40, -25);
+        const int undoSteps = int(state()->history().undoCount());
+        QTest::mousePress(panel->canvas(), Qt::LeftButton, {}, press);
+        QCOMPARE(state()->selectedClips(), std::vector<Id>{card});
+        QTest::mouseMove(panel->canvas(), press + QPoint(15, -10));
+        QTest::mouseMove(panel->canvas(), release);
+        QTest::mouseRelease(panel->canvas(), Qt::LeftButton, {}, release);
+        QApplication::processEvents();
+        QCOMPARE(int(state()->history().undoCount()), undoSteps + 1);
+        const Effect after = cardLayer();
+        for (const auto& [name, param] : after.params) {
+            const bool position = name == "pos_x" || name == "pos_y" || name == "pos_z";
+            QVERIFY2(position || param == before.params.at(name), name.c_str());
+        }
+        QVERIFY(after.params.at("pos_x").value != before.params.at("pos_x").value);
+        // Its middle now under the pointer, in the plane through where it was facing the view.
+        const Layer3DPlace moved = layer3dPlace(after, 4, state()->sequence()->width, state()->sequence()->height);
+        QPointF now;
+        QVERIFY(panel->projected(moved.origin, now));
+        QVERIFY2(std::hypot(now.x() - release.x(), now.y() - release.y()) < 1.5, qPrintable(QString("%1 %2").arg(now.x()).arg(now.y())));
+        // The Inspector's boxes show it.
+        auto* inspector = win_->findChild<InspectorWidget*>();
+        for (const char* name : {"pos_x", "pos_y", "pos_z"}) {
+            QDoubleSpinBox* box = nullptr;
+            QTRY_VERIFY((box = inspector->findChild<QDoubleSpinBox*>(QStringLiteral("param_%1_%2").arg(layer).arg(name))));
+            QTRY_VERIFY2(std::fabs(box->value() - after.p(name, 4, 0)) <= std::pow(10.0, -box->decimals()), name);
+        }
+        state()->undo();
+        QVERIFY(cardLayer() == before);
+        state()->undo();  // (the tracks)
+        state()->setSelection({}, false);
+        dock->hide();
+        dock->setFloating(false);
     }
 
     void nodesPanelEditsTheGraph() {

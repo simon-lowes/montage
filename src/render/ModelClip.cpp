@@ -737,6 +737,39 @@ SplatFilter splatClipFilter(const Clip& c, FrameTime lt) {
     return f;
 }
 
+bool modelClipPlacement(const Sequence& seq, const Clip& c, FrameTime t, Mat4& place, std::array<double, 3>& lo,
+                        std::array<double, 3>& hi, bool& splats, std::string* error) {
+    const Effect& g = c.generator;
+    const FrameTime lt = t - c.start;
+    const int shape = int(std::lround(g.p("shape", lt, 0)));
+    const std::string file = g.s("file");
+    splats = shape == 0 && !file.empty() && isSplatFile(file);
+    if (splats) {
+        const std::shared_ptr<const SplatCloud> cloud = cachedSplats(file, error);
+        if (!cloud) return false;
+        lo = {cloud->lo[0], cloud->lo[1], cloud->lo[2]}, hi = {cloud->hi[0], cloud->hi[1], cloud->hi[2]};
+    } else {
+        std::shared_ptr<const Model> model;
+        if (shape > 0) {
+            model = shapeModel(shape, double(seq.width) / std::max(1, seq.height), {1, 1, 1, 1}, 0, 0.5f);
+        } else if (file.empty()) {
+            if (error) *error = "Choose a model file (glTF, GLB, OBJ or USD)";
+            return false;
+        } else {
+            model = cachedModel(file, error);
+        }
+        if (!model || !modelBounds(posedTriangles(*model, poseModel(*model, -1, 0)), lo, hi)) {
+            if (error && model) *error = file + " has nothing to draw";
+            return false;
+        }
+    }
+    const long mode = std::lround(g.p("camera", lt, 0));
+    place = clipPlace(g, lt, mode, clipScale(g, lt, mode, lo, hi), lo, hi);
+    return true;
+}
+
+std::shared_ptr<const CameraSolve> parsedCameraSolve(const Clip& c) { return parsedSolve(c); }
+
 bool splatClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, double scale,
                     std::shared_ptr<const SplatCloud>& cloud, Mat4& place, ModelCamera& cam, SplatRenderOptions& options,
                     std::string* error, bool draft) {

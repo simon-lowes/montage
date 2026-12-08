@@ -74,6 +74,8 @@
 #include "render/Particles.h"
 #include "render/Titles.h"
 #include "render/Title3D.h"
+#include "render/SceneView3D.h"
+#include "render/Layer3D.h"
 #include "render/ModelClip.h"
 #include "core/Expression.h"
 #include "render/GpuCompositor.h"
@@ -17190,6 +17192,236 @@ colorspaces:
         QVERIFY(run(none, grey).px == grey.px);
         none.params["view"] = 1;
         QCOMPARE(run(none, grey).at(5, 5)[0], 0.0f);
+    }
+
+    void sceneView3dContents() {
+        // A solve on V1 (a colour clip carrying a 3D Camera Tracker's solve), a card and a box seen through it, a lit
+        // card and a 3D title seen through the scene's Camera clip.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 640, s.height = 360, s.fps = {25, 1};
+        while (s.videoTracks.size() < 6) s.videoTracks.push_back(makeTrack(p, TrackKind::Video, "V" + std::to_string(s.videoTracks.size() + 1)));
+        CameraSolve solve;
+        solve.width = 640, solve.height = 360, solve.focal = 500, solve.fps = 25, solve.oriented = true;
+        for (int i = 0; i < 10; ++i) {
+            SolvedCamera c;
+            c.valid = i != 7;  // (one frame not solved)
+            c.C = {0.1 * i, -1.2, -0.05 * i};
+            const double a = 0.02 * i;
+            c.R = {std::cos(a), 0, -std::sin(a), 0, 1, 0, std::sin(a), 0, std::cos(a)};
+            solve.cameras.push_back(c);
+        }
+        for (int i = 0; i < 40; ++i) {
+            SolvedPoint q;
+            q.X = {std::sin(i * 1.7) * 3, -std::fabs(std::cos(i * 0.9)) * 2, 4 + (i % 7) * 0.8};
+            q.track = i, q.seen = 5, q.first = 0, q.last = 9;
+            solve.points.push_back(q);
+        }
+        Clip footage = makeGeneratorClip(p, "color", 10);
+        Effect tracker = makeEffect(p, "camera_track");
+        tracker.strings["solve"] = cameraSolveToString(solve);
+        CameraSolve parsed;  // (as the clip holds it)
+        QVERIFY(cameraSolveFromString(tracker.strings["solve"], parsed));
+        footage.effects.push_back(tracker);
+        s.videoTracks[0].clips.push_back(footage);
+        Clip card = makeGeneratorClip(p, "gradient", 10);
+        Effect cardLayer = makeEffect(p, "layer_3d");
+        cardLayer.params["camera"] = 1, cardLayer.params["width"] = 2;
+        cardLayer.params["pos_x"] = 0.5, cardLayer.params["pos_y"] = 0.2, cardLayer.params["pos_z"] = 3;
+        cardLayer.params["rot_y"] = 30, cardLayer.params["pivot_x"] = 100;
+        cardLayer.params["lit"] = 1, cardLayer.params["light_kind"] = 1;
+        card.effects.push_back(cardLayer);
+        s.videoTracks[1].clips.push_back(card);
+        Clip box = makeGeneratorClip(p, "model3d", 10);
+        box.generator.params["shape"] = 2, box.generator.params["camera"] = 1, box.generator.params["scale"] = 50;
+        box.generator.params["pos_x"] = 1, box.generator.params["pos_y"] = 0, box.generator.params["pos_z"] = 4;
+        box.generator.params["rot_y"] = 0;  // (turned by default)
+        s.videoTracks[2].clips.push_back(box);
+        Clip front = makeGeneratorClip(p, "gradient", 10);
+        front.effects.push_back(makeEffect(p, "layer_3d"));  // (through the scene's camera)
+        front.effects.back().params["pos_z"] = -200;
+        s.videoTracks[3].clips.push_back(front);
+        Clip title = makeGeneratorClip(p, "title3d", 10);
+        title.generator.strings["text"] = "Hi";
+        s.videoTracks[4].clips.push_back(title);
+        Clip camera = makeGeneratorClip(p, "camera3d", 10);
+        camera.generator.params["pos_x"] = 20, camera.generator.params["pos_z"] = 300;
+        s.videoTracks[5].clips.push_back(camera);
+        const FrameTime t = 3;
+
+        const std::vector<std::string> worlds = sceneViewWorlds(p, s, t);
+        QCOMPARE(worlds, (std::vector<std::string>{"front", "solve:0"}));
+
+        // The solve's world: each point where the solve put it, its path, the camera now, the card, the box and their
+        // lights.
+        const SceneView3D v = sceneView3D(p, s, t, "solve:0");
+        QCOMPARE(v.points.size(), solve.points.size());
+        for (size_t i = 0; i < v.points.size(); ++i) {
+            QVERIFY(v.points[i] == (std::array<double, 3>{parsed.points[i].X.x, parsed.points[i].X.y, parsed.points[i].X.z}));
+            QVERIFY(std::fabs(v.points[i][0] - solve.points[i].X.x) + std::fabs(v.points[i][2] - solve.points[i].X.z) < 1e-9);
+        }
+        QCOMPARE(v.path.size(), size_t(9));
+        QCOMPARE(v.pathNow, 3);
+        QVERIFY(v.haveCamera);
+        QVERIFY(std::fabs(v.camera.C[0] - 0.3) + std::fabs(v.camera.C[1] + 1.2) + std::fabs(v.camera.C[2] + 0.15) < 1e-9);
+        {
+            // The camera now sees each point where the solve projects it.
+            Point2 q;
+            QVERIFY(parsed.project(3, parsed.points[5].X, q));
+            double x, y;
+            QVERIFY(v.camera.project(v.points[5], x, y));
+            QVERIFY(std::hypot(x - q.x, y - q.y) < 1e-9);
+        }
+        const SceneViewItem *cardItem = nullptr, *boxItem = nullptr, *cardLight = nullptr, *boxLight = nullptr;
+        for (const SceneViewItem& it : v.items) {
+            if (it.kind == SceneViewItem::Kind::Card) cardItem = &it;
+            if (it.kind == SceneViewItem::Kind::Model) boxItem = &it;
+            if (it.kind == SceneViewItem::Kind::Light) (it.clip == card.id ? cardLight : boxLight) = &it;
+        }
+        QCOMPARE(v.items.size(), size_t(4));
+        QVERIFY(cardItem && boxItem && cardLight && boxLight);
+        // The card's corners where layer3dPlace lays the frame's corners.
+        const Layer3DPlace pl = layer3dPlace(cardLayer, t, 640, 360);
+        QCOMPARE(cardItem->corners.size(), size_t(4));
+        QVERIFY(cardItem->corners[0] == pl.point(0, 0) && cardItem->corners[1] == pl.point(640, 0) && cardItem->corners[2] == pl.point(640, 360) &&
+                cardItem->corners[3] == pl.point(0, 360));
+        QVERIFY(cardItem->at == pl.origin);
+        QCOMPARE(cardItem->effect, cardLayer.id);
+        // The unit box at half size, standing on y = 0 at (1, 0, 4).
+        QCOMPARE(boxItem->corners.size(), size_t(8));
+        for (int k = 0; k < 8; ++k) {
+            const std::array<double, 3> want{k & 1 ? 1.25 : 0.75, k & 2 ? 0.5 : 0.0, k & 4 ? 4.25 : 3.75};
+            for (size_t a = 0; a < 3; ++a)
+                QVERIFY(std::fabs(boxItem->corners[size_t(k)][a] - want[a]) < 1e-9);
+        }
+        QVERIFY(std::fabs(boxItem->at[1] - 0.25) < 1e-9);
+        // The lights where their settings put them.
+        const ModelLight cl = settingsLight(cardLayer, t, pl.origin, 640 * pl.unit);
+        QVERIFY(cardLight->at == cl.position && cardLight->lightKind == ModelLight::Kind::Point);
+        QVERIFY(boxLight->lightKind == ModelLight::Kind::Directional);
+        QVERIFY(v.bounded);
+
+        // Picked where they are seen from a free camera framing it all.
+        SceneOrbit orbit;
+        orbit.frame(v);
+        const ModelCamera cam = orbit.camera(800, 600);
+        for (const SceneViewItem* it : {cardItem, boxItem, cardLight}) {
+            double x, y;
+            QVERIFY(cam.project(it->at, x, y));
+            QCOMPARE(pickSceneViewItem(v, cam, x, y), int(it - v.items.data()));
+        }
+        QCOMPARE(pickSceneViewItem(v, cam, -500, -500), -1);
+        // A drag's point: in the plane facing the view through the handle, or the level one.
+        {
+            double x, y;
+            QVERIFY(cam.project(boxItem->at, x, y));
+            std::array<double, 3> at;
+            QVERIFY(sceneViewDragPoint(cam, x, y, boxItem->at, false, at));
+            for (size_t a = 0; a < 3; ++a) QVERIFY(std::fabs(at[a] - boxItem->at[a]) < 1e-6);
+            QVERIFY(sceneViewDragPoint(cam, x + 30, y - 20, boxItem->at, true, at));
+            QVERIFY(std::fabs(at[1] - boxItem->at[1]) < 1e-9);
+        }
+
+        // Moves: the parameters that put each handle where asked, set as the Inspector sets them.
+        auto movedEffect = [&](const SceneViewItem& it, const std::array<double, 3>& to) {
+            std::vector<std::pair<std::string, double>> values;
+            std::string why;
+            if (!sceneViewMove(p, s, t, it, to, values, &why)) qWarning("%s", why.c_str());
+            Clip* c = edit::clipById(s, it.clip);
+            Effect e = it.effect ? c->effects.at(0) : c->generator;
+            for (const auto& [n, val] : values) e.params[n].set(t - c->start, val);
+            return std::make_pair(values, e);
+        };
+        const std::array<double, 3> cardTo{cardItem->at[0] + 0.3, cardItem->at[1] - 0.2, cardItem->at[2] + 0.5};
+        {
+            const auto [values, e] = movedEffect(*cardItem, cardTo);
+            QCOMPARE(values.size(), size_t(3));
+            QCOMPARE(values[0].first, std::string("pos_x"));
+            const Layer3DPlace moved = layer3dPlace(e, t, 640, 360);
+            for (size_t a = 0; a < 3; ++a) QVERIFY(std::fabs(moved.origin[a] - cardTo[a]) < 1e-9);
+            QVERIFY(std::fabs(e.p("pos_x", t, 0) - 0.8) < 1e-9);
+        }
+        {
+            // A keyed Position: a key set at the frame, the others kept.
+            Clip* c = edit::clipById(s, box.id);
+            c->generator.params["pos_x"].addKey(0, 1);
+            c->generator.params["pos_x"].addKey(9, 3);
+            const SceneView3D keyed = sceneView3D(p, s, t, "solve:0");
+            const SceneViewItem* kb = nullptr;
+            for (const SceneViewItem& it : keyed.items)
+                if (it.kind == SceneViewItem::Kind::Model) kb = &it;
+            QVERIFY(kb);
+            const std::array<double, 3> to{kb->at[0] - 0.4, kb->at[1] + 0.1, kb->at[2]};
+            const auto [values, e] = movedEffect(*kb, to);
+            Clip moved = *c;
+            moved.generator = e;
+            QCOMPARE(e.params.at("pos_x").keys.size(), size_t(3));
+            Mat4 place;
+            std::array<double, 3> lo, hi;
+            bool splats = true;
+            QVERIFY(modelClipPlacement(s, moved, t, place, lo, hi, splats) && !splats);
+            const std::array<double, 3> mid = transformPoint(place, {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2});
+            for (size_t a = 0; a < 3; ++a) QVERIFY(std::fabs(mid[a] - to[a]) < 1e-9);
+            c->generator.params["pos_x"] = Param(1);
+        }
+        {
+            // A light: its direction, height and distance about what it lights put it there.
+            const std::array<double, 3> to{cl.position[0] + 0.5, cl.position[1] + 1.5, cl.position[2] - 0.7};
+            const auto [values, e] = movedEffect(*cardLight, to);
+            QCOMPARE(values.size(), size_t(3));
+            const ModelLight moved = settingsLight(e, t, pl.origin, 640 * pl.unit);
+            for (size_t a = 0; a < 3; ++a) QVERIFY2(std::fabs(moved.position[a] - to[a]) < 1e-9, qPrintable(QString::number(moved.position[a] - to[a])));
+        }
+
+        // The scene's camera's world: the Camera clip, the card through it and the title standing in the scene.
+        const SceneView3D fv = sceneView3D(p, s, t, "front");
+        const SceneViewItem *camItem = nullptr, *titleItem = nullptr, *frontCard = nullptr;
+        for (const SceneViewItem& it : fv.items) {
+            if (it.kind == SceneViewItem::Kind::Camera) camItem = &it;
+            if (it.kind == SceneViewItem::Kind::Title) titleItem = &it;
+            if (it.kind == SceneViewItem::Kind::Card) frontCard = &it;
+        }
+        QVERIFY(camItem && titleItem && frontCard);
+        QVERIFY(fv.points.empty() && fv.path.empty());
+        ModelCamera sc;
+        sceneCamera(p, s, s.videoTracks[5].clips[0], t, 1, sc);
+        QVERIFY(camItem->at == sc.C && fv.camera.C == sc.C);
+        QVERIFY(std::fabs(frontCard->at[2] + 200) < 1e-9);
+        {
+            const std::array<double, 3> to{sc.C[0] - 15, sc.C[1] + 40, sc.C[2] - 100};
+            const auto [values, e] = movedEffect(*camItem, to);
+            Clip moved = s.videoTracks[5].clips[0];
+            moved.generator = e;
+            ModelCamera after;
+            sceneCamera(p, s, moved, t, 1, after);
+            for (size_t a = 0; a < 3; ++a) QVERIFY(std::fabs(after.C[a] - to[a]) < 1e-9);
+        }
+        {
+            // The title by its Position X and Y: a place they reach is reached.
+            Effect there = s.videoTracks[4].clips[0].generator;
+            there.params["pos_x"] = Param(there.p("pos_x", t, 0) + 40);
+            there.params["pos_y"] = Param(there.p("pos_y", t, 0) - 25);
+            Title3DMesh mesh;
+            QVERIFY(title3dMesh(there, double(t), 640, 360, 10, 25, mesh));
+            std::array<double, 3> lo, hi;
+            QVERIFY(modelBounds(mesh.triangles, lo, hi));
+            const std::array<double, 3> to{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+            const auto [values, e] = movedEffect(*titleItem, to);
+            QCOMPARE(values.size(), size_t(2));
+            QVERIFY2(std::fabs(e.p("pos_x", t, 0) - there.p("pos_x", t, 0)) < 1e-3, qPrintable(QString::number(e.p("pos_x", t, 0))));
+            QVERIFY2(std::fabs(e.p("pos_y", t, 0) - there.p("pos_y", t, 0)) < 1e-3, qPrintable(QString::number(e.p("pos_y", t, 0))));
+        }
+        // A model seen through its file's camera stays where the file puts it.
+        s.videoTracks[2].clips[0].generator.params["camera"] = 2;
+        s.videoTracks[2].clips[0].generator.strings["camera_file"] = "elsewhere.usda";
+        int fixedModels = 0;
+        for (const SceneViewItem& it : sceneView3D(p, s, t, "file:elsewhere.usda").items) {
+            std::vector<std::pair<std::string, double>> values;
+            if (it.kind != SceneViewItem::Kind::Model) continue;
+            QVERIFY(!it.movable && !sceneViewMove(p, s, t, it, it.at, values));
+            ++fixedModels;
+        }
+        QCOMPARE(fixedModels, 1);
     }
 
     void cameraSolveFromEarlierProject() {
