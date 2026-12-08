@@ -5391,6 +5391,8 @@ private slots:
                         } else if (target.rfind("action:", 0) == 0) {
                             const QString command = QString::fromStdString(target.substr(7));
                             if (command.startsWith("tangent:mode:")) {
+                                // (from another mode, so that the press is seen to land before the next control)
+                                if (tc->mode() == command.mid(13)) tc->setMode(command.mid(13) == "primaries" ? "hdr" : "primaries");
                                 act(1);
                                 QTRY_COMPARE_WITH_TIMEOUT(tc->mode(), command.mid(13), 2000);
                             } else if (command == "tangent:next_mode") {
@@ -32774,9 +32776,6 @@ print("added " + ui["name"])
         QApplication::processEvents();
         QVERIFY(eqBandDynamics(*eq(), "b1") == 0 && eq()->p("b1_thr", 0) == -30);
         QVERIFY(!threshold()->isVisibleTo(panelIn(win_.get())));
-        // (the panels the Inspector replaced go, as the event loop would take them)
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        QApplication::processEvents();
 
         // A keyframed band: its dot clicked and let go where it was writes nothing and makes no undo step (a key added
         // between two would change their curve); the wheel writes only its Q, and an arrow only what it moves.
@@ -32803,6 +32802,9 @@ print("added " + ui["name"])
         QApplication::sendEvent(display(), &turn);
         QApplication::processEvents();
         QVERIFY(eq()->params.at("b1_hz") == keyed.params.at("b1_hz") && eq()->params.at("b1_db") == keyed.params.at("b1_db"));
+        qInfo("DEBUGD q now %g keyed %g; display q %g; node %d; from %g,%g; size %dx%d; panels %d", eq()->p("b1_q", 30), keyed.p("b1_q", 30),
+              display()->bands()[size_t(display()->bandIndex("b1"))].q, display()->bandIndex("b1"), from.x(), from.y(), display()->width(),
+              display()->height(), int(win_->findChildren<EqPanel*>().size()));
         QVERIFY(eq()->p("b1_q", 30) > keyed.p("b1_q", 30));
         display()->setFocus();
         QTest::keyClick(display(), Qt::Key_Up);
