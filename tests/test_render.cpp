@@ -29956,12 +29956,20 @@ colorspaces:
             // program's, from a port the system handed it before Montage had that number or after Montage let it go:
             // Montage's ends and bridges send only to 127.0.0.1 and ::1. (One did, from one of Montage's numbers, on
             // a Linux runner on 5 December 2026.)
-            int toRelay = 0, elsewhere = 0, lookups = 0;
+            // Over TCP a bridge's socket is connected to the relay and can send nowhere else, but Linux gives one
+            // number to connections to different ends at once: a packet from a bridge's TCP number to another end is
+            // another connection's (the test's own to a browser's control port, on a Linux runner on 8 December 2026),
+            // counted and shown, not Montage's.
+            int toRelay = 0, elsewhere = 0, lookups = 0, sharedNumber = 0;
             std::map<std::tuple<int, uint16_t, uint16_t>, int> where;
             for (const auto& k : packets) {
                 if (!k.loopback || !ours.count(k.from) || k.protocol != (overTcp.count(k.from) ? 6 : 17)) continue;
                 if (k.protocol == 17 && k.to == 53 && (k.to4 == 0x7f000035u || k.to4 == 0x7f000036u)) {
                     ++lookups;
+                    continue;
+                }
+                if (k.protocol == 6 && k.to != uint16_t(turnPort)) {
+                    ++sharedNumber;
                     continue;
                 }
                 if (k.to == uint16_t(turnPort)) toRelay += k.protocol == (transport == "udp" ? 17 : 6);
@@ -29971,8 +29979,8 @@ colorspaces:
                 }
             }
             const QByteArray captured = QStringLiteral("Captured: %1 packets, %2 from Montage to the relay over %3, %4 from Montage elsewhere (%5 "
-                                                       "lookups from its numbers to the system's resolver, not its)")
-                                            .arg(packets.size()).arg(toRelay).arg(transport).arg(elsewhere).arg(lookups).toUtf8();
+                                                       "lookups from its numbers to the system's resolver and %6 over TCP from a bridge's number to another end, not its)")
+                                            .arg(packets.size()).arg(toRelay).arg(transport).arg(elsewhere).arg(lookups).arg(sharedNumber).toUtf8();
             qInfo("%s", captured.constData());
             // (the counts in the failure's message too: the relay's own messages may have used up the warnings shown)
             QVERIFY2(toRelay > 40, captured.constData());
