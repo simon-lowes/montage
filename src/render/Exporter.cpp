@@ -2451,7 +2451,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         RenderOptions eye = ro;
         eye.stereoView = v;
         Image img = renderProgramFrame(p, seq, f, eye);
-        if (trim) applyTrimPass(img, seq, f, *trim, sceneLight, true);
+        if (trim) applyTrimPass(img, p, seq, f, *trim, sceneLight, true);
         return img;
     };
     // Interlaced at the programme's rate: each picture's second field at its own moment, half a frame after the first,
@@ -2482,7 +2482,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             const Sequence& on = secondField ? fieldSeq : seq;
             const FrameTime at = secondField ? 2 * f + 1 : f;
             img = s.alpha && !on.stereo3d ? renderSequenceFrame(from, on, at, ro) : renderProgramFrame(from, on, at, ro);
-            if (trim) applyTrimPass(img, on, at, *trim, sceneLight, true);
+            if (trim) applyTrimPass(img, from, on, at, *trim, sceneLight, true);
             if (!burnDelivered) burn(img);
         }
         convertColor(img, frameSpace, outSpace, peakNits);

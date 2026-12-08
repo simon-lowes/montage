@@ -604,12 +604,21 @@ std::string adaptiveHdrFramesKey(const Project& p, const Sequence& s, FrameTime 
     for (const TrimTarget& t : s.trimTargets) trims += t.id + "," + t.colorSpace + "," + t.toneMapping + "," + std::to_string(t.peakNits) + ";";
     for (FrameTime f = from; f < to; ++f) {
         const Clip* shot = trimShot(s, f);
-        if (!shot || shot->trims.empty()) continue;
-        trims += std::to_string(f) + ":";
-        for (const auto& [id, e] : shot->trims) {
-            trims += id;
-            for (const TrimControl& c : trimControls()) trims += "," + std::to_string(e.p(c.name, f - shot->start, c.def));
+        if (!shot) continue;
+        if (!shot->trims.empty()) {
+            trims += std::to_string(f) + ":";
+            for (const auto& [id, e] : shot->trims) {
+                trims += id;
+                for (const TrimControl& c : trimControls()) trims += "," + std::to_string(e.p(c.name, f - shot->start, c.def));
+            }
         }
+        // (and those made inside a nested sequence that reach this one: render/TrimPasses.h trimFor)
+        for (const TrimTarget& t : s.trimTargets)
+            if (const ShotTrim in = trimFor(p, s, f, t.id); in.trim && in.in != &s) {
+                trims += std::to_string(f) + "/" + t.id;
+                for (const TrimControl& c : trimControls()) trims += "," + std::to_string(in.trim->p(c.name, in.local, c.def));
+                trims += in.trim->enabled ? ";" : "-;";
+            }
     }
     // (a hash that is the same on every platform, so a project's analysis is reused wherever it is opened)
     return hdr10PlusFramesKey(p, s, from, to, out, peakNits) + ":" +
@@ -671,9 +680,9 @@ bool analyseAdaptiveHdr(const Project& p, const Sequence& s, FrameTime from, Fra
             } else {
                 const Image master = renderProgramFrame(p, s, f, o);
                 hdr = master, sdr = master;
-                if (hdrTrim) applyTrimPass(hdr, s, f, *hdrTrim);
+                if (hdrTrim) applyTrimPass(hdr, p, s, f, *hdrTrim);
                 convertColor(hdr, hdrFrom, out, peakNits);
-                if (sdrTarget) applyTrimPass(sdr, s, f, *sdrTarget);
+                if (sdrTarget) applyTrimPass(sdr, p, s, f, *sdrTarget);
                 else convertColor(sdr, space, sdrSpace, s.hdrPeakNits);
             }
             fit.add(hdr, sdr);

@@ -41,12 +41,15 @@ public:
     void refreshShot();  // the shot at the playhead and its controls
     bool masterBeside() const;
     void setMasterBeside(bool on);  // (without telling)
+    // The master beside as two pictures side by side (else split by a divider).
+    bool sideBySide() const;
 
 signals:
     void shownChanged(const QString& target);
     void queueRequested();
     void analyseRequested();
     void masterBesideToggled(bool on);
+    void sideBySideToggled(bool on);
 
 private:
     EditorState* state_;
@@ -61,6 +64,7 @@ private:
     QPushButton* copy_;
     QPushButton* analyse_;
     QToolButton* beside_;
+    QToolButton* sideBySide_;
     QPushButton* queue_;
     bool updating_ = false;
 };

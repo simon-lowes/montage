@@ -7834,7 +7834,7 @@ colorspaces:
             return img;
         };
         Image hdr = frame(2000);
-        applyTrimPass(hdr, s, 10, *findTrimTarget(s, "hdr10-600"));
+        applyTrimPass(hdr, p, s, 10, *findTrimTarget(s, "hdr10-600"));
         const double bright = codeToNits(pq, hdr.at(0, 0)[0]), mid = codeToNits(pq, hdr.at(0, 1)[0]);
         QVERIFY2(bright > 400 && bright <= 601, qPrintable(QString::number(bright)));
         QVERIFY2(std::fabs(mid - 100) < 1, qPrintable(QString::number(mid)));
@@ -7845,7 +7845,7 @@ colorspaces:
         // SDR: the master tone mapped into Rec.709; then shot A's trim (half the gain), not shot B's.
         auto sdrAt = [&](FrameTime t) {
             Image img = frame(100);
-            applyTrimPass(img, s, t, *findTrimTarget(s, "sdr"));
+            applyTrimPass(img, p, s, t, *findTrimTarget(s, "sdr"));
             return img.at(0, 1)[0];
         };
         const float plain = sdrAt(10);
@@ -7862,7 +7862,7 @@ colorspaces:
             px[0] = float(nitsToCode(pq, 150)), px[1] = px[2] = float(nitsToCode(pq, 20)), px[3] = 1;
             Image grey = img;
             QVERIFY(edit::setTrim(s, b.id, "sdr", {{"saturation", 0.0}}, 40).ok);
-            applyTrimPass(grey, s, 40, *findTrimTarget(s, "sdr"));
+            applyTrimPass(grey, p, s, 40, *findTrimTarget(s, "sdr"));
             QVERIFY(std::fabs(grey.at(0, 0)[0] - grey.at(0, 0)[2]) < 1e-4f);
         }
         // Keyframed: set at the playhead once the control has keys.
@@ -7967,7 +7967,7 @@ colorspaces:
             }
             QVERIFY(edit::addTrimTarget(h, *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
                                                          [](const TrimTarget& x) { return x.id == "hdr10-300"; })).ok);
-            applyTrimPass(img, h, 90, *findTrimTarget(h, "hdr10-300"));
+            applyTrimPass(img, p, h, 90, *findTrimTarget(h, "hdr10-300"));
             const double lo = codeToNits(pq, img.at(0, 0)[0]), hi = codeToNits(pq, img.at(1, 0)[0]);
             QVERIFY2(hi <= 301 && hi > lo + 10 && lo > 150, qPrintable(QStringLiteral("%1 %2").arg(lo).arg(hi)));
         }
@@ -8147,7 +8147,7 @@ colorspaces:
         QVERIFY(projectFromJson(projectToJson(p), reread));
         QCOMPARE(QString::fromStdString(reread.active()->trimTargets.at(0).toneMapping), QStringLiteral("bt2446a"));
         Image master = renderProgramFrame(p, s, 0, ro), trimmed = master;
-        applyTrimPass(trimmed, s, 0, s.trimTargets.at(0));
+        applyTrimPass(trimmed, p, s, 0, s.trimTargets.at(0));
         float down[3] = {master.at(8, 8)[0], master.at(8, 8)[1], master.at(8, 8)[2]};
         convertPixel(down, pq, a, 1000);
         for (int k = 0; k < 3; ++k) QVERIFY2(std::fabs(trimmed.at(8, 8)[k] - down[k]) < 1.0 / 1023, qPrintable(QString("%1 vs %2").arg(trimmed.at(8, 8)[k]).arg(down[k])));
@@ -9292,6 +9292,102 @@ colorspaces:
         unknown.rendition = "cinema";
         QVERIFY(!exportStill(p, s, 0, png, &err, unknown) && err.find("cinema") != std::string::npos);
         QVERIFY2(exportStill(p, s, 0, dir.filePath("frame.jpg").toStdString(), &err), err.c_str());  // (SDR)
+    }
+
+    void trimPassesInNestedSequences() {
+        // An inner PQ sequence with its own SDR target and a trim on each of its two shots, nested in a PQ parent.
+        Project p = makeDefaultProject();
+        const Rational fps = p.active()->fps;
+        Sequence inner = makeSequence(p, "Inner", 32, 18, fps, 1, 0);
+        inner.colorSpace = "rec2100pq";
+        inner.hdrPeakNits = 4000;
+        Clip a = colorClip(p, 0.5f, 0.5f, 0.5f, 0, 30);
+        Clip b = colorClip(p, 0.6f, 0.4f, 0.2f, 30, 30);
+        inner.videoTracks[0].clips = {a, b};
+        const TrimTarget sdrPreset = *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
+                                                   [](const TrimTarget& t) { return t.id == "sdr"; });
+        QVERIFY(edit::addTrimTarget(inner, sdrPreset).ok);
+        QVERIFY(edit::setTrim(inner, a.id, "sdr", {{"gain", 0.5}}, 0).ok);
+        QVERIFY(edit::setTrim(inner, b.id, "sdr", {{"saturation", 0.0}, {"gain", 1.2}}, 30).ok);
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Sequence;
+        m.sequenceId = inner.id;
+        m.hasVideo = true;
+        m.width = 32;
+        m.height = 18;
+        const Id innerId = inner.id;
+        p.sequences.push_back(inner);
+        p.media.push_back(m);
+        Sequence& s = *p.active();
+        s.width = 32;
+        s.height = 18;
+        s.colorSpace = "rec2100pq";
+        s.hdrPeakNits = 4000;
+        QVERIFY(edit::addTrimTarget(s, sdrPreset).ok);
+        // The nested clip from the inner sequence's frame 10: parent 0..19 is shot A, 20..39 shot B.
+        Clip c = makeClip(p, m, TrackKind::Video, s);
+        c.start = 0;
+        c.sourceIn = 10;
+        c.duration = 40;
+        edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+        const Id nestedId = trackAt(s, {TrackKind::Video, 0})->clips[0].id;
+        const Sequence& in = *p.findSequence(innerId);
+
+        RenderOptions o;
+        o.trimTarget = "sdr";
+        auto worst = [](const Image& x, const Image& y) {
+            float d = 0;
+            for (size_t i = 0; i < x.px.size(); ++i) d = std::max(d, std::fabs(x.px[i] - y.px[i]));
+            return d;
+        };
+        // The parent's SDR render at a frame is the inner sequence's own SDR render at the frame it shows.
+        for (FrameTime t : {FrameTime(5), FrameTime(19), FrameTime(20), FrameTime(35)}) {
+            const Image outer = renderProgramFrame(p, s, t, o), own = renderProgramFrame(p, in, t + 10, o);
+            QCOMPARE(outer.px.size(), own.px.size());
+            QVERIFY2(worst(outer, own) < 1e-3f, qPrintable(QString("frame %1: %2").arg(t).arg(worst(outer, own))));
+        }
+        const ShotTrim st = trimFor(p, s, 25, "sdr");
+        QVERIFY(st.in == &in && st.clip && st.clip->id == b.id && st.local == 5);
+        QVERIFY(trimFor(p, s, 5, "sdr").clip->id == a.id);
+        // The trims change the picture: shot B's saturation is gone in the parent's SDR render.
+        {
+            const Image img = renderProgramFrame(p, s, 25, o);
+            QVERIFY(std::fabs(img.at(16, 9)[0] - img.at(16, 9)[2]) < 2e-3f);
+            RenderOptions master;
+            const Image hdr = renderProgramFrame(p, s, 25, master);
+            QVERIFY2(hdr.at(16, 9)[0] - hdr.at(16, 9)[2] > 0.02f, qPrintable(QString::number(hdr.at(16, 9)[0] - hdr.at(16, 9)[2])));
+        }
+        // Speed: at twice the speed parent frame 12 shows inner frame 34, shot B.
+        edit::clipById(s, nestedId)->speed = 2.0;
+        QVERIFY(trimFor(p, s, 9, "sdr").clip->id == a.id);
+        QVERIFY(trimFor(p, s, 12, "sdr").clip->id == b.id);
+        QVERIFY(worst(renderProgramFrame(p, s, 12, o), renderProgramFrame(p, in, 34, o)) < 1e-3f);
+        edit::clipById(s, nestedId)->speed = 1.0;
+
+        // Analyse Trims leaves the nested clip alone; a clip of the parent's own shots is still filled.
+        QVERIFY(trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        QVERIFY(!edit::fillAutoTrims(s, {AutoTrim{nestedId, "sdr", {{"gain", 0.7}}}}, &p).ok);  // (nothing to fill)
+        QVERIFY(!edit::clipById(s, nestedId)->trims.count("sdr"));
+        QVERIFY(edit::fillAutoTrims(s, {AutoTrim{nestedId, "sdr", {{"gain", 0.7}}}}).ok);  // (no project: as before)
+        QVERIFY(edit::clipById(s, nestedId)->trims.count("sdr"));
+        edit::clipById(s, nestedId)->trims.clear();
+
+        // A trim on the parent's nested clip wins over the inner one (as earlier versions rendered).
+        const Image before = renderProgramFrame(p, s, 5, o);
+        QVERIFY(edit::setTrim(s, nestedId, "sdr", {{"gain", 0.25}}, 5).ok);
+        QVERIFY(trimFor(p, s, 5, "sdr").in == &s);
+        QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        const Image outerTrim = renderProgramFrame(p, s, 5, o);
+        QVERIFY(std::fabs(outerTrim.at(16, 9)[1] - before.at(16, 9)[1] * 0.5f) < 0.01f);  // gain 0.25, not A's 0.5
+        edit::clipById(s, nestedId)->trims.clear();
+
+        // Without the target in the inner sequence the picture is the master tone mapped, untrimmed.
+        p.findSequence(innerId)->trimTargets.clear();
+        QVERIFY(!trimFor(p, s, 5, "sdr").trim);
+        QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        const Image plain = renderProgramFrame(p, s, 5, o);
+        QVERIFY(std::fabs(plain.at(16, 9)[1] * 0.5f - before.at(16, 9)[1]) < 0.01f);
     }
 
     void autoTrimsFromTheMaster() {

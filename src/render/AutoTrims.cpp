@@ -134,17 +134,6 @@ double trimmedGrey(const Sequence& s, const TrimTarget& target, const Effect* tr
     return px.px[1];
 }
 
-bool hasOwnTrim(const Clip& c, const std::string& target) {
-    const auto it = c.trims.find(target);
-    if (it == c.trims.end()) return false;
-    for (const auto& [name, prm] : it->second.params)
-        if (prm.varies()) return true;
-    // (one switched off counts by its values: it is being compared against, not given up)
-    Effect on = it->second;
-    on.enabled = true;
-    return !isNeutralTrim(on, 0);
-}
-
 std::vector<AutoTrim> solveAutoTrims(const Sequence& s, const std::string& targetId, const std::vector<ShotLight>& shots) {
     std::vector<AutoTrim> out;
     const TrimTarget* target = findTrimTarget(s, targetId);
@@ -213,7 +202,7 @@ std::vector<AutoTrim> solveAutoTrims(const Sequence& s, const std::string& targe
 
 namespace edit {
 
-Result fillAutoTrims(Sequence& s, const std::vector<AutoTrim>& trims) {
+Result fillAutoTrims(Sequence& s, const std::vector<AutoTrim>& trims, const Project* p) {
     Result res;
     for (const AutoTrim& a : trims) {
         const auto loc = locate(s, a.clip);
@@ -221,7 +210,7 @@ Result fillAutoTrims(Sequence& s, const std::vector<AutoTrim>& trims) {
         Track* t = trackAt(s, loc->track);
         if (!t || t->locked) continue;
         Clip& c = t->clips[loc->index];
-        if (hasOwnTrim(c, a.target)) continue;
+        if (hasOwnTrim(c, a.target) || (p && trimsInside(*p, s, c, a.target))) continue;
         c.trims.erase(a.target);  // (a neutral one)
         if (!setTrim(s, a.clip, a.target, a.values, c.start).ok) continue;
         ++res.applied;

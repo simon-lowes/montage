@@ -42,11 +42,29 @@ bool isNeutralTrim(const Effect& trim, FrameTime t);
 
 // The shot whose trim a frame takes: the top enabled picture clip on a shown track at t (not an adjustment layer).
 const Clip* trimShot(const Sequence& s, FrameTime t);
-// The program frame at t, in the sequence's space (premultiplied), as `target` shows it: in its space and trimmed. A
-// sequence graded scene-referred gives its frame in the light it is composited in (`from`): that goes through the
-// target's own output transform (worked out for each pixel when `exact`, as deliveries are).
-void applyTrimPass(Image& img, const Sequence& s, FrameTime t, const TrimTarget& target, const ColorSpace* from = nullptr,
-                   bool exact = false);
+// Whether a clip has a trim of its own for a target: one with keyframes or a control off its default (one switched
+// off counts by its values).
+bool hasOwnTrim(const Clip& c, const std::string& target);
+// The trim a frame takes for a target: its shot's. Where the shot is a nested sequence (or a multicam clip's angle)
+// with no trim of its own for the target and that sequence has a target of the same id, the trim of the nested
+// sequence's shot at that moment instead, and so on down: the trims made inside a nested sequence reach the
+// sequences it is cut into. `clip` is the clip whose trim it is (null: no shot), `trim` that trim (null: none),
+// `local` the frame into that clip, `in` the sequence it is in.
+struct ShotTrim {
+    const Clip* clip = nullptr;
+    const Effect* trim = nullptr;
+    FrameTime local = 0;
+    const Sequence* in = nullptr;
+};
+ShotTrim trimFor(const Project& p, const Sequence& s, FrameTime t, const std::string& target);
+// Whether a clip (a nested sequence or multicam clip with no trim of its own) shows trims made inside it for a target:
+// trimFor finds one there at any of nine frames across it.
+bool trimsInside(const Project& p, const Sequence& s, const Clip& c, const std::string& target);
+// The program frame at t, in the sequence's space (premultiplied), as `target` shows it: in its space and trimmed (by
+// trimFor's trim). A sequence graded scene-referred gives its frame in the light it is composited in (`from`): that
+// goes through the target's own output transform (worked out for each pixel when `exact`, as deliveries are).
+void applyTrimPass(Image& img, const Project& p, const Sequence& s, FrameTime t, const TrimTarget& target,
+                   const ColorSpace* from = nullptr, bool exact = false);
 // The same with a given trim (null: none) at `local` frames into its shot.
 void applyTrim(Image& img, const Sequence& s, const TrimTarget& target, const Effect* trim, FrameTime local,
                const ColorSpace* from = nullptr, bool exact = false);

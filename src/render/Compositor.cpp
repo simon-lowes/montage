@@ -4113,7 +4113,7 @@ Image renderProgramFrame(const Project& p, const Sequence& seq, FrameTime t, con
         }
         Image img = renderSequenceFrame(p, seq, t, e);
         flattenOver(img, 0, 0, 0);
-        if (trim) applyTrimPass(img, seq, t, *trim, scene ? &linearColorSpace(workingColorSpace(seq).primaries) : nullptr, o.highQuality);
+        if (trim) applyTrimPass(img, p, seq, t, *trim, scene ? &linearColorSpace(workingColorSpace(seq).primaries) : nullptr, o.highQuality);
         if (o.captions && o.depth == 0)
             if (const CaptionTrack* track = captionTrackFor(seq)) drawCaption(img, *track, t, drawn);
         return img;

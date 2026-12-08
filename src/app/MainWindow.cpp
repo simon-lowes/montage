@@ -836,10 +836,7 @@ void MainWindow::buildPanels() {
     clipsDock_ = makeDock(tr("Clips"), "clips", clipStrip_);
     connect(clipStrip_, &ClipStripPanel::groupShotsRequested, this, [this](double sensitivity) { groupShots(sensitivity); });
     connect(gallery_, &GalleryPanel::compareRequested, this, [this](const QImage& still, const QString& label) {
-        if (masterBeside_) {
-            masterBeside_ = false;
-            trims_->setMasterBeside(false);
-        }
+        if (masterBeside_) setMasterBeside(false);
         if (compareRef_ && compareRef_->isChecked()) {
             const QSignalBlocker b(compareRef_);
             compareRef_->setChecked(false);
@@ -868,6 +865,7 @@ void MainWindow::buildPanels() {
     });
     connect(trims_, &TrimPanel::analyseRequested, this, [this] { analyseTrims(); });
     connect(trims_, &TrimPanel::masterBesideToggled, this, &MainWindow::setMasterBeside);
+    connect(trims_, &TrimPanel::sideBySideToggled, this, &MainWindow::setMasterSideBySide);
     // (the master beside follows the playhead and the edits while paused)
     // (rendered once things settle, not on every step of a scrub or a spin box)
     masterTimer_ = new QTimer(this);
@@ -6037,10 +6035,7 @@ void MainWindow::setCompareWithReference(bool on) {
     }
     if (!programPanel_) return;
     if (on && gallery_) gallery_->wipeEnded();
-    if (on && masterBeside_) {
-        masterBeside_ = false;
-        if (trims_) trims_->setMasterBeside(false);
-    }
+    if (on && masterBeside_) setMasterBeside(false);
     if (on) programPanel_->viewer()->setCompare(colourRefView_, tr("Reference: %1").arg(colourRefName_));
     else programPanel_->viewer()->clearCompare();
 }
@@ -7999,17 +7994,13 @@ int MainWindow::queueTrimPasses(const QString& folder) {
     QDir().mkpath(folder);
     int queued = 0;
     for (const TrimTarget& t : s->trimTargets) {
-        // HDR as 10-bit HEVC with HDR10+ (PQ) and adaptive HDR metadata, SDR as H.264.
+        // HDR as 10-bit HEVC with HDR10+ (PQ) and adaptive HDR metadata, SDR as H.264 (render/Versions.h).
         const bool hdr = trimTargetSpace(*s, t.id).hdr();
         const ExportPreset* preset = findExportPreset(hdr ? "H.265 / HEVC 10-bit" : "H.264 - High Quality");
         if (!preset) continue;
         ExportSettings st = preset->settings;
-        st.trimTarget = t.id;
-        st.hdr10Plus = trimTargetSpace(*s, t.id).transfer == Transfer::Pq;
-        st.adaptiveHdr = hdr;
-        // (two targets of one name take their ids)
-        const bool named = std::count_if(s->trimTargets.begin(), s->trimTargets.end(), [&](const TrimTarget& o) { return o.name == t.name; }) == 1;
-        QString name = QString::fromStdString(s->name + " - " + (named ? t.name : t.id));
+        deliverTrimTarget(st, *s, t);
+        QString name = QString::fromStdString(s->name + " - " + trimPassLabel(*s, t));
         name.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]")), QStringLiteral("_"));
         st.path = QDir(folder).filePath(name + "." + QString::fromStdString(preset->extension)).toStdString();
         queue_->add(name, QString::fromStdString(preset->name), state_->project(), s->id, st);
@@ -8021,9 +8012,11 @@ int MainWindow::queueTrimPasses(const QString& folder) {
 }
 
 std::vector<Id> MainWindow::exportVersions(const std::vector<VersionShape>& shapes, const QString& folder, bool captions, double lufs,
-                                           const QString& presetName) {
+                                           const QString& presetName, bool master, bool trims) {
     const Sequence* s = state_->sequence();
     if (!s || shapes.empty()) return {};
+    trims = trims && !s->trimTargets.empty();
+    if (!master && !trims) return {};
     const ExportPreset* preset = findExportPreset(presetName.toStdString());
     if (!preset) preset = findExportPreset("H.264 - High Quality");
     // Reframing reads every shot: done on a copy, then the versions added in one undo step.
@@ -8045,8 +8038,17 @@ std::vector<Id> MainWindow::exportVersions(const std::vector<VersionShape>& shap
     for (Id id : ids) {
         const Sequence* v = state_->project().findSequence(id);
         if (!v) continue;
-        const ExportSettings st = versionSettings(*v, preset ? preset->settings : ExportSettings{}, folder.toStdString(), captions, lufs);
-        queue_->add(QString::fromStdString(v->name), preset ? QString::fromStdString(preset->name) : QString(), state_->project(), id, st);
+        if (master) {
+            const ExportSettings st = versionSettings(*v, versionBase(preset), folder.toStdString(), captions, lufs);
+            queue_->add(QString::fromStdString(v->name), preset ? QString::fromStdString(preset->name) : QString(), state_->project(), id, st);
+        }
+        // (each trim pass of it: the reframed copy keeps the cut's targets and trims)
+        for (const TrimTarget& t : trims ? v->trimTargets : std::vector<TrimTarget>{}) {
+            const ExportPreset* use = trimTargetSpace(*v, t.id).hdr() ? hdrPassPreset(preset) : preset;
+            const ExportSettings st = versionSettings(*v, versionBase(use), folder.toStdString(), captions, lufs, &t);
+            queue_->add(QString::fromStdString(v->name + " - " + trimPassLabel(*v, t)), use ? QString::fromStdString(use->name) : QString(),
+                        state_->project(), id, st);
+        }
     }
     if (queueDock_) queueDock_->show();
     state_->setActiveSequence(source);
@@ -8104,6 +8106,16 @@ void MainWindow::exportVersionsDialog() {
     for (const char* name : {"H.264 - High Quality", "H.265 / HEVC", "ProRes 422 HQ"})
         if (findExportPreset(name)) format->addItem(language::engine(name), QString::fromLatin1(name));
     form->addRow(tr("Format:"), format);
+    // The grade: the master, and each trim pass (the Trims panel's targets) of every shape.
+    auto* master = new QCheckBox(tr("Master"), &dlg);
+    master->setObjectName(QStringLiteral("versionMaster"));
+    master->setChecked(true);
+    auto* passes = new QCheckBox(tr("Each trim target (%n pass(es); HDR as 10-bit HEVC when H.264 is chosen)", "", int(s->trimTargets.size())), &dlg);
+    passes->setObjectName(QStringLiteral("versionTrims"));
+    passes->setEnabled(!s->trimTargets.empty());
+    passes->setChecked(false);
+    form->addRow(tr("Grade:"), master);
+    form->addRow(QString(), passes);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Queue Versions"));
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -8115,7 +8127,9 @@ void MainWindow::exportVersionsDialog() {
         if (box->isChecked()) chosen.push_back(shape);
     if (chosen.empty()) return;
     appSettings().setValue(QStringLiteral("export/lastDirectory"), folder->text());
-    exportVersions(chosen, folder->text(), captions->isChecked(), loud->currentData().toDouble(), format->currentData().toString());
+    if (!master->isChecked() && !(passes->isEnabled() && passes->isChecked())) return;
+    exportVersions(chosen, folder->text(), captions->isChecked(), loud->currentData().toDouble(), format->currentData().toString(),
+                   master->isChecked(), passes->isEnabled() && passes->isChecked());
 }
 
 QString MainWindow::newRoomTonePath(const std::string& sequenceName) const {
@@ -10191,8 +10205,8 @@ bool MainWindow::analyseTrims() {
     }
     FrameTime filled = 0;
     QString why;
-    if (!state_->edit(tr("Analyse Trims"), [&](Project&, Sequence& sq) {
-            const edit::Result r = edit::fillAutoTrims(sq, trims);
+    if (!state_->edit(tr("Analyse Trims"), [&](Project& p, Sequence& sq) {
+            const edit::Result r = edit::fillAutoTrims(sq, trims, &p);
             filled = r.applied;
             why = QString::fromStdString(r.error);
             return r.ok;
@@ -10221,7 +10235,18 @@ void MainWindow::setMasterBeside(bool on) {
         refreshMasterBeside();
     } else {
         programPanel_->viewer()->clearCompare();
+        if (masterTwoUpShown_) programPanel_->viewer()->clearTwoUp();
+        masterTwoUpShown_ = false;
     }
+}
+
+void MainWindow::setMasterSideBySide(bool on) {
+    masterSideBySide_ = on;
+    if (!masterBeside_ || !programPanel_) return;
+    if (masterTwoUpShown_ && !on) programPanel_->viewer()->clearTwoUp();
+    masterTwoUpShown_ = false;
+    programPanel_->viewer()->clearCompare();
+    refreshMasterBeside();
 }
 
 void MainWindow::refreshMasterBeside() {
@@ -10231,7 +10256,18 @@ void MainWindow::refreshMasterBeside() {
     o.scale = std::min(1.0, 1280.0 / std::max(1, s->width));
     o.displaySpace = "rec709";  // (as the Program monitor shows a target)
     const FrameTime t = std::clamp<FrameTime>(state_->playhead(), 0, std::max<FrameTime>(0, s->duration() - 1));
-    programPanel_->viewer()->setCompare(renderProgramFrameRgba8(state_->project(), *s, t, o), tr("Master"));
+    const QImage master = renderProgramFrameRgba8(state_->project(), *s, t, o);
+    const TrimTarget* target = masterSideBySide_ && trims_ ? findTrimTarget(*s, trims_->shown().toStdString()) : nullptr;
+    if (!target) {
+        programPanel_->viewer()->setCompare(master, tr("Master"));
+        return;
+    }
+    // Side by side: the target rendered as the Program monitor shows it, beside the master.
+    RenderOptions to = o;
+    to.trimTarget = target->id;
+    programPanel_->viewer()->setTwoUp(master, renderProgramFrameRgba8(state_->project(), *s, t, to), tr("Master"),
+                                      QString::fromStdString(trimPassLabel(*s, *target)));
+    masterTwoUpShown_ = true;
 }
 
 bool MainWindow::analyseHdrLightLevels(bool ask) {

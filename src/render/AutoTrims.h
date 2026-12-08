@@ -15,6 +15,7 @@
 
 #include "core/EditOps.h"
 #include "core/Model.h"
+#include "render/TrimPasses.h"
 
 namespace montage {
 
@@ -48,13 +49,12 @@ struct AutoTrim {
 std::vector<AutoTrim> solveAutoTrims(const Sequence& s, const std::string& target, const std::vector<ShotLight>& shots);
 // The code value a neutral grey of `nits` in the master has on `target` with `trim` (null: none).
 double trimmedGrey(const Sequence& s, const TrimTarget& target, const Effect* trim, double nits);
-// Whether a clip has a trim of its own for a target: one with keyframes or a control off its default.
-bool hasOwnTrim(const Clip& c, const std::string& target);
+// (hasOwnTrim, whether a clip has a trim of its own for a target, is render/TrimPasses.h's)
 
 namespace edit {
 // Puts the trims on their clips where they have none of their own (`filled` counted in Result::applied); fails when
-// none could be.
-Result fillAutoTrims(Sequence& s, const std::vector<AutoTrim>& trims);
+// none could be. With the project, a nested sequence's clip that shows trims made inside it (trimsInside) keeps them.
+Result fillAutoTrims(Sequence& s, const std::vector<AutoTrim>& trims, const Project* p = nullptr);
 }  // namespace edit
 
 }  // namespace montage

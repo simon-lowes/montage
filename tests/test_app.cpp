@@ -106,6 +106,7 @@
 #include "AutoMixDialog.h"
 #include "LicencesDialog.h"
 #include "SelfTestDialog.h"
+#include "render/TrimPasses.h"
 #include "render/SelfTest.h"
 #include "CaptionsPanel.h"
 #include "CleanFeed.h"
@@ -11957,6 +11958,57 @@ private slots:
         QVERIFY(feed && std::abs(feed->width * 5 - feed->height * 4) <= 10);  // sizes are even (180 x 226)
         QVERIFY(QString::fromStdString(job.settings.path).startsWith(other));
         win_->renderQueue()->remove(job.id);
+
+        // Trim passes: with the cut's targets, each version as each target (the HDR one as 10-bit HEVC when H.264 is
+        // chosen), named after it, delivering it.
+        QVERIFY(state()->edit("Targets", [](Project&, Sequence& s) {
+            s.colorSpace = "rec2100pq";
+            for (const char* id : {"sdr", "hdr10-600"})
+                if (!edit::addTrimTarget(s, *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
+                                                          [&](const TrimTarget& t) { return t.id == id; })).ok)
+                    return false;
+            return true;
+        }));
+        const size_t queued = win_->renderQueue()->jobs().size();
+        QVERIFY(win_->exportVersions({{16, 9, "16x9"}, {9, 16, "9x16"}}, folder, false, 0, "H.264 - High Quality", false, false).empty());
+        QCOMPARE(win_->renderQueue()->jobs().size(), queued);
+        const std::vector<Id> passes = win_->exportVersions({{16, 9, "16x9"}, {9, 16, "9x16"}}, folder, false, 0, "H.264 - High Quality", false, true);
+        QCOMPARE(passes.size(), size_t(2));
+        QCOMPARE(win_->renderQueue()->jobs().size(), queued + 4);
+        for (size_t i = 0; i < 4; ++i) {
+            const RenderQueue::Job& pass = win_->renderQueue()->jobs()[queued + i];
+            const bool hdr = i % 2 == 1;
+            QCOMPARE(pass.sequence, passes[i / 2]);
+            QCOMPARE(pass.settings.trimTarget, std::string(hdr ? "hdr10-600" : "sdr"));
+            QCOMPARE(pass.preset, QString(hdr ? "H.265 / HEVC 10-bit" : "H.264 - High Quality"));
+            QCOMPARE(pass.settings.adaptiveHdr, hdr);
+            const Sequence* v = state()->project().findSequence(passes[i / 2]);
+            QCOMPARE(QFileInfo(QString::fromStdString(pass.settings.path)).completeBaseName(),
+                     QString::fromStdString(v->name) + (hdr ? " - HDR10 600 nits" : " - SDR Rec.709 (100 nits)"));
+        }
+        for (size_t i = 0; i < 4; ++i) win_->renderQueue()->remove(win_->renderQueue()->jobs().back().id);
+        // The dialog: Master on, the passes offered (off until asked for); both is a master and a pass each.
+        shown = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = win_->findChild<QDialog*>("exportVersionsDialog");
+            QVERIFY(dlg);
+            shown = true;
+            auto* master = dlg->findChild<QCheckBox*>("versionMaster");
+            auto* trimBox = dlg->findChild<QCheckBox*>("versionTrims");
+            QVERIFY(master && trimBox && master->isChecked() && trimBox->isEnabled() && !trimBox->isChecked());
+            dlg->findChild<QCheckBox*>("version16x9")->setChecked(true);
+            dlg->findChild<QCheckBox*>("version9x16")->setChecked(false);
+            dlg->findChild<QCheckBox*>("version4x5")->setChecked(false);
+            dlg->findChild<QCheckBox*>("version1x1")->setChecked(false);
+            trimBox->setChecked(true);
+            dlg->accept();
+        });
+        win_->findChild<QAction*>("exportVersions")->trigger();
+        QVERIFY(shown);
+        QCOMPARE(win_->renderQueue()->jobs().size(), queued + 3);
+        QVERIFY(win_->renderQueue()->jobs()[queued].settings.trimTarget.empty());
+        QCOMPARE(win_->renderQueue()->jobs()[queued + 2].settings.trimTarget, std::string("hdr10-600"));
+        for (size_t i = 0; i < 3; ++i) win_->renderQueue()->remove(win_->renderQueue()->jobs().back().id);
     }
 
     void exportForReviewAndNotes() {
@@ -24433,6 +24485,23 @@ const auto seq = [this] { return state()->sequence(); };
         win_->setMasterBeside(true);
         win_->setMasterBeside(false);
         QVERIFY(!programPanel->viewer()->comparing());
+        // Side by side: two whole pictures, the master on the left and the target on the right; back to the split.
+        auto* side = win_->findChild<QToolButton*>("trimSideBySide");
+        QVERIFY(side && !side->isChecked());
+        side->click();
+        QVERIFY(win_->masterSideBySide() && !programPanel->viewer()->twoUp());  // (only while the master is beside)
+        win_->setMasterBeside(true);
+        QVERIFY(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        QCOMPARE(programPanel->viewer()->twoUpLabel(false), QString("Master"));
+        QCOMPARE(programPanel->viewer()->twoUpLabel(true), QString::fromStdString(findTrimTarget(*state()->sequence(), "sdr")->name));
+        side->click();
+        QVERIFY(!programPanel->viewer()->twoUp() && programPanel->viewer()->comparing());
+        side->click();
+        QVERIFY(programPanel->viewer()->twoUp());
+        win_->setMasterBeside(false);
+        QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        side->click();
+        QVERIFY(!win_->masterSideBySide());
 
         // Queue Passes: a render of each target, delivering it.
         RenderQueue* queue = win_->renderQueue();

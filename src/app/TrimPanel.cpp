@@ -103,8 +103,14 @@ TrimPanel::TrimPanel(EditorState* state, QWidget* parent) : QWidget(parent), sta
     beside_->setText(tr("Master Beside"));
     beside_->setCheckable(true);
     beside_->setToolTip(tr("Split the Program monitor: the master on the left of the divider, the target on the right"));
+    sideBySide_ = new QToolButton(this);
+    sideBySide_->setObjectName(QStringLiteral("trimSideBySide"));
+    sideBySide_->setText(tr("Side by Side"));
+    sideBySide_->setCheckable(true);
+    sideBySide_->setToolTip(tr("Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider"));
     analysis->addWidget(analyse_, 1);
     analysis->addWidget(beside_);
+    analysis->addWidget(sideBySide_);
     v->addLayout(analysis);
     queue_ = new QPushButton(tr("Queue Passes…"), this);
     queue_->setObjectName(QStringLiteral("queueTrimPasses"));
@@ -132,12 +138,15 @@ TrimPanel::TrimPanel(EditorState* state, QWidget* parent) : QWidget(parent), sta
     connect(queue_, &QPushButton::clicked, this, &TrimPanel::queueRequested);
     connect(analyse_, &QPushButton::clicked, this, &TrimPanel::analyseRequested);
     connect(beside_, &QToolButton::toggled, this, &TrimPanel::masterBesideToggled);
+    connect(sideBySide_, &QToolButton::toggled, this, &TrimPanel::sideBySideToggled);
     for (auto sig : {&EditorState::projectChanged, &EditorState::sequenceSwitched}) connect(state_, sig, this, &TrimPanel::refresh);
     connect(state_, &EditorState::playheadChanged, this, [this] { refreshShot(); });
     refresh();
 }
 
 bool TrimPanel::masterBeside() const { return beside_->isChecked(); }
+
+bool TrimPanel::sideBySide() const { return sideBySide_->isChecked(); }
 
 void TrimPanel::setMasterBeside(bool on) {
     const QSignalBlocker b(beside_);

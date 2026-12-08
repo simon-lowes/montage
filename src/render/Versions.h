@@ -32,8 +32,22 @@ bool makeVersionSequences(Project& p, Id source, const std::vector<VersionShape>
                           std::string* error = nullptr);
 
 // The export settings for a version: `base` with its file named "<folder>/<sequence name>.<ext>", captions burned in
-// when asked and the sequence has any, and the loudness target (0 = left alone).
+// when asked and the sequence has any, and the loudness target (0 = left alone). With a trim target of the version's
+// sequence (a reframed copy keeps the cut's targets and trims), that pass of it (deliverTrimTarget), its file named
+// "<sequence name> - <target>" (trimPassLabel).
 ExportSettings versionSettings(const Sequence& version, const ExportSettings& base, const std::string& folder, bool burnCaptions,
-                               double loudnessLufs);
+                               double loudnessLufs, const TrimTarget* target = nullptr);
+// A preset's settings as `base` for versionSettings: its files take the preset's extension (default settings, MP4, without
+// one).
+ExportSettings versionBase(const ExportPreset* preset);
+
+// Trim passes as deliverables (render/TrimPasses.h; the Trims panel's Queue Passes and Export Versions): `st` set to
+// deliver `target` of `s` in its space with its peak, HDR with adaptive HDR metadata, and HDR10+ on PQ.
+void deliverTrimTarget(ExportSettings& st, const Sequence& s, const TrimTarget& target);
+// What a pass's file is named after: the target's name, or its id where another target of the sequence has that name.
+std::string trimPassLabel(const Sequence& s, const TrimTarget& target);
+// The preset an HDR pass is delivered with when `chosen` is: `chosen` itself, unless it is H.264 (HDR10 is an HEVC
+// delivery), then 10-bit HEVC, as Queue Passes delivers HDR.
+const ExportPreset* hdrPassPreset(const ExportPreset* chosen);
 
 }  // namespace montage

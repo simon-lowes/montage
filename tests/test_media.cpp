@@ -39190,6 +39190,90 @@ private slots:
         QVERIFY(br.contains("error") || br.value("result").toObject().value("isError").toBool());
     }
 
+    void exportVersionsWithTrims() {
+        // A PQ master of two shots, each trimmed for an SDR and a 600-nit target.
+        const std::string video = path("versions-trims-ball.mp4");
+        const int frames = 20;
+        writeBallVideo(video, frames);
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320;
+        s.height = 180;
+        s.fps = {25, 1};
+        s.colorSpace = "rec2100pq";
+        s.hdrPeakNits = 4000;
+        MediaItem mi = probeOrFail(p, video);
+        mi.colorOverride = "rec2100pq";
+        p.media.push_back(mi);
+        QVERIFY(edit::placeMedia(p, s, mi.id, 0, 0, frames, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        QVERIFY(edit::razor(p, s, {TrackKind::Video, 0}, 10).ok);
+        for (const char* id : {"sdr", "hdr10-600"})
+            QVERIFY(edit::addTrimTarget(s, *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
+                                                         [&](const TrimTarget& t) { return t.id == id; })).ok);
+        const Id first = s.videoTracks[0].clips.at(0).id, second = s.videoTracks[0].clips.at(1).id;
+        QVERIFY(edit::setTrim(s, first, "sdr", {{"gain", 0.7}}, 0).ok);
+        QVERIFY(edit::setTrim(s, second, "sdr", {{"saturation", 0.4}}, 10).ok);
+        QVERIFY(edit::setTrim(s, second, "hdr10-600", {{"gain", 1.2}}, 10).ok);
+        const QString project = QString::fromStdString(path("versions-trims/cut.montage"));
+        QDir().mkpath(QFileInfo(project).absolutePath());
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const char* tool, QJsonObject args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", tool}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        auto text = [](const QJsonObject& r) { return r.value("content").toArray().at(0).toObject().value("text").toString(); };
+        const QString preset = "FFV1 (lossless archive)";
+        const QString folder = QString::fromStdString(path("versions-trims/out"));
+        // Unknown targets are refused; two shapes times two targets are four files (no master when targets are asked for).
+        QVERIFY(call("montage_export_versions", {{"project", project}, {"shapes", QJsonArray{"16:9"}}, {"folder", folder},
+                                                 {"trim_targets", QJsonArray{"cinema"}}}).value("isError").toBool());
+        QJsonObject r = call("montage_export_versions", {{"project", project}, {"shapes", QJsonArray{"16:9", "9:16"}}, {"folder", folder},
+                                                         {"preset", preset}, {"captions", false}, {"loudness_lufs", 0},
+                                                         {"trim_targets", QJsonArray{"all"}}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        const QJsonArray files = r.value("structuredContent").toObject().value("files").toArray();
+        QCOMPARE(files.size(), 4);
+        QStringList targets, names;
+        for (const QJsonValue& f : files) targets << f.toObject().value("trim_target").toString(), names << QFileInfo(f.toObject().value("path").toString()).fileName();
+        QCOMPARE(targets, QStringList({"sdr", "hdr10-600", "sdr", "hdr10-600"}));
+        QCOMPARE(QSet<QString>(names.begin(), names.end()).size(), 4);
+        for (const QString& n : names) QVERIFY2(n.endsWith(".mkv"), qPrintable(n));  // (the preset's own container)
+        // Each file is what a single render of that version with that target writes.
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        for (int i = 0; i < files.size(); ++i) {
+            const QJsonObject f = files[i].toObject();
+            const std::string name = f.value("sequence").toString().toStdString();
+            const auto v = std::find_if(back.sequences.begin(), back.sequences.end(), [&](const Sequence& q) { return q.name == name; });
+            QVERIFY2(v != back.sequences.end(), name.c_str());
+            Project one = back;
+            one.activeSequence = v->id;
+            const QString single = QString::fromStdString(path("versions-trims/single.montage"));
+            QVERIFY(saveProject(one, single.toStdString()));
+            const QString out = QString::fromStdString(path(("versions-trims/single-" + std::to_string(i) + ".mkv").c_str()));
+            r = call("montage_render", {{"project", single}, {"output", out}, {"preset", preset}, {"trim_target", f.value("trim_target")}});
+            QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+            VideoDecoder a, b;
+            QVERIFY(a.open(f.value("path").toString().toStdString()) && b.open(out.toStdString()));
+            for (int k : {2, 12}) {
+                const Frame16Ptr fa = a.frameAt((k + 0.5) / 25.0, 0, 0, true), fb = b.frameAt((k + 0.5) / 25.0, 0, 0, true);
+                QVERIFY(fa && fb && fa->width == v->width && fa->height == v->height);
+                QVERIFY2(fa->px.size() == fb->px.size() && std::equal(fa->px.begin(), fa->px.end(), fb->px.begin()),
+                         qPrintable(QString("%1, frame %2").arg(f.value("path").toString()).arg(k)));
+            }
+        }
+        // The SDR passes differ from the 600-nit ones (the trims and the spaces are their own).
+        VideoDecoder sdr, hdr;
+        QVERIFY(sdr.open(files[0].toObject().value("path").toString().toStdString()) && hdr.open(files[1].toObject().value("path").toString().toStdString()));
+        const Frame16Ptr fs = sdr.frameAt(0.5 / 25, 0, 0, true), fh = hdr.frameAt(0.5 / 25, 0, 0, true);
+        QVERIFY(fs && fh && !std::equal(fs->px.begin(), fs->px.end(), fh->px.begin()));
+    }
+
     void matchChartOverMcp() {
         const std::string png = path("chart-mcp.png");
         QVERIFY(castChartImage().save(QString::fromStdString(png)));

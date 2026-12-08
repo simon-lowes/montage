@@ -12802,7 +12802,7 @@ void McpServer::Impl::addTools() {
                 std::map<std::pair<Id, std::string>, bool> own, locked;
                 for (const AutoTrim& t : trims)
                     if (const Clip* c = edit::clipById(s, t.clip)) {
-                        own[{t.clip, t.target}] = hasOwnTrim(*c, t.target);
+                        own[{t.clip, t.target}] = hasOwnTrim(*c, t.target) || trimsInside(l.project, s, *c, t.target);
                         const auto loc = edit::locate(s, t.clip);
                         const Track* tr = loc ? trackAt(s, loc->track) : nullptr;
                         locked[{t.clip, t.target}] = !tr || tr->locked;
@@ -12810,7 +12810,7 @@ void McpServer::Impl::addTools() {
                 const bool measureOnly = a.value("measure_only").toBool();
                 FrameTime filled = 0;
                 if (!measureOnly) {
-                    const auto r = edit::fillAutoTrims(s, trims);
+                    const auto r = edit::fillAutoTrims(s, trims, &l.project);
                     if (r.ok) save(l), filled = r.applied;
                 }
                 QJsonArray shots;
@@ -13417,10 +13417,14 @@ void McpServer::Impl::addTools() {
         "sequence's own becomes a copy reframed to follow each shot's subject (captions raised clear of the platforms' "
         "buttons when tall), kept in the project as \"<name> 9x16\" and so on, then every version is rendered into "
         "`folder` with the export preset `preset` (default \"H.264 - High Quality\"), captions burned in when `captions` "
-        "(default true) and the sound brought to `loudness_lufs` (default -14; 0 leaves it). Returns the files.",
+        "(default true) and the sound brought to `loudness_lufs` (default -14; 0 leaves it). `trim_targets` (ids from "
+        "montage_trim, or [\"all\"]) also renders each version as each of those trim passes, \"<version> - <target>\", in "
+        "the target's space (HDR ones with adaptive HDR metadata and, PQ, HDR10+; as 10-bit HEVC when `preset` is H.264); "
+        "`master` (default true, false when `trim_targets` is given) the master grade too. Returns the files.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"shapes":{"type":"array","items":{"type":"string"},"description":"e.g. [\"16:9\", \"9:16\"]"},
             "folder":{"type":"string"},"preset":{"type":"string"},"captions":{"type":"boolean","default":true},
-            "loudness_lufs":{"type":"number","default":-14}},"required":["project","shapes","folder"]})json",
+            "loudness_lufs":{"type":"number","default":-14},"trim_targets":{"type":"array","items":{"type":"string"}},
+            "master":{"type":"boolean"}},"required":["project","shapes","folder"]})json",
         false, [this](const QJsonObject& a) {
             Loaded l = open(a);
             std::vector<VersionShape> shapes;
@@ -13432,6 +13436,20 @@ void McpServer::Impl::addTools() {
             if (shapes.empty()) throw ArgError{"\"shapes\" lists at least one shape"};
             const ExportPreset* preset = findExportPreset(str(a, "preset", "H.264 - High Quality").toStdString());
             if (!preset) throw ArgError{"Unknown preset (see montage_list_presets)"};
+            // The trim passes asked for (the cut's targets, which its reframed copies keep).
+            std::vector<std::string> targets;
+            for (const QJsonValue& v : a.value("trim_targets").toArray()) {
+                const std::string id = v.toString().toStdString();
+                if (id == "all") {
+                    for (const TrimTarget& t : l.seq().trimTargets) targets.push_back(t.id);
+                } else {
+                    if (!findTrimTarget(l.seq(), id)) throw ArgError{QStringLiteral("No trim target \"%1\" (see montage_trim list)").arg(v.toString())};
+                    targets.push_back(id);
+                }
+            }
+            if (a.contains("trim_targets") && targets.empty()) throw ArgError{"The sequence has no trim targets (montage_trim add_target)"};
+            const bool master = a.value("master").toBool(targets.empty());
+            if (!master && targets.empty()) throw ArgError{"Nothing to render: \"master\" is false and no \"trim_targets\""};
             const QString folder = absolute(need(a, "folder"));
             QDir().mkpath(folder);
             std::vector<Id> ids;
@@ -13442,17 +13460,30 @@ void McpServer::Impl::addTools() {
             save(l);
             QJsonArray files;
             QString text;
-            for (size_t i = 0; i < ids.size(); ++i) {
-                const Sequence* v = l.project.findSequence(ids[i]);
-                const ExportSettings st = versionSettings(*v, preset->settings, folder.toStdString(), a.value("captions").toBool(true),
-                                                          a.value("loudness_lufs").toDouble(-14));
-                const double base = 0.3 + 0.7 * double(i) / double(ids.size()), span = 0.7 / double(ids.size());
-                if (!exportSequence(l.project, *v, st, [&](double f, FrameTime) { progress(base + span * f, "Rendering"); }, cancelFlag(), &err))
-                    return fail(QStringLiteral("%1: %2").arg(QString::fromStdString(v->name), QString::fromStdString(err)));
-                files.append(QJsonObject{{"shape", QString::fromStdString(shapes[i].label)}, {"sequence", QString::fromStdString(v->name)},
-                                         {"path", QString::fromStdString(st.path)}, {"width", v->width}, {"height", v->height}});
-                text += QStringLiteral("Wrote %1 (%2 x %3)\n").arg(QString::fromStdString(st.path)).arg(v->width).arg(v->height);
-            }
+            // Each version as the master and as each trim pass asked for ("" the master).
+            std::vector<std::string> grades;
+            if (master) grades.push_back({});
+            grades.insert(grades.end(), targets.begin(), targets.end());
+            const size_t jobs = ids.size() * grades.size();
+            for (size_t i = 0; i < ids.size(); ++i)
+                for (size_t g = 0; g < grades.size(); ++g) {
+                    const Sequence* v = l.project.findSequence(ids[i]);
+                    const TrimTarget* t = grades[g].empty() ? nullptr : findTrimTarget(*v, grades[g]);
+                    if (!grades[g].empty() && !t) return fail(QStringLiteral("%1 has no trim target %2").arg(QString::fromStdString(v->name), QString::fromStdString(grades[g])));
+                    const ExportPreset* use = t && trimTargetSpace(*v, t->id).hdr() ? hdrPassPreset(preset) : preset;
+                    if (!use) return fail("No 10-bit HEVC encoder for the HDR trim passes");
+                    const ExportSettings st = versionSettings(*v, versionBase(use), folder.toStdString(), a.value("captions").toBool(true),
+                                                              a.value("loudness_lufs").toDouble(-14), t);
+                    const size_t job = i * grades.size() + g;
+                    const double base = 0.3 + 0.7 * double(job) / double(jobs), span = 0.7 / double(jobs);
+                    if (!exportSequence(l.project, *v, st, [&](double f, FrameTime) { progress(base + span * f, "Rendering"); }, cancelFlag(), &err))
+                        return fail(QStringLiteral("%1: %2").arg(QString::fromStdString(v->name), QString::fromStdString(err)));
+                    QJsonObject file{{"shape", QString::fromStdString(shapes[i].label)}, {"sequence", QString::fromStdString(v->name)},
+                                     {"path", QString::fromStdString(st.path)}, {"width", v->width}, {"height", v->height}};
+                    if (t) file["trim_target"] = QString::fromStdString(t->id), file["preset"] = QString::fromStdString(use->name);
+                    files.append(file);
+                    text += QStringLiteral("Wrote %1 (%2 x %3)\n").arg(QString::fromStdString(st.path)).arg(v->width).arg(v->height);
+                }
             return ok(text.trimmed(), QJsonObject{{"files", files}});
         });
 

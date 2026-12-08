@@ -269,6 +269,9 @@ public:
     // Trims › Master Beside: the Program monitor split between the master (left) and the target shown (right).
     void setMasterBeside(bool on);
     bool masterBeside() const { return masterBeside_; }
+    // Master Beside side by side (Trims › Side by Side): two pictures, the master left and the target right.
+    void setMasterSideBySide(bool on);
+    bool masterSideBySide() const { return masterSideBySide_; }
     // Edit > Control Surface: the Mackie Control surface's MIDI ports (one dialog, shown and returned).
     QDialog* controlSurfaceDialog();
     ControlSurface* controlSurface() const { return surface_; }
@@ -289,11 +292,13 @@ public:
     // with a message when none are selected), the selection joining a group, or leaving its group.
     Id newColorGroup(const QString& name = {});
     // File › Export Versions (render/Versions.h): the current sequence in several shapes, the reframed copies added in
-    // one undo step and every version queued to render into `folder` with the preset `presetName`. The versions' ids.
+    // one undo step and every version queued to render into `folder` with the preset `presetName`: the master when
+    // `master`, and with `trims` each trim pass of it too (HDR ones as render/Versions.h hdrPassPreset has them). The
+    // versions' ids.
     // Queues a render of each trim pass of the sequence into `folder`; how many.
     int queueTrimPasses(const QString& folder);
     std::vector<Id> exportVersions(const std::vector<VersionShape>& shapes, const QString& folder, bool captions = true, double lufs = -14,
-                                   const QString& presetName = QStringLiteral("H.264 - High Quality"));
+                                   const QString& presetName = QStringLiteral("H.264 - High Quality"), bool master = true, bool trims = false);
     void exportVersionsDialog();
     // File › Export for Review (render/ReviewExport.h): the page written into `folder` and the review copy queued. The
     // page's path ("" if nothing was exported).
@@ -858,6 +863,8 @@ private:
     uint64_t voiceRefGeneration_ = 0;
     QAction* compareRef_ = nullptr;
     bool masterBeside_ = false;
+    bool masterSideBySide_ = false;
+    bool masterTwoUpShown_ = false;  // (the Program monitor's two-up is the master beside's)
     QTimer* masterTimer_ = nullptr;
     void refreshMasterBeside();
     QAction* trimView_ = nullptr;  // Playback › Two-Up Trim View

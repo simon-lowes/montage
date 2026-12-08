@@ -9,6 +9,8 @@
 
 #include "core/EditOps.h"
 #include "render/ClipAnalysis.h"
+#include "render/ColorSpace.h"
+#include "render/TrimPasses.h"
 
 namespace montage {
 
@@ -73,12 +75,13 @@ bool makeVersionSequences(Project& p, Id source, const std::vector<VersionShape>
 }
 
 ExportSettings versionSettings(const Sequence& version, const ExportSettings& base, const std::string& folder, bool burnCaptions,
-                               double loudnessLufs) {
+                               double loudnessLufs, const TrimTarget* target) {
     ExportSettings st = base;
     st.width = st.height = 0;  // the version's own size
     QString ext = QFileInfo(QString::fromStdString(base.path)).suffix();
     if (ext.isEmpty()) ext = QStringLiteral("mp4");
-    QString file = QString::fromStdString(version.name);
+    QString file = QString::fromStdString(target ? version.name + " - " + trimPassLabel(version, *target) : version.name);
+    if (target) deliverTrimTarget(st, version, *target);
     for (QChar& c : file)
         if (QStringLiteral("\\/:*?\"<>|").contains(c)) c = '-';
     st.path = QDir(QString::fromStdString(folder)).filePath(file + '.' + ext).toStdString();
@@ -86,6 +89,30 @@ ExportSettings versionSettings(const Sequence& version, const ExportSettings& ba
                                                     [](const CaptionTrack& t) { return t.visible && !t.captions.empty(); });
     st.loudnessTarget = loudnessLufs;
     return st;
+}
+
+ExportSettings versionBase(const ExportPreset* preset) {
+    if (!preset) return {};
+    ExportSettings st = preset->settings;
+    st.path = "version." + preset->extension;
+    return st;
+}
+
+void deliverTrimTarget(ExportSettings& st, const Sequence& s, const TrimTarget& target) {
+    const ColorSpace& space = trimTargetSpace(s, target.id);
+    st.trimTarget = target.id;
+    st.hdr10Plus = space.transfer == Transfer::Pq;
+    st.adaptiveHdr = space.hdr();
+}
+
+std::string trimPassLabel(const Sequence& s, const TrimTarget& target) {
+    const auto named = std::count_if(s.trimTargets.begin(), s.trimTargets.end(), [&](const TrimTarget& o) { return o.name == target.name; });
+    return named == 1 ? target.name : target.id;
+}
+
+const ExportPreset* hdrPassPreset(const ExportPreset* chosen) {
+    if (chosen && chosen->settings.videoCodec != "libx264" && chosen->settings.videoCodec != "hw_h264") return chosen;
+    return findExportPreset("H.265 / HEVC 10-bit");
 }
 
 }  // namespace montage
