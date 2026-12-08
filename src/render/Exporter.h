@@ -80,6 +80,9 @@ struct ExportSettings {
     std::string preset = "medium";       // encoder speed preset
     std::string profile;                 // e.g. ProRes "hq" / "4444", DNxHR "dnxhr_hq", x264 "avci100" (AVC-Intra 100)
     std::string pixFmt;                  // empty = sensible default for the codec
+    // Y′CbCr made to the formula (render/ExportScaler.h exportPictureExact; media/YcbcrExact.h) instead of by FFmpeg's
+    // scaler: slower, each code exactly the closed-form matrix's and range's. Pictures at the export's own size.
+    bool exactYcbcr = false;
     int audioBitrate = 320000;
     int sampleRate = 0;                  // 0 = sequence rate
     FrameTime in = -1;                   // range; -1 = start / end of sequence

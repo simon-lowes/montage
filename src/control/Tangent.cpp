@@ -167,22 +167,30 @@ bool Decoder::feed(const std::string& bytes, std::vector<HubMessage>& out, std::
                     m.id = r.u32();
                     break;
                 case UnmanagedPanelCapabilities:
-                    for (int i = 0; i < 6; ++i) r.u32();
-                    m.known = false;
+                    m.panel = r.u32();
+                    m.buttons = std::min(r.u32(), 4096u);
+                    m.encoders = std::min(r.u32(), 4096u);
+                    m.displays = std::min(r.u32(), 256u);
+                    m.displayLines = std::min(r.u32(), 64u);
+                    m.displayChars = std::min(r.u32(), 256u);
                     break;
                 case UnmanagedButtonDown:
                 case UnmanagedButtonUp:
+                    m.panel = r.u32();
+                    m.id = r.u32();
+                    break;
                 case PanelConnectionState:
-                    r.u32(), r.u32();
-                    m.known = false;
+                    m.panel = r.u32();
+                    m.connected = r.u32() == 1;
                     break;
                 case UnmanagedEncoderChange:
-                    r.u32(), r.u32(), r.u32();
-                    m.known = false;
+                    m.panel = r.u32();
+                    m.id = r.u32();
+                    m.increment = r.f32();
+                    if (!std::isfinite(m.increment)) m.increment = 0;
                     break;
                 case UnmanagedDisplayRefresh:
-                    r.u32();
-                    m.known = false;
+                    m.panel = r.u32();
                     break;
                 default:
                     // (its fields are unknown, so the rest of the message cannot be read)
@@ -200,6 +208,22 @@ bool Decoder::feed(const std::string& bytes, std::vector<HubMessage>& out, std::
     }
     pending_.erase(0, at);
     return true;
+}
+
+const char* panelTypeName(uint32_t type) {
+    switch (type) {
+        case 0x03: return "CP200-BK";
+        case 0x04: return "CP200-K";
+        case 0x05: return "CP200-TS";
+        case 0x09: return "CP200-S";
+        case 0x0A: return "Wave";
+        case 0x0C: return "Element-Tk";
+        case 0x0D: return "Element-Mf";
+        case 0x0E: return "Element-Kb";
+        case 0x0F: return "Element-Bt";
+        case 0x11: return "Ripple";
+        default: return "";
+    }
 }
 
 std::string applicationDefinition(const std::string& app, const std::string& systemDir, const std::string& userDir) {
@@ -298,6 +322,61 @@ std::string transport(int32_t jog, int32_t shuttle) {
     return message(b);
 }
 
+std::string unmanagedPanelCapabilities(uint32_t panel, uint32_t buttons, uint32_t encoders, uint32_t displays, uint32_t lines, uint32_t chars) {
+    std::string b;
+    putU32(b, UnmanagedPanelCapabilities);
+    for (uint32_t v : {panel, buttons, encoders, displays, lines, chars}) putU32(b, v);
+    return message(b);
+}
+
+std::string unmanagedButton(uint32_t panel, uint32_t button, bool down) {
+    std::string b;
+    putU32(b, down ? UnmanagedButtonDown : UnmanagedButtonUp);
+    putU32(b, panel);
+    putU32(b, button);
+    return message(b);
+}
+
+std::string unmanagedEncoderChange(uint32_t panel, uint32_t encoder, float increment) {
+    std::string b;
+    putU32(b, UnmanagedEncoderChange);
+    putU32(b, panel);
+    putU32(b, encoder);
+    putF32(b, increment);
+    return message(b);
+}
+
+std::string unmanagedDisplayRefresh(uint32_t panel) { return idCommand(UnmanagedDisplayRefresh, panel); }
+
+std::string panelConnectionState(uint32_t panel, bool connected) {
+    std::string b;
+    putU32(b, PanelConnectionState);
+    putU32(b, panel);
+    putU32(b, connected ? 1 : 0);
+    return message(b);
+}
+
+std::string unmanagedPanelCapabilitiesRequest(uint32_t panel) {
+    std::string b;
+    putU32(b, UnmanagedPanelCapabilitiesRequest);
+    putU32(b, panel);
+    return message(b);
+}
+
+std::string unmanagedDisplayWrite(uint32_t panel, uint32_t display, uint32_t line, uint32_t pos, const std::string& text) {
+    std::string b;
+    putU32(b, UnmanagedDisplayWrite);
+    for (uint32_t v : {panel, display, line, pos}) putU32(b, v);
+    putString(b, ascii(text, 256));
+    return message(b);
+}
+
+std::string panelConnectionStatesRequest() {
+    std::string b;
+    putU32(b, PanelConnectionStatesRequest);
+    return message(b);
+}
+
 bool decodeApp(const std::string& bytes, std::vector<AppMessage>& out, size_t* used, std::string* error) {
     size_t at = 0;
     while (bytes.size() - at >= 4) {
@@ -325,6 +404,17 @@ bool decodeApp(const std::string& bytes, std::vector<AppMessage>& out, size_t* u
                     m.atDefault = r.u32() != 0;
                     break;
                 case AllChange:
+                case PanelConnectionStatesRequest:
+                    break;
+                case UnmanagedPanelCapabilitiesRequest:
+                    m.id = r.u32();
+                    break;
+                case UnmanagedDisplayWrite:
+                    m.id = r.u32();
+                    m.display = r.u32();
+                    m.line = r.u32();
+                    m.pos = r.u32();
+                    m.strings.push_back(r.str());
                     break;
                 case ModeValue:
                     m.id = r.u32();

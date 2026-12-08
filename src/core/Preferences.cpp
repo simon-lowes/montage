@@ -204,6 +204,12 @@ std::vector<Setting> build() {
         toggle("playback/hardwareDecoding", playback, QT_TRANSLATE_NOOP("montage::Preferences", "Hardware decoding"),
                QT_TRANSLATE_NOOP("montage::Preferences", "Video is decoded by the graphics card where it can."), true,
                "MONTAGE_HWACCEL")));
+    v.push_back(toggle("playback/exactYcbcr", playback, QT_TRANSLATE_NOOP("montage::Preferences", "Exact Y′CbCr conversion"),
+                       QT_TRANSLATE_NOOP("montage::Preferences",
+                                         "Video is converted from Y′CbCr by the matrix and range formulas in double precision at "
+                                         "every size and quality (slower), rather than by the faster approximation used for "
+                                         "draft and small pictures."),
+                       false, "MONTAGE_EXACT_YCBCR"));
     v.push_back(
         restarting(toggle("playback/hdrViewer", playback, QT_TRANSLATE_NOOP("montage::Preferences", "HDR viewer"),
                           QT_TRANSLATE_NOOP("montage::Preferences",
@@ -782,6 +788,7 @@ const QStringList& remembered() {
         QStringLiteral("reviewViewer/*"),
         QStringLiteral("scripts/*"),
         QStringLiteral("shorts/*"),
+        QStringLiteral("simple/split"),  // (Simple mode's split between its top parts and the story row)
         QStringLiteral("speedEditor/*"),
         QStringLiteral("spelling/*"),
         QStringLiteral("stripSilence/*"),

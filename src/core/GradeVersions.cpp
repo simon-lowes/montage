@@ -77,8 +77,9 @@ Result replaceGrade(Project& p, Sequence& s, Id clipId, const std::vector<Effect
     putGrade(*c, fresh, anchors, replaced);
     c->grade = graph;
     remapSharedNodes(c->grade, sharedIds);
-    for (GradeNode& n : c->grade.nodes)
+    forEachGradeNode(c->grade, [&](GradeNode& n) {
         if (n.shared && !findSharedNode(s, n.shared)) n.shared = 0;
+    });
     return {};
 }
 

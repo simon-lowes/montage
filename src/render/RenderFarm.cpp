@@ -178,6 +178,7 @@ void visitSettings(S& s, V& v) {
     v("preset", s.preset);
     v("profile", s.profile);
     v("pixFmt", s.pixFmt);
+    v("exactYcbcr", s.exactYcbcr);
     v("audioBitrate", s.audioBitrate);
     v("sampleRate", s.sampleRate);
     v("in", s.in);

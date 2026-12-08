@@ -248,14 +248,35 @@ bool addToEntries(QFile& f, const Box& moov, std::vector<uint8_t>& buf, const st
 
 }  // namespace
 
-int readSpatialAudioBox(const std::string& path) {
+int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, bool* present) {
+    if (channelMap) channelMap->clear();
+    if (present) *present = false;
     QFile f(QString::fromStdString(path));
     if (!f.open(QIODevice::ReadOnly)) return 0;
     Box moov;
     std::vector<uint8_t> buf;
     if (!readMoov(f, moov, buf)) return 0;
-    for (const TrackEntry& e : audioEntries(buf))
-        if (const size_t at = findSa3d(buf, e.path.back())) return int(be32(buf.data() + at + 8 + 2));  // version, type, order
+    for (const TrackEntry& e : audioEntries(buf)) {
+        const size_t at = findSa3d(buf, e.path.back());
+        if (!at) continue;
+        if (present) *present = true;
+        // Version, type (0: periphonic), order, channel ordering (0: ACN), normalisation (0: SN3D), channels, the map.
+        const uint8_t* b = buf.data() + at + 8;
+        const uint32_t size = be32(buf.data() + at);
+        const uint32_t order = be32(b + 2), channels = be32(b + 8);
+        if (b[0] != 0 || b[1] != 0 || b[6] != 0 || b[7] != 0 || order < 1 || order > 14) return 0;
+        if (channels != (order + 1) * (order + 1) || size < 8 + 12 + 4 * uint64_t(channels)) return 0;
+        std::vector<int> map(channels);
+        std::vector<bool> seen(channels, false);
+        for (uint32_t c = 0; c < channels; ++c) {
+            const uint32_t v = be32(b + 12 + 4 * size_t(c));
+            if (v >= channels || seen[v]) return 0;
+            seen[v] = true;
+            map[c] = int(v);
+        }
+        if (channelMap) *channelMap = std::move(map);
+        return int(order);
+    }
     return 0;
 }
 

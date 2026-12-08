@@ -331,8 +331,10 @@ std::vector<std::string> engineInterfaceTexts() {
     // bands' as patterns, "Band %1 (Hz)", which app/Language.h engine() fills in)
     for (const std::string& t : eqBandTypes()) add(t);
     for (const std::string& t : eqSlopes()) add(t);
+    for (const std::string& t : eqDynamicsModes()) add(t);
+    for (const ParamInfo& p : convolutionReverbRightParams()) add(p.label);  // (a room whose right side is its own)
     for (const char* band : {"low", "high", "b%1"})
-        for (const ParamInfo& p : eqBandParams(band)) add(p.label);
+        for (const ParamInfo& p : eqBandParams(band, -1, 1)) add(p.label);
     for (const ShapeItemKind& k : shapeItemKinds()) {
         add(k.label);
         for (const ParamInfo& p : k.params) {

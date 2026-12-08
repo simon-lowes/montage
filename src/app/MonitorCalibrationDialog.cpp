@@ -2,6 +2,8 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -13,15 +15,21 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QDoubleSpinBox>
+#include <QHBoxLayout>
+#include <QProcess>
 #include <QPushButton>
 #include <QScreen>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QVBoxLayout>
 
 #include "DisplayCalibration.h"
 #include "PatchGenerator.h"
 #include "ReferenceOutputPanel.h"
 #include "Settings.h"
+#include "render/LutExport.h"
+#include "render/Processing.h"
 
 namespace montage {
 
@@ -100,6 +108,49 @@ MonitorCalibrationDialog::MonitorCalibrationDialog(PatchGenerator* generator, Re
     });
     connect(generator_, &PatchGenerator::statusChanged, this, &MonitorCalibrationDialog::refreshPatch);
 
+    // Montage measuring the display itself, through a measuring program (a separate one the user installs).
+    auto* probeBox = new QGroupBox(tr("Measure with a probe"), this);
+    auto* probeForm = new QFormLayout(probeBox);
+    auto* probeAbout = new QLabel(tr("Montage shows patches on the chosen screen and reads each through your measuring "
+                                     "program (one that reads the probe once when run with -e -O and prints "
+                                     "\u201cResult is XYZ\u201d), then makes a calibration LUT for Rec. 709, D65 and BT.1886 "
+                                     "and sets it as the screen's."),
+                                  probeBox);
+    probeAbout->setWordWrap(true);
+    probeForm->addRow(probeAbout);
+    auto* programRow = new QHBoxLayout;
+    probeProgram_ = new QLineEdit(s.value(QStringLiteral("calibration/probeProgram")).toString(), probeBox);
+    probeProgram_->setObjectName(QStringLiteral("probeProgram"));
+    probeProgram_->setToolTip(tr("The measuring program, installed separately"));
+    programRow->addWidget(probeProgram_, 1);
+    auto* browse = new QPushButton(tr("Choose…"), probeBox);
+    connect(browse, &QPushButton::clicked, this, [this] {
+        const QString f = QFileDialog::getOpenFileName(this, tr("Measuring program"), QFileInfo(probeProgram_->text()).absolutePath());
+        if (!f.isEmpty()) probeProgram_->setText(QDir::toNativeSeparators(f));
+    });
+    programRow->addWidget(browse);
+    probeForm->addRow(tr("Program"), programRow);
+    probeArguments_ = new QLineEdit(s.value(QStringLiteral("calibration/probeArguments")).toString(), probeBox);
+    probeArguments_->setObjectName(QStringLiteral("probeArguments"));
+    probeArguments_->setToolTip(tr("Your own arguments for it, put before Montage's (a display type, a correction file)"));
+    probeForm->addRow(tr("Arguments"), probeArguments_);
+    probeSettle_ = new QDoubleSpinBox(probeBox);
+    probeSettle_->setObjectName(QStringLiteral("probeSettle"));
+    probeSettle_->setRange(0, 5);
+    probeSettle_->setSingleStep(0.1);
+    probeSettle_->setSuffix(tr(" s"));
+    probeSettle_->setValue(s.value(QStringLiteral("calibration/probeSettle"), 0.5).toDouble());
+    probeSettle_->setToolTip(tr("How long a patch is shown before it is read, for the display to settle"));
+    probeForm->addRow(tr("Settle time"), probeSettle_);
+    probeMeasure_ = new QPushButton(tr("Measure"), probeBox);
+    probeMeasure_->setObjectName(QStringLiteral("probeMeasure"));
+    probeStatus_ = new QLabel(tr("Uses the screen chosen under Show on"), probeBox);
+    probeStatus_->setObjectName(QStringLiteral("probeStatus"));
+    probeStatus_->setWordWrap(true);
+    probeForm->addRow(probeMeasure_, probeStatus_);
+    lay->addWidget(probeBox);
+    connect(probeMeasure_, &QPushButton::clicked, this, [this] { measuring() ? stopProbe() : measureWithProbe(); });
+
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
     lay->addWidget(buttons);
@@ -111,6 +162,123 @@ MonitorCalibrationDialog::MonitorCalibrationDialog(PatchGenerator* generator, Re
     fillLuts();
     fillTargets();
     refreshPatch();
+}
+
+MonitorCalibrationDialog::~MonitorCalibrationDialog() {
+    if (probeCancel_) probeCancel_->store(true);
+    // (the measurement may be waiting on this thread to show a patch: those calls are let through until it ends)
+    while (probeThread_.joinable() && !probeDone_->load()) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    if (probeThread_.joinable()) probeThread_.join();
+    if (probeWindow_) delete probeWindow_.data();
+}
+
+void MonitorCalibrationDialog::stopProbe() {
+    if (probeCancel_) probeCancel_->store(true);
+    probeStatus_->setText(tr("Stopping…"));
+}
+
+void MonitorCalibrationDialog::measureWithProbe() {
+    const QString program = probeProgram_->text().trimmed();
+    if (program.isEmpty()) {
+        QMessageBox::warning(this, windowTitle(), tr("Choose the measuring program first."));
+        return;
+    }
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    const int at = target_->currentData().toInt();
+    if (at < 0 || at >= screens.size()) {
+        QMessageBox::warning(this, windowTitle(), tr("Choose a screen under Show on: the probe measures a screen."));
+        return;
+    }
+    QScreen* screen = screens[at];
+    QSettings st = appSettings();
+    st.setValue(QStringLiteral("calibration/probeProgram"), program);
+    st.setValue(QStringLiteral("calibration/probeArguments"), probeArguments_->text());
+    st.setValue(QStringLiteral("calibration/probeSettle"), probeSettle_->value());
+    ProbeProgram prog;
+    prog.program = QDir::fromNativeSeparators(program).toStdString();
+    for (const QString& a : QProcess::splitCommand(probeArguments_->text())) prog.arguments.push_back(a.toStdString());
+    prog.settleSeconds = probeSettle_->value();
+    if (!probeWindow_) probeWindow_ = new PatchWindow(nullptr);
+    probeWindow_->setObjectName(QStringLiteral("probePatch"));
+    probeWindow_->setScreen(screen);
+    probeWindow_->setGeometry(screen->geometry());
+    probeWindow_->showFullScreen();
+    probeWindow_->raise();
+    connect(probeWindow_, &PatchWindow::closed, this, &MonitorCalibrationDialog::stopProbe, Qt::UniqueConnection);
+    probeCancel_ = std::make_shared<std::atomic<bool>>(false);
+    probeDone_ = std::make_shared<std::atomic<bool>>(false);
+    probeMeasure_->setText(tr("Stop"));
+    probeStatus_->setText(tr("Measuring…"));
+    const QString target = DisplayCalibration::screenTarget(screen);
+    const QString name = screen->name();
+    auto cancel = probeCancel_;
+    auto done = probeDone_;
+    QPointer<MonitorCalibrationDialog> self(this);
+    probeThread_ = std::thread([=] {
+        auto show = [&](const double rgb[3]) {
+            if (cancel->load()) return false;
+            const double r = rgb[0], g = rgb[1], b = rgb[2];
+            QMetaObject::invokeMethod(
+                self,
+                [=] {
+                    if (!self || !self->probeWindow_) return;
+                    CalibrationPatch p;
+                    p.bits = 16, p.bitsGiven = true;
+                    CalibrationPatch::Shape shape;
+                    const double rgb[3] = {r, g, b};
+                    for (int k = 0; k < 3; ++k) shape.rgb[k] = int(std::lround(rgb[k] * 65535));
+                    p.shapes.push_back(shape);
+                    self->probeWindow_->setPatch(p, nullptr);  // (around the screen's calibration: the display itself is measured)
+                    self->probeWindow_->repaint();
+                    emit self->probePatchShown(r, g, b);
+                },
+                Qt::BlockingQueuedConnection);
+            return !cancel->load();
+        };
+        auto progress = [=](double f) {
+            QMetaObject::invokeMethod(self, [=] {
+                if (self && !cancel->load()) self->probeStatus_->setText(tr("Measuring: %1 %").arg(int(f * 100)));
+            });
+        };
+        ProbeCalibration cal;
+        std::string error;
+        const bool ok = calibrateWithProbe(prog, show, cal, cancel.get(), &error, progress);
+        done->store(true);
+        QMetaObject::invokeMethod(self, [=] {
+            if (!self) return;
+            if (self->probeThread_.joinable()) self->probeThread_.join();
+            if (self->probeWindow_) self->probeWindow_->hide();
+            self->probeMeasure_->setText(tr("Measure"));
+            bool saved = false;
+            if (ok && cal.lut) {
+                const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/Calibration");
+                QDir().mkpath(dir);
+                QString safe = name;
+                for (QChar& c : safe)
+                    if (!c.isLetterOrNumber()) c = QLatin1Char('-');
+                const QString when = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm-ss"));
+                const QString file = dir + QStringLiteral("/%1 probe %2.cube").arg(safe, when);
+                std::string why;
+                QString setWhy;
+                if (!writeCubeLut(*cal.lut, file.toStdString(), "Montage probe calibration", &why))
+                    self->probeStatus_->setText(tr("The LUT could not be saved: %1").arg(QString::fromStdString(why)));
+                else if (!DisplayCalibration::instance().setLutPath(target, file, &setWhy))
+                    self->probeStatus_->setText(setWhy);
+                else {
+                    saved = true;
+                    self->probeStatus_->setText(tr("Calibrated: ΔE2000 %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.")
+                                                    .arg(cal.meanAfter, 0, 'f', 2)
+                                                    .arg(cal.maxAfter, 0, 'f', 2)
+                                                    .arg(cal.meanBefore, 0, 'f', 2)
+                                                    .arg(cal.maxBefore, 0, 'f', 2)
+                                                    .arg(QDir::toNativeSeparators(file)));
+                }
+            } else {
+                self->probeStatus_->setText(cancel->load() ? tr("Stopped") : QString::fromStdString(error));
+            }
+            emit self->probeFinished(saved);
+        });
+    });
 }
 
 void MonitorCalibrationDialog::addLutRow(int row, const QString& label, const QString& target, const QString& tip) {

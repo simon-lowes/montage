@@ -47,6 +47,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
+#include <QSplitter>
 #include <QVBoxLayout>
 #include <QPushButton>
 #include <QTextBrowser>
@@ -105,6 +106,8 @@
 #include "AutoMixDialog.h"
 #include "LicencesDialog.h"
 #include "SelfTestDialog.h"
+#include "render/ScopeGrade.h"
+#include "render/TrimPasses.h"
 #include "render/SelfTest.h"
 #include "CaptionsPanel.h"
 #include "CleanFeed.h"
@@ -181,6 +184,7 @@
 #include "SoundLibraryPanel.h"
 #include "media/SoundLibrary.h"
 #include "MediaBinModel.h"
+#include "ScopeGrading.h"
 #include "ScopesWidget.h"
 #include "render/Gamut.h"
 #include "LinkMediaDialog.h"
@@ -238,6 +242,7 @@
 #include "control/Osc.h"
 #include "control/SpeedEditor.h"
 #include "control/Tangent.h"
+#include "control/TangentMaps.h"
 #include "core/Cdl.h"
 #include "render/Amf.h"
 #include "control/Hui.h"
@@ -5109,6 +5114,341 @@ private slots:
         QVERIFY(!tc->isConnected());
     }
 
+    // Colour panel maps and modes through a stand-in Tangent Hub: the HDR Palette, Curves and Colour Warper offered
+    // (managed: by id; their menus), modes switched from the Hub and from the panels; every default map's encoders and
+    // buttons, in every mode, driving the control they name on unmanaged panels (and nothing else), the panels'
+    // displays, and a map of the user's own taking the default's place.
+    void tangentPanelMapsAndModes() {
+        state()->newProject();
+        QVERIFY(state()->edit("Shot", [](Project& p, Sequence& s) {
+            Clip c = makeGeneratorClip(p, "color", 50);
+            c.name = "Shot B";
+            return edit::overwrite(p, s, V1, c).ok;
+        }));
+        const Id shot = clipNamed(*state()->sequence(), "Shot B")->id;
+        state()->setPlayhead(10);
+        TangentControl* tc = win_->tangent();
+        QVERIFY(tc);
+        tc->setEnabled(false);
+        QTemporaryDir dir;
+        tc->setFolder(dir.path());
+        // A map of the user's own for the button panel (which has no encoders in Montage's), and a file that is not one.
+        QVERIFY(QDir().mkpath(dir.path() + "/maps"));
+        {
+            tangent::PanelMap mine;
+            mine.panel = "Element-Bt";
+            mine.encoders["primaries"] = {"color_correct.saturation"};
+            mine.buttons["primaries"] = {"action:tangent:mode:curves"};
+            QFile f(dir.path() + "/maps/my-buttons.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray::fromStdString(tangent::panelMapJson(mine)));
+            QFile bad(dir.path() + "/maps/broken.json");
+            QVERIFY(bad.open(QIODevice::WriteOnly));
+            bad.write("{\"format\": \"something else\"}");
+        }
+        QTcpServer hub;
+        QVERIFY(hub.listen(QHostAddress::LocalHost));
+        tc->setPort(hub.serverPort());
+        tc->setEnabled(true);
+        QTRY_VERIFY(hub.hasPendingConnections());
+        QTcpSocket* peer = hub.nextPendingConnection();
+        std::string pending;
+        std::vector<tangent::AppMessage> heard;
+        size_t seen = 0;
+        auto toHub = [&](const std::string& b) {
+            peer->write(b.data(), qint64(b.size()));
+            peer->flush();
+        };
+        auto hear = [&](uint32_t command, uint32_t id = ~0u) -> std::optional<tangent::AppMessage> {
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 5000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                const QByteArray b = peer->readAll();
+                pending.append(b.constData(), size_t(b.size()));
+                size_t used = 0;
+                std::string err;
+                if (!tangent::decodeApp(pending, heard, &used, &err)) return std::nullopt;
+                pending.erase(0, used);
+                for (; seen < heard.size(); ++seen)
+                    if (heard[seen].command == command && (id == ~0u || heard[seen].id == id)) return heard[seen++];
+            }
+            return std::nullopt;
+        };
+        auto effectOf = [&](const char* type) -> const Effect* {
+            for (const Effect& e : edit::clipById(*state()->sequence(), shot)->effects)
+                if (e.type == type) return &e;
+            return nullptr;
+        };
+        // Panels: an Element Kb (1), Tk (2), Bt (3), a Wave (4), a Ripple (5), an Element Mf (6).
+        const std::map<std::string, uint32_t> panelIds{{"Element-Kb", 1}, {"Element-Tk", 2}, {"Element-Bt", 3},
+                                                       {"Wave", 4},       {"Ripple", 5},     {"Element-Mf", 6}};
+        toHub(tangent::initiateComms(5, {{0x0E, 1}, {0x0C, 2}, {0x0F, 3}, {0x0A, 4}, {0x11, 5}, {0x0D, 6}}));
+        QVERIFY(hear(tangent::ApplicationDefinition));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::kMode));
+        QTRY_VERIFY(tc->isConnected());
+        QCOMPARE(tc->mode(), QString("primaries"));
+
+        // controls.xml: four modes; the HDR Palette (with its zone group and menu), Curves and Colour Warper.
+        QFile xml(dir.path() + "/controls.xml");
+        QVERIFY(xml.open(QIODevice::ReadOnly));
+        const QString controls = QString::fromUtf8(xml.readAll());
+        for (const tangent::PanelMode& m : tangent::panelModes())
+            QVERIFY(controls.contains(QString::asprintf("<Mode id=\"%#010x\">\n      <Name>%s</Name>", TangentControl::modeId(m.key), m.name)));
+        for (const char* group : {"<Group name=\"HDR Palette\">", "<Group name=\"Zone\">", "<Group name=\"Curves\">", "<Group name=\"Colour Warper\">"})
+            QVERIFY2(controls.contains(group), group);
+        for (uint32_t menu : {TangentControl::kZoneMenu, TangentControl::kChannelMenu, TangentControl::kSpokeMenu, TangentControl::kRingMenu})
+            QVERIFY(controls.contains(QString::asprintf("<Menu id=\"%#010x\">", menu)));
+        QVERIFY(controls.contains(QString::asprintf("<Parameter id=\"%#010x\">", TangentControl::parameterId("hdr_palette.dark_exposure"))));
+        // Every control's id its own (and Color Correct's as before).
+        std::set<uint32_t> ids;
+        for (const std::string& name : tc->parameterNames()) QVERIFY2(ids.insert(TangentControl::parameterId(name)).second, name.c_str());
+        QVERIFY(ids.count(TangentControl::parameterId("lift_r")) && tc->parameterNames().size() > 90);
+        // The default maps written out to start from, one a panel type.
+        for (const tangent::PanelMap& m : tangent::defaultPanelMaps())
+            QVERIFY(QFile::exists(dir.path() + "/maps/defaults/" + QString::fromStdString(m.panel) + ".json"));
+        QCOMPARE(tc->mapProblems(), QStringList{"broken.json: Not a Montage panel map"});
+        QVERIFY(tc->panelMap("Element-Bt") && tc->panelMap("Element-Bt")->encoder("primaries", 0) == "color_correct.saturation");
+        QCOMPARE(tc->panelMap("Element-Kb")->encoders.at("primaries"), tangent::defaultPanelMap("Element-Kb")->encoders.at("primaries"));
+
+        // Managed: the HDR Palette by id (the effect added), a zone picked on the menu and its controls following it.
+        const uint32_t darkR = TangentControl::parameterId("hdr_palette.dark_r");
+        toHub(tangent::parameterChange(darkR, 0.1f));
+        auto v = hear(tangent::ParameterValue, darkR);
+        QVERIFY(v && std::fabs(v->value - 0.1f) < 1e-6f && !v->atDefault);
+        QVERIFY(effectOf("hdr_palette") && std::fabs(effectOf("hdr_palette")->p("dark_r", 10) - 0.1) < 1e-6);
+        const auto& zones = hdrZones();
+        const uint32_t zoneR = TangentControl::parameterId("hdr_palette.zone.r");
+        QCOMPARE(tc->zone(), 0);
+        toHub(tangent::menuChange(TangentControl::kZoneMenu, 1));
+        auto menu = hear(tangent::MenuString, TangentControl::kZoneMenu);
+        QVERIFY(menu && menu->strings.at(0) == std::string(zones[1].label));
+        QVERIFY(hear(tangent::AllChange));
+        QCOMPARE(std::string(zones[1].name), std::string("dark"));
+        toHub(tangent::idCommand(tangent::ParameterValueRequest, zoneR));
+        QVERIFY((v = hear(tangent::ParameterValue, zoneR)) && std::fabs(v->value - 0.1f) < 1e-6f);
+        toHub(tangent::parameterChange(zoneR, 0.05f));
+        QVERIFY((v = hear(tangent::ParameterValue, zoneR)) && std::fabs(v->value - 0.15f) < 1e-6f);
+        QVERIFY(std::fabs(effectOf("hdr_palette")->p("dark_r", 10) - 0.15) < 1e-6);
+        toHub(tangent::idCommand(tangent::ParameterReset, zoneR));
+        QVERIFY((v = hear(tangent::ParameterValue, zoneR)) && v->value == 0.0f && v->atDefault);
+        toHub(tangent::idCommand(tangent::MenuReset, TangentControl::kZoneMenu));
+        QTRY_COMPARE(tc->zone(), 0);
+        // Curves: the point at 1/2 on the master, then on red once the channel menu picks it.
+        const uint32_t mid = TangentControl::parameterId("curves.point.2");
+        toHub(tangent::parameterChange(mid, 0.1f));
+        QVERIFY((v = hear(tangent::ParameterValue, mid)) && std::fabs(v->value - 0.6f) < 1e-6f);
+        QCOMPARE(effectOf("curves")->s("master"), std::string("0,0 0.5,0.6 1,1"));
+        toHub(tangent::menuChange(TangentControl::kChannelMenu, 1));
+        QVERIFY((menu = hear(tangent::MenuString, TangentControl::kChannelMenu)) && menu->strings.at(0) == "Red");
+        toHub(tangent::parameterChange(mid, -0.2f));
+        QVERIFY((v = hear(tangent::ParameterValue, mid)) && std::fabs(v->value - 0.3f) < 1e-6f);
+        QCOMPARE(effectOf("curves")->s("red"), std::string("0,0 0.5,0.3 1,1"));
+        QCOMPARE(effectOf("curves")->s("master"), std::string("0,0 0.5,0.6 1,1"));
+        // A curve made in the Inspector: its own points kept, the panel's at 1/4 read off the curve and set there.
+        QVERIFY(state()->edit("Curve", [&](Project&, Sequence& s) {
+            for (Effect& e : edit::clipById(s, shot)->effects)
+                if (e.type == "curves") e.strings["green"] = "0,0.1 0.3,0.2 1,0.9";
+            return true;
+        }));
+        toHub(tangent::menuChange(TangentControl::kChannelMenu, 1));
+        QVERIFY((menu = hear(tangent::MenuString, TangentControl::kChannelMenu)) && menu->strings.at(0) == "Green");
+        const uint32_t quarter = TangentControl::parameterId("curves.point.1");
+        toHub(tangent::idCommand(tangent::ParameterValueRequest, quarter));
+        QVERIFY((v = hear(tangent::ParameterValue, quarter)) && v->value > 0.1f && v->value < 0.2f);
+        const float onCurve = v->value;
+        toHub(tangent::parameterChange(quarter, 0.1f));
+        QVERIFY((v = hear(tangent::ParameterValue, quarter)) && std::fabs(v->value - (onCurve + 0.1f)) < 1e-5f);
+        QVERIFY(QString::fromStdString(effectOf("curves")->s("green")).startsWith("0,0.1 0.25,"));
+        QVERIFY(QString::fromStdString(effectOf("curves")->s("green")).endsWith(" 0.3,0.2 1,0.9"));
+        // Colour Warper: the spoke menu wraps round the hues; the point's moves land in the mesh.
+        toHub(tangent::menuChange(TangentControl::kSpokeMenu, -1));
+        QVERIFY((menu = hear(tangent::MenuString, TangentControl::kSpokeMenu)) && menu->strings.at(0) == "330 deg");
+        QCOMPARE(tc->warpSpoke(), 11);
+        QCOMPARE(tc->warpRing(), 4);
+        const uint32_t warpHue = TangentControl::parameterId("color_warper.hue");
+        toHub(tangent::parameterChange(warpHue, 10.0f));
+        QVERIFY((v = hear(tangent::ParameterValue, warpHue)) && std::fabs(v->value - 10.0f) < 1e-5f);
+        ColorWarp mesh;
+        QVERIFY(parseColorWarp(effectOf("color_warper")->s("mesh"), mesh));
+        QVERIFY(mesh.points.size() == 1 && mesh.at(11, 4).dh == 10.0);
+        // Undone (the panel's runs of turns and the curve made between them), the effects go with them.
+        for (int i = 0; i < 10 && (effectOf("hdr_palette") || effectOf("curves") || effectOf("color_warper")); ++i) state()->undo();
+        QVERIFY(!effectOf("hdr_palette") && !effectOf("curves") && !effectOf("color_warper"));
+        toHub(tangent::idCommand(tangent::MenuReset, TangentControl::kChannelMenu));
+        toHub(tangent::idCommand(tangent::MenuReset, TangentControl::kSpokeMenu));
+        QTRY_VERIFY(tc->curveChannel() == 0 && tc->warpSpoke() == 0);
+
+        // Modes from the Hub: one of Montage's taken (and said back), any other answered with the one it is in; the
+        // panels' status display says the mode and its pick.
+        toHub(tangent::idCommand(tangent::ModeChange, TangentControl::modeId("hdr")));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::modeId("hdr")));
+        QCOMPARE(tc->mode(), QString("hdr"));
+        auto shown = hear(tangent::DisplayText);
+        QVERIFY(shown && shown->strings.size() == 3 && shown->strings[2] == "HDR: " + std::string(zones[0].label));
+        toHub(tangent::idCommand(tangent::ModeChange, 0x00ABCDEF));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::modeId("hdr")));
+        // And from a command: Next Mode, and a mode by name.
+        toHub(tangent::idCommand(tangent::ActionOn, tc->actionId("tangent:next_mode")));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::modeId("curves")));
+        toHub(tangent::idCommand(tangent::ActionOn, tc->actionId("tangent:mode:primaries")));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::kMode));
+
+        // Unmanaged panels: the Element Kb's capabilities asked for once it is connected; its displays then show the
+        // mode, the clip and each encoder's control.
+        toHub(tangent::panelConnectionState(1, true));
+        QVERIFY(hear(tangent::UnmanagedPanelCapabilitiesRequest, 1));
+        toHub(tangent::unmanagedPanelCapabilities(1, 8, 12, 13, 2, 20));
+        auto line = hear(tangent::UnmanagedDisplayWrite, 1);
+        QVERIFY(line && line->display == 0 && line->line == 0 && line->strings.at(0) == "Montage Primaries   ");
+        QVERIFY((line = hear(tangent::UnmanagedDisplayWrite, 1)) && line->display == 0 && line->line == 1 &&
+                QString::fromStdString(line->strings.at(0)).trimmed() == "Shot B");
+        QVERIFY((line = hear(tangent::UnmanagedDisplayWrite, 1)) && line->display == 1 && line->line == 0 &&
+                QString::fromStdString(line->strings.at(0)).trimmed() == "Lift M");
+        // Switching mode changes what the first encoder drives: Lift in Primaries, the zone's exposure in HDR Palette.
+        const std::string blackExposure = std::string(zones[0].name) + "_exposure";
+        toHub(tangent::unmanagedEncoderChange(1, 0, 2));
+        QTRY_VERIFY(effectOf("color_correct") && std::fabs(effectOf("color_correct")->p("lift", 10) - 0.01) < 1e-9);
+        toHub(tangent::unmanagedButton(1, 1, true));  // (Kb button 1: HDR Palette mode)
+        toHub(tangent::unmanagedButton(1, 1, false));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::modeId("hdr")));
+        toHub(tangent::unmanagedEncoderChange(1, 0, 2));
+        QTRY_VERIFY(effectOf("hdr_palette") && effectOf("hdr_palette")->p(blackExposure, 10) > 0);
+        QVERIFY(std::fabs(effectOf("color_correct")->p("lift", 10) - 0.01) < 1e-9);
+        state()->undo();
+
+        // Every default map (the user's for the button panel), every mode: each encoder turned and each button
+        // pressed drives the control it names, and nothing else; a menu moves its pick; a command runs.
+        const std::vector<std::string> names = tc->parameterNames();
+        const char* channels[] = {"master", "red", "green", "blue"};  // (the channel menu's order)
+        auto snapshot = [&] {
+            std::map<std::string, double> values;
+            // (a curve point reads the curve at its input, which a neighbour moved changes: the curves' points as kept
+            // are compared instead, "curves.<channel>@<x>")
+            for (const std::string& n : names)
+                if (n.rfind("curves.point.", 0) != 0) values[n] = tc->value(n);
+            const Effect* e = effectOf("curves");  // (none yet: the curves it starts with)
+            for (const char* ch : channels)
+                for (const QString& point : QString::fromStdString(e ? e->s(ch, "0,0 1,1") : "0,0 1,1").split(' ', Qt::SkipEmptyParts))
+                        values[std::string("curves.") + ch + "@" + point.section(',', 0, 0).toStdString()] = point.section(',', 1, 1).toDouble();
+            return values;
+        };
+        // (Color Correct's controls go by their own names; a zone's controls are the picked zone's; a curve point is
+        // the picked channel's point at its input)
+        auto same = [&](std::string a, std::string b) {
+            for (std::string* x : {&a, &b})
+                if (x->rfind("color_correct.", 0) == 0) *x = x->substr(14);
+            if (a == b) return true;
+            for (auto [c, d] : {std::pair{a, b}, std::pair{b, a}})
+                if (d.rfind("curves.point.", 0) == 0) {
+                    const double x = std::stoi(d.substr(13)) / 4.0;
+                    const std::string prefix = std::string("curves.") + channels[tc->curveChannel()] + "@";
+                    if (c.rfind(prefix, 0) == 0 && std::abs(std::stod(c.substr(prefix.size())) - x) < 1e-9) return true;
+                }
+            for (auto [z, d] : {std::pair{a, b}, std::pair{b, a}})
+                if (z.rfind("hdr_palette.zone.", 0) == 0 && d == "hdr_palette." + std::string(zones[size_t(tc->zone())].name) + "_" + z.substr(17))
+                    return true;
+            return false;
+        };
+        auto pick = [&](const std::string& menu) {
+            return menu == "menu:hdr_zone" ? tc->zone() : menu == "menu:curve_channel" ? tc->curveChannel()
+                 : menu == "menu:warper_spoke" ? tc->warpSpoke() : tc->warpRing();
+        };
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        int driven = 0;
+        for (const auto& entry : panelIds) {
+            const std::string panelName = entry.first;
+            const uint32_t panelId = entry.second;
+            const tangent::PanelMap* map = tc->panelMap(panelName);
+            QVERIFY2(map, panelName.c_str());
+            for (const tangent::PanelMode& mode : tangent::panelModes()) {
+                const QString key = QString::fromLatin1(mode.key);
+                for (int kind = 0; kind < 2; ++kind) {
+                    const auto& list = kind == 0 ? map->encoders : map->buttons;
+                    const auto found = list.find(mode.key);
+                    if (found == list.end()) continue;
+                    for (uint32_t i = 0; i < found->second.size(); ++i) {
+                        const std::string target = found->second[i];
+                        if (target.empty()) continue;
+                        tc->setMode(key);
+                        const QString where = QString("%1 %2 %3 %4: %5").arg(QString::fromStdString(panelName), key, kind ? "button" : "encoder").arg(i).arg(QString::fromStdString(target));
+                        auto act = [&](float increment) {
+                            if (kind == 0) {
+                                toHub(tangent::unmanagedEncoderChange(panelId, i, increment));
+                            } else {
+                                toHub(tangent::unmanagedButton(panelId, i, true));
+                                toHub(tangent::unmanagedButton(panelId, i, false));
+                            }
+                        };
+                        if (target.rfind("menu:", 0) == 0) {
+                            const int before = pick(target);
+                            act(1);
+                            QElapsedTimer t;
+                            t.start();
+                            while (pick(target) == before && t.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                            if (pick(target) == before && kind == 0) act(-1);  // (at the end of its list)
+                            QTRY_VERIFY2(pick(target) != before, qPrintable(where));
+                        } else if (target.rfind("action:", 0) == 0) {
+                            const QString command = QString::fromStdString(target.substr(7));
+                            if (command.startsWith("tangent:mode:")) {
+                                // (from another mode, so that the press is seen to land before the next control)
+                                if (tc->mode() == command.mid(13)) tc->setMode(command.mid(13) == "primaries" ? "hdr" : "primaries");
+                                act(1);
+                                QTRY_COMPARE_WITH_TIMEOUT(tc->mode(), command.mid(13), 2000);
+                            } else if (command == "tangent:next_mode") {
+                                act(1);
+                                QTRY_VERIFY2(tc->mode() != key, qPrintable(where));
+                            } else if (command == "tangent:play") {
+                                act(1);
+                                QTRY_VERIFY2(program->isPlaying(), qPrintable(where));
+                                program->pause();
+                                state()->setPlayhead(10);
+                            } else {
+                                // (Previous and Next Node: the clip's correctors stepped through; the clip has none)
+                                QVERIFY2(command.endsWith("_node"), qPrintable(where));
+                                act(1);
+                                QTest::qWait(20);
+                            }
+                        } else {
+                            QVERIFY2(kind == 0, qPrintable(where));  // (the defaults press no controls)
+                            const std::map<std::string, double> before = snapshot();
+                            const double was = tc->value(target);
+                            act(1);
+                            QElapsedTimer t;
+                            t.start();
+                            while (tc->value(target) == was && t.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                            if (tc->value(target) == was) act(-1);  // (at the top of its range)
+                            QTRY_VERIFY2(tc->value(target) != was, qPrintable(where));
+                            const std::map<std::string, double> after = snapshot();
+                            for (const auto& [n, value] : after)
+                                if (!before.count(n) || value != before.at(n))
+                                    QVERIFY2(same(n, target), qPrintable(where + " also moved " + QString::fromStdString(n)));
+                            for (const auto& [n, value] : before)  // (and took none away)
+                                QVERIFY2(after.count(n), qPrintable(where + " took away " + QString::fromStdString(n)));
+                            ++driven;
+                        }
+                    }
+                }
+            }
+        }
+        QVERIFY(driven > 40);
+        // The user's map for the button panel: its one encoder drives Saturation; its button picks Curves.
+        tc->setMode("primaries");
+        const double saturation = tc->value("saturation");
+        toHub(tangent::unmanagedEncoderChange(3, 0, 1));
+        QTRY_VERIFY(tc->value("saturation") > saturation);
+        toHub(tangent::unmanagedButton(3, 0, true));
+        QTRY_COMPARE(tc->mode(), QString("curves"));
+        // A panel the Hub did not name is not listened to.
+        const double before = tc->value("saturation");
+        toHub(tangent::unmanagedEncoderChange(99, 0, 1));
+        QTest::qWait(100);
+        QCOMPARE(tc->value("saturation"), before);
+        tc->setMode("primaries");
+        tc->setEnabled(false);
+        QVERIFY(!tc->isConnected());
+    }
+
     void controlSurfaceHui() {
         // A surface in HUI mode (Pro Tools' protocol): the same strips, transport and displays, in zones and ports.
         struct Recorder : MidiConnection {
@@ -6917,6 +7257,130 @@ private slots:
         QCOMPARE(v.paintedImage(), c);
         setOpen(true);
         QTRY_COMPARE(v.paintedImage(), focusPeakingView(c, red, 1));
+    }
+
+    void dragPrimariesOnTheScopes() {
+        EditorState state;
+        state.newProject();
+        {
+            Project& p = state.mutableProject();
+            QVERIFY(edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 60)).ok);
+            state.notifyChanged();
+        }
+        const Id id = trackAt(*state.sequence(), {TrackKind::Video, 0})->clips[0].id;
+        state.setPlayhead(10);
+        QVERIFY(!state.canUndo());
+        ScopesWidget scopes;
+        scopes.resize(640, 420);
+        scopes.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&scopes));
+        ScopeGrading grading(&state, &scopes);
+        QCOMPARE(grading.targetClip(), id);  // (the shot at the playhead)
+        auto colorCorrects = [&] {
+            std::vector<Effect> out;
+            for (const Effect& e : edit::clipById(*state.sequence(), id)->effects)
+                if (e.type == "color_correct") out.push_back(e);
+            return out;
+        };
+        // The parade, of a frame whose red reads 0.8.
+        scopes.setMode(ScopesWidget::Mode::Parade);
+        QImage frame(160, 90, QImage::Format_RGB32);
+        frame.fill(qRgb(204, 128, 64));
+        scopes.setFrame(frame, 10);
+        QTRY_VERIFY(scopes.hasSignal());
+        // Where the red panel is, and the heights of levels 0.8 and 0.9 on it.
+        int x0 = -1, x1 = -1;
+        for (int x = 0; x < scopes.width(); ++x) {
+            const auto at = scopes.scopePointAt(QPoint(x, scopes.height() / 2));
+            if (at.kind != ScopesWidget::ScopePoint::Level || at.channel != 0) continue;
+            if (x0 < 0) x0 = x;
+            x1 = x;
+        }
+        QVERIFY(x0 >= 0 && x1 > x0 + 20);
+        const int x = (x0 + x1) / 2;
+        auto heightOf = [&](double level, double& read) {
+            int best = -1;
+            for (int y = 0; y < scopes.height(); ++y) {
+                const auto at = scopes.scopePointAt(QPoint(x, y));
+                if (at.kind == ScopesWidget::ScopePoint::Level && (best < 0 || std::fabs(at.level - level) < std::fabs(read - level)))
+                    best = y, read = at.level;
+            }
+            return best;
+        };
+        double from = 0, to = 0;
+        const int y80 = heightOf(0.8, from), y90 = heightOf(0.9, to);
+        QVERIFY(std::fabs(from - 0.8) < 0.01 && std::fabs(to - 0.9) < 0.01 && y90 < y80);
+        QTest::mousePress(&scopes, Qt::LeftButton, {}, QPoint(x, y80));
+        QTest::mouseMove(&scopes, QPoint(x + 30, (y80 + y90) / 2));
+        QTest::mouseMove(&scopes, QPoint(x + 5, y90));
+        QTest::mouseRelease(&scopes, Qt::LeftButton, {}, QPoint(x + 5, y90));
+        // The clip was given a Color Correct, its red gain moved by what the trace moved, one undo step.
+        std::vector<Effect> cc = colorCorrects();
+        QCOMPARE(cc.size(), size_t(1));
+        QVERIFY2(std::fabs(cc[0].p("gain_r", 0, 1) - to / from) < 1e-3, qPrintable(QString::number(cc[0].p("gain_r", 0, 1))));
+        QCOMPARE(cc[0].p("gain_g", 0, 1), 1.0);
+        QVERIFY(state.canUndo());
+        state.undo();
+        QVERIFY(colorCorrects().empty());
+        QVERIFY(!state.canUndo());
+        state.redo();
+        QCOMPARE(colorCorrects().size(), size_t(1));
+
+        // Given up with Escape: nothing changes.
+        const Project before = state.project();
+        QTest::mousePress(&scopes, Qt::LeftButton, {}, QPoint(x, y80));
+        QTest::mouseMove(&scopes, QPoint(x, y90));
+        QVERIFY(!(state.project() == before));  // (seen as it is dragged)
+        QTest::keyClick(&scopes, Qt::Key_Escape);
+        QTest::mouseRelease(&scopes, Qt::LeftButton, {}, QPoint(x, y90));
+        QVERIFY(state.project() == before);
+
+        // The vectorscope: a grey mid-tone dragged towards red turns the gamma wheel towards it, onto the chroma.
+        scopes.setMode(ScopesWidget::Mode::Vectorscope);
+        frame.fill(qRgb(128, 128, 128));
+        scopes.setFrame(frame, 11);
+        QTRY_VERIFY(scopes.lumaNearChroma({0, 0}) > 0.49 && scopes.lumaNearChroma({0, 0}) < 0.51);
+        QPoint centre;
+        double nearest = 1;
+        for (int y = 0; y < scopes.height(); ++y)
+            for (int x2 = 0; x2 < scopes.width(); ++x2) {
+                const auto at = scopes.scopePointAt(QPoint(x2, y));
+                const double d = std::hypot(at.cbcr.x(), at.cbcr.y());
+                if (at.kind == ScopesWidget::ScopePoint::Chroma && d < nearest) nearest = d, centre = QPoint(x2, y);
+            }
+        QVERIFY(nearest < 0.01);
+        const QPoint towardsRed = centre + QPoint(-6, -20);
+        const QPointF chroma = scopes.scopePointAt(towardsRed).cbcr;
+        QVERIFY(chroma.y() > 0.03);
+        const double gammaR = colorCorrects()[0].p("gamma_r", 0);
+        QTest::mousePress(&scopes, Qt::LeftButton, {}, centre);
+        QTest::mouseMove(&scopes, towardsRed);
+        QTest::mouseRelease(&scopes, Qt::LeftButton, {}, towardsRed);
+        cc = colorCorrects();
+        QCOMPARE(cc.size(), size_t(1));  // (the same Color Correct)
+        QVERIFY(cc[0].p("gamma_r", 0) > gammaR && cc[0].p("gamma_b", 0) < 0);
+        // The pixel that read the colour pressed now reads the colour let go at.
+        {
+            const double k709[3] = {0.2126, 0.7152, 0.0722};
+            Effect before1 = cc[0];
+            before1.params["gamma_r"] = gammaR, before1.params["gamma_g"] = 0.0, before1.params["gamma_b"] = 0.0;
+            const double grey = scopes.lumaNearChroma({0, 0});
+            double seen[3], in[3], out[3];
+            rgbOfYCbCr(k709, grey, 0, 0, seen);
+            // (the input that read grey before the drag, found as the grade did)
+            for (double& v : in) v = grey;
+            for (int i = 0; i < 40; ++i) {
+                gradePixel(before1, 10, in, out);
+                for (int c = 0; c < 3; ++c) in[c] += seen[c] - out[c];
+            }
+            gradePixel(cc[0], 10, in, out);
+            const double cb = (out[2] - (k709[0] * out[0] + k709[1] * out[1] + k709[2] * out[2])) / 1.8556;
+            const double cr = (out[0] - (k709[0] * out[0] + k709[1] * out[1] + k709[2] * out[2])) / 1.5748;
+            QVERIFY2(std::fabs(cb - chroma.x()) < 2e-3 && std::fabs(cr - chroma.y()) < 2e-3,
+                     qPrintable(QString("%1 %2 / %3 %4").arg(cb).arg(cr).arg(chroma.x()).arg(chroma.y())));
+        }
+        state.undo();
+        QCOMPARE(colorCorrects()[0].p("gamma_r", 0), gammaR);
     }
 
     void gamutScopeAndChecks() {
@@ -8971,7 +9435,7 @@ private slots:
         {
             SequenceSettingsDialog dlg(win_.get());
             auto* layout = dlg.findChild<QComboBox*>("audioLayout");
-            for (const char* l : {"5.1.2", "5.1.4", "7.1.2", "7.1.4"}) QVERIFY2(layout->findData(QString(l)) >= 0, l);
+            for (const char* l : {"5.1.2", "5.1.4", "7.1.2", "7.1.4", "ambix4", "ambix5"}) QVERIFY2(layout->findData(QString(l)) >= 0, l);
             layout->setCurrentIndex(layout->findData(QString("7.1.4")));
             QCOMPARE(dlg.spec().audioLayout, std::string("7.1.4"));
         }
@@ -10437,6 +10901,71 @@ private slots:
         state()->setPlayhead(0);
     }
 
+    void probeCalibrationUi() {
+        // Monitor Calibration's Measure with a probe: patches on the chosen screen, each read through the measuring
+        // program (the stand-in, tests/tools/probe_standin.cpp, which reads what the test writes of each patch shown),
+        // the LUT made, saved and set as the screen's calibration.
+        QTemporaryDir dir;
+        const QString patchFile = dir.filePath(QStringLiteral("patch.txt"));
+        qputenv("MONTAGE_TEST_PATCH", patchFile.toLocal8Bit());
+        qputenv("MONTAGE_TEST_PROBE_MODE", "");
+        win_->findChild<QAction*>("monitorCalibrationAction")->trigger();
+        auto* dlg = win_->findChild<MonitorCalibrationDialog*>("monitorCalibration");
+        QVERIFY(dlg);
+        int shown = 0;
+        const QMetaObject::Connection c = connect(dlg, &MonitorCalibrationDialog::probePatchShown, dlg, [&](double r, double g, double b) {
+            QFile f(patchFile);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QString("%1 %2 %3\n").arg(r, 0, 'g', 10).arg(g, 0, 'g', 10).arg(b, 0, 'g', 10).toUtf8());
+            ++shown;
+        });
+        auto* target = dlg->findChild<QComboBox*>("patchTarget");
+        target->setCurrentIndex(0);
+        QScreen* screen = QGuiApplication::screens().at(0);
+        const QString screenTarget = DisplayCalibration::screenTarget(screen);
+        DisplayCalibration& cal = DisplayCalibration::instance();
+        cal.setLutPath(screenTarget, QString());
+        dlg->findChild<QLineEdit*>("probeProgram")->setText(QString::fromUtf8(MONTAGE_TEST_PROBE));
+        dlg->findChild<QLineEdit*>("probeArguments")->setText(QStringLiteral("-y l"));
+        dlg->findChild<QDoubleSpinBox*>("probeSettle")->setValue(0);
+        auto* measure = dlg->findChild<QPushButton*>("probeMeasure");
+        auto* status = dlg->findChild<QLabel*>("probeStatus");
+        QSignalSpy finished(dlg, &MonitorCalibrationDialog::probeFinished);
+        measure->click();
+        QVERIFY(dlg->measuring());
+        QCOMPARE(measure->text(), QStringLiteral("Stop"));
+        auto* window = dlg->findChild<PatchWindow*>("probePatch");
+        if (!window)
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (w->objectName() == "probePatch") window = qobject_cast<PatchWindow*>(w);
+        QVERIFY(window && window->isVisible());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 300000);
+        QVERIFY2(finished.at(0).at(0).toBool(), qPrintable(status->text()));
+        QVERIFY(!dlg->measuring() && !window->isVisible());
+        QCOMPARE(measure->text(), QStringLiteral("Measure"));
+        QVERIFY(shown > 200);
+        QVERIFY2(status->text().startsWith("Calibrated"), qPrintable(status->text()));
+        const QString lut = cal.lutPath(screenTarget);
+        QVERIFY2(lut.endsWith(".cube") && QFileInfo::exists(lut), qPrintable(lut));
+        QVERIFY(cal.screenLut(screen));
+        std::string err;
+        const auto back = loadCalibrationLut(lut.toStdString(), &err);
+        QVERIFY2(back && back->size == 33, err.c_str());
+        // A program that cannot be started: why, and the calibration as it was.
+        dlg->findChild<QLineEdit*>("probeProgram")->setText(dir.filePath(QStringLiteral("no-such-program")));
+        measure->click();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 60000);
+        QVERIFY(!finished.at(1).at(0).toBool());
+        QVERIFY2(status->text().contains("could not be started"), qPrintable(status->text()));
+        QCOMPARE(cal.lutPath(screenTarget), lut);
+        disconnect(c);
+        cal.setLutPath(screenTarget, QString());
+        QFile::remove(lut);
+        dlg->close();
+        qunsetenv("MONTAGE_TEST_PATCH");
+        qunsetenv("MONTAGE_TEST_PROBE_MODE");
+    }
+
     void monitorCalibration() {
         loadDemo();
         MonitorPanel* program = nullptr;
@@ -10697,6 +11226,145 @@ private slots:
         QVERIFY(panel->flatten());
         QVERIFY(clip()->grade.empty());
         QCOMPARE(clip()->effects.size(), size_t(2));
+        dock->setFloating(false);
+        dock->hide();
+        state()->setSelection({}, false);
+    }
+
+    void nodesPanelCompoundsMattesAndGroups() {
+        loadDemo();
+        const Id red = clipNamed(*state()->sequence(), "Red")->id, blue = clipNamed(*state()->sequence(), "Blue")->id;
+        QVERIFY(state()->edit("Grade", [&](Project& p, Sequence& s) {
+            edit::clipById(s, red)->effects = {makeEffect(p, "color_correct"), makeEffect(p, "curves"), makeEffect(p, "hue_sat")};
+            return true;
+        }));
+        auto* dock = win_->findChild<QDockWidget*>("nodes");
+        QVERIFY(dock);
+        dock->setFloating(true);
+        dock->resize(900, 360);
+        dock->show();
+        auto* panel = win_->findChild<GradeNodePanel*>();
+        QVERIFY(panel);
+        state()->setSelection({red}, false);
+        QApplication::processEvents();
+        auto clip = [&](Id id) { return edit::clipById(*state()->sequence(), id); };
+        QVERIFY(panel->convert());
+        QCOMPARE(clip(red)->grade.nodes.size(), size_t(3));
+        // Each node's picture, drawn in the background: the red clip's.
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->thumbnailsPending() && panel->thumbnails().size() == 3, 30000);
+        const QImage first = panel->thumbnails().at(1);
+        QVERIFY(!first.isNull());
+        const QColor shown = first.pixelColor(first.width() / 2, first.height() / 2);
+        QVERIFY2(shown.red() > 150 && shown.blue() < 60, qPrintable(shown.name()));
+
+        // Node 2 picked, node 3 picked as well (Ctrl+click): the two made one compound node, one undo step.
+        panel->selectNode(2);
+        QTest::mouseClick(panel->canvas(), Qt::LeftButton, Qt::ControlModifier, panel->nodeCentre(3).toPoint());
+        QCOMPARE(panel->pickedNodes(), (std::set<int>{2, 3}));
+        QVERIFY(panel->makeCompound());
+        const int comp = panel->selectedNode();
+        QCOMPARE(findGradeNode(clip(red)->grade, comp)->kind, std::string("compound"));
+        QCOMPARE(clip(red)->grade.nodes.size(), size_t(2));
+        state()->undo();
+        QCOMPARE(clip(red)->grade.nodes.size(), size_t(3));
+        state()->redo();
+        QCOMPARE(clip(red)->grade.nodes.size(), size_t(2));
+        // Double-click opens it; a node added inside it is one undo step; Up goes back with the compound picked.
+        QApplication::processEvents();
+        QTest::mouseDClick(panel->canvas(), Qt::LeftButton, {}, panel->nodeCentre(comp).toPoint());
+        QCOMPARE(panel->openCompound(), comp);
+        QCOMPARE(panel->shownGraph()->nodes.size(), size_t(2));
+        panel->selectNode(3);
+        QVERIFY(panel->addNode(edit::NodeHow::Serial));
+        QCOMPARE(gradeScope(clip(red)->grade, comp)->nodes.size(), size_t(3));
+        state()->undo();
+        QCOMPARE(gradeScope(clip(red)->grade, comp)->nodes.size(), size_t(2));
+        QCOMPARE(panel->openCompound(), comp);
+        QVERIFY(!panel->canvas()->grab().isNull());  // (drawn inside: In, Out, its nodes)
+        QTest::mouseClick(panel->findChild<QToolButton*>("gradeUp"), Qt::LeftButton);
+        QCOMPARE(panel->openCompound(), 0);
+        QCOMPARE(panel->selectedNode(), comp);
+        // Saved and put into the Blue clip.
+        const QString file = dir_.filePath("look.json");
+        QVERIFY(panel->saveSelectedCompound("Look", file));
+        state()->setSelection({blue}, false);
+        QApplication::processEvents();
+        QVERIFY(panel->insertCompound(file));
+        QCOMPARE(findGradeNode(clip(blue)->grade, panel->selectedNode())->kind, std::string("compound"));
+        QVERIFY(!panel->insertCompound(dir_.filePath("missing.json")));
+
+        // A splitter and combiner after node 1 of the Red clip.
+        state()->setSelection({red}, false);
+        QApplication::processEvents();
+        panel->selectNode(1);
+        QVERIFY(panel->addSplitter("ycbcr"));
+        int split = 0;
+        for (const GradeNode& n : clip(red)->grade.nodes)
+            if (n.kind == "splitter") split = n.key;
+        QVERIFY(split);
+        QCOMPARE(gradeChannels(*findGradeNode(clip(red)->grade, split)), std::string("ycbcr"));
+        QCOMPARE(panel->selectedNode(), split + 1);
+
+        // A matte from the bin into node 1's key; node 1's key dragged into the output's alpha.
+        QImage matte(32, 18, QImage::Format_RGB32);
+        matte.fill(Qt::white);
+        const QString png = dir_.filePath("matte.png");
+        QVERIFY(matte.save(png));
+        Id media = 0;
+        QVERIFY(state()->edit("Import", [&](Project& p, Sequence&) {
+            MediaItem m;
+            if (!probeMedia(png.toStdString(), m)) return false;
+            m.id = p.newId();
+            media = m.id;
+            p.media.push_back(m);
+            return true;
+        }));
+        panel->selectNode(1);
+        QVERIFY(panel->addMatte(media));
+        const GradeLink* key = gradeLinkInto(clip(red)->grade, 1, 1);
+        QVERIFY(key && key->key && findGradeNode(clip(red)->grade, key->from)->kind == "matte");
+        QApplication::processEvents();
+        const QPoint keyOut = panel->portPoint(1, true, 0, true).toPoint(), alphaIn = panel->portPoint(0, false, 1, true).toPoint();
+        QTest::mousePress(panel->canvas(), Qt::LeftButton, {}, keyOut);
+        QMouseEvent m(QEvent::MouseMove, alphaIn, panel->canvas()->mapToGlobal(alphaIn), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(panel->canvas(), &m);
+        QTest::mouseRelease(panel->canvas(), Qt::LeftButton, {}, alphaIn);
+        const GradeLink* alpha = gradeLinkInto(clip(red)->grade, 0, 1);
+        QVERIFY(alpha && alpha->from == 1 && alpha->key);
+        panel->selectNode(1);
+        QVERIFY(panel->setAlphaFromSelected(false));
+        QVERIFY(!gradeLinkInto(clip(red)->grade, 0, 1));
+
+        // The Red clip in a colour group: its pre-clip grade shown and converted, a parallel node added, the clip's own
+        // graph untouched; and back to the clip's.
+        Id group = 0;
+        QVERIFY(state()->edit("Group", [&](Project& p, Sequence& s) {
+            if (!edit::makeColorGroup(p, s, {red}, "Day", &group).ok) return false;
+            findColorGroup(s, group)->pre = {makeEffect(p, "color_correct")};
+            return true;
+        }));
+        QApplication::processEvents();
+        auto* target = panel->findChild<QComboBox*>("gradeTarget");
+        QVERIFY(target && target->isVisibleTo(panel));
+        const GradeGraph own = clip(red)->grade;
+        panel->setTarget(GradeNodePanel::Target::GroupPre);
+        QCOMPARE(panel->owner(), group);
+        QVERIFY(panel->convert());
+        QVERIFY(panel->addNode(edit::NodeHow::Parallel));
+        QCOMPARE(findColorGroup(*state()->sequence(), group)->preGrade.nodes.size(), size_t(3));
+        QCOMPARE(clip(red)->grade, own);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->thumbnailsPending() && panel->thumbnails().size() == 3, 30000);
+        QApplication::processEvents();
+        // The Inspector lists the group's nodes' effects under their names.
+        auto* inspector = win_->findChild<InspectorWidget*>();
+        auto listed = [&] {
+            for (QLabel* l : inspector->findChildren<QLabel*>())
+                if (l->text().contains("Node 1 (Pre-Clip Node)")) return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(listed(), 5000);
+        panel->setTarget(GradeNodePanel::Target::Clip);
+        QCOMPARE(panel->owner(), red);
         dock->setFloating(false);
         dock->hide();
         state()->setSelection({}, false);
@@ -11501,6 +12169,57 @@ private slots:
         QVERIFY(feed && std::abs(feed->width * 5 - feed->height * 4) <= 10);  // sizes are even (180 x 226)
         QVERIFY(QString::fromStdString(job.settings.path).startsWith(other));
         win_->renderQueue()->remove(job.id);
+
+        // Trim passes: with the cut's targets, each version as each target (the HDR one as 10-bit HEVC when H.264 is
+        // chosen), named after it, delivering it.
+        QVERIFY(state()->edit("Targets", [](Project&, Sequence& s) {
+            s.colorSpace = "rec2100pq";
+            for (const char* id : {"sdr", "hdr10-600"})
+                if (!edit::addTrimTarget(s, *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
+                                                          [&](const TrimTarget& t) { return t.id == id; })).ok)
+                    return false;
+            return true;
+        }));
+        const size_t queued = win_->renderQueue()->jobs().size();
+        QVERIFY(win_->exportVersions({{16, 9, "16x9"}, {9, 16, "9x16"}}, folder, false, 0, "H.264 - High Quality", false, false).empty());
+        QCOMPARE(win_->renderQueue()->jobs().size(), queued);
+        const std::vector<Id> passes = win_->exportVersions({{16, 9, "16x9"}, {9, 16, "9x16"}}, folder, false, 0, "H.264 - High Quality", false, true);
+        QCOMPARE(passes.size(), size_t(2));
+        QCOMPARE(win_->renderQueue()->jobs().size(), queued + 4);
+        for (size_t i = 0; i < 4; ++i) {
+            const RenderQueue::Job& pass = win_->renderQueue()->jobs()[queued + i];
+            const bool hdr = i % 2 == 1;
+            QCOMPARE(pass.sequence, passes[i / 2]);
+            QCOMPARE(pass.settings.trimTarget, std::string(hdr ? "hdr10-600" : "sdr"));
+            QCOMPARE(pass.preset, QString(hdr ? "H.265 / HEVC 10-bit" : "H.264 - High Quality"));
+            QCOMPARE(pass.settings.adaptiveHdr, hdr);
+            const Sequence* v = state()->project().findSequence(passes[i / 2]);
+            QCOMPARE(QFileInfo(QString::fromStdString(pass.settings.path)).completeBaseName(),
+                     QString::fromStdString(v->name) + (hdr ? " - HDR10 600 nits" : " - SDR Rec.709 (100 nits)"));
+        }
+        for (size_t i = 0; i < 4; ++i) win_->renderQueue()->remove(win_->renderQueue()->jobs().back().id);
+        // The dialog: Master on, the passes offered (off until asked for); both is a master and a pass each.
+        shown = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = win_->findChild<QDialog*>("exportVersionsDialog");
+            QVERIFY(dlg);
+            shown = true;
+            auto* master = dlg->findChild<QCheckBox*>("versionMaster");
+            auto* trimBox = dlg->findChild<QCheckBox*>("versionTrims");
+            QVERIFY(master && trimBox && master->isChecked() && trimBox->isEnabled() && !trimBox->isChecked());
+            dlg->findChild<QCheckBox*>("version16x9")->setChecked(true);
+            dlg->findChild<QCheckBox*>("version9x16")->setChecked(false);
+            dlg->findChild<QCheckBox*>("version4x5")->setChecked(false);
+            dlg->findChild<QCheckBox*>("version1x1")->setChecked(false);
+            trimBox->setChecked(true);
+            dlg->accept();
+        });
+        win_->findChild<QAction*>("exportVersions")->trigger();
+        QVERIFY(shown);
+        QCOMPARE(win_->renderQueue()->jobs().size(), queued + 3);
+        QVERIFY(win_->renderQueue()->jobs()[queued].settings.trimTarget.empty());
+        QCOMPARE(win_->renderQueue()->jobs()[queued + 2].settings.trimTarget, std::string("hdr10-600"));
+        for (size_t i = 0; i < 3; ++i) win_->renderQueue()->remove(win_->renderQueue()->jobs().back().id);
     }
 
     void exportForReviewAndNotes() {
@@ -15609,6 +16328,18 @@ private slots:
         // The reference itself is not matched to itself.
         state()->setSelection({good}, false);
         QCOMPARE(win_->matchDialogue(DialogueMatchOptions{}), 0);
+        // Match EQ and Level: an ordinary Parametric EQ, the match's, first in the clip's effects; one undo takes it off.
+        QVERIFY(win_->findChild<QAction*>("matchEq"));
+        QCOMPARE(win_->matchEq(MatchEqOptions{}), 0);  // (the reference itself)
+        state()->setSelection({other}, false);
+        const size_t effectsBefore = edit::clipById(*state()->sequence(), other)->effects.size();
+        QCOMPARE(win_->matchEq(MatchEqOptions{}), 1);
+        const Clip* toned = edit::clipById(*state()->sequence(), other);
+        QVERIFY(toned->effects.size() == effectsBefore + 1 && toned->effects[0].type == "parametric_eq" && toned->effects[0].s("match") == "eq");
+        QVERIFY(!eqBands(toned->effects[0]).empty());
+        QCOMPARE(state()->undoText(), QString("Match EQ and Level"));
+        state()->undo();
+        QCOMPARE(edit::clipById(*state()->sequence(), other)->effects.size(), effectsBefore);
         state()->newProject();
     }
 
@@ -19214,6 +19945,53 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(outer.applied.value("message").toString(), QStringLiteral("Applied"));
         QCOMPARE(appliedOnce->load(), 1);
         QTRY_VERIFY(jobsHere.tasks().empty());
+
+        // Behind two dialogs, the first one let go of it first (Cancel, or Run in Background) while the second still
+        // waits, then Cancel in the second: it is stopped, and nothing of it is applied (nightly 8 Dec: the first one
+        // was still counted as waiting, as its wait cannot end before the second's, so neither Cancel stopped it).
+        release->store(false);
+        auto letGo = qScopeGuard([release] { release->store(true); });  // (never left running past the test)
+        for (const char* first : {"jobCancel", "jobBackground"}) {
+            const QString media = QStringLiteral("3-") + first;
+            const QString id = jobsHere.start(&state, "test-once", "Once", QJsonObject{{"media", media}});
+            TaskOutcome second;
+            QWidget* outerDialog = nullptr;
+            int pressed = 0;
+            QTimer order;  // (the first dialog's button once the second one shows, then the second's Cancel)
+            connect(&order, &QTimer::timeout, this, [&] {
+                for (QWidget* w : QApplication::topLevelWidgets()) {
+                    if (w->objectName() != QLatin1String("jobProgress") || !w->isVisible() || w == outerDialog) continue;
+                    auto* b = pressed == 0 ? outerDialog->findChild<QPushButton*>(QString::fromLatin1(first)) : w->findChild<QPushButton*>("jobCancel");
+                    if (!b) return;
+                    ++pressed;
+                    b->click();
+                    if (pressed == 2) order.stop();
+                    return;
+                }
+            });
+            QTimer ask;
+            connect(&ask, &QTimer::timeout, this, [&] {
+                for (QWidget* w : QApplication::topLevelWidgets())
+                    if (w->objectName() == QLatin1String("jobProgress") && w->isVisible()) {
+                        ask.stop();
+                        outerDialog = w;
+                        order.start(20);
+                        second = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", media}}, nullptr);
+                        order.stop();
+                        return;
+                    }
+            });
+            ask.start(20);
+            const TaskOutcome firstOutcome = jobsHere.watch(id, nullptr);
+            ask.stop();
+            QCOMPARE(pressed, 2);
+            QCOMPARE(second.id, id);
+            QCOMPARE(firstOutcome.how, QByteArray(first) == "jobCancel" ? TaskOutcome::Cancelled : TaskOutcome::Background);
+            QCOMPARE(second.how, TaskOutcome::Cancelled);
+            QTRY_VERIFY2(jobsHere.tasks().empty(), first);
+            QTest::qWait(100);
+            QCOMPARE(appliedOnce->load(), 1);
+        }
     }
 
     void simpleAnalysisTakenUpAfterRestart() {
@@ -19379,21 +20157,25 @@ const auto seq = [this] { return state()->sequence(); };
     void speechModelCheckedOffTheWindowThread() {
         // A speech model found where the Transcribe dialog downloads it is checked against its SHA-256 on a thread of its
         // own, not on the window's (nightly 7 Dec: Simple mode hashed its 140 MB there the first time it looked): until
-        // then it is not there, and once it is checked Simple mode is told. A file of the right size but other contents
-        // is still refused.
+        // then it is not there, and once it is checked Simple mode is told, once however often it looked meanwhile
+        // (nightly 8 Dec: each look queued one more look). A check asked for again while it runs, or waited for, is not
+        // made again. A file of the right size but other contents is still refused.
         QTemporaryDir empty, dialogs;
         const auto guard = noSimpleModels(empty.path());
         qputenv("MONTAGE_WHISPER_MODELS", QFile::encodeName(dialogs.path()));  // (put back with the rest by `guard`)
         QFile fake(dialogs.path() + "/ggml-base.bin");
         QVERIFY(fake.open(QIODevice::WriteOnly) && fake.resize(transcriptionModel().files.at(0).bytes));  // (sparse: nothing written)
         fake.close();
-        std::atomic<bool> called{false};
-        std::thread::id where;
-        QVERIFY(transcriptionModelPathChecked([&] { where = std::this_thread::get_id(), called = true; }).empty());
-        QVERIFY(waitFor([&] { return called.load(); }, 300000));
-        QVERIFY(where != std::this_thread::get_id());
-        QVERIFY(transcriptionModelPath().empty());  // (checked: refused, without hashing again)
-        // Simple mode asking for it: told once the check is made, and the model still missing.
+        const int checksBefore = modelFileChecks();
+        bool checking = false;
+        QVERIFY(transcriptionModelPathChecked(&checking).empty());
+        QVERIFY(checking);
+        transcriptionModelPathChecked(&checking);  // (asked again: the same check)
+        QVERIFY(transcriptionModelPath().empty());  // (waited for: refused)
+        QVERIFY(transcriptionModelPathChecked(&checking).empty());
+        QVERIFY(!checking);
+        QCOMPARE(modelFileChecks(), checksBefore + 1);
+        // Simple mode looking for it five times while it is checked: told once, and the model still missing.
         QFile other(dialogs.path() + "/ggml-base.bin");
         QVERIFY(other.open(QIODevice::ReadWrite) && other.seek(5) && other.write("x", 1) == 1 && other.flush());  // (a new file to check)
         QVERIFY(other.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
@@ -19402,10 +20184,12 @@ const auto seq = [this] { return state()->sequence(); };
         EditorState state;
         SimpleAnalysis simple(&state, &window);
         QSignalSpy checked(&simple, &SimpleAnalysis::modelsChecked);
-        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        for (int i = 0; i < 5; ++i) QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
         QVERIFY(checked.wait(300000));
-        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QTest::qWait(600);
         QCOMPARE(checked.size(), 1);
+        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QCOMPARE(modelFileChecks(), checksBefore + 2);
         bool speechMissing = false;
         for (const OptionalModel& m : missingSimpleModels()) speechMissing = speechMissing || m.pack.id == transcriptionModel().id;
         QVERIFY(speechMissing || !modelLicenceAccepted(transcriptionModel().licence));
@@ -22228,6 +23012,20 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(call("montage_keyframes", {{"project", project}, {"clip", double(red)}, {"param", "rotation"}, {"action", "set"},
                                            {"keys", QJsonArray{QJsonObject{{"frame", 5}, {"interpolation", "wobbly"}}}}})
                     .value("isError").toBool());
+        // Nightly 8 Dec: a key's frame, a trim's seconds or a time past what a frame number holds is refused as out of
+        // range, not rounded into one (glibc gave -9223372036854775808, "Frame -9223372036854775808 is outside the clip").
+        for (const double huge : {1e300, -1e300}) {
+            const QJsonObject keyed = call("montage_keyframes", {{"project", project}, {"clip", double(red)}, {"param", "rotation"}, {"action", "set"},
+                                                                 {"keys", QJsonArray{QJsonObject{{"frame", huge}}}}});
+            const QByteArray keyedText = QJsonDocument(keyed).toJson();
+            QVERIFY2(keyed.value("isError").toBool() && keyedText.contains("\\\"frame\\\" is out of range"), keyedText.constData());
+            const QJsonObject trimmed = call("montage_trim_clip", {{"project", project}, {"clip", double(red)}, {"edge", "out"}, {"by", huge}});
+            const QByteArray trimmedText = QJsonDocument(trimmed).toJson();
+            QVERIFY2(trimmed.value("isError").toBool() && trimmedText.contains("\\\"by\\\" is out of range"), trimmedText.constData());
+            const QJsonObject extended = call("montage_trim_clip", {{"project", project}, {"clip", double(red)}, {"extend_to", huge}});
+            const QByteArray extendedText = QJsonDocument(extended).toJson();
+            QVERIFY2(extended.value("isError").toBool() && extendedText.contains("\\\"extend_to\\\" is out of range"), extendedText.constData());
+        }
         r = call("montage_scale_keys", {{"project", project}, {"clip", double(red)}, {"param", "rotation"}, {"factor", 2}});
         QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
         Project back;
@@ -22778,6 +23576,24 @@ const auto seq = [this] { return state()->sequence(); };
         EncodeFolderScan p({root + "/p", "Audio - AAC (M4A)", root + "/q"}, 0), q({root + "/q", "Audio - WAV 24-bit", root + "/p"}, 0);
         QVERIFY(p.ready(now += 1000).empty());
         QVERIFY(q.ready(now += 1000).empty());
+        // Nightly 8 Dec: in a plain chain (r to s, then s to t), a copy of the first one's source in t, made after its
+        // encode with its name, size and time kept (cp -p, rsync), is not that source: t's folder takes the encode.
+        for (const char* d : {"r", "s", "t"}) QVERIFY(QDir().mkpath(root + "/" + d));
+        QVERIFY(write(root + "/r/song.wav", "source") && write(root + "/s/song.m4a", "aac"));
+        const QFileInfo song(root + "/r/song.wav");
+        {
+            QFile encode(root + "/s/song.m4a");
+            QVERIFY(encode.open(QIODevice::ReadWrite) && encode.setFileTime(QDateTime::currentDateTime().addSecs(-60), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(write(root + "/t/song.wav", "source"));
+        {
+            QFile copy(root + "/t/song.wav");
+            QVERIFY(copy.open(QIODevice::ReadWrite) && copy.setFileTime(song.lastModified(), QFileDevice::FileModificationTime));
+        }
+        const QJsonObject songEntry{{"size", double(song.size())}, {"modified", double(song.lastModified().toMSecsSinceEpoch())}, {"output", root + "/s/song.m4a"}};
+        QVERIFY(write(root + "/s/.montage-encoded.json", QJsonDocument(QJsonObject{{"files", QJsonObject{{"song.wav", songEntry}}}}).toJson()));
+        EncodeFolderScan chained({root + "/s", "Audio - WAV 24-bit", root + "/t"}, 0);
+        QCOMPARE(chained.ready(now += 1000), std::vector<QString>{"song.m4a"});
         QDir(root).removeRecursively();
     }
 
@@ -23977,6 +24793,23 @@ const auto seq = [this] { return state()->sequence(); };
         win_->setMasterBeside(true);
         win_->setMasterBeside(false);
         QVERIFY(!programPanel->viewer()->comparing());
+        // Side by side: two whole pictures, the master on the left and the target on the right; back to the split.
+        auto* side = win_->findChild<QToolButton*>("trimSideBySide");
+        QVERIFY(side && !side->isChecked());
+        side->click();
+        QVERIFY(win_->masterSideBySide() && !programPanel->viewer()->twoUp());  // (only while the master is beside)
+        win_->setMasterBeside(true);
+        QVERIFY(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        QCOMPARE(programPanel->viewer()->twoUpLabel(false), QString("Master"));
+        QCOMPARE(programPanel->viewer()->twoUpLabel(true), QString::fromStdString(findTrimTarget(*state()->sequence(), "sdr")->name));
+        side->click();
+        QVERIFY(!programPanel->viewer()->twoUp() && programPanel->viewer()->comparing());
+        side->click();
+        QVERIFY(programPanel->viewer()->twoUp());
+        win_->setMasterBeside(false);
+        QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        side->click();
+        QVERIFY(!win_->masterSideBySide());
 
         // Queue Passes: a render of each target, delivering it.
         RenderQueue* queue = win_->renderQueue();
@@ -24150,6 +24983,150 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(galleryStills(galleryFolder(""), kDefaultAlbum).empty());
         QDir(QString::fromStdString(galleryFolder(""))).removeRecursively();
         QStandardPaths::setTestModeEnabled(false);
+    }
+
+    // A shared album made in one project's Gallery seen from another's; a split screen of four stills, each in its
+    // quarter; the clip strip's filters and graded marks; a clip reordered from the lightbox, one undo step.
+    void galleryAlbumsSplitScreenAndStripFilters() {
+        setSharedGalleryFolder((dir_.path() + "/shared-albums").toStdString());
+        struct Restore {
+            ~Restore() { setSharedGalleryFolder(""); }
+        } restore;
+        const QString a = dir_.path() + "/albums-a.montage", b = dir_.path() + "/albums-b.montage";
+        QVERIFY(saveProject(demoProject(), a.toStdString()));
+        QVERIFY(saveProject(demoProject(), b.toStdString()));
+        QVERIFY(win_->openProject(a));
+        auto* gallery = win_->findChild<GalleryPanel*>();
+        auto* stills = win_->findChild<QListWidget*>("galleryStills");
+        auto* albums = win_->findChild<QComboBox*>("galleryAlbum");
+        QVERIFY(gallery && stills && albums);
+
+        // Project A: a shared album made from its Gallery, a still grabbed into it.
+        QVERIFY(gallery->addAlbum("Show Looks", true));
+        QVERIFY(gallery->albumShared());
+        QCOMPARE(gallery->album(), QString("Show Looks"));
+        QCOMPARE(gallery->folder(), dir_.path() + "/shared-albums");
+        QCOMPARE(gallery->projectFolder(), dir_.path() + "/Gallery/albums-a");
+        state()->setPlayhead(5);
+        QVERIFY(gallery->grab());
+        QCOMPARE(stills->count(), 1);
+        QVERIFY(galleryStills(galleryFolder(a.toStdString()), kDefaultAlbum).empty());  // (not in the project's own)
+
+        // Project B: its own albums first, then the shared one, holding A's still; a copy goes into B's own.
+        QVERIFY(win_->openProject(b));
+        QCOMPARE(gallery->projectFolder(), dir_.path() + "/Gallery/albums-b");
+        int sharedAt = -1;
+        for (int i = 0; i < albums->count(); ++i)
+            if (albums->itemText(i) == "Show Looks (shared)") sharedAt = i;
+        QVERIFY(sharedAt > albums->findText("Stills"));
+        albums->setCurrentIndex(sharedAt);
+        QVERIFY(gallery->albumShared());
+        QCOMPARE(stills->count(), 1);
+        QVERIFY(stills->item(0)->text().contains("Red"));
+        gallery->selectStill(stills->item(0)->data(Qt::UserRole).toString());
+        QVERIFY(gallery->copySelected("Stills", false));
+        gallery->setAlbum("Stills");
+        QVERIFY(!gallery->albumShared());
+        QCOMPARE(stills->count(), 1);
+        QCOMPARE(galleryStills(galleryFolder(b.toStdString()), kDefaultAlbum).size(), size_t(1));
+
+        // Split screen: four stills at once, each in its quarter of the Program monitor's comparison, over the whole
+        // picture; one still alone is not a split screen.
+        MonitorPanel* program = nullptr;
+        for (auto* mp : win_->findChildren<MonitorPanel*>())
+            if (mp->mode() == MonitorPanel::Mode::Program) program = mp;
+        QVERIFY(program);
+        for (FrameTime t : {20, 60, 100}) {
+            state()->setPlayhead(t);
+            QVERIFY(gallery->grab());
+        }
+        QCOMPARE(stills->count(), 4);
+        gallery->selectStills({stills->item(0)->data(Qt::UserRole).toString()});
+        QVERIFY(!gallery->splitScreen(true));
+        QVERIFY(!program->viewer()->comparing());
+        QStringList all;
+        for (int i = 0; i < stills->count(); ++i) all << stills->item(i)->data(Qt::UserRole).toString();
+        gallery->selectStills(all);
+        QCOMPARE(gallery->selectedStills(), all);
+        QVERIFY(gallery->splitScreen(true));
+        QVERIFY(win_->findChild<QPushButton*>("splitStills")->isChecked());
+        QVERIFY(program->viewer()->comparing());
+        QCOMPARE(program->viewer()->split(), 1.0);
+        const QImage split = program->viewer()->compareImage();
+        QCOMPARE(split.size(), QSize(320, 180));
+        for (int i = 0; i < 4; ++i) {
+            GalleryStill g;
+            QVERIFY(findStill(galleryFolder(b.toStdString()), kDefaultAlbum, all[i].toStdString(), g));
+            const QImage own(QString::fromStdString(g.picture));
+            const QColor want = own.pixelColor(own.width() / 2, own.height() / 2);
+            const QColor got = split.pixelColor((i % 2) * 160 + 80, (i / 2) * 90 + 45);
+            QVERIFY2(std::abs(want.red() - got.red()) < 10 && std::abs(want.green() - got.green()) < 10 && std::abs(want.blue() - got.blue()) < 10,
+                     qPrintable(QString("still %1: %2, wanted %3").arg(i).arg(got.name(), want.name())));
+        }
+        // Wipe takes over (the divider back in the middle); Split Screen off leaves the monitor as it was.
+        QVERIFY(gallery->wipe(true));
+        QVERIFY(!gallery->splitting() && !win_->findChild<QPushButton*>("splitStills")->isChecked());
+        QCOMPARE(program->viewer()->split(), 0.5);
+        gallery->wipe(false);
+        QVERIFY(gallery->splitScreen(true));
+        gallery->splitScreen(false);
+        QVERIFY(!program->viewer()->comparing());
+        QCOMPARE(program->viewer()->split(), 0.5);
+
+        // The clip strip's filters: graded or not (and marked so), flagged, a label, a colour group.
+        auto* strip = win_->findChild<ClipStripPanel*>();
+        QVERIFY(strip);
+        const Id red = clipNamed(*state()->sequence(), "Red")->id, blue = clipNamed(*state()->sequence(), "Blue")->id;
+        Id title = 0;
+        for (const Clip& c : state()->sequence()->videoTracks[1].clips) title = c.id;
+        QVERIFY(state()->edit("Grade and flag", [&](Project& p, Sequence& s) {
+            edit::clipById(s, red)->effects.push_back(makeEffect(p, "color_correct"));
+            edit::clipById(s, blue)->colorLabel = 2;
+            return edit::makeColorGroup(p, s, {red, title}, "Scene 1").ok;
+        }));
+        strip->rebuild();
+        QCOMPARE(strip->clips(), (std::vector<Id>{red, title, blue}));
+        QVERIFY(strip->markedGraded(red) && !strip->markedGraded(blue));
+        strip->setFilter("graded");
+        QCOMPARE(strip->filter(), QString("graded"));
+        QCOMPARE(strip->clips(), std::vector<Id>{red});
+        strip->setFilter("ungraded");
+        QCOMPARE(strip->clips(), (std::vector<Id>{title, blue}));
+        strip->setFilter("flagged");
+        QCOMPARE(strip->clips(), std::vector<Id>{blue});
+        QVERIFY(strip->filters().contains("label:2"));
+        strip->setFilter("label:2");
+        QCOMPARE(strip->clips(), std::vector<Id>{blue});
+        const Id group = state()->sequence()->colorGroups.at(0).id;
+        strip->setFilter(QString("group:%1").arg(group));
+        QCOMPARE(strip->clips(), (std::vector<Id>{red, title}));
+        // The grade taken off: no longer marked, out of the graded filter's strip.
+        state()->undo();
+        strip->rebuild();
+        QCOMPARE(strip->filter(), QString("all"));  // (the group gone with the undo)
+        QVERIFY(!strip->markedGraded(red));
+        strip->setFilter("graded");
+        QVERIFY(strip->clips().empty());
+        strip->setFilter("all");
+
+        // Reordering in the lightbox: Blue dragged before Red on V1 (one undo step); the title on V2 cannot go there.
+        strip->setLightbox(true);
+        auto* list = win_->findChild<QListWidget*>("clipStrip");
+        QVERIFY(list->dragEnabled() && list->dragDropMode() == QAbstractItemView::InternalMove);
+        QVERIFY(strip->reorder(blue, red));
+        const Track& v1 = state()->sequence()->videoTracks[0];
+        QCOMPARE(v1.clips.at(0).id, blue);
+        QCOMPARE(v1.clips.at(0).start, FrameTime(0));
+        QCOMPARE(v1.clips.at(1).id, red);
+        QVERIFY(!strip->reorder(title, blue));
+        QVERIFY(!strip->reorder(red, 0));  // (already last on its track)
+        state()->undo();
+        QCOMPARE(state()->sequence()->videoTracks[0].clips.at(0).id, red);
+        QVERIFY(strip->reorder(red, 0));  // to the end of its track
+        QCOMPARE(state()->sequence()->videoTracks[0].clips.back().id, red);
+        state()->undo();
+        strip->setLightbox(false);
+        QVERIFY(!list->dragEnabled());
     }
 
     void ografGraphicInInspector() {
@@ -27532,6 +28509,24 @@ print("added " .. ui.name)
         }
         QCOMPARE(row.story().titles.size(), 1 + starter::pack().titles.size());
         oneStep("move music", [&] { QVERIFY(row.moveOnRow(row.story().music[0].clip, 25)); });
+        // A title dragged onto the next one: the two change places, each keeping its length.
+        oneStep("drag to swap", [&] {
+            const simple::Story was = row.story();
+            const simple::RowClip first = was.titles[0], second = was.titles[1];
+            const QRect from = row.clipRect(first.clip), to = row.clipRect(second.clip);
+            QWidget* canvas = row.canvas();
+            QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, from.center());
+            QTest::mouseMove(canvas, (from.center() + to.center()) / 2);
+            QTest::mouseMove(canvas, to.center());
+            QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, to.center());
+            const simple::Story now = row.story();
+            QCOMPARE(now.titles.size(), was.titles.size());
+            QCOMPARE(now.titles[0].clip, second.clip);
+            QCOMPARE(now.titles[1].clip, first.clip);
+            QCOMPARE(now.titles[0].start, first.start);
+            QCOMPARE(now.titles[0].duration, second.duration);
+            QCOMPARE(now.titles[1].duration, first.duration);
+        });
         // A drop between clips puts the media there.
         oneStep("drop", [&] { QVERIFY(row.addMediaAt({c}, 1)); });
         QCOMPARE(order(), (std::vector<Id>{b, c, b, a, c}));
@@ -28269,6 +29264,53 @@ print("added " .. ui.name)
         QTRY_COMPARE_WITH_TIMEOUT(mode->analysis()->pending(), 0, 60000);  // (what was running finishes)
         state()->undo();
         state()->undo();
+    }
+
+    void simpleSplitRemembered() {
+        // The split between Simple's top parts and its story row is where it was last left, in the next run too.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            appSettings().remove("simple");
+        });
+        mode->setSimple(true);
+        SimpleView* v = mode->view();
+        auto* split = v->findChild<QSplitter*>("simpleSplit");
+        QVERIFY(split && split->isVisible() && split->count() == 2);
+        QVERIFY(!appSettings().contains("simple/split"));
+        const QList<int> was = split->sizes();
+        QVERIFY(was[0] > 100);
+        // The handle dragged up by a quarter of the top parts' height.
+        QSplitterHandle* handle = split->handle(1);
+        const QPoint at = handle->rect().center(), to = at - QPoint(0, was[0] / 4);
+        QMouseEvent press(QEvent::MouseButtonPress, at, handle->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &press);
+        QMouseEvent move(QEvent::MouseMove, to, handle->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &move);
+        QMouseEvent release(QEvent::MouseButtonRelease, to, handle->mapToGlobal(to), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &release);
+        const QList<int> moved = split->sizes();
+        QVERIFY2(moved[0] < was[0] - was[0] / 8 && moved[1] > was[1], qPrintable(QString("%1 %2").arg(moved[0]).arg(moved[1])));
+        QCOMPARE(appSettings().value("simple/split").toByteArray(), split->saveState());
+        // A new Simple view (as the next run makes) takes that split.
+        PlaybackController program;
+        SimpleView next(state(), &program, {}, nullptr);
+        next.resize(v->size());
+        next.show();
+        auto* nextSplit = next.findChild<QSplitter*>("simpleSplit");
+        QVERIFY(nextSplit);
+        QTRY_VERIFY(nextSplit->isVisible() && nextSplit->size() == split->size());
+        QVERIFY2(std::abs(nextSplit->sizes()[0] - moved[0]) <= 2,
+                 qPrintable(QString("%1 against %2").arg(nextSplit->sizes()[0]).arg(moved[0])));
+        // Without the preference a new view starts at the usual split.
+        appSettings().remove("simple/split");
+        SimpleView fresh(state(), &program, {}, nullptr);
+        fresh.resize(v->size());
+        fresh.show();
+        auto* freshSplit = fresh.findChild<QSplitter*>("simpleSplit");
+        QTRY_VERIFY(freshSplit->isVisible() && freshSplit->size() == split->size());
+        QVERIFY(freshSplit->sizes()[0] > moved[0] + was[0] / 8);
     }
 
     void ideasOffTheWindowThread() {
@@ -29195,15 +30237,29 @@ print("added " + ui["name"])
         {
             StemsDialog dlg(win_.get());
             auto* stems = dlg.findChild<QComboBox*>("stems");
-            QVERIFY(stems && stems->count() == 4);
+            QVERIFY(stems && stems->count() == 5);
             QCOMPARE(dlg.options().stems, 4);
             QVERIFY(dlg.options().muteOriginal);
+            // The dialogue's language is chosen only for a film's mix.
+            auto* language = dlg.findChild<QComboBox*>("dmeLanguage");
+            QVERIFY(language && language->count() == 7 && !language->isEnabled());
             // A film's mix into dialogue, music and effects: the note says which model and how big.
             auto* note = dlg.findChild<QLabel*>("stemsNote");
             QVERIFY(note && note->text().contains("Spleeter"));
             stems->setCurrentIndex(stems->findData(3));
             QCOMPARE(dlg.options().stems, 3);
             QVERIFY(note->text().contains("Bandit") && note->text().contains("447 MB"));
+            QVERIFY(language->isEnabled() && language->currentData().toString() == "eng");
+            language->setCurrentIndex(language->findData(QStringLiteral("deu")));
+            QCOMPARE(dlg.options().stems, dmeStems("deu"));
+            QCOMPARE(stemModel(dlg.options().stems).id, std::string("bandit-v2-deu"));
+            language->setCurrentIndex(language->findData(QStringLiteral("multi")));
+            QCOMPARE(dlg.options().stems, dmeStems("multi"));
+            // Two voices talking over each other: one track each, with the speaker model.
+            stems->setCurrentIndex(stems->findData(kSpeakerStems));
+            QCOMPARE(dlg.options().stems, kSpeakerStems);
+            QVERIFY(!language->isEnabled());
+            QVERIFY(note->text().contains("Conv-TasNet") && note->text().contains("20 MB"));
             stems->setCurrentIndex(stems->findData(2));
             dlg.findChild<QCheckBox*>("muteOriginal")->setChecked(false);
             QCOMPARE(dlg.options().stems, 2);
@@ -31700,6 +32756,29 @@ print("added " + ui["name"])
         gain->setValue(-4.5);
         QCOMPARE(eq()->p("b1_db", 0), -4.5);
         QCOMPARE(display()->bands()[size_t(display()->bandIndex("b1"))].db, -4.5);
+        // Dynamics from the strip: the band made to move above a threshold (its settings at their defaults, shown), one
+        // of them changed, and the band static again (its settings kept for another time).
+        auto* dynamics = panelIn(win_.get())->findChild<QComboBox*>("eqBandDynamics");
+        auto threshold = [&] { return panelIn(win_.get())->findChild<QDoubleSpinBox*>("eqBandThreshold"); };
+        QVERIFY(dynamics && dynamics->isEnabled() && dynamics->currentIndex() == 0 && !threshold()->isVisibleTo(panelIn(win_.get())));
+        dynamics->setCurrentIndex(1);
+        emit dynamics->activated(1);
+        QApplication::processEvents();
+        QCOMPARE(eqBandDynamics(*eq(), "b1"), 1);
+        QVERIFY(eq()->p("b1_thr", 0) == -24 && eq()->p("b1_range", 0) == -6 && eq()->p("b1_release", 0) == 150);
+        QCOMPARE(state()->undoText(), QString("Make EQ Band Dynamic"));
+        QVERIFY(threshold()->isVisibleTo(panelIn(win_.get())) && threshold()->value() == -24);
+        threshold()->setValue(-30);
+        QCOMPARE(eq()->p("b1_thr", 0), -30.0);
+        dynamics = panelIn(win_.get())->findChild<QComboBox*>("eqBandDynamics");
+        dynamics->setCurrentIndex(0);
+        emit dynamics->activated(0);
+        QApplication::processEvents();
+        QVERIFY(eqBandDynamics(*eq(), "b1") == 0 && eq()->p("b1_thr", 0) == -30);
+        QVERIFY(!threshold()->isVisibleTo(panelIn(win_.get())));
+        // (the panels the Inspector replaced go, as the event loop would take them)
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QApplication::processEvents();
 
         // A keyframed band: its dot clicked and let go where it was writes nothing and makes no undo step (a key added
         // between two would change their curve); the wheel writes only its Q, and an arrow only what it moves.

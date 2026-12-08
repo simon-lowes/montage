@@ -1,5 +1,6 @@
 // Montage — Clip › Separate Stems: the sound of the selected audio clips split into vocals, drums, bass (and piano)
-// and the rest (media/StemSeparation.h), as Logic's Stem Splitter and Resolve's Music Remixer do. Each stem is a WAV in
+// and the rest, a film's mix into dialogue, music and effects (in a choice of languages), or two voices talking over
+// each other into one each (media/StemSeparation.h). Each stem is a WAV in
 // the Stems folder beside the project and the bin's Stems folder, played by a copy of the clip on a track named for it,
 // linked with the clip; the clip itself is muted (disabled) so the stems replace it, and can be turned back on.
 #pragma once
@@ -17,7 +18,7 @@ namespace montage {
 class EditorState;
 
 struct StemOptions {
-    int stems = 4;              // 2, 3 (dialogue, music, effects), 4 or 5
+    int stems = 4;              // 2, 3 (dialogue, music, effects; or dmeStems(language)), 4, 5 or kSpeakerStems
     bool muteOriginal = true;   // disable the clip the stems came from
     double handles = 2.0;       // seconds of source separated either side of each clip, for trimming
 };
@@ -35,6 +36,7 @@ public:
 
 private:
     QComboBox* stems_;
+    QComboBox* language_;  // (for dialogue, music and effects)
     QCheckBox* mute_;
 };
 

@@ -364,30 +364,43 @@ struct Take {
 // the effects marked with its key (Effect::node), or a shared node's; its window, qualifier, mix and key settings are
 // a "grade_node" effect of its own. Links run from a node's output (picture and key) to an input: a corrector's
 // picture (0) or key (1) input, a mixer's inputs in order. Node 0 is the clip's picture (as a link's `from`) and the
-// graph's output (as a link's `to`). Empty: the effects run in order, as a stack.
-struct GradeNode {
-    int key = 0;                     // 1, 2, 3...: unique in the clip, what Effect::node names
-    std::string kind = "corrector";  // "corrector", "parallel", "layer" or "key_mixer"
-    std::string label;
-    bool enabled = true;
-    Id shared = 0;                   // a corrector whose effects are a shared node's (Sequence::sharedNodes)
-    std::vector<std::string> blend;  // a layer mixer's blend mode for each input after the first ("normal"...)
-    double x = 0, y = 0;             // where the node editor shows it
-    bool operator==(const GradeNode&) const = default;
-};
+// graph's output (as a link's `to`: its picture input 0, and its alpha input 1, which takes a key). Inside a compound
+// node, node 0 is the compound's picture coming in and its output. Empty: the effects run in order, as a stack.
+struct GradeNode;
 struct GradeLink {
     int from = 0;      // the node it comes from (0: the clip's picture)
     int to = 0;        // the node it goes to (0: the graph's output)
     int input = 0;     // which of its inputs: a corrector's 0 picture, 1 key; a mixer's in order
     bool key = false;  // from the node's key output rather than its picture
+    int output = 0;    // which of the node's pictures: a splitter's 0, 1, 2 (each channel)
     bool operator==(const GradeLink&) const = default;
 };
 struct GradeGraph {
     std::vector<GradeNode> nodes;
     std::vector<GradeLink> links;
-    bool empty() const { return nodes.empty(); }
-    bool operator==(const GradeGraph&) const = default;
+    bool empty() const;
+    bool operator==(const GradeGraph& o) const;
 };
+struct GradeNode {
+    int key = 0;                     // 1, 2, 3...: unique in the clip (compounds' insides too), what Effect::node names
+    // "corrector", "parallel", "layer", "key_mixer"; "splitter" (a picture into its three channels, each a grey
+    // picture), "combiner" (three pictures, each giving its channel, into one), "compound" (a graph of its own, `inner`)
+    // or "matte" (a key from a bin item: an external matte).
+    std::string kind = "corrector";
+    std::string label;
+    bool enabled = true;
+    Id shared = 0;                   // a corrector whose effects are a shared node's (Sequence::sharedNodes)
+    std::vector<std::string> blend;  // a layer mixer's blend mode for each input after the first ("normal"...)
+    double x = 0, y = 0;             // where the node editor shows it
+    std::string mode;                // a splitter's or combiner's channels: "" or "rgb" (R, G, B), "ycbcr" (Y', Cb, Cr)
+    GradeGraph inner;                // a compound's nodes and links
+    Id media = 0;                    // a matte's bin item (a matte file, another clip's media)
+    double offset = 0;               // a matte's frame (sequence frames into its media) at the clip's first frame
+    std::string channel;             // a matte's key: "" or "luma", "alpha"
+    bool operator==(const GradeNode&) const = default;
+};
+inline bool GradeGraph::empty() const { return nodes.empty(); }
+inline bool GradeGraph::operator==(const GradeGraph& o) const { return nodes == o.nodes && links == o.links; }
 // A clip's compositing node graph (core/CompositeGraph.h): pictures brought in, joined
 // by merges and changed by transforms, masks, keys, trackers, effects and grades, its output the clip's picture.
 struct CompositeNode {
@@ -585,6 +598,9 @@ struct ColorGroup {
     Id postId = 0;  // the owner of its post-clip effects
     std::string name;
     std::vector<Effect> pre, post;
+    // Their node graphs (core/GradeGraph.h; empty: each list runs as a stack): `pre`'s and `post`'s effects marked
+    // with a node's key are that node's.
+    GradeGraph preGrade, postGrade;
     // Groups made by Group Shots (render/ShotGroups.h): an angle group (its shots from one camera position) inside a
     // scene group (`parent`), whose grades wrap the angle's. A group made by hand has no kind. Running Group Shots
     // again remakes the groups it made, except locked ones.

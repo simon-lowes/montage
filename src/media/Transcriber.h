@@ -36,9 +36,11 @@ const ModelPack& transcriptionModel();
 // (when its size matches); "" when neither is on this computer.
 std::string transcriptionModelPath();
 // The same without waiting for the Transcribe dialog's file to be checked (a model's SHA-256, best kept off the
-// window's thread): until it has been, "", the check is made on a thread of its own, and `checked` is called on that
-// thread once it is done.
-std::string transcriptionModelPathChecked(const std::function<void()>& checked);
+// window's thread): until it has been, "" with `*checking` set, the check made on a thread of its own (one at a time
+// for the file as it is; asked again meanwhile, it is not made again). Ask again later to learn what it found.
+std::string transcriptionModelPathChecked(bool* checking);
+// How many model files have been checked against their SHA-256 in this process (for tests).
+int modelFileChecks();
 bool transcriberAvailable();  // built with whisper.cpp
 // True if the file starts like a ggml whisper model (catches error pages saved as models).
 bool isWhisperModelFile(const std::string& path);

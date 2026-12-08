@@ -17,8 +17,11 @@ namespace montage {
 
 // Octave bands, 125 Hz to 8 kHz.
 constexpr int kRoomBands = 7;
-// The Convolution Reverb effect's decay parameters, one per band.
+// The Convolution Reverb effect's decay parameters, one per band; and the right side's, where it has its own (a room
+// whose sides differ: absent, the right is as the left).
 inline constexpr const char* kRoomDecayParams[kRoomBands] = {"rt_125", "rt_250", "rt_500", "rt_1k", "rt_2k", "rt_4k", "rt_8k"};
+inline constexpr const char* kRoomRightDecayParams[kRoomBands] = {"rt_r_125", "rt_r_250", "rt_r_500", "rt_r_1k",
+                                                                  "rt_r_2k",  "rt_r_4k",  "rt_r_8k"};
 const std::array<double, kRoomBands>& roomBandCentres();
 
 // In place, any power of two; the inverse is unscaled.
@@ -38,6 +41,22 @@ std::vector<float> roomImpulse(int sampleRate, const RoomShape& room, uint32_t s
 // cannot be read or is silent.
 bool loadImpulseResponse(const std::string& path, int sampleRate, std::vector<float>& left, std::vector<float>& right,
                          std::string* error = nullptr);
+
+// A true-stereo room: four responses, from the left input to the left and the right output and from the right input to
+// each, so a sound on one side reaches both sides of the room each its own way, and the two sides' reverberation stays
+// their own (left output = ll * left + rl * right; right output = lr * left + rr * right). Scaled so a sound in both
+// inputs alike comes out with unit energy on each side.
+struct StereoResponse {
+    std::vector<float> ll, lr, rl, rr;
+};
+// Made to measure: each output side's two responses decay as that side's room (`left`, `right`), each its own noise.
+StereoResponse roomResponse(int sampleRate, const RoomShape& left, const RoomShape& right);
+// From a sound file: four channels are left to left, left to right, right to left and right to right (as true-stereo
+// response files are laid out); two (one input to two outputs) or one are heard from both inputs alike. Trimmed and at
+// most 10 s, as loadImpulseResponse. False with `error` if it cannot be read or is silent.
+bool loadStereoResponse(const std::string& path, int sampleRate, StereoResponse& out, std::string* error = nullptr);
+// Offline: mono `signal` in both inputs through a true-stereo room, into `left` and `right` (as long as the signal).
+void convolveStereo(const std::vector<float>& signal, const StereoResponse& room, std::vector<float>& left, std::vector<float>& right);
 
 // An impulse response made ready for convolution in blocks: its first block of taps as they are (back to front), the
 // rest as the spectra of block-long parts. Made once, shared by every Convolver using it.

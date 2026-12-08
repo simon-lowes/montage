@@ -9,8 +9,11 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLocale>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QThread>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <atomic>
@@ -336,17 +339,31 @@ QString sizeText(int64_t bytes) {
 
 // Where the speech model is, without checking a file of the Transcribe dialog's on the window's thread (nightly 7 Dec:
 // its 140 MB were hashed there the first time Simple mode looked): until it is checked, "", and once it is, Simple mode
-// looks again and brings its offer of models up to date.
+// looks again and brings its offer of models up to date. The check is watched from this thread, so nothing of the
+// window's is touched from the one making it, and once for each check however often it was asked for meanwhile
+// (nightly 8 Dec: each look queued one more look for when it ended).
 std::string speechModelFile() {
-    return transcriptionModelPathChecked([] {
-        if (QCoreApplication* app = QCoreApplication::instance())
-            QMetaObject::invokeMethod(app, [] {
+    bool checking = false;
+    std::string path = transcriptionModelPathChecked(&checking);
+    if (checking && QCoreApplication::instance() && QThread::currentThread() == QCoreApplication::instance()->thread()) {
+        static QPointer<QTimer> watch;
+        if (!watch) {
+            watch = new QTimer(QCoreApplication::instance());
+            watch->setInterval(200);
+            QObject::connect(watch, &QTimer::timeout, watch, [] {
+                bool still = false;
+                transcriptionModelPathChecked(&still);
+                if (still) return;
+                watch->stop();
                 for (SimpleAnalysis* a : instances()) {
                     a->rescan();
                     emit a->modelsChecked();
                 }
-            }, Qt::QueuedConnection);
-    });
+            });
+        }
+        if (!watch->isActive()) watch->start();
+    }
+    return path;
 }
 
 // Whether the pack is on this computer (the speech model also when the Transcribe dialog downloaded it). `wait`: a

@@ -43,5 +43,12 @@ bool modelFileVerified(const std::string& path, const ModelFile& f);
 bool modelLicenceAccepted(const std::string& spdx);
 // Its readable name ("Apache License 2.0"), or the identifier itself.
 std::string modelLicenceName(const std::string& spdx);
+// Whether a model's weights may be used in Montage under this licence (SPDX): one that lets anyone use and pass on
+// the weights, commercially too, on terms a GPL-3.0 program can meet. Those modelLicenceAccepted takes, and
+// CC-BY-SA-4.0 (Creative Commons lists GPL-3.0 as compatible with it). Not stated, or any other: false.
+bool modelLicenceUsable(const std::string& spdx);
+// Before a pack's weights are used: its licence is one modelLicenceUsable takes and each file matches its SHA-256
+// (a file is hashed again only when its size or time changes). False with the reason otherwise.
+bool modelPackChecked(const ModelPack& pack, std::string* error = nullptr);
 
 }  // namespace montage

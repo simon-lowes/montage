@@ -2451,7 +2451,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         RenderOptions eye = ro;
         eye.stereoView = v;
         Image img = renderProgramFrame(p, seq, f, eye);
-        if (trim) applyTrimPass(img, seq, f, *trim, sceneLight, true);
+        if (trim) applyTrimPass(img, p, seq, f, *trim, sceneLight, true);
         return img;
     };
     // Interlaced at the programme's rate: each picture's second field at its own moment, half a frame after the first,
@@ -2482,7 +2482,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             const Sequence& on = secondField ? fieldSeq : seq;
             const FrameTime at = secondField ? 2 * f + 1 : f;
             img = s.alpha && !on.stereo3d ? renderSequenceFrame(from, on, at, ro) : renderProgramFrame(from, on, at, ro);
-            if (trim) applyTrimPass(img, on, at, *trim, sceneLight, true);
+            if (trim) applyTrimPass(img, from, on, at, *trim, sceneLight, true);
             if (!burnDelivered) burn(img);
         }
         convertColor(img, frameSpace, outSpace, peakNits);
@@ -2749,7 +2749,15 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             if (av_frame_make_writable(o.vframe) < 0) return fail("Out of memory");
             const uint8_t* srcData[4] = {reinterpret_cast<const uint8_t*>(rgba16.data()), nullptr, nullptr, nullptr};
             int srcStride[4] = {img.width * 8, 0, 0, 0};
-            sws_scale(o.sws, srcData, srcStride, 0, img.height, o.vframe->data, o.vframe->linesize);
+            // (exact Y′CbCr where asked and the picture is at the export's size; else, or for a format it does not
+            // write, the scaler)
+            auto toFrame = [&](AVFrame* to, const uint8_t* const* data) {
+                if (!(s.exactYcbcr && img.width == W && img.height == H &&
+                      exportPictureExact(reinterpret_cast<const uint16_t*>(data[0]), to, o.vctx->chroma_sample_location, o.vctx->colorspace,
+                                         o.vctx->color_range)))
+                    sws_scale(o.sws, data, srcStride, 0, img.height, to->data, to->linesize);
+            };
+            toFrame(o.vframe, srcData);
             if (const DeliveredPicture pic = conv.active() ? deliveredPicture(conv, f - din, out - in) : DeliveredPicture{}; pic.woven || fieldsApart) {
                 // Pulldown's B C and C D frames, and interlaced pictures' fields at their own moments: the second
                 // (bottom) field from the next picture, woven in the encoder's format, each plane's lines alternating
@@ -2766,7 +2774,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                     secondField->height = H;
                     if (av_frame_get_buffer(secondField, 0) < 0) return fail("Out of memory");
                 }
-                sws_scale(o.sws, secondData, srcStride, 0, img.height, secondField->data, secondField->linesize);
+                toFrame(secondField, secondData);
                 const AVPixFmtDescriptor* fd = av_pix_fmt_desc_get(AVPixelFormat(o.vframe->format));
                 for (int pl = 0; pl < 4 && o.vframe->data[pl]; ++pl) {
                     const int bytes = av_image_get_linesize(AVPixelFormat(o.vframe->format), W, pl);

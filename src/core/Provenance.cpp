@@ -89,7 +89,11 @@ void mediaUses(Provenance& out, const MediaItem& m) {
     const auto note = m.metadata.find("comment");
     const std::string said = note == m.metadata.end() ? std::string() : note->second;
     if (has("Stem"))  // (one part of a mix, split by a model; its note says which)
-        add(out, {"Stem Separation", said.find("with Bandit v2") != std::string::npos ? "Bandit v2" : "Spleeter", AiRole::Enhanced});
+        add(out, {"Stem Separation",
+                  said.find("with Bandit v2") != std::string::npos      ? "Bandit v2"
+                  : said.find("with Conv-TasNet") != std::string::npos ? "Conv-TasNet"
+                                                                        : "Spleeter",
+                  AiRole::Enhanced});
     if (!has("AI voice")) return;
     if (said.find(" converted to a voice") != std::string::npos) add(out, {"Voice Conversion", "Chatterbox", AiRole::Generated});
     else if (said.find("cloned") != std::string::npos) add(out, {"Cloned Voice", "Chatterbox Multilingual", AiRole::Generated});

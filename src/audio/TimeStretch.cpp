@@ -216,7 +216,10 @@ bool SteadyStretch::grains(bool all) {
         }
         // What no later grain reaches is done; the source before what the next grain could read is not needed again.
         if (!all && !give(k * hop_)) return false;
-        const int64_t keep = std::min(prev_ + hop_, int64_t(std::llround(double(k + 1) * hop_ * speed_)) - half - tolerance) - 16;
+        // (never past what has been read: the last grains, once the source has ended, reach past its end; nightly 8 Dec,
+        // what was dropped then could be more than was held)
+        const int64_t keep =
+            std::min(total_, std::min(prev_ + hop_, int64_t(std::llround(double(k + 1) * hop_ * speed_)) - half - tolerance) - 16);
         if (keep - base_ > 65536) {
             const int64_t drop = keep - base_;
             src_.erase(src_.begin(), src_.begin() + std::ptrdiff_t(drop * nch_));

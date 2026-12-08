@@ -32,8 +32,19 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
     albums_->setToolTip(tr("Album"));
     language::keepUntranslated(albums_);  // (the albums' names)
     auto* newAlbum = new QToolButton(this);
+    newAlbum->setObjectName(QStringLiteral("newAlbum"));
     newAlbum->setText(QStringLiteral("+"));
     newAlbum->setToolTip(tr("New Album…"));
+    newAlbum->setPopupMode(QToolButton::InstantPopup);
+    auto* albumMenu = new QMenu(newAlbum);
+    for (const bool shared : {false, true})
+        albumMenu->addAction(shared ? tr("New Shared Album…") : tr("New Album…"), this, [this, shared] {
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, shared ? tr("New Shared Album") : tr("New Album"),
+                                                       shared ? tr("Name (every project lists it):") : tr("Name:"), QLineEdit::Normal, QString(), &ok);
+            if (ok && !name.trimmed().isEmpty()) addAlbum(name.trimmed(), shared);
+        });
+    newAlbum->setMenu(albumMenu);
     top->addWidget(albums_, 1);
     top->addWidget(newAlbum);
     v->addLayout(top);
@@ -47,6 +58,7 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
     list_->setGridSize(QSize(176, 128));
     list_->setWordWrap(true);
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
+    list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     v->addWidget(list_, 1);
 
     auto* buttons = new QHBoxLayout;
@@ -57,23 +69,28 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
     wipe_->setObjectName(QStringLiteral("wipeStill"));
     wipe_->setCheckable(true);
     wipe_->setToolTip(tr("Compare the Program monitor with the still (drag the divider); double-click a still to do the same"));
+    split_ = new QPushButton(tr("Split Screen"), this);
+    split_->setObjectName(QStringLiteral("splitStills"));
+    split_->setCheckable(true);
+    split_->setToolTip(tr("Show the selected stills at once in the Program monitor, each in its part of the frame (drag the divider to see the picture)"));
     auto* apply = new QPushButton(tr("Apply Grade"), this);
     apply->setObjectName(QStringLiteral("applyStill"));
     apply->setToolTip(tr("Put the still's grade on the selected clips (or the clip at the playhead), in place of theirs"));
     buttons->addWidget(grabButton);
     buttons->addWidget(wipe_);
+    buttons->addWidget(split_);
     buttons->addWidget(apply);
     v->addLayout(buttons);
 
-    connect(albums_, &QComboBox::currentTextChanged, this, [this] { refresh(); });
-    connect(newAlbum, &QToolButton::clicked, this, [this] {
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, tr("New Album"), tr("Name:"), QLineEdit::Normal, QString(), &ok);
-        if (ok && !name.trimmed().isEmpty()) addAlbum(name.trimmed());
-    });
+    connect(albums_, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
     connect(grabButton, &QPushButton::clicked, this, [this] { grab(); });
     connect(apply, &QPushButton::clicked, this, [this] { applyToSelection(); });
     connect(wipe_, &QPushButton::toggled, this, [this](bool on) { wipe(on); });
+    connect(split_, &QPushButton::toggled, this, [this](bool on) { splitScreen(on); });
+    connect(list_, &QListWidget::itemSelectionChanged, this, [this] {
+        // (the split screen follows the selection while it shows two or more)
+        if (splitting_ && selectedStills().size() >= 2) splitScreen(true);
+    });
     connect(list_, &QListWidget::itemDoubleClicked, this, [this] {
         // (Another still while wiping: wipe against that one.)
         wipe(!(wipe_->isChecked() && wiping_ == selectedStill()));
@@ -85,6 +102,16 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
         if (!list_->itemAt(at)) return;
         QMenu menu(this);
         menu.addAction(tr("Apply Grade"), this, [this] { applyToSelection(); });
+        // Copies in another album: the project's own, then the shared ones.
+        QMenu* copyTo = menu.addMenu(tr("Copy to Album"));
+        auto offer = [&](const std::string& name, bool shared) {
+            const QString n = QString::fromStdString(name);
+            if (n == album() && shared == albumShared()) return;
+            copyTo->addAction(shared ? tr("%1 (shared)").arg(n) : n, this, [this, n, shared] { copySelected(n, shared); });
+        };
+        for (const std::string& a : galleryAlbums(projectFolder().toStdString())) offer(a, false);
+        for (const std::string& a : sharedAlbums()) offer(a, true);
+        copyTo->setEnabled(!copyTo->isEmpty());
         menu.addAction(tr("Rename…"), this, [this] {
             GalleryStill s;
             if (!still(selectedStill(), s)) return;
@@ -99,7 +126,9 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
             GalleryStill s;
             if (!still(selectedStill(), s)) return;
             QStringList filters{tr("PNG (*.png)"), tr("JPEG (*.jpg)"), tr("TIFF (*.tif)")};
-            if (jxlAvailable()) filters.prepend(tr("JPEG XL, lossless (*.jxl)"));
+            if (jxlAvailable()) filters.prepend(s.hdrPicture.empty() ? tr("JPEG XL, lossless (*.jxl)") : tr("JPEG XL, 16-bit HDR (*.jxl)"));
+            // (an HDR still as it is kept; an SDR one as linear light)
+            filters.prepend(s.hdrPicture.empty() ? tr("OpenEXR, half float (*.exr)") : tr("OpenEXR, half float HDR (*.exr)"));
             QString chosen;
             QString path = QFileDialog::getSaveFileName(this, tr("Export Picture"), QString::fromStdString(s.label), filters.join(";;"), &chosen);
             if (path.isEmpty()) return;
@@ -116,38 +145,68 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
         menu.exec(list_->viewport()->mapToGlobal(at));
     });
     // Another project, another gallery; a project saved for the first time takes the stills grabbed before.
-    shownFolder_ = folder();
+    shownFolder_ = projectFolder();
     shownProject_ = state_->projectGeneration();
     connect(state_, &EditorState::fileStateChanged, this, [this] {
         const bool sameProject = shownProject_ == state_->projectGeneration();
         if (!sameProject) forgetUntitledStills();
         shownProject_ = state_->projectGeneration();
-        if (shownFolder_ == folder()) return;
+        if (shownFolder_ == projectFolder()) return;
         if (sameProject && shownFolder_ == QString::fromStdString(galleryFolder("")) && !state_->filePath().isEmpty())
-            moveUntitledStills(folder().toStdString());
-        shownFolder_ = folder();
+            moveUntitledStills(projectFolder().toStdString());
+        shownFolder_ = projectFolder();
         if (wipe_->isChecked()) wipe(false);
+        if (splitting_) splitScreen(false);
         refresh();
     });
     refresh();
 }
 
-QString GalleryPanel::folder() const { return QString::fromStdString(galleryFolder(state_->filePath().toStdString())); }
+namespace {
+constexpr int kAlbumShared = Qt::UserRole + 1;
 
-QString GalleryPanel::album() const { return albums_->currentText().isEmpty() ? QString(kDefaultAlbum) : albums_->currentText(); }
+int albumIndex(const QComboBox* albums, const QString& name, bool shared) {
+    for (int i = 0; i < albums->count(); ++i)
+        if (albums->itemData(i).toString() == name && albums->itemData(i, kAlbumShared).toBool() == shared) return i;
+    return -1;
+}
+}  // namespace
 
-void GalleryPanel::setAlbum(const QString& name) {
+QString GalleryPanel::projectFolder() const { return QString::fromStdString(galleryFolder(state_->filePath().toStdString())); }
+
+QString GalleryPanel::folder() const { return albumShared() ? QString::fromStdString(sharedGalleryFolder()) : projectFolder(); }
+
+QString GalleryPanel::album() const {
+    const QString name = albums_->currentIndex() >= 0 ? albums_->currentData().toString() : QString();
+    return name.isEmpty() ? QString(kDefaultAlbum) : name;
+}
+
+bool GalleryPanel::albumShared() const { return albums_->currentIndex() >= 0 && albums_->currentData(kAlbumShared).toBool(); }
+
+void GalleryPanel::setAlbum(const QString& name, bool shared) {
     refresh();
-    albums_->setCurrentIndex(std::max(0, albums_->findText(name)));
+    albums_->setCurrentIndex(std::max(0, albumIndex(albums_, name, shared)));
 }
 
 void GalleryPanel::refresh() {
     const QString picked = selectedStill(), keep = album();
+    const QStringList pickedAll = selectedStills();
+    const bool keepShared = albumShared();
     {
         const QSignalBlocker b(albums_);
         albums_->clear();
-        for (const std::string& a : galleryAlbums(folder().toStdString())) albums_->addItem(QString::fromStdString(a));
-        albums_->setCurrentIndex(std::max(0, albums_->findText(keep)));
+        for (const std::string& a : galleryAlbums(projectFolder().toStdString())) {
+            albums_->addItem(QString::fromStdString(a), QString::fromStdString(a));
+            albums_->setItemData(albums_->count() - 1, false, kAlbumShared);
+        }
+        const std::vector<std::string> shared = sharedAlbums();
+        if (!shared.empty()) albums_->insertSeparator(albums_->count());
+        for (const std::string& a : shared) {
+            albums_->addItem(tr("%1 (shared)").arg(QString::fromStdString(a)), QString::fromStdString(a));
+            albums_->setItemData(albums_->count() - 1, true, kAlbumShared);
+            albums_->setItemData(albums_->count() - 1, tr("A shared album: every project's Gallery lists it"), Qt::ToolTipRole);
+        }
+        albums_->setCurrentIndex(std::max(0, albumIndex(albums_, keep, keepShared)));
     }
     const QSignalBlocker b(list_);
     list_->clear();
@@ -159,8 +218,89 @@ void GalleryPanel::refresh() {
         item->setToolTip(tr("%1 at %2 in %3\nGrabbed %4\n%n grade effect(s)", "", int(s.effects.size()))
                              .arg(QString::fromStdString(s.clip), QString::fromStdString(s.timecode), QString::fromStdString(s.sequence),
                                   QString::fromStdString(s.created).left(16).replace('T', ' ')));
+        if (!s.hdrPicture.empty()) item->setToolTip(item->toolTip() + tr("\nHDR kept as OpenEXR"));
         if (item->data(Qt::UserRole).toString() == picked) list_->setCurrentItem(item);
     }
+    for (int i = 0; i < list_->count(); ++i)
+        if (pickedAll.contains(list_->item(i)->data(Qt::UserRole).toString())) list_->item(i)->setSelected(true);
+}
+
+QStringList GalleryPanel::selectedStills() const {
+    QStringList ids;
+    for (int i = 0; i < list_->count(); ++i)
+        if (list_->item(i)->isSelected()) ids << list_->item(i)->data(Qt::UserRole).toString();
+    return ids;
+}
+
+void GalleryPanel::selectStills(const QStringList& ids) {
+    const QSignalBlocker b(list_);
+    list_->clearSelection();
+    for (int i = 0; i < list_->count(); ++i)
+        if (ids.contains(list_->item(i)->data(Qt::UserRole).toString())) {
+            if (!list_->currentItem() || !ids.contains(list_->currentItem()->data(Qt::UserRole).toString()))
+                list_->setCurrentItem(list_->item(i), QItemSelectionModel::NoUpdate);
+            list_->item(i)->setSelected(true);
+        }
+    if (splitting_ && selectedStills().size() >= 2) splitScreen(true);
+}
+
+bool GalleryPanel::splitScreen(bool on) {
+    std::vector<GalleryStill> picked;
+    if (on) {
+        for (const QString& id : selectedStills())
+            if (GalleryStill g; still(id, g)) picked.push_back(std::move(g));
+        if (picked.size() < 2) {
+            state_->message(tr("Select two or more stills (up to %1) for a split screen").arg(kMaxSplitStills), 4000);
+            on = false;
+        }
+    }
+    {
+        const QSignalBlocker b(split_);
+        split_->setChecked(on);
+    }
+    if (!on) {
+        const bool was = splitting_;
+        splitting_ = false;
+        if (was) {
+            emit dividerRequested(0.5);
+            emit compareCleared();
+        }
+        return false;
+    }
+    if (picked.size() > size_t(kMaxSplitStills)) picked.resize(size_t(kMaxSplitStills));
+    if (wipe_->isChecked()) {
+        const QSignalBlocker b(wipe_);
+        wipe_->setChecked(false);
+        wiping_.clear();
+    }
+    // The sequence's frame, at most 1920 wide (as stills are grabbed).
+    const Sequence* s = state_->sequence();
+    int w = s && s->width > 0 ? s->width : 1920, h = s && s->height > 0 ? s->height : 1080;
+    if (w > 1920) {
+        h = std::max(1, int(int64_t(h) * 1920 / w));
+        w = 1920;
+    }
+    QStringList labels;
+    for (const GalleryStill& g : picked) labels << QString::fromStdString(g.label);
+    splitting_ = true;
+    emit compareRequested(splitScreenPicture(picked, w, h), tr("Stills %1").arg(labels.join(QStringLiteral(", "))));
+    emit dividerRequested(1.0);
+    return true;
+}
+
+bool GalleryPanel::copySelected(const QString& toAlbum, bool shared) {
+    const QString to = shared ? QString::fromStdString(sharedGalleryFolder()) : projectFolder();
+    int copied = 0;
+    std::string err;
+    for (const QString& id : selectedStills())
+        if (GalleryStill g; still(id, g) && copyStill(folder().toStdString(), g, to.toStdString(), toAlbum.toStdString(), nullptr, &err)) ++copied;
+    if (!copied) {
+        state_->message(err.empty() ? tr("Pick the stills to copy") : QString::fromStdString(err), 4000);
+        return false;
+    }
+    state_->message(tr("Copied %n still(s) to %1", "", copied).arg(toAlbum), 3000);
+    refresh();
+    return true;
 }
 
 QString GalleryPanel::selectedStill() const {
@@ -238,6 +378,12 @@ bool GalleryPanel::wipe(bool on) {
         state_->message(tr("The still's picture is missing"), 4000);
         return wipe(false);
     }
+    if (splitting_) {
+        splitting_ = false;
+        const QSignalBlocker b(split_);
+        split_->setChecked(false);
+        emit dividerRequested(0.5);
+    }
     wiping_ = QString::fromStdString(g.id);
     emit compareRequested(picture.convertToFormat(QImage::Format_RGBA8888), tr("Still %1: %2").arg(QString::fromStdString(g.label), QString::fromStdString(g.clip)));
     return true;
@@ -252,13 +398,14 @@ bool GalleryPanel::removeSelected() {
     return ok;
 }
 
-bool GalleryPanel::addAlbum(const QString& name) {
+bool GalleryPanel::addAlbum(const QString& name, bool shared) {
     std::string err;
-    if (!montage::addAlbum(folder().toStdString(), name.toStdString(), &err)) {
+    const std::string where = shared ? sharedGalleryFolder() : projectFolder().toStdString();
+    if (!montage::addAlbum(where, name.toStdString(), &err)) {
         state_->message(QString::fromStdString(err), 4000);
         return false;
     }
-    setAlbum(name);
+    setAlbum(name, shared);
     return true;
 }
 
@@ -266,6 +413,10 @@ void GalleryPanel::wipeEnded() {
     const QSignalBlocker b(wipe_);
     wipe_->setChecked(false);
     wiping_.clear();
+    const QSignalBlocker c(split_);
+    split_->setChecked(false);
+    if (splitting_) emit dividerRequested(0.5);
+    splitting_ = false;
 }
 
 }  // namespace montage

@@ -20,17 +20,28 @@
 namespace montage {
 
 constexpr int kStemRate = 44100;  // Spleeter's
-// The rate a separation's sound goes in and comes out at: 48 kHz for dialogue, music and effects, else kStemRate.
+// Separations named by a number other than their count of stems ("stems" below): two voices talking over each other,
+// one each (media/SpeakerSeparation.h); and a film's mix into dialogue, music and effects with another language's
+// model than English's (3), dmeStems(language).
+constexpr int kSpeakerStems = 20;
+// 3 for "eng", 30 + its place in dmeLanguages() (media/BanditSeparation.h) for another language; 0 for none of them.
+int dmeStems(const std::string& language);
+// The language of a dialogue, music and effects separation ("eng" for 3); "" for any other.
+std::string dmeLanguageOf(int stems);
+// The rate a separation's sound goes in and comes out at: 48 kHz for dialogue, music and effects, 16 kHz for
+// speakers, else kStemRate.
 int stemRate(int stems);
 
-// The model for 2 stems (vocals, accompaniment), 3 (dialogue, music, effects), 4 (vocals, drums, bass, other) or 5
-// (vocals, piano, drums, bass, other). $MONTAGE_STEM_MODELS names a folder holding them (spleeter-<n>stems,
-// bandit-v2-eng), $MONTAGE_STEM_MODEL_URL a mirror of Spleeter's and $MONTAGE_DME_MODEL_URL of Bandit's.
+// The model for 2 stems (vocals, accompaniment), 3 (dialogue, music, effects; and dmeStems' other languages), 4
+// (vocals, drums, bass, other), 5 (vocals, piano, drums, bass, other) or kSpeakerStems (speaker 1, speaker 2).
+// $MONTAGE_STEM_MODELS names a folder holding them (spleeter-<n>stems, bandit-v2-<language>, convtasnet-libri2mix-16k),
+// $MONTAGE_STEM_MODEL_URL a mirror of Spleeter's, $MONTAGE_DME_MODEL_URL of Bandit's and $MONTAGE_SPEAKER_SPLIT_MODEL_URL
+// of the speakers'. Bandit's and the speakers' are checked (licence and SHA-256) before each first use in a session.
 const ModelPack& stemModel(int stems);
 bool stemSeparationAvailable();  // built with ONNX Runtime
-// The stems a model gives, in its order ("vocals", "drums"...); empty for a count it does not offer.
+// The stems a model gives, in its order ("vocals", "drums"..., "speaker 1"); empty for a separation it does not offer.
 const std::vector<std::string>& stemNames(int stems);
-// "Vocals", "Drums", "Bass", "Piano", "Other", "Accompaniment", "Dialogue", "Music", "Effects".
+// "Vocals", "Drums", "Bass", "Piano", "Other", "Accompaniment", "Dialogue", "Music", "Effects", "Speaker 1", "Speaker 2".
 std::string stemTitle(const std::string& stem);
 
 // A separation in progress. The sound is pushed as it comes (interleaved stereo at stemRate) and then finished;
@@ -71,7 +82,8 @@ bool stemSource(const Project& p, const Sequence& s, Id clip, double handles, do
 // Places separated stems in sync with `clip`: a copy of it per stem (its timing, speed, volume and pan; not its effects,
 // channels or markers, which belong to the mix) playing `stemMedia[i]`, whose time 0 is source time `from` seconds;
 // each on the audio track named `titles[i]` that is free there (one is added below the others if none is), linked
-// with the clip and anything linked to it, and given the audio role its title names (Dialogue, Music or Effects);
+// with the clip and anything linked to it, and given the audio role its title names (Dialogue, Music or Effects; a
+// speaker's is Dialogue);
 // the clip itself disabled when `muteOriginal`.
 edit::Result placeStems(Project& p, Sequence& s, Id clip, const std::vector<Id>& stemMedia, const std::vector<std::string>& titles,
                         double from, bool muteOriginal);

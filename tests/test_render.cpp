@@ -57,6 +57,7 @@
 #include "render/Crosstalk.h"
 #include "core/LensProfile.h"
 #include "render/ColorSpace.h"
+#include "render/GradeGraph.h"
 #include "render/ColorSlice.h"
 #include "render/Clf.h"
 #include "render/Amf.h"
@@ -95,6 +96,8 @@
 #include "render/XmlCanonical.h"
 #include "core/Interpretation.h"
 #include "media/Decoder.h"
+#include "media/YcbcrExact.h"
+#include "render/ExportScaler.h"
 #include "media/HwAccel.h"
 #include "media/MediaPool.h"
 #include "media/Exr.h"
@@ -176,6 +179,7 @@
 #include "core/ScriptCut.h"
 #include "render/AutoTrims.h"
 #include "render/TrimPasses.h"
+#include "render/ScopeGrade.h"
 #include "render/RoomTone.h"
 #include "render/Ocio.h"
 #include "audio/PluginHost.h"
@@ -7619,6 +7623,174 @@ colorspaces:
         }
     }
 
+    // HDR stills kept as half-float EXR beside the PNG and read back within 1e-3 of the PQ frame; shared albums seen
+    // from every project's gallery and stills copied into them; split screens with each still whole in its cell.
+    void galleryHdrStillsSharedAlbumsAndSplitScreen() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string folderA = galleryFolder(dir.path().toStdString() + "/a/film.montage");
+        const std::string folderB = galleryFolder(dir.path().toStdString() + "/b/other.montage");
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 96;
+        s.height = 54;
+        s.colorSpace = "rec2100pq";
+        Clip bars = makeGeneratorClip(p, "bars", 30);
+        bars.name = "Bars";
+        Clip bright = colorClip(p, 0.75f, 0.6f, 0.2f, 30, 30);
+        bright.name = "Bright";
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, bars).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, bright).ok);
+
+        // A PQ still: the EXR's light back as PQ codes matches the PQ program frame within 1e-3 everywhere.
+        GalleryStill pq;
+        std::string err;
+        QVERIFY2(grabStill(p, s, 5, folderA, kDefaultAlbum, pq, &err), err.c_str());
+        QCOMPARE(pq.hdrSpace, std::string("rec2100pq"));
+        QVERIFY(QFileInfo(QString::fromStdString(pq.hdrPicture)).suffix() == "exr" && QFileInfo::exists(QString::fromStdString(pq.hdrPicture)));
+        ExrInfo info;
+        QVERIFY(readExrInfo(pq.hdrPicture, info));
+        QCOMPARE(info.width, 96);
+        QCOMPARE(readExrColorInteropId(pq.hdrPicture), std::string("lin_rec2020_scene"));
+        RenderOptions o;
+        o.highQuality = true;
+        const Image frame = renderProgramFrame(p, s, 5, o);
+        Image back;
+        QVERIFY2(readStillHdr(pq, back, &err), err.c_str());
+        QCOMPARE(back.width, frame.width);
+        QCOMPARE(back.height, frame.height);
+        double worst = 0, brightest = 0;
+        for (size_t i = 0; i < frame.px.size(); ++i) {
+            worst = std::max(worst, std::fabs(double(back.px[i]) - double(frame.px[i])));
+            brightest = std::max(brightest, double(frame.px[i]));
+        }
+        QVERIFY2(worst < 1e-3, qPrintable(QString::number(worst)));
+        QVERIFY(brightest > 0.5);  // (codes well into HDR, not only black)
+        // Read again from its JSON, it still has it; the PNG beside it is the SDR view.
+        GalleryStill found;
+        QVERIFY(findStill(folderA, kDefaultAlbum, pq.id, found));
+        QCOMPARE(found.hdrPicture, pq.hdrPicture);
+        QCOMPARE(found.hdrSpace, std::string("rec2100pq"));
+        // Exported as EXR it is the HDR picture itself.
+        const std::string exported = dir.path().toStdString() + "/still.exr";
+        QVERIFY2(exportStillPicture(found, exported, &err), err.c_str());
+        GalleryStill asExported = found;
+        asExported.hdrPicture = exported;
+        Image again;
+        QVERIFY(readStillHdr(asExported, again) && again.px == back.px);
+
+        // An SDR still has none, and a still written by earlier versions (no HDR fields) reads as one without.
+        Sequence& sdr = p.sequences.emplace_back(s);
+        sdr.id = p.newId();
+        sdr.colorSpace = "rec709";
+        GalleryStill plain;
+        QVERIFY(grabStill(p, sdr, 5, folderA, kDefaultAlbum, plain, &err));
+        QVERIFY(plain.hdrPicture.empty() && plain.hdrSpace.empty());
+        QVERIFY(!readStillHdr(plain, back));
+        {
+            QFile json(QString::fromStdString(folderA) + "/" + kDefaultAlbum + "/" + QString::fromStdString(pq.id) + ".json");
+            QVERIFY(json.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(json.readAll()).object();
+            json.close();
+            QVERIFY(o.contains("hdr_picture"));
+            o.remove("hdr_picture");
+            o.remove("hdr_space");
+            QDir().mkpath(QString::fromStdString(folderA) + "/Old");
+            QFile old(QString::fromStdString(folderA) + "/Old/20200101-000000-000-abcd.json");
+            QVERIFY(old.open(QIODevice::WriteOnly));
+            old.write(QJsonDocument(o).toJson());
+        }
+        std::vector<GalleryStill> olds = galleryStills(folderA, "Old");
+        QCOMPARE(olds.size(), size_t(1));
+        QVERIFY(olds[0].hdrPicture.empty() && olds[0].label == pq.label);
+        // A picture named outside the folder, or not an EXR, is not taken.
+        {
+            QFile json(QString::fromStdString(folderA) + "/Old/20200101-000000-000-abcd.json");
+            QVERIFY(json.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(json.readAll()).object();
+            json.close();
+            o.insert("hdr_picture", "../../secret.png");
+            o.insert("hdr_space", "rec2100pq");
+            QVERIFY(json.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            json.write(QJsonDocument(o).toJson());
+        }
+        QVERIFY(galleryStills(folderA, "Old").at(0).hdrPicture.empty());
+
+        // Shared albums: one made while working on project A is listed from project B, with its stills and grades.
+        setSharedGalleryFolder(dir.path().toStdString() + "/shared");
+        const std::string shared = sharedGalleryFolder();
+        QCOMPARE(shared, dir.path().toStdString() + "/shared");
+        QVERIFY(sharedAlbums().empty());  // (no "Stills" made for it)
+        QVERIFY(addAlbum(shared, "Show Looks"));
+        GalleryStill copied;
+        QVERIFY2(copyStill(folderA, pq, shared, "Show Looks", &copied, &err), err.c_str());
+        QCOMPARE(copied.label, std::string("1"));
+        QVERIFY(copied.id != pq.id);
+        QVERIFY(QFileInfo::exists(QString::fromStdString(copied.picture)) && QFileInfo::exists(QString::fromStdString(copied.hdrPicture)));
+        QVERIFY(!copyStill(folderA, pq, shared, "../out", nullptr, &err));
+        // (project B's own gallery knows nothing of it; the shared albums are the same from there)
+        QCOMPARE(galleryAlbums(folderB), std::vector<std::string>{kDefaultAlbum});
+        QCOMPARE(sharedAlbums(), std::vector<std::string>{"Show Looks"});
+        std::vector<GalleryStill> looks = galleryStills(shared, "Show Looks");
+        QCOMPARE(looks.size(), size_t(1));
+        QCOMPARE(looks[0].clip, std::string("Bars"));
+        QCOMPARE(looks[0].hdrSpace, std::string("rec2100pq"));
+        QVERIFY(readStillHdr(looks[0], again) && again.px == back.px);
+        // Applied in project B (another project's ids could be anything's): its grade goes on.
+        Project q = makeDefaultProject();
+        Sequence& t = *q.active();
+        Clip theirs = colorClip(q, 0.2f, 0.2f, 0.2f, 0, 30);
+        QVERIFY(edit::overwrite(q, t, {TrackKind::Video, 0}, theirs).ok);
+        QVERIFY(edit::applyStillGrade(q, t, looks[0], {theirs.id}).ok);
+        // A copy into project B's own album, the next label there; removing it takes its EXR too.
+        GalleryStill local;
+        QVERIFY(copyStill(shared, looks[0], folderB, kDefaultAlbum, &local, &err));
+        QCOMPARE(local.label, std::string("1"));
+        QVERIFY(removeStill(folderB, local));
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(local.hdrPicture)) && !QFileInfo::exists(QString::fromStdString(local.picture)));
+        setSharedGalleryFolder("");
+        QVERIFY(sharedGalleryFolder() != shared);
+
+        // Split screen: the cells (two side by side, four in quarters, nine in thirds, sixteen at most).
+        auto cells = splitScreenCells(2, 100, 60);
+        QCOMPARE(cells.size(), size_t(2));
+        QVERIFY(cells[0].x == 0 && cells[0].width == 50 && cells[0].height == 60 && cells[1].x == 50);
+        cells = splitScreenCells(9, 90, 60);
+        QVERIFY(cells.size() == 9 && cells[4].x == 30 && cells[4].y == 20 && cells[4].width == 30 && cells[4].height == 20);
+        QCOMPARE(splitScreenCells(40, 90, 60).size(), size_t(kMaxSplitStills));
+        QVERIFY(splitScreenCells(3, 0, 60).empty());
+        // Four stills of four colours: each fills its quarter.
+        const float colours[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}};
+        std::vector<GalleryStill> four;
+        for (int i = 0; i < 4; ++i) {
+            Clip c = colorClip(p, colours[i][0], colours[i][1], colours[i][2], 100 + 10 * i, 10);
+            QVERIFY(edit::overwrite(p, sdr, {TrackKind::Video, 0}, c).ok);
+            GalleryStill g;
+            QVERIFY(grabStill(p, sdr, 105 + 10 * i, folderA, "Four", g, &err));
+            four.push_back(g);
+        }
+        const QImage split = splitScreenPicture(four, 192, 108);
+        QCOMPARE(split.size(), QSize(192, 108));
+        const QPoint centres[4] = {{48, 27}, {144, 27}, {48, 81}, {144, 81}};
+        for (int i = 0; i < 4; ++i) {
+            const QColor c = split.pixelColor(centres[i]);
+            QVERIFY2(std::abs(c.red() - int(colours[i][0] * 255)) < 8 && std::abs(c.green() - int(colours[i][1] * 255)) < 8 &&
+                         std::abs(c.blue() - int(colours[i][2] * 255)) < 8,
+                     qPrintable(QStringLiteral("quarter %1: %2").arg(i).arg(c.name())));
+            // (each still whole in its quarter: its corners are its own colour, not a neighbour's)
+            const QColor corner = split.pixelColor(centres[i] + QPoint(i % 2 ? 44 : -44, i < 2 ? -24 : 24));
+            QVERIFY(std::abs(corner.red() - c.red()) < 8 && std::abs(corner.green() - c.green()) < 8 && std::abs(corner.blue() - c.blue()) < 8);
+        }
+        // A wider frame than the stills: each fitted keeping its shape, black beside it.
+        const QImage wide = splitScreenPicture(four, 400, 108);
+        QCOMPARE(wide.pixelColor(2, 27), QColor(Qt::black));
+        QCOMPARE(wide.pixelColor(100, 27).red(), 255);
+        // A missing picture leaves its cell black.
+        std::vector<GalleryStill> gone = four;
+        gone[1].picture = dir.path().toStdString() + "/nothing.png";
+        QCOMPARE(splitScreenPicture(gone, 192, 108).pixelColor(144, 27), QColor(Qt::black));
+    }
+
     void trimPasses() {
         // A PQ master at 4000 nits: two shots, a title over the first.
         Project p = makeDefaultProject();
@@ -7665,7 +7837,7 @@ colorspaces:
             return img;
         };
         Image hdr = frame(2000);
-        applyTrimPass(hdr, s, 10, *findTrimTarget(s, "hdr10-600"));
+        applyTrimPass(hdr, p, s, 10, *findTrimTarget(s, "hdr10-600"));
         const double bright = codeToNits(pq, hdr.at(0, 0)[0]), mid = codeToNits(pq, hdr.at(0, 1)[0]);
         QVERIFY2(bright > 400 && bright <= 601, qPrintable(QString::number(bright)));
         QVERIFY2(std::fabs(mid - 100) < 1, qPrintable(QString::number(mid)));
@@ -7676,7 +7848,7 @@ colorspaces:
         // SDR: the master tone mapped into Rec.709; then shot A's trim (half the gain), not shot B's.
         auto sdrAt = [&](FrameTime t) {
             Image img = frame(100);
-            applyTrimPass(img, s, t, *findTrimTarget(s, "sdr"));
+            applyTrimPass(img, p, s, t, *findTrimTarget(s, "sdr"));
             return img.at(0, 1)[0];
         };
         const float plain = sdrAt(10);
@@ -7693,7 +7865,7 @@ colorspaces:
             px[0] = float(nitsToCode(pq, 150)), px[1] = px[2] = float(nitsToCode(pq, 20)), px[3] = 1;
             Image grey = img;
             QVERIFY(edit::setTrim(s, b.id, "sdr", {{"saturation", 0.0}}, 40).ok);
-            applyTrimPass(grey, s, 40, *findTrimTarget(s, "sdr"));
+            applyTrimPass(grey, p, s, 40, *findTrimTarget(s, "sdr"));
             QVERIFY(std::fabs(grey.at(0, 0)[0] - grey.at(0, 0)[2]) < 1e-4f);
         }
         // Keyframed: set at the playhead once the control has keys.
@@ -7798,7 +7970,7 @@ colorspaces:
             }
             QVERIFY(edit::addTrimTarget(h, *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
                                                          [](const TrimTarget& x) { return x.id == "hdr10-300"; })).ok);
-            applyTrimPass(img, h, 90, *findTrimTarget(h, "hdr10-300"));
+            applyTrimPass(img, p, h, 90, *findTrimTarget(h, "hdr10-300"));
             const double lo = codeToNits(pq, img.at(0, 0)[0]), hi = codeToNits(pq, img.at(1, 0)[0]);
             QVERIFY2(hi <= 301 && hi > lo + 10 && lo > 150, qPrintable(QStringLiteral("%1 %2").arg(lo).arg(hi)));
         }
@@ -7978,7 +8150,7 @@ colorspaces:
         QVERIFY(projectFromJson(projectToJson(p), reread));
         QCOMPARE(QString::fromStdString(reread.active()->trimTargets.at(0).toneMapping), QStringLiteral("bt2446a"));
         Image master = renderProgramFrame(p, s, 0, ro), trimmed = master;
-        applyTrimPass(trimmed, s, 0, s.trimTargets.at(0));
+        applyTrimPass(trimmed, p, s, 0, s.trimTargets.at(0));
         float down[3] = {master.at(8, 8)[0], master.at(8, 8)[1], master.at(8, 8)[2]};
         convertPixel(down, pq, a, 1000);
         for (int k = 0; k < 3; ++k) QVERIFY2(std::fabs(trimmed.at(8, 8)[k] - down[k]) < 1.0 / 1023, qPrintable(QString("%1 vs %2").arg(trimmed.at(8, 8)[k]).arg(down[k])));
@@ -9123,6 +9295,175 @@ colorspaces:
         unknown.rendition = "cinema";
         QVERIFY(!exportStill(p, s, 0, png, &err, unknown) && err.find("cinema") != std::string::npos);
         QVERIFY2(exportStill(p, s, 0, dir.filePath("frame.jpg").toStdString(), &err), err.c_str());  // (SDR)
+    }
+
+    void trimPassesInNestedSequences() {
+        // An inner PQ sequence with its own SDR target and a trim on each of its two shots, nested in a PQ parent.
+        Project p = makeDefaultProject();
+        const Rational fps = p.active()->fps;
+        Sequence inner = makeSequence(p, "Inner", 32, 18, fps, 1, 0);
+        inner.colorSpace = "rec2100pq";
+        inner.hdrPeakNits = 4000;
+        Clip a = colorClip(p, 0.5f, 0.5f, 0.5f, 0, 30);
+        Clip b = colorClip(p, 0.6f, 0.4f, 0.2f, 30, 30);
+        inner.videoTracks[0].clips = {a, b};
+        const TrimTarget sdrPreset = *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
+                                                   [](const TrimTarget& t) { return t.id == "sdr"; });
+        QVERIFY(edit::addTrimTarget(inner, sdrPreset).ok);
+        QVERIFY(edit::setTrim(inner, a.id, "sdr", {{"gain", 0.5}}, 0).ok);
+        QVERIFY(edit::setTrim(inner, b.id, "sdr", {{"saturation", 0.0}, {"gain", 1.2}}, 30).ok);
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Sequence;
+        m.sequenceId = inner.id;
+        m.hasVideo = true;
+        m.width = 32;
+        m.height = 18;
+        const Id innerId = inner.id;
+        p.sequences.push_back(inner);
+        p.media.push_back(m);
+        Sequence& s = *p.active();
+        s.width = 32;
+        s.height = 18;
+        s.colorSpace = "rec2100pq";
+        s.hdrPeakNits = 4000;
+        QVERIFY(edit::addTrimTarget(s, sdrPreset).ok);
+        // The nested clip from the inner sequence's frame 10: parent 0..19 is shot A, 20..39 shot B.
+        Clip c = makeClip(p, m, TrackKind::Video, s);
+        c.start = 0;
+        c.sourceIn = 10;
+        c.duration = 40;
+        edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+        const Id nestedId = trackAt(s, {TrackKind::Video, 0})->clips[0].id;
+        const Sequence& in = *p.findSequence(innerId);
+
+        RenderOptions o;
+        o.trimTarget = "sdr";
+        auto worst = [](const Image& x, const Image& y) {
+            float d = 0;
+            for (size_t i = 0; i < x.px.size(); ++i) d = std::max(d, std::fabs(x.px[i] - y.px[i]));
+            return d;
+        };
+        // The parent's SDR render at a frame is the inner sequence's own SDR render at the frame it shows.
+        for (FrameTime t : {FrameTime(5), FrameTime(19), FrameTime(20), FrameTime(35)}) {
+            const Image outer = renderProgramFrame(p, s, t, o), own = renderProgramFrame(p, in, t + 10, o);
+            QCOMPARE(outer.px.size(), own.px.size());
+            QVERIFY2(worst(outer, own) < 1e-3f, qPrintable(QString("frame %1: %2").arg(t).arg(worst(outer, own))));
+        }
+        const ShotTrim st = trimFor(p, s, 25, "sdr");
+        QVERIFY(st.in == &in && st.clip && st.clip->id == b.id && st.local == 5);
+        QVERIFY(trimFor(p, s, 5, "sdr").clip->id == a.id);
+        // The trims change the picture: shot B's saturation is gone in the parent's SDR render.
+        {
+            const Image img = renderProgramFrame(p, s, 25, o);
+            QVERIFY(std::fabs(img.at(16, 9)[0] - img.at(16, 9)[2]) < 2e-3f);
+            RenderOptions master;
+            const Image hdr = renderProgramFrame(p, s, 25, master);
+            QVERIFY2(hdr.at(16, 9)[0] - hdr.at(16, 9)[2] > 0.02f, qPrintable(QString::number(hdr.at(16, 9)[0] - hdr.at(16, 9)[2])));
+        }
+        // Speed: at twice the speed parent frame 12 shows inner frame 34, shot B.
+        edit::clipById(s, nestedId)->speed = 2.0;
+        QVERIFY(trimFor(p, s, 9, "sdr").clip->id == a.id);
+        QVERIFY(trimFor(p, s, 12, "sdr").clip->id == b.id);
+        QVERIFY(worst(renderProgramFrame(p, s, 12, o), renderProgramFrame(p, in, 34, o)) < 1e-3f);
+        edit::clipById(s, nestedId)->speed = 1.0;
+
+        // Analyse Trims leaves the nested clip alone; a clip of the parent's own shots is still filled.
+        QVERIFY(trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        QVERIFY(!edit::fillAutoTrims(s, {AutoTrim{nestedId, "sdr", {{"gain", 0.7}}}}, &p).ok);  // (nothing to fill)
+        QVERIFY(!edit::clipById(s, nestedId)->trims.count("sdr"));
+        QVERIFY(edit::fillAutoTrims(s, {AutoTrim{nestedId, "sdr", {{"gain", 0.7}}}}).ok);  // (no project: as before)
+        QVERIFY(edit::clipById(s, nestedId)->trims.count("sdr"));
+        edit::clipById(s, nestedId)->trims.clear();
+
+        // A trim on the parent's nested clip wins over the inner one (as earlier versions rendered).
+        const Image before = renderProgramFrame(p, s, 5, o);
+        QVERIFY(edit::setTrim(s, nestedId, "sdr", {{"gain", 0.25}}, 5).ok);
+        QVERIFY(trimFor(p, s, 5, "sdr").in == &s);
+        QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        const Image outerTrim = renderProgramFrame(p, s, 5, o);
+        QVERIFY(std::fabs(outerTrim.at(16, 9)[1] - before.at(16, 9)[1] * 0.5f) < 0.01f);  // gain 0.25, not A's 0.5
+        edit::clipById(s, nestedId)->trims.clear();
+
+        // Without the target in the inner sequence the picture is the master tone mapped, untrimmed.
+        p.findSequence(innerId)->trimTargets.clear();
+        QVERIFY(!trimFor(p, s, 5, "sdr").trim);
+        QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        const Image plain = renderProgramFrame(p, s, 5, o);
+        QVERIFY(std::fabs(plain.at(16, 9)[1] * 0.5f - before.at(16, 9)[1]) < 0.01f);
+    }
+
+    void scopeDragSolve() {
+        const double k709[3] = {0.2126, 0.7152, 0.0722};
+        auto graded = [](const Effect& e, double v, int ch) {
+            const double in[3] = {v, v, v};
+            double out[3];
+            gradePixel(e, 0, in, out);
+            return ch < 0 ? 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2] : out[ch];
+        };
+        // A neutral Color Correct: the red trace at 0.8 dragged to 0.9 is gain, red's, 1.125; the pixel reads 0.9.
+        Effect e = makeEffect("color_correct", 1);
+        ScopeRange used = ScopeRange::Lift;
+        QVERIFY(solveLevelDrag(e, 0, 0, 0.8, 0.9, k709, &used));
+        QVERIFY(used == ScopeRange::Gain);
+        QVERIFY2(std::fabs(e.p("gain_r", 0, 1) - 1.125) < 1e-4, qPrintable(QString::number(e.p("gain_r", 0, 1))));
+        QCOMPARE(e.p("gain_g", 0, 1), 1.0);
+        QCOMPARE(e.p("gain", 0, 1), 1.0);
+        QVERIFY(std::fabs(graded(e, 0.8, 0) - 0.9) < 1e-4 && std::fabs(graded(e, 0.8, 1) - 0.8) < 1e-4);
+        // Lift picked low (0.2 to 0.3: lift 0.125), gamma in the middle (0.5 to 0.6).
+        e = makeEffect("color_correct", 1);
+        QVERIFY(solveLevelDrag(e, 0, 2, 0.2, 0.3, k709, &used));
+        QVERIFY(used == ScopeRange::Lift);
+        QVERIFY(std::fabs(e.p("lift_b", 0) - 0.125) < 1e-4);
+        QVERIFY(solveLevelDrag(e, 0, 1, 0.5, 0.6, k709, &used));
+        QVERIFY(used == ScopeRange::Gamma);
+        QVERIFY(std::fabs(e.p("gamma_g", 0) - std::log2(std::log(0.5) / std::log(0.6))) < 1e-4);
+        QVERIFY(std::fabs(graded(e, 0.5, 1) - 0.6) < 1e-4);
+        // The luma waveform drags the master controls.
+        e = makeEffect("color_correct", 1);
+        QVERIFY(solveLevelDrag(e, 0, -1, 0.8, 0.9, k709));
+        QVERIFY(std::fabs(e.p("gain", 0, 1) - 1.125) < 1e-4 && e.p("gain_r", 0, 1) == 1.0);
+        // With other controls already moved (lift, gamma, saturation), the pixel at the level pressed lands where
+        // the drag let go; a keyframed control gets a key at the frame.
+        e = makeEffect("color_correct", 1);
+        e.params["lift"] = 0.05;
+        e.params["gamma_r"] = 0.2;
+        e.params["saturation"] = 1.4;
+        e.params["gain_r"].addKey(0, 1.0);
+        e.params["gain_r"].addKey(20, 1.0);
+        const double seen = graded(e, 0.7, 0);
+        QVERIFY(seen > 2.0 / 3);
+        QVERIFY(solveLevelDrag(e, 10, 0, seen, seen - 0.08, k709));
+        {
+            const double in[3] = {0.7, 0.7, 0.7};
+            double out[3];
+            gradePixel(e, 10, in, out);
+            QVERIFY2(std::fabs(out[0] - (seen - 0.08)) < 1e-3, qPrintable(QString::number(out[0])));
+        }
+        QCOMPARE(e.params.at("gain_r").keys.size(), size_t(3));
+        // Out of reach: gain stops at its limit, and the drag says so.
+        e = makeEffect("color_correct", 1);
+        QVERIFY(!solveLevelDrag(e, 0, 0, 0.7, 50, k709));
+        QCOMPARE(e.p("gain_r", 0, 1), 4.0);
+
+        // The vectorscope: a grey mid-tone dragged towards red moves the gamma wheel, the pixel lands on the chroma.
+        e = makeEffect("color_correct", 1);
+        const double from[2] = {0, 0}, to[2] = {-0.02, 0.06};
+        QVERIFY(solveChromaDrag(e, 0, 0.5, from, to, k709, &used));
+        QVERIFY(used == ScopeRange::Gamma);
+        QVERIFY(e.p("gamma_r", 0) > 0 && e.p("gamma_b", 0) < 0);
+        double want[3];
+        rgbOfYCbCr(k709, 0.5, to[0], to[1], want);
+        {
+            const double in[3] = {0.5, 0.5, 0.5};
+            double out[3];
+            gradePixel(e, 0, in, out);
+            for (int i = 0; i < 3; ++i) QVERIFY2(std::fabs(out[i] - want[i]) < 1e-3, qPrintable(QString("%1 %2").arg(out[i]).arg(want[i])));
+        }
+        // A highlight moves the gain wheel.
+        e = makeEffect("color_correct", 1);
+        QVERIFY(solveChromaDrag(e, 0, 0.8, from, to, k709, &used));
+        QVERIFY(used == ScopeRange::Gain && e.p("gain_r", 0, 1) > 1 && e.p("gamma_r", 0) == 0);
     }
 
     void autoTrimsFromTheMaster() {
@@ -19985,6 +20326,464 @@ colorspaces:
         QVERIFY2(std::fabs(plain - 0.25f) < 0.02f, qPrintable(QString::number(plain)));
     }
 
+    // The largest difference between two pictures in channel `ch` (-1: every channel).
+    static float gradeWorst(const Image& a, const Image& b, int ch = -1) {
+        if (a.width != b.width || a.height != b.height) return 1e9f;
+        float w = 0;
+        for (size_t i = 0; i < a.px.size(); ++i)
+            if (ch < 0 || int(i % 4) == ch) w = std::max(w, std::fabs(a.px[i] - b.px[i]));
+        return w;
+    }
+
+    void gradeSplitterCombiner() {
+        // A gradient split into R, G and B, each graded on its own (gain on R, gamma on G, offset on B) and combined: the
+        // same as each grade on the whole picture with only its channel kept.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "gradient", 10)).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        RenderOptions o;
+        auto frame = [&](const Sequence& seq) { return renderProgramFrame(p, seq, 2, o); };
+        auto alone = [&](std::vector<Effect> fx) {
+            Sequence a = s;
+            Clip& c = a.videoTracks[0].clips[0];
+            c.effects = std::move(fx);
+            c.grade = {};
+            return frame(a);
+        };
+        Effect grade[3] = {makeEffect(p, "color_correct"), makeEffect(p, "color_correct"), makeEffect(p, "color_correct")};
+        grade[0].params["gain"] = 1.5;
+        grade[1].params["gamma"] = 0.2;
+        grade[2].params["offset"] = 0.05;
+        const Image plain = alone({});
+        Image ref[3];
+        for (int k = 0; k < 3; ++k) {
+            ref[k] = alone({grade[k]});
+            QVERIFY(gradeWorst(ref[k], plain, k) > 0.01f);
+        }
+        int split = 0;
+        QVERIFY(edit::addSplitterCombiner(p, s, id, "rgb", 0, &split).ok);
+        QVERIFY(validGrade(clip().grade));
+        QCOMPARE(findGradeNode(clip().grade, split)->kind, std::string("splitter"));
+        QCOMPARE(findGradeNode(clip().grade, split + 4)->kind, std::string("combiner"));
+        // With nothing in its branches it changes nothing.
+        QVERIFY2(gradeWorst(frame(s), plain) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(s), plain))));
+        for (int k = 0; k < 3; ++k) {
+            Effect e = grade[k];
+            e.node = split + 1 + k;
+            clip().effects.push_back(e);
+        }
+        const Image graded = frame(s);
+        for (int k = 0; k < 3; ++k) QVERIFY2(gradeWorst(graded, ref[k], k) < 1e-5f, qPrintable(QString::number(gradeWorst(graded, ref[k], k))));
+        QVERIFY(gradeWorst(graded, plain, 3) < 1e-6f);
+        // Drawn on the CPU (the GPU draws correctors and mixers only).
+        QVERIFY(!gpuDrawnGrade(clip().grade, clip().effects));
+
+        // Y′CbCr: split and combined with nothing between, the picture as it came; a gain on the luma branch scales Y′ and
+        // leaves Cb and Cr as they were.
+        Sequence y = s;
+        Clip& yc = y.videoTracks[0].clips[0];
+        yc.effects.clear();
+        yc.grade = {};
+        int ys = 0;
+        QVERIFY(edit::addSplitterCombiner(p, y, id, "ycbcr", 0, &ys).ok);
+        QCOMPARE(gradeChannels(*findGradeNode(yc.grade, ys)), std::string("ycbcr"));
+        QVERIFY2(gradeWorst(frame(y), plain) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(y), plain))));
+        Effect luma = makeEffect(p, "color_correct");
+        luma.params["gain"] = 1.3;
+        luma.node = ys + 1;
+        yc.effects.push_back(luma);
+        const Image lumaGained = frame(y);
+        constexpr float kr = 0.2126f, kb = 0.0722f, kg = 1 - kr - kb;
+        float worstY = 0, worstC = 0;
+        for (size_t i = 0; i < plain.px.size(); i += 4) {
+            const float* a = &plain.px[i];
+            const float* b = &lumaGained.px[i];
+            const float ya = kr * a[0] + kg * a[1] + kb * a[2], yb = kr * b[0] + kg * b[1] + kb * b[2];
+            worstY = std::max(worstY, std::fabs(yb - 1.3f * ya));
+            worstC = std::max({worstC, std::fabs((b[2] - yb) - (a[2] - ya)), std::fabs((b[0] - yb) - (a[0] - ya))});
+        }
+        QVERIFY2(worstY < 1e-4f && worstC < 1e-4f, qPrintable(QString("%1 %2").arg(worstY).arg(worstC)));
+    }
+
+    void gradeCompoundNodes() {
+        // Two nodes in series (gain, then saturation) made one compound node render as the two did: beside a parallel
+        // branch too, after saving and loading the project, copied into another sequence and expanded again; saved as a
+        // file of its own and put into another clip, the same there.
+        Project p = makeDefaultProject();
+        p.sequences.push_back(makeSequence(p, "Copy", 64, 36, p.active()->fps));
+        Sequence& s = *p.active();
+        Sequence& copy = p.sequences.back();
+        s.width = 64, s.height = 36;
+        Clip later = makeGeneratorClip(p, "gradient", 10);
+        later.start = 10;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "gradient", 10)).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, later).ok);
+        const Id id = s.videoTracks[0].clips[0].id, other = s.videoTracks[0].clips[1].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 1.6;
+        Effect sat = makeEffect(p, "hue_sat");
+        sat.params["saturation"] = 40.0;
+        Effect invert = makeEffect(p, "invert");
+        RenderOptions o;
+        auto frame = [&](const Project& pr, const Sequence& seq, FrameTime t) { return renderProgramFrame(pr, seq, t, o); };
+        auto alone = [&](std::vector<Effect> fx) {
+            Sequence a = s;
+            Clip& c = a.videoTracks[0].clips[0];
+            c.effects = std::move(fx);
+            c.grade = {};
+            return frame(p, a, 2);
+        };
+        const Image plain = alone({}), stacked = alone({gain, sat}), inverted = alone({invert});
+        QVERIFY(gradeWorst(stacked, plain) > 0.05f);
+        clip().effects = {gain, sat};
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, id, {1, 2}, &comp).ok);
+        {
+            const GradeNode* n = findGradeNode(clip().grade, comp);
+            QVERIFY(n && n->kind == "compound" && n->inner.nodes.size() == 2);
+            QCOMPARE(clip().grade.nodes.size(), size_t(1));
+            QCOMPARE(gradeScopeOf(clip().grade, 2), comp);
+        }
+        QVERIFY2(gradeWorst(frame(p, s, 2), stacked) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(p, s, 2), stacked))));
+
+        // Beside an invert through a parallel mixer: the two branches' average.
+        int right = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Parallel, comp, &right).ok);
+        Effect inv = invert;
+        inv.node = right;
+        clip().effects.push_back(inv);
+        Image average = stacked;
+        for (size_t i = 0; i < average.px.size(); ++i) average.px[i] = (stacked.px[i] + inverted.px[i]) / 2;
+        const Image mixed = frame(p, s, 2);
+        QVERIFY2(gradeWorst(mixed, average) < 1e-5f, qPrintable(QString::number(gradeWorst(mixed, average))));
+
+        // Saved and loaded.
+        Project back;
+        std::string err;
+        QVERIFY2(projectFromJson(projectToJson(p), back, &err), err.c_str());
+        const Clip* loaded = edit::clipById(*back.active(), id);
+        QVERIFY(loaded && findGradeNode(loaded->grade, comp) && findGradeNode(loaded->grade, comp)->inner.nodes.size() == 2);
+        QVERIFY(gradeWorst(frame(back, *back.active(), 2), mixed) < 1e-6f);
+
+        // Copied into another sequence.
+        QVERIFY(edit::pasteClips(p, copy, edit::copyClips(s, {id}), 0, false).ok);
+        QCOMPARE(copy.videoTracks[0].clips.size(), size_t(1));
+        QVERIFY(gradeWorst(frame(p, copy, 2), mixed) < 1e-6f);
+
+        // Saved as a file of its own and put into the other clip (with no grade of its own): the gain and saturation
+        // there, under fresh keys and effect ids.
+        const std::string saved = compoundToJson(s, clip().grade, clip().effects, comp, "Punch");
+        QVERIFY(!saved.empty());
+        SavedCompound sc;
+        QVERIFY2(compoundFromJson(saved, sc, &err), err.c_str());
+        QCOMPARE(sc.name, std::string("Punch"));
+        int inserted = 0;
+        QVERIFY(edit::insertCompound(p, s, other, sc, 0, &inserted).ok);
+        const Clip& o2 = *edit::clipById(s, other);
+        QVERIFY(validGrade(o2.grade));
+        QCOMPARE(findGradeNode(o2.grade, inserted)->kind, std::string("compound"));
+        for (const Effect& e : o2.effects)
+            for (const Effect& f : clip().effects) QVERIFY(e.id != f.id);
+        Sequence firstAt12 = s;
+        firstAt12.videoTracks[0].clips[1].effects = {gain, sat};
+        firstAt12.videoTracks[0].clips[1].grade = {};
+        QVERIFY2(gradeWorst(frame(p, s, 12), frame(p, firstAt12, 12)) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(p, s, 12), frame(p, firstAt12, 12)))));
+
+        // Expanded again: the same picture, its two nodes back in the clip's own graph.
+        QVERIFY(edit::expandCompound(s, id, comp).ok);
+        QVERIFY(!findGradeNode(clip().grade, comp));
+        QCOMPARE(gradeScopeOf(clip().grade, 2), 0);
+        QVERIFY2(gradeWorst(frame(p, s, 2), mixed) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(p, s, 2), mixed))));
+    }
+
+    void gradeExternalMatteAndAlpha() {
+        // V2 a grey shot graded by a gain node, V1 red under it. A matte image in the bin (white on the left half, black on
+        // the right) keying the node grades the left half only; the node's key (its window, or the matte) as the clip's
+        // alpha shows V1 where the key is not.
+        QTemporaryDir dir;
+        QImage q(64, 36, QImage::Format_RGB32);
+        for (int y = 0; y < 36; ++y)
+            for (int x = 0; x < 64; ++x) q.setPixel(x, y, x < 32 ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+        const QString png = dir.filePath("matte.png");
+        QVERIFY(q.save(png));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        MediaItem m;
+        QVERIFY(probeMedia(png.toStdString(), m));
+        m.id = p.newId();
+        p.media.push_back(m);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, colorClip(p, 0.8f, 0.1f, 0.1f, 0, 10)).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 1}, colorClip(p, 0.25f, 0.25f, 0.25f, 0, 10)).ok);
+        const Id id = s.videoTracks[1].clips[0].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 2.0;
+        RenderOptions o;
+        auto px = [&](int x) {
+            const Image img = renderProgramFrame(p, s, 2, o);
+            const float* v = img.at(x, 18);
+            return std::array<float, 3>{v[0], v[1], v[2]};
+        };
+        const float plain = px(8)[1];
+        clip().effects = {gain};
+        const float gained = px(8)[1];
+        QVERIFY(gained > plain + 0.1f);
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int matte = 0;
+        QVERIFY(edit::addMatteNode(p, s, id, 1, m.id, "luma", 0, &matte).ok);
+        QCOMPARE(findGradeNode(clip().grade, matte)->kind, std::string("matte"));
+        // (the key where the matte is white: as the file decodes, 8-bit white a shade under 1)
+        const Frame16Ptr decoded = MediaPool::instance().videoFrame(png.toStdString(), 0, 64, 36);
+        QVERIFY(decoded);
+        const Image decodedImage = toImage(*decoded);
+        const float* white = decodedImage.at(8, 18);
+        const float k = 0.2126f * white[0] + 0.7152f * white[1] + 0.0722f * white[2];
+        QVERIFY(k > 0.99f);
+        const float keyed = plain + (gained - plain) * k;
+        QVERIFY2(std::fabs(px(8)[1] - keyed) < 1e-4f, qPrintable(QString::number(px(8)[1])));
+        QVERIFY2(std::fabs(px(56)[1] - plain) < 1e-4f, qPrintable(QString::number(px(56)[1])));
+        // A matte is about where a colour is: a LUT leaves the node out, naming it.
+        std::vector<std::string> skipped;
+        bakeClipLut(s, clip(), 2, 9, &skipped);
+        QCOMPARE(skipped.size(), size_t(1));
+
+        // The matte as the clip's alpha: V1's red on the right (and a shade of it on the left, where the key is under 1).
+        QVERIFY(edit::setGradeAlpha(s, id, matte).ok);
+        QVERIFY2(std::fabs(px(8)[1] - (keyed * k + 0.1f * (1 - k))) < 1e-4f, qPrintable(QString::number(px(8)[1])));
+        auto red = px(56);
+        QVERIFY2(std::fabs(red[0] - 0.8f) < 0.02f && std::fabs(red[1] - 0.1f) < 0.02f, qPrintable(QString("%1 %2").arg(red[0]).arg(red[1])));
+        QVERIFY(edit::setGradeAlpha(s, id, 0).ok);
+        QVERIFY2(std::fabs(px(56)[1] - plain) < 1e-4f, qPrintable(QString::number(px(56)[1])));
+
+        // A window as the key instead (the matte node gone): graded inside it, and with the node's key as the alpha, V1
+        // outside it.
+        QVERIFY(edit::removeGradeNode(p, s, id, matte).ok);
+        Effect window = makeEffect(p, "grade_node");
+        window.node = 1;
+        window.params["mask.shape"] = 2.0;
+        window.params["mask.x"] = 0.25;
+        window.params["mask.w"] = 0.5;
+        window.params["mask.h"] = 2.0;
+        window.params["mask.feather"] = 0.0;
+        clip().effects.push_back(window);
+        QVERIFY2(std::fabs(px(56)[1] - plain) < 1e-4f, qPrintable(QString::number(px(56)[1])));
+        QVERIFY(edit::setGradeAlpha(s, id, 1).ok);
+        QVERIFY(!gpuDrawnGrade(clip().grade, clip().effects));
+        QVERIFY2(std::fabs(px(8)[1] - gained) < 1e-4f, qPrintable(QString::number(px(8)[1])));
+        red = px(56);
+        QVERIFY2(std::fabs(red[0] - 0.8f) < 0.02f && std::fabs(red[1] - 0.1f) < 0.02f, qPrintable(QString("%1 %2").arg(red[0]).arg(red[1])));
+        // Saved and loaded, the same.
+        Project back;
+        QVERIFY(projectFromJson(projectToJson(p), back));
+        const Image a = renderProgramFrame(p, s, 2, o), b = renderProgramFrame(back, *back.active(), 2, o);
+        QVERIFY(gradeWorst(a, b) < 1e-6f);
+
+        // A node working in ACEScct: the same as converting into ACEScct exactly (Colour Space Transform, Rendering None),
+        // the grade, and back.
+        Project lp = makeDefaultProject();
+        Sequence& ls = *lp.active();
+        ls.width = 64, ls.height = 36;
+        QVERIFY(edit::overwrite(lp, ls, {TrackKind::Video, 0}, makeGeneratorClip(lp, "gradient", 10)).ok);
+        const Id lid = ls.videoTracks[0].clips[0].id;
+        const std::string working = sequenceColorSpace(ls).label;
+        Effect into = makeEffect(lp, "color_space_transform");
+        into.strings["from"] = working;
+        into.strings["to"] = "ACEScct";
+        into.strings["rendering"] = "None";
+        Effect out = into;
+        out.strings["from"] = "ACEScct";
+        out.strings["to"] = working;
+        Effect lift = makeEffect(lp, "color_correct");
+        lift.params["offset"] = 0.06;
+        lift.params["contrast"] = 1.2;
+        auto stack = [&](std::vector<Effect> fx) {
+            Sequence a = ls;
+            a.videoTracks[0].clips[0].effects = std::move(fx);
+            return renderProgramFrame(lp, a, 2, o);
+        };
+        const Image inLog = stack({into, lift, out}), inWorking = stack({lift});
+        QVERIFY(gradeWorst(inLog, inWorking) > 0.01f);
+        edit::clipById(ls, lid)->effects = {lift};
+        QVERIFY(edit::convertToNodes(ls, lid).ok);
+        QVERIFY(edit::setGradeNodeSpace(lp, ls, lid, 1, "ACEScct").ok);
+        QCOMPARE(gradeNodeSpace(edit::clipById(ls, lid)->effects, 1), std::string("ACEScct"));
+        const Image node = renderProgramFrame(lp, ls, 2, o);
+        QVERIFY2(gradeWorst(node, inLog) < 1e-5f, qPrintable(QString::number(gradeWorst(node, inLog))));
+        // Back in the working space: as the grade alone.
+        QVERIFY(edit::setGradeNodeSpace(lp, ls, lid, 1, "Working space").ok);
+        QVERIFY(gradeWorst(renderProgramFrame(lp, ls, 2, o), inWorking) < 1e-5f);
+    }
+
+    void gradeNodeThumbnails() {
+        // A gain node, an invert beside it through a parallel mixer and, after the mixer, a compound holding a saturation
+        // node: each node's thumbnail is that node's output, worked out from the same grades run as stacks.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "gradient", 10)).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 1.6;
+        Effect invert = makeEffect(p, "invert");
+        Effect sat = makeEffect(p, "hue_sat");
+        sat.params["saturation"] = 40.0;
+        RenderOptions o;
+        auto alone = [&](std::vector<Effect> fx) {
+            Sequence a = s;
+            Clip& c = a.videoTracks[0].clips[0];
+            c.effects = std::move(fx);
+            c.grade = {};
+            return renderSequenceFrame(p, a, 2, o);
+        };
+        auto shown = [&](Image img) {
+            convertColor(img, sequenceColorSpace(s), rec709Space());
+            return img;
+        };
+        const Image gained = alone({gain}), inverted = alone({invert});
+        Image average = gained;
+        for (size_t i = 0; i < average.px.size(); ++i) average.px[i] = (gained.px[i] + inverted.px[i]) / 2;
+        clip().effects = {gain};
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int right = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Parallel, 1, &right).ok);
+        Effect inv = invert;
+        inv.node = right;
+        clip().effects.push_back(inv);
+        int mixer = 0;
+        for (const GradeNode& n : clip().grade.nodes)
+            if (n.kind == "parallel") mixer = n.key;
+        QVERIFY(mixer);
+        int satNode = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Serial, mixer, &satNode).ok);
+        Effect st = sat;
+        st.node = satNode;
+        clip().effects.push_back(st);
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, id, {satNode}, &comp).ok);
+        const Image whole = renderSequenceFrame(p, s, 2, o);
+        const std::map<int, Image> thumbs = montage::gradeNodeThumbnails(p, s, id, id, 2, 64);
+        QCOMPARE(thumbs.size(), size_t(5));
+        const std::map<int, Image> expected{{1, shown(gained)}, {right, shown(inverted)}, {mixer, shown(average)}, {satNode, shown(whole)},
+                                            {comp, shown(whole)}};
+        for (const auto& [key, img] : expected) {
+            QVERIFY2(thumbs.count(key), qPrintable(QString::number(key)));
+            QVERIFY2(gradeWorst(thumbs.at(key), img) < 1e-5f, qPrintable(QString("%1: %2").arg(key).arg(gradeWorst(thumbs.at(key), img))));
+        }
+        // Smaller, at about the width asked for; for a colour group the clip is not in, none.
+        QCOMPARE(montage::gradeNodeThumbnails(p, s, id, id, 2, 32).at(1).width, 32);
+        QVERIFY(montage::gradeNodeThumbnails(p, s, id, id + 1000, 2, 64).empty());
+    }
+
+    void colorGroupGradeGraphs() {
+        // A colour group's pre-clip list (gain, saturation) made nodes renders as the list did, and its post-clip list
+        // (warmth) likewise; a parallel branch in its pre-clip graph renders as the same graph on the clip itself; saved
+        // and loaded the same; and its nodes' thumbnails are drawn for the group.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        for (int i = 0; i < 2; ++i) {
+            Clip c = makeGeneratorClip(p, "gradient", 10);
+            c.start = i * 10;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        }
+        const Id a = s.videoTracks[0].clips[0].id, b = s.videoTracks[0].clips[1].id;
+        edit::clipById(s, b)->effects.push_back(makeEffect(p, "invert"));
+        Id group = 0;
+        QVERIFY(edit::makeColorGroup(p, s, {a, b}, "Interview", &group).ok);
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 1.6;
+        Effect sat = makeEffect(p, "hue_sat");
+        sat.params["saturation"] = 40.0;
+        Effect warm = makeEffect(p, "color_correct");
+        warm.params["temperature"] = 40.0;
+        findColorGroup(s, group)->pre = {gain, sat};
+        findColorGroup(s, group)->post = {warm};
+        RenderOptions o;
+        auto frame = [&](const Project& pr, const Sequence& seq, FrameTime t) { return renderProgramFrame(pr, seq, t, o); };
+        const Image listA = frame(p, s, 2), listB = frame(p, s, 12);
+        QVERIFY(edit::convertToNodes(s, group).ok);
+        QCOMPARE(findColorGroup(s, group)->preGrade.nodes.size(), size_t(2));
+        QVERIFY2(gradeWorst(frame(p, s, 2), listA) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(p, s, 2), listA))));
+        QVERIFY(gradeWorst(frame(p, s, 12), listB) < 1e-5f);
+        QVERIFY(edit::convertToNodes(s, findColorGroup(s, group)->postId).ok);
+        QCOMPARE(findColorGroup(s, group)->postGrade.nodes.size(), size_t(1));
+        QVERIFY(gradeWorst(frame(p, s, 2), listA) < 1e-5f);
+        QVERIFY(gradeWorst(frame(p, s, 12), listB) < 1e-5f);
+
+        // A parallel branch (invert) in the pre-clip graph: as the same graph on the first clip itself, the group's
+        // post-clip grade aside.
+        int right = 0;
+        QVERIFY(edit::addGradeNode(p, s, group, edit::NodeHow::Parallel, 1, &right).ok);
+        Effect inv = makeEffect(p, "invert");
+        inv.node = right;
+        findColorGroup(s, group)->pre.push_back(inv);
+        Sequence noPost = s;
+        findColorGroup(noPost, group)->post.clear();
+        findColorGroup(noPost, group)->postGrade = {};
+        Sequence onClip = noPost;
+        onClip.colorGroups.clear();
+        Clip& own = *edit::clipById(onClip, a);
+        own.colorGroup = 0;
+        own.grade = findColorGroup(s, group)->preGrade;
+        own.effects = findColorGroup(s, group)->pre;
+        const Image grouped = frame(p, noPost, 2);
+        QVERIFY(gradeWorst(grouped, listA) > 0.01f);
+        QVERIFY2(gradeWorst(grouped, frame(p, onClip, 2)) < 1e-5f, qPrintable(QString::number(gradeWorst(grouped, frame(p, onClip, 2)))));
+
+        // Saved and loaded.
+        Project back;
+        std::string err;
+        QVERIFY2(projectFromJson(projectToJson(p), back, &err), err.c_str());
+        const ColorGroup* g = findColorGroup(*back.active(), group);
+        QVERIFY(g && g->preGrade == findColorGroup(s, group)->preGrade && g->postGrade == findColorGroup(s, group)->postGrade);
+        QVERIFY(gradeWorst(frame(back, *back.active(), 2), frame(p, s, 2)) < 1e-6f);
+        QVERIFY(gradeWorst(frame(back, *back.active(), 12), frame(p, s, 12)) < 1e-6f);
+        // Its nodes' thumbnails, for the group's pre- and post-clip graphs.
+        const std::map<int, Image> thumbs = montage::gradeNodeThumbnails(p, s, a, group, 2, 64);
+        QCOMPARE(thumbs.size(), findColorGroup(s, group)->preGrade.nodes.size());
+        QCOMPARE(montage::gradeNodeThumbnails(p, s, a, findColorGroup(s, group)->postId, 2, 64).size(), size_t(1));
+    }
+
+    void colorGroupFromBeforeGraphs() {
+        // A project saved before groups' grades could be graphs (a group with a pre-clip gain and a post-clip warmth as
+        // lists; a clip graded in two nodes): it opens with no graphs on the group and renders as the same project made
+        // now.
+        Project old;
+        std::string err;
+        QVERIFY2(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/grade-groups-before-8-dec.montage", old, &err), err.c_str());
+        const Sequence& s = *old.active();
+        QCOMPARE(s.colorGroups.size(), size_t(1));
+        const ColorGroup& g = s.colorGroups[0];
+        QVERIFY(g.preGrade.empty() && g.postGrade.empty());
+        QCOMPARE(g.pre.size(), size_t(1));
+        QCOMPARE(g.post.size(), size_t(1));
+        const Clip& c = s.videoTracks[0].clips[0];
+        QCOMPARE(c.grade.nodes.size(), size_t(2));
+        for (const GradeNode& n : c.grade.nodes) QVERIFY(n.kind == "corrector" && n.inner.empty() && !n.media);
+        for (const GradeLink& l : c.grade.links) QCOMPARE(l.output, 0);
+        // The same grades made now, as lists: gain, the clip's two nodes in turn, warmth.
+        Project now = old;
+        Sequence& ns = *now.active();
+        Clip& nc = ns.videoTracks[0].clips[0];
+        std::vector<Effect> chain = ns.colorGroups[0].pre;
+        for (const Effect& e : flattenedEffects(ns, nc)) chain.push_back(e);
+        chain.insert(chain.end(), ns.colorGroups[0].post.begin(), ns.colorGroups[0].post.end());
+        nc.effects = chain;
+        nc.grade = {};
+        nc.colorGroup = 0;
+        ns.colorGroups.clear();
+        RenderOptions o;
+        const Image then = renderProgramFrame(old, s, 2, o), made = renderProgramFrame(now, ns, 2, o);
+        QVERIFY2(gradeWorst(then, made) < 1e-5f, qPrintable(QString::number(gradeWorst(then, made))));
+    }
+
     void qualityCheckSpelling() {
         // Only text: no picture or sound checks.
         QcSettings q;
@@ -24612,6 +25411,137 @@ colorspaces:
         sched.stop();
     }
 
+    void probeCalibration() {
+        // The reading in a measuring program's output: "Result is XYZ: X Y Z, ..." or "Result is Yxy: Y x y", the last
+        // one counting, lines split across reads and ending in \r\n, anything else passed over.
+        double xyz[3];
+        QVERIFY(parseProbeResult("Measuring\n\n Result is XYZ: 95.047000 100.000000 108.883000, D50 Lab: 100 0 0\n", xyz));
+        QVERIFY(std::fabs(xyz[0] - 95.047) < 1e-9 && std::fabs(xyz[1] - 100) < 1e-9 && std::fabs(xyz[2] - 108.883) < 1e-9);
+        QVERIFY(parseProbeResult(" Result is Yxy: 50.000000 0.312700 0.329000\r\n", xyz));
+        QVERIFY(std::fabs(xyz[1] - 50) < 1e-9 && std::fabs(xyz[0] - 0.3127 * 50 / 0.329) < 1e-9 && std::fabs(xyz[2] - (1 - 0.3127 - 0.329) * 50 / 0.329) < 1e-9);
+        QVERIFY(parseProbeResult("Result is XYZ: 1 2 3\nResult is XYZ: 4 5 6\nbye\n", xyz) && xyz[0] == 4 && xyz[2] == 6);
+        QVERIFY(!parseProbeResult("Result is XYZ: one two three\n", xyz));
+        QVERIFY(!parseProbeResult("Result is XYZ: 1 2\n", xyz));
+        QVERIFY(!parseProbeResult("Error - no instrument found\nusage: ...\n", xyz));
+        QVERIFY(!parseProbeResult("", xyz));
+        {
+            const std::string text = "Place it\r\n Result is XYZ: 12.5 13.25 14.125, D50 Lab: 1 2 3\r\n";
+            ProbeOutput split;
+            for (char c : text) split.feed(&c, 1);
+            QVERIFY(split.result(xyz) && xyz[0] == 12.5 && xyz[1] == 13.25 && xyz[2] == 14.125);
+            ProbeOutput unended;
+            const std::string bare = "Result is XYZ: 7 8 9";
+            unended.feed(bare.data(), bare.size());
+            QVERIFY(!unended.result(xyz));
+            unended.finish();
+            QVERIFY(unended.result(xyz) && xyz[1] == 8);
+        }
+
+        // The stand-in (tests/tools/probe_standin.cpp, a separate program): a simulated wide-gamut display, its own
+        // responses, channels leaking into each other, its white off D65 and a black. Calibrated for Rec. 709, D65 and
+        // BT.1886: the verification patches through the LUT within a mean CIEDE2000 of 1 and at most 2.5; without it,
+        // far off.
+        QTemporaryDir dir;
+        const QString patch = dir.filePath("patch.txt"), log = dir.filePath("probe.log");
+        qputenv("MONTAGE_TEST_PATCH", patch.toLocal8Bit());
+        qputenv("MONTAGE_TEST_PROBE_LOG", log.toLocal8Bit());
+        qputenv("MONTAGE_TEST_PROBE_MODE", "");
+        int shown = 0;
+        auto show = [&](const double rgb[3]) {
+            QFile f(patch);
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+            f.write(QString("%1 %2 %3\n").arg(rgb[0], 0, 'g', 10).arg(rgb[1], 0, 'g', 10).arg(rgb[2], 0, 'g', 10).toUtf8());
+            ++shown;
+            return true;
+        };
+        auto logLines = [&] {
+            QFile f(log);
+            if (!f.open(QIODevice::ReadOnly)) return QStringList();
+            QStringList lines = QString::fromUtf8(f.readAll()).split('\n', Qt::SkipEmptyParts);
+            f.close();
+            QFile::remove(log);
+            return lines;
+        };
+        ProbeProgram prog;
+        prog.program = MONTAGE_TEST_PROBE;
+        prog.arguments = {"-y", "l"};
+        prog.settleSeconds = 0;
+        ProbeCalibration cal;
+        std::string err;
+        double lastProgress = 0;
+        QVERIFY2(calibrateWithProbe(prog, show, cal, nullptr, &err, [&](double f) { lastProgress = f; }), err.c_str());
+        const int expected = 1 + 3 * 15 + 216 + 2 * int(probeVerificationPatches().size());
+        QCOMPARE(cal.readings, expected);
+        QCOMPARE(shown, expected);
+        QCOMPARE(lastProgress, 1.0);
+        QVERIFY(cal.lut && cal.lut->size == 33);
+        QVERIFY2(std::fabs(cal.blackNits - 0.15) < 0.01 && cal.whiteNits > 100 && cal.whiteNits < 160,
+                 qPrintable(QString("%1 %2").arg(cal.whiteNits).arg(cal.blackNits)));
+        const QString de = QString("before %1 (max %2), after %3 (max %4)").arg(cal.meanBefore).arg(cal.maxBefore).arg(cal.meanAfter).arg(cal.maxAfter);
+        QVERIFY2(cal.meanAfter < 1 && cal.maxAfter < 2.5, qPrintable(de));
+        QVERIFY2(cal.meanBefore > 3 && cal.maxBefore > 5, qPrintable(de));
+        // The program's arguments: the user's, then an emissive reading once; the instrument's calibration only on the
+        // first.
+        {
+            const QStringList lines = logLines();
+            QCOMPARE(lines.size(), expected);
+            QCOMPARE(lines.front(), QString("-y l -e -O"));
+            for (int i = 1; i < lines.size(); ++i) QCOMPARE(lines[i], QString("-y l -e -N -O"));
+        }
+        // Written as a .cube and read back as a display's calibration: the same LUT.
+        {
+            const std::string cube = dir.filePath("probe.cube").toStdString();
+            QVERIFY2(writeCubeLut(*cal.lut, cube, "Probe calibration", &err), err.c_str());
+            const auto back = loadCalibrationLut(cube, &err);
+            QVERIFY2(back && back->size == 33, err.c_str());
+            for (const auto& c : probeVerificationPatches()) {
+                float a[3] = {float(c[0]), float(c[1]), float(c[2])}, b[3] = {a[0], a[1], a[2]};
+                cal.lut->apply(a[0], a[1], a[2]);
+                back->apply(b[0], b[1], b[2]);
+                for (int k = 0; k < 3; ++k) QVERIFY2(std::fabs(a[k] - b[k]) < 1e-5, qPrintable(QString::number(a[k] - b[k])));
+            }
+        }
+        // An instrument that calibrates on its first run, with no reading: run again for it.
+        {
+            qputenv("MONTAGE_TEST_PROBE_MODE", "calibrate-first");
+            ProbeProgram plain = prog;
+            plain.arguments.clear();
+            const double white[3] = {1, 1, 1};
+            show(white);
+            QVERIFY2(readProbe(plain, true, xyz, nullptr, &err), err.c_str());
+            QVERIFY2(xyz[1] > 150 && xyz[1] < 170, qPrintable(QString::number(xyz[1])));
+            QCOMPARE(logLines(), (QStringList{"-e -O", "-e -N -O"}));
+        }
+        // A program that is missing, fails or prints nothing: an error and no LUT.
+        auto failsWith = [&](const char* mode, const std::string& program, const char* why) {
+            qputenv("MONTAGE_TEST_PROBE_MODE", mode);
+            ProbeProgram bad = prog;
+            bad.program = program;
+            ProbeCalibration none;
+            std::string e;
+            const bool ok = calibrateWithProbe(bad, show, none, nullptr, &e);
+            return !ok && !none.lut && e.find(why) != std::string::npos ? QString() : QString("%1: %2").arg(mode).arg(e.c_str());
+        };
+        QCOMPARE(failsWith("", dir.filePath("no-such-program").toStdString(), "could not be started"), QString());
+        QCOMPARE(failsWith("fail", prog.program, "no instrument found"), QString());
+        QCOMPARE(failsWith("silent", prog.program, "no reading"), QString());
+        qputenv("MONTAGE_TEST_PROBE_MODE", "");
+        // Cancelled: from the patch shown, or from outside.
+        {
+            int n = 0;
+            ProbeCalibration none;
+            QVERIFY(!calibrateWithProbe(prog, [&](const double rgb[3]) { return ++n < 10 && show(rgb); }, none, nullptr, &err));
+            QVERIFY(!none.lut && err == "Cancelled" && none.readings == 9);
+            std::atomic<bool> cancel{true};
+            QVERIFY(!calibrateWithProbe(prog, show, none, &cancel, &err));
+            QVERIFY(!none.lut && none.readings == 0);
+        }
+        logLines();
+        qunsetenv("MONTAGE_TEST_PATCH");
+        qunsetenv("MONTAGE_TEST_PROBE_LOG");
+        qunsetenv("MONTAGE_TEST_PROBE_MODE");
+    }
+
     void remoteGradeFollows() {
         using namespace montage::remote;
         // Settings: SRT with a passphrase, and a port with one after it for the notes.
@@ -28870,6 +29800,57 @@ colorspaces:
         QCOMPARE(relay.loginsRefused.load(), 0);
     }
 
+    // Nightly 8 Dec: one on the way, nearer than the relay, sends forged challenges to inflate what the bridge counts. In
+    // the "named again" row it floods the bridge's own sending of each Refresh with 64 nonces of its own, then answers
+    // the first sending beside it with a challenge naming that sending's own nonce and names again each of its nonces
+    // not yet tried (about 120 packets). Before, every untried nonce was then named in answer to two sendings, none
+    // made way, and the relay's nonce never got a place: the Refresh was refused. In the "race" row it answers each
+    // sending beside at once with a new nonce of its own, faster than the relay answers. Before, all 64 tries went to
+    // its nonces before the relay's answer came. Now a sending's answers share one sending's weight, and 16 tries at
+    // most are begun at once and in each first wait to send again, so the relay's nonce is tried and the address is
+    // kept.
+    void reviewRelayForgedChallengesInflateNothing() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        for (const bool race : {false, true}) {
+            const QString row = race ? QStringLiteral("race") : QStringLiteral("named again");
+            FakeRelay::Config config;
+            config.udp = true;
+            config.user = "reviewer";
+            config.password = "relay-password-06";
+            config.lifetime = 20;
+            const TurnLogin login{"reviewer", "relay-password-06"};
+            FakeRelay relay(config);
+            std::string why;
+            QVERIFY2(relay.start(&why), why.c_str());
+            RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+            QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+            relay.madeUpRealm = false;
+            relay.madeUpNonce = true;
+            relay.madeUpFirstOnly = true;
+            relay.madeUpEach = race ? 8 : 64;
+            relay.madeUpNamedAgain = !race;
+            relay.madeUpBeside = race ? 1 : 0;
+            relay.ownStaleLateMs = 25;  // (250 ms on the bridge's clock, within its first wait to send again)
+            relay.madeUpChallenge = 438;
+            const int refreshesBefore = relay.refreshes, staleBefore = relay.staleNonces, madeBefore = relay.challengesMadeUp;
+            relay.nonceAge = 1;
+            QElapsedTimer run;
+            run.start();
+            while (run.elapsed() < 10000 && !bridge.ended() && bridge.lastError().empty()) QThread::msleep(20);
+            QVERIFY2(!bridge.ended(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(bridge.lastError().empty(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(relay.refreshes >= refreshesBefore + 4, qPrintable(row + "; " + relay.told()));
+            QVERIFY2(relay.staleNonces > staleBefore, qPrintable(row));
+            QVERIFY2(relay.challengesMadeUp >= madeBefore + (race ? 8 + 8 : 64 + 1 + 48), qPrintable(row));
+            QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+            relay.madeUpChallenge = 0;
+            QCOMPARE(relay.loginsRefused.load(), 0);
+        }
+    }
+
     // Phase 16: a review only through a relay that is reached over TCP, over TLS, or on ::1 alone, played in Chrome
     // (and Firefox where there is one and the relay's certificate does not stand in its way). The "fake" rows use the
     // test's own relay, which counts what it carries: every picture Montage sends goes to it over that transport,
@@ -29330,12 +30311,20 @@ colorspaces:
             // program's, from a port the system handed it before Montage had that number or after Montage let it go:
             // Montage's ends and bridges send only to 127.0.0.1 and ::1. (One did, from one of Montage's numbers, on
             // a Linux runner on 5 December 2026.)
-            int toRelay = 0, elsewhere = 0, lookups = 0;
+            // Over TCP a bridge's socket is connected to the relay and can send nowhere else, but Linux gives one
+            // number to connections to different ends at once: a packet from a bridge's TCP number to another end is
+            // another connection's (the test's own to a browser's control port, on a Linux runner on 8 December 2026),
+            // counted and shown, not Montage's.
+            int toRelay = 0, elsewhere = 0, lookups = 0, sharedNumber = 0;
             std::map<std::tuple<int, uint16_t, uint16_t>, int> where;
             for (const auto& k : packets) {
                 if (!k.loopback || !ours.count(k.from) || k.protocol != (overTcp.count(k.from) ? 6 : 17)) continue;
                 if (k.protocol == 17 && k.to == 53 && (k.to4 == 0x7f000035u || k.to4 == 0x7f000036u)) {
                     ++lookups;
+                    continue;
+                }
+                if (k.protocol == 6 && k.to != uint16_t(turnPort)) {
+                    ++sharedNumber;
                     continue;
                 }
                 if (k.to == uint16_t(turnPort)) toRelay += k.protocol == (transport == "udp" ? 17 : 6);
@@ -29345,8 +30334,8 @@ colorspaces:
                 }
             }
             const QByteArray captured = QStringLiteral("Captured: %1 packets, %2 from Montage to the relay over %3, %4 from Montage elsewhere (%5 "
-                                                       "lookups from its numbers to the system's resolver, not its)")
-                                            .arg(packets.size()).arg(toRelay).arg(transport).arg(elsewhere).arg(lookups).toUtf8();
+                                                       "lookups from its numbers to the system's resolver and %6 over TCP from a bridge's number to another end, not its)")
+                                            .arg(packets.size()).arg(toRelay).arg(transport).arg(elsewhere).arg(lookups).arg(sharedNumber).toUtf8();
             qInfo("%s", captured.constData());
             // (the counts in the failure's message too: the relay's own messages may have used up the warnings shown)
             QVERIFY2(toRelay > 40, captured.constData());
@@ -34438,6 +35427,389 @@ colorspaces:
         QCOMPARE(gpu::mappedHardware().find("vulkan") != std::string::npos, mapped);
     }
 
+    void exactYcbcrMeasured_data() {
+        QTest::addColumn<QString>("matrix");
+        QTest::addColumn<bool>("full");
+        for (const YcbcrMatrixInfo& m : ycbcrMatrices())
+            for (const bool full : {false, true})
+                QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(m.id, full ? "full" : "limited"))) << QString::fromLatin1(m.id) << full;
+    }
+
+    void exactYcbcrMeasured() {
+        QFETCH(QString, matrix);
+        QFETCH(bool, full);
+        measureExactYcbcr(matrix, full);
+    }
+
+private:
+    // 10-bit codes of a matrix and range, both ways, through the exact path (media/YcbcrExact.h): bit-exact to the
+    // closed-form formula; the round trip's worst error measured and reported, within what rounding three codes can
+    // make; and FFmpeg's scaler (what decoding and exports use without the setting) measured on the same codes. A grid
+    // of codes, so it takes seconds: every fourth code of two components and every sixteenth of the third, each with
+    // the codes at and either side of limited range's edges (16, 235, 240 at 8 bits) and the top code.
+    void measureExactYcbcr(const QString& matrix, bool full) {
+        const YcbcrMatrixInfo* m = findYcbcrMatrix(matrix.toStdString());
+        QVERIFY(m);
+        const YcbcrCoding c10 = ycbcrCoding(*m, full, 10);
+        const double kr = m->kr, kb = m->kb, kg = 1 - kr - kb;
+        // The levels and the six colours at full strength, from the definitions.
+        {
+            double v[3];
+            rgbToYcbcrExact(c10, 1, 1, 1, v);
+            QCOMPARE(roundCode(v[0], 10), full ? 1023 : 940);
+            QCOMPARE(roundCode(v[1], 10), 512);
+            QCOMPARE(roundCode(v[2], 10), 512);
+            rgbToYcbcrExact(c10, 0, 0, 0, v);
+            QCOMPARE(roundCode(v[0], 10), full ? 0 : 64);
+            // Blue's Cb and red's Cr reach the top of the chroma range: 960 (limited) or 1023.5 held to 1023 (full).
+            rgbToYcbcrExact(c10, 0, 0, 1, v);
+            QCOMPARE(roundCode(v[1], 10), full ? 1023 : 960);
+            rgbToYcbcrExact(c10, 1, 0, 0, v);
+            QCOMPARE(roundCode(v[2], 10), full ? 1023 : 960);
+            if (matrix == "bt709" && !full) {  // (the familiar codes: BT.709 red is 250, 409, 960 at 10 bits; 63, 102, 240 at 8)
+                QCOMPARE(roundCode(v[0], 10), 250);
+                QCOMPARE(roundCode(v[1], 10), 409);
+                rgbToYcbcrExact(ycbcrCoding(*m, false, 8), 1, 0, 0, v);
+                QVERIFY(roundCode(v[0], 8) == 63 && roundCode(v[1], 8) == 102 && roundCode(v[2], 8) == 240);
+            }
+            if (matrix == "bt601" && !full) {  // (and BT.601 red 81, 90, 240 at 8 bits)
+                rgbToYcbcrExact(ycbcrCoding(*m, false, 8), 1, 0, 0, v);
+                QVERIFY(roundCode(v[0], 8) == 81 && roundCode(v[1], 8) == 90 && roundCode(v[2], 8) == 240);
+            }
+            // And back: each colour's codes to R'G'B' within half a code's worth.
+            for (const auto& rgb : std::vector<std::array<double, 3>>{{1, 1, 1}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {0, 1, 1}, {1, 0, 1}}) {
+                double code[3], back[3];
+                rgbToYcbcrExact(c10, rgb[0], rgb[1], rgb[2], code);
+                ycbcrToRgbExact(c10, code[0], code[1], code[2], back);
+                for (int k = 0; k < 3; ++k) QVERIFY(std::fabs(back[k] - rgb[k]) < 1e-12);
+            }
+        }
+        // (each pass: one code of the third component, the grid's codes of the other two across and down)
+        auto codesEvery = [](int step) {
+            std::vector<int> codes;
+            for (int code = 0; code < 1024; ++code)
+                if (code % step == 0 || std::abs(code - 64) <= 1 || std::abs(code - 940) <= 1 || std::abs(code - 960) <= 1 || code == 1023)
+                    codes.push_back(code);
+            return codes;
+        };
+        const std::vector<int> axis = codesEvery(4), thirds = codesEvery(16);
+        const int N = int(axis.size());
+        const int64_t measured = int64_t(N) * N * int64_t(thirds.size());
+        // 1. The Y'CbCr codes to R'G'B' (4:4:4 planes as a decoder gives them, the weights as the floats it keeps):
+        // the exact path equals the formula in double precision rounded to 16 bits (ycbcrToRgbExact) for each code, and
+        // the formula worked out apart in long double everywhere but where the value is a rounding tie (n + 1/2 to
+        // within 1e-6: a limited-range grey can be one exactly, and the two precisions then round it apart).
+        int64_t decodeOff = 0, longOff = 0, ties = 0;
+        QString firstOff;
+        double floatWorst = 0;  // (the float path, as the GPU converts, against the formula: reported)
+        {
+            std::vector<uint16_t> yp(size_t(N) * N), cbp(yp.size()), crp(yp.size()), exact(yp.size() * 4), fast(exact.size());
+            for (int i = 0; i < N * N; ++i) cbp[size_t(i)] = uint16_t(axis[size_t(i % N)]), crp[size_t(i)] = uint16_t(axis[size_t(i / N)]);
+            YcbcrPlanes p;
+            p.width = p.height = N, p.bits = 10, p.wide = true, p.log2ChromaW = p.log2ChromaH = 0, p.fullRange = full;
+            p.kr = float(kr), p.kb = float(kb), p.chromaY = 0;
+            p.data[0] = reinterpret_cast<const uint8_t*>(yp.data()), p.data[1] = reinterpret_cast<const uint8_t*>(cbp.data());
+            p.data[2] = reinterpret_cast<const uint8_t*>(crp.data());
+            p.stride[0] = p.stride[1] = p.stride[2] = N * 2;
+            const YcbcrLevels lv = ycbcrLevels(c10);
+            std::atomic<int64_t> off{0}, offLong{0}, nearTies{0};
+            std::mutex worstMutex;
+            for (const int Y : thirds) {
+                std::fill(yp.begin(), yp.end(), uint16_t(Y));
+                ycbcrToRgba16(p, exact.data(), true);
+                ycbcrToRgba16(p, fast.data(), false);
+                parallelRows(N, [&](int r0, int r1) {
+                    int64_t bad = 0, badLong = 0, tie = 0;
+                    double worst = 0;
+                    QString first;
+                    for (int r = r0; r < r1; ++r)
+                        for (int x = 0; x < N; ++x) {
+                            double formula[3];
+                            const int cbCode = axis[size_t(x)], crCode = axis[size_t(r)];
+                            ycbcrToRgbExact(c10, Y, cbCode, crCode, formula);
+                            const long double y = (Y - (long double)lv.yOff) / lv.yRange, cb = (cbCode - (long double)lv.cOff) / lv.cRange,
+                                              cr = (crCode - (long double)lv.cOff) / lv.cRange;
+                            const long double R = y + 2 * (1 - (long double)kr) * cr, B = y + 2 * (1 - (long double)kb) * cb;
+                            const long double rgb[3] = {R, (y - kr * R - kb * B) / kg, B};
+                            const size_t i = (size_t(r) * N + size_t(x)) * 4;
+                            for (int k = 0; k < 3; ++k) {
+                                const uint16_t got = exact[i + size_t(k)];
+                                if (got != unitTo16(std::clamp(formula[k], 0.0, 1.0))) {
+                                    if (first.isEmpty()) first = QStringLiteral("%1 %2 %3 -> %4 (formula %5)").arg(Y).arg(cbCode).arg(crCode).arg(got).arg(formula[k] * 65535, 0, 'f', 9);
+                                    ++bad;
+                                }
+                                const long double v = std::clamp(rgb[k], 0.0L, 1.0L) * 65535;
+                                const bool atTie = std::fabs(v - std::floor(v) - 0.5L) < 1e-6L;
+                                tie += atTie;
+                                badLong += !atTie && got != uint16_t(std::floor(v + 0.5L));
+                                worst = std::max(worst, double(std::fabs(fast[i + size_t(k)] - v)));
+                            }
+                        }
+                    off += bad, offLong += badLong, nearTies += tie;
+                    const std::lock_guard<std::mutex> lock(worstMutex);
+                    floatWorst = std::max(floatWorst, worst);
+                    if (firstOff.isEmpty()) firstOff = first;
+                });
+            }
+            decodeOff = off, longOff = offLong, ties = nearTies;
+        }
+        QVERIFY2(decodeOff == 0, qPrintable(QStringLiteral("%1 components off the formula, first %2").arg(decodeOff).arg(firstOff)));
+        QCOMPARE(longOff, int64_t(0));
+        // 2. The 10-bit R'G'B' codes (as 16-bit codes) into yuv444p10 through the exact export conversion: each code the
+        // formula's, rounded; then back through the exact decode, the round trip's error in 10-bit R'G'B' codes.
+        int64_t encodeOff = 0, roundTripOff = 0;
+        int roundTripWorst = 0;
+        double roundTripMean = 0;
+        auto to16 = [](int code10) { return unitTo16(code10 / 1023.0); };
+        {
+            AVFrame* f = av_frame_alloc();
+            QVERIFY(f);
+            auto freeFrame = qScopeGuard([&] { av_frame_free(&f); });
+            f->width = f->height = N, f->format = AV_PIX_FMT_YUV444P10LE;
+            QVERIFY(av_frame_get_buffer(f, 0) >= 0);
+            std::vector<uint16_t> rgba(size_t(N) * N * 4), back(rgba.size());
+            YcbcrPlanes p;
+            p.width = p.height = N, p.bits = 10, p.wide = true, p.log2ChromaW = p.log2ChromaH = 0, p.fullRange = full;
+            p.kr = float(kr), p.kb = float(kb), p.chromaY = 0;
+            for (int k = 0; k < 3; ++k) p.data[k] = f->data[k], p.stride[k] = f->linesize[k];
+            std::atomic<int64_t> off{0}, rtOff{0}, rtSum{0};
+            std::atomic<int> rtWorst{0};
+            const AVColorSpace cs = matrix == "bt601" ? AVCOL_SPC_SMPTE170M : matrix == "bt2020" ? AVCOL_SPC_BT2020_NCL
+                                  : matrix == "smpte240m" ? AVCOL_SPC_SMPTE240M : matrix == "fcc" ? AVCOL_SPC_FCC : AVCOL_SPC_BT709;
+            for (const int B : thirds) {
+                for (int i = 0; i < N * N; ++i) {
+                    uint16_t* px = &rgba[size_t(i) * 4];
+                    px[0] = to16(axis[size_t(i % N)]), px[1] = to16(axis[size_t(i / N)]), px[2] = to16(B), px[3] = 65535;
+                }
+                QVERIFY(exportPictureExact(rgba.data(), f, AVCHROMA_LOC_UNSPECIFIED, cs, full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG));
+                ycbcrToRgba16(p, back.data(), true);
+                parallelRows(N, [&](int r0, int r1) {
+                    int64_t bad = 0, rtBad = 0, sum = 0;
+                    int worst = 0;
+                    for (int r = r0; r < r1; ++r)
+                        for (int x = 0; x < N; ++x) {
+                            const size_t i = size_t(r) * N + size_t(x);
+                            const uint16_t* px = &rgba[i * 4];
+                            double want[3];
+                            rgbToYcbcrExact(c10, px[0] / 65535.0, px[1] / 65535.0, px[2] / 65535.0, want);
+                            for (int k = 0; k < 3; ++k) {
+                                const uint16_t got = reinterpret_cast<const uint16_t*>(f->data[k] + ptrdiff_t(r) * f->linesize[k])[x];
+                                bad += got != roundCode(want[k], 10);
+                            }
+                            const int codes[3] = {axis[size_t(x)], axis[size_t(r)], B};
+                            for (int k = 0; k < 3; ++k) {
+                                const int e = std::abs(int(std::lround(back[i * 4 + size_t(k)] * 1023.0 / 65535.0)) - codes[k]);
+                                worst = std::max(worst, e), sum += e, rtBad += e != 0;
+                            }
+                        }
+                    off += bad, rtOff += rtBad, rtSum += sum;
+                    for (int w = rtWorst.load(); worst > w && !rtWorst.compare_exchange_weak(w, worst);) {}
+                });
+            }
+            encodeOff = off, roundTripOff = rtOff, roundTripWorst = rtWorst;
+            roundTripMean = double(rtSum) / (3.0 * double(measured));
+        }
+        QCOMPARE(encodeOff, int64_t(0));
+        // The round trip can be off only by the three codes' rounding taken through the matrix (half a code each), and
+        // the last rounding: R gets Y' and Cr's, B Y' and Cb's, G all three's (with 0.02 for the 16-bit steps between).
+        const YcbcrLevels lv = ycbcrLevels(c10);
+        const double y = 0.5 / lv.yRange, cc = 0.5 / lv.cRange;
+        const double bound = 1023 * std::max({y + 2 * (1 - kr) * cc, y + 2 * (1 - kb) * cc, y + (2 * (1 - kb) * kb + 2 * (1 - kr) * kr) / kg * cc});
+        QVERIFY2(roundTripWorst <= int(std::floor(bound + 0.52)), qPrintable(QStringLiteral("%1 > %2").arg(roundTripWorst).arg(bound)));
+        // 3. FFmpeg's scaler on the same codes: into Y'CbCr as exports make it (BT.709 and
+        // BT.2020 through render/ExportScaler; the others, which exports do not write, by the scaler with that matrix),
+        // and back as a decoder's high-quality frames below half size are.
+        double scalerEncodeWorst = 0;
+        int scalerRoundTripWorst = 0;
+        {
+            SwsContext* to = matrix == "bt709" || matrix == "bt2020"
+                                 ? exportPictureScaler(nullptr, N, N, N, N, AV_PIX_FMT_YUV444P10LE, AVCHROMA_LOC_UNSPECIFIED,
+                                                       matrix == "bt2020" ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709, full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG)
+                                 : sws_getContext(N, N, AV_PIX_FMT_RGBA64LE, N, N, AV_PIX_FMT_YUV444P10LE, SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INP,
+                                                  nullptr, nullptr, nullptr);
+            const int swsCs = matrix == "bt601" ? SWS_CS_ITU601 : matrix == "bt2020" ? SWS_CS_BT2020 : matrix == "smpte240m" ? SWS_CS_SMPTE240M
+                            : matrix == "fcc" ? SWS_CS_FCC : SWS_CS_ITU709;
+            SwsContext* back = sws_getContext(N, N, AV_PIX_FMT_YUV444P10LE, N, N, AV_PIX_FMT_RGBA64LE, SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT,
+                                              nullptr, nullptr, nullptr);
+            QVERIFY(to && back);
+            auto freeSws = qScopeGuard([&] {
+                sws_freeContext(to);
+                sws_freeContext(back);
+            });
+            if (matrix != "bt709" && matrix != "bt2020")
+                sws_setColorspaceDetails(to, sws_getCoefficients(SWS_CS_DEFAULT), 1, sws_getCoefficients(swsCs), full ? 1 : 0, 0, 1 << 16, 1 << 16);
+            sws_setColorspaceDetails(back, sws_getCoefficients(swsCs), full ? 1 : 0, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
+            std::vector<uint16_t> rgba(size_t(N) * N * 4), yuv(size_t(N) * N * 3), out(rgba.size());
+            const int rgbStride[4] = {N * 8}, yuvStride[4] = {N * 2, N * 2, N * 2};
+            uint8_t* planes[4] = {reinterpret_cast<uint8_t*>(yuv.data()), reinterpret_cast<uint8_t*>(yuv.data() + size_t(N) * N),
+                                  reinterpret_cast<uint8_t*>(yuv.data() + size_t(N) * N * 2)};
+            for (const int B : thirds) {
+                for (int i = 0; i < N * N; ++i) {
+                    uint16_t* px = &rgba[size_t(i) * 4];
+                    px[0] = to16(axis[size_t(i % N)]), px[1] = to16(axis[size_t(i / N)]), px[2] = to16(B), px[3] = 65535;
+                }
+                const uint8_t* src[4] = {reinterpret_cast<const uint8_t*>(rgba.data())};
+                QCOMPARE(sws_scale(to, src, rgbStride, 0, N, planes, yuvStride), N);
+                uint8_t* dst[4] = {reinterpret_cast<uint8_t*>(out.data())};
+                QCOMPARE(sws_scale(back, planes, yuvStride, 0, N, dst, rgbStride), N);
+                for (int i = 0; i < N * N; ++i) {
+                    const uint16_t* px = &rgba[size_t(i) * 4];
+                    double want[3];
+                    rgbToYcbcrExact(c10, px[0] / 65535.0, px[1] / 65535.0, px[2] / 65535.0, want);
+                    for (int k = 0; k < 3; ++k) {
+                        scalerEncodeWorst = std::max(scalerEncodeWorst, std::fabs(yuv[size_t(k) * N * N + size_t(i)] - std::clamp(want[k], 0.0, 1023.0)));
+                        const int codes[3] = {axis[size_t(i % N)], axis[size_t(i / N)], B};
+                        scalerRoundTripWorst = std::max(scalerRoundTripWorst, std::abs(int(std::lround(out[size_t(i) * 4 + size_t(k)] * 1023.0 / 65535.0)) - codes[k]));
+                    }
+                }
+            }
+        }
+        qInfo().noquote() << QStringLiteral("%1 %2 range, 10-bit: exact path bit-exact on %3 codes each way; round trip worst %4 code(s), "
+                                            "mean %5, %6 % of components off; float (GPU) decode worst %7 of 65535; FFmpeg's scaler: "
+                                            "encode worst %8 codes from the formula, round trip worst %9; %10 decoded components at a "
+                                            "rounding tie")
+                                 .arg(QString::fromLatin1(m->label), full ? "full" : "limited")
+                                 .arg(measured)
+                                 .arg(roundTripWorst)
+                                 .arg(roundTripMean, 0, 'f', 4)
+                                 .arg(100.0 * double(roundTripOff) / (3.0 * double(measured)), 0, 'f', 2)
+                                 .arg(floatWorst, 0, 'f', 3)
+                                 .arg(scalerEncodeWorst, 0, 'f', 3)
+                                 .arg(scalerRoundTripWorst)
+                                 .arg(ties);
+        // The exact path is never further from the formula than the scaler (half a code, its rounding), nor worse there and back.
+        QVERIFY2(scalerEncodeWorst >= 0.5, qPrintable(QString::number(scalerEncodeWorst)));
+        QVERIFY(roundTripWorst <= scalerRoundTripWorst);
+    }
+
+private slots:
+    void exactYcbcrSettings() {
+        // The settings switch the exact path on where the scaler was used for speed: decoding a frame of a lossless
+        // 10-bit 4:4:4 file below a render's quality gives the formula's codes with it, the scaler's without; an export
+        // with ExportSettings::exactYcbcr writes the formula's codes (4:4:4 every pixel, 4:2:0 each flat patch's chroma),
+        // and without it exactly what the scaler made before.
+        QTemporaryDir dir;
+        const int W = 64, H = 48;
+        const std::string path = dir.filePath(QStringLiteral("codes.mkv")).toStdString();
+        QVERIFY(writeYcbcrVideo(path, AV_PIX_FMT_YUV444P10LE, W, H, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG, AVCHROMA_LOC_LEFT, [](int c, int x, int y) {
+            const unsigned hash = unsigned(x) * 73856093u ^ unsigned(y) * 19349663u ^ unsigned(c) * 83492791u;
+            return int(64 + hash % 877);
+        }));
+        const YcbcrCoding c709 = ycbcrCoding(*findYcbcrMatrix("bt709"), false, 10);
+        auto formulaOff = [&](const Frame16& f) {
+            int off = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double rgb[3], code[3];
+                    for (int c = 0; c < 3; ++c) code[c] = 64 + (unsigned(x) * 73856093u ^ unsigned(y) * 19349663u ^ unsigned(c) * 83492791u) % 877;
+                    ycbcrToRgbExact(c709, code[0], code[1], code[2], rgb);
+                    for (int k = 0; k < 3; ++k) off += f.px[(size_t(y) * W + size_t(x)) * 4 + size_t(k)] != unitTo16(std::clamp(rgb[k], 0.0, 1.0));
+                }
+            return off;
+        };
+        auto restore = qScopeGuard([] {
+            setExactYcbcr(false);
+            MediaPool::instance().clear();
+        });
+        MediaPool::instance().clear();
+        setExactYcbcr(false);
+        Frame16Ptr fast = MediaPool::instance().videoFrame(path, 0, W, H, false);
+        QVERIFY(fast && fast->width == W && !fast->px.empty());
+        const int fastOff = formulaOff(*fast);
+        QVERIFY2(fastOff > W * H, qPrintable(QString::number(fastOff)));  // (the scaler's: most components a code or more off)
+        MediaPool::instance().clear();
+        setExactYcbcr(true);
+        Frame16Ptr exact = MediaPool::instance().videoFrame(path, 0, W, H, false);
+        QVERIFY(exact && exact->width == W && !exact->px.empty());
+        QCOMPARE(formulaOff(*exact), 0);
+        // Smaller, it is the exact frame resized.
+        Frame16Ptr small = MediaPool::instance().videoFrame(path, 0, W / 4, H / 4, false);
+        QVERIFY(small && small->width == W / 4 && small->height == H / 4);
+        setExactYcbcr(false);
+
+        // Exports: colour patches in a 4:4:4 and a 4:2:0 10-bit FFV1 file, read back as planes.
+        Project p = makeDefaultProject();
+        Sequence& s = p.sequences.front();
+        s.width = 64, s.height = 32;
+        s.videoTracks[0].clips.push_back(colorClip(p, 0.8f, 0.2f, 0.1f, 0, 2));
+        Clip bars = makeGeneratorClip(p, "bars", 2);
+        bars.start = 2;
+        s.videoTracks[0].clips.push_back(bars);
+        for (const char* fmt : {"yuv444p10le", "yuv420p10le"})
+            for (const bool exactOn : {true, false}) {
+                ExportSettings st;
+                st.videoCodec = "ffv1";
+                st.pixFmt = fmt;
+                st.audioCodec = "none";
+                st.exactYcbcr = exactOn;
+                st.path = dir.filePath(QStringLiteral("%1-%2.mkv").arg(fmt).arg(exactOn)).toStdString();
+                std::string err;
+                QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+                for (const FrameTime t : {FrameTime(0), FrameTime(2)}) {
+                    // What the export converted: the rendered frame as 16-bit straight RGBA.
+                    RenderOptions o;
+                    o.highQuality = true;
+                    std::vector<uint16_t> rgba;
+                    toRgba16(renderProgramFrame(p, s, t, o), rgba);
+                    MediaPool::instance().clear();
+                    Frame16Ptr f = MediaPool::instance().videoFrame(st.path, double(t) / s.fpsValue(), 0, 0, false, true);
+                    QVERIFY(f && f->planes);
+                    const YcbcrPlanes& pl = *f->planes;
+                    QCOMPARE(pl.width, s.width);
+                    auto code = [&](int plane, int x, int y) {
+                        uint16_t v;
+                        std::memcpy(&v, pl.data[plane] + size_t(y) * size_t(pl.stride[plane]) + size_t(x) * 2, 2);
+                        return int(v >> pl.shift);
+                    };
+                    // What the scaler makes of the same picture (the export without the setting, as before).
+                    AVFrame* ref = av_frame_alloc();
+                    auto freeRef = qScopeGuard([&] { av_frame_free(&ref); });
+                    ref->width = s.width, ref->height = s.height, ref->format = av_get_pix_fmt(fmt);
+                    QVERIFY(av_frame_get_buffer(ref, 0) >= 0);
+                    // (FFV1's chroma is left untagged: the scaler centres it)
+                    SwsContext* sws = exportPictureScaler(nullptr, s.width, s.height, s.width, s.height, AVPixelFormat(ref->format),
+                                                          AVCHROMA_LOC_UNSPECIFIED, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG);
+                    QVERIFY(sws);
+                    const uint8_t* src[4] = {reinterpret_cast<const uint8_t*>(rgba.data())};
+                    const int srcStride[4] = {s.width * 8};
+                    sws_scale(sws, src, srcStride, 0, s.height, ref->data, ref->linesize);
+                    sws_freeContext(sws);
+                    int sameAsScaler = 0, total = 0, formula = 0, patches = 0;
+                    const bool sub = std::string(fmt) == "yuv420p10le";
+                    for (int y = 0; y < s.height; ++y)
+                        for (int x = 0; x < s.width; ++x) {
+                            const uint16_t* px = &rgba[(size_t(y) * s.width + size_t(x)) * 4];
+                            double want[3];
+                            rgbToYcbcrExact(c709, px[0] / 65535.0, px[1] / 65535.0, px[2] / 65535.0, want);
+                            for (int k = 0; k < 3; ++k) {
+                                const int cx = k && sub ? x / 2 : x, cy = k && sub ? y / 2 : y;
+                                if (k && sub && (cx * 2 != x || cy * 2 != y)) continue;
+                                const int got = code(k, cx, cy);
+                                ++total;
+                                sameAsScaler += got == reinterpret_cast<const uint16_t*>(ref->data[k] + ptrdiff_t(cy) * ref->linesize[k])[cx];
+                                // (in 4:2:0, chroma is checked where the 2 x 2 pixels it is made from, and those either side, are one colour)
+                                bool flat = true;
+                                if (k && sub)
+                                    for (int dy = 0; dy < 2 && flat; ++dy)
+                                        for (int dx = -1; dx < 3 && flat; ++dx) {
+                                            const int xx = std::clamp(x + dx, 0, s.width - 1), yy = std::min(y + dy, s.height - 1);
+                                            flat = std::equal(px, px + 3, &rgba[(size_t(yy) * s.width + size_t(xx)) * 4]);
+                                        }
+                                if (!flat) continue;
+                                ++patches;
+                                formula += got == roundCode(want[k], 10);
+                            }
+                        }
+                    if (exactOn) {
+                        QCOMPARE(formula, patches);
+                        QVERIFY(patches > total / 2);
+                    } else {
+                        QCOMPARE(sameAsScaler, total);
+                    }
+                }
+            }
+    }
+
     void chromaAlikeAtEverySize() {
         // Sharp chroma, each sample its own: a high-quality frame at 99 % is the one at 100 % resized, and nothing else
         // (one chroma filter at every size: the picture is converted at its own size, then resized).
@@ -34773,6 +36145,181 @@ colorspaces:
         QVERIFY2(std::fabs(soloed.responseDb(20)) < 0.5 && soloed.responseDb(2000) < -25, qPrintable(QString::number(soloed.responseDb(2000))));
         soloed.set(sr, cuts, 0, 1);
         QVERIFY2(std::fabs(soloed.responseDb(20000)) < 0.5 && soloed.responseDb(500) < -25, qPrintable(QString::number(soloed.responseDb(500))));
+    }
+
+    void dynamicEqBands() {
+        // Dynamic bands (render/AudioFx.h EqBand's dynamics): a band's gain moves while its own part of the sound (or a
+        // sidechain's) is past its threshold, over its attack and release, and is exactly as set otherwise.
+        const double sr = 48000;
+        const int step = fx::ParametricEq::kDynamicStep;
+        // A 1 kHz tone at `quietDb` (a sine's peak, dBFS) with a burst at `loudDb` from `from` to `to` seconds.
+        auto burst = [&](double hz, double quietDb, double loudDb, double from, double to, double total) {
+            std::vector<float> buf(size_t(total * sr) * 2);
+            for (size_t i = 0; i < buf.size() / 2; ++i) {
+                const double t = double(i) / sr, db = t >= from && t < to ? loudDb : quietDb;
+                buf[i * 2] = buf[i * 2 + 1] = float(std::pow(10.0, db / 20) * std::sin(2 * M_PI * hz * t));
+            }
+            return buf;
+        };
+        auto dynamicBell = [](double hz, fx::EqDynamics mode, double threshold, double range) {
+            fx::EqBand b{hz, 0, 1.0};
+            b.slot = eqBandSlot("b1");
+            b.dynamics = mode, b.thresholdDb = threshold, b.rangeDb = range, b.ratio = 100, b.attackMs = 20, b.releaseMs = 200;
+            return b;
+        };
+        // Runs `eq` over `in` a step at a time, noting the band's gain change after each step (and its output).
+        struct Run {
+            std::vector<float> out;
+            std::vector<double> gainDb;  // after each step
+        };
+        auto run = [&](fx::ParametricEq& eq, std::vector<float> in, const std::vector<float>* key = nullptr, float* tape = nullptr,
+                       bool replay = false) {
+            Run r;
+            for (size_t at = 0; at < in.size() / 2; at += size_t(step)) {
+                const int n = int(std::min(size_t(step), in.size() / 2 - at));
+                eq.process(in.data() + at * 2, n, key ? key->data() + at * 2 : nullptr, tape ? tape + at / size_t(step) : nullptr, replay);
+                r.gainDb.push_back(eq.dynamicDb(0));
+            }
+            r.out = std::move(in);
+            return r;
+        };
+        // The output against the input over [from, to) seconds, dB (left channel, the tone's RMS).
+        auto heard = [&](const std::vector<float>& in, const std::vector<float>& out, double from, double to) {
+            double a = 0, b = 0;
+            for (size_t i = size_t(from * sr); i < size_t(to * sr); ++i) a += double(in[i * 2]) * in[i * 2], b += double(out[i * 2]) * out[i * 2];
+            return 10 * std::log10(b / a);
+        };
+        auto stepAt = [&](double t) { return size_t(t * sr) / size_t(step); };
+
+        // A burst 20 dB over the threshold: the band comes down by its range (-9 dB) within the attack time (20 ms, and
+        // the few ms its level takes to be heard), not much sooner, holds there, and comes back within the release
+        // time (200 ms) once the burst ends; the tone around it, under the threshold, is left as it is.
+        const std::vector<float> in = burst(1000, -40, -10, 0.5, 1.0, 1.6);
+        fx::ParametricEq eq;
+        eq.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+        const Run r = run(eq, in);
+        auto gainAt = [&](double t) { return r.gainDb[stepAt(t)]; };
+        qInfo("burst: %.2f dB at 10 ms, %.2f at 25 ms; held %.2f dB (heard %.2f); %.2f at 100 ms after, %.2f at 210 ms", gainAt(0.51),
+              gainAt(0.525), gainAt(0.9), heard(in, r.out, 0.6, 1.0), gainAt(1.1), gainAt(1.21));
+        QCOMPARE(gainAt(0.499), 0.0);
+        QVERIFY2(gainAt(0.5 + 0.8 * 0.02) > -9 + 0.5, qPrintable(QString::number(gainAt(0.516))));  // (the attack sets the pace)
+        QVERIFY2(std::fabs(gainAt(0.5 + 0.02 + 0.004) + 9) < 1e-6, qPrintable(QString::number(gainAt(0.524))));
+        QVERIFY2(std::fabs(heard(in, r.out, 0.6, 1.0) + 9) < 0.1, qPrintable(QString::number(heard(in, r.out, 0.6, 1.0))));
+        QVERIFY2(gainAt(1.1) < -3.5 && gainAt(1.1) > -6, qPrintable(QString::number(gainAt(1.1))));  // half way back at half the release
+        QVERIFY2(gainAt(1.0 + 0.2 + 0.006) == 0.0, qPrintable(QString::number(gainAt(1.206))));
+        QVERIFY(std::fabs(heard(in, r.out, 1.3, 1.6)) < 0.01);
+        // Before the burst, nothing at all: sample for sample the input.
+        QVERIFY(std::memcmp(in.data(), r.out.data(), size_t(0.5 * sr) * 2 * sizeof(float)) == 0);
+
+        // The same burst under the threshold: the band does nothing, sample for sample; and beside a static band, the
+        // EQ is that band alone, sample for sample.
+        {
+            const std::vector<float> soft = burst(1000, -50, -33, 0.5, 1.0, 1.2);
+            fx::ParametricEq under;
+            under.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            const Run u = run(under, soft);
+            QVERIFY(std::memcmp(soft.data(), u.out.data(), soft.size() * sizeof(float)) == 0);
+            QVERIFY(std::all_of(u.gainDb.begin(), u.gainDb.end(), [](double g) { return g == 0; }));
+            fx::EqBand lift{300, 6, 1.5};
+            lift.slot = eqBandSlot("b2");
+            fx::ParametricEq both, alone;
+            both.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9), lift}, 0);
+            alone.set(sr, {lift}, 0);
+            std::vector<float> a = soft, b = soft;
+            for (size_t at = 0; at < soft.size() / 2; at += 512) {
+                const int n = int(std::min<size_t>(512, soft.size() / 2 - at));
+                both.process(a.data() + at * 2, n);
+                alone.process(b.data() + at * 2, n);
+            }
+            QVERIFY(a == b);
+        }
+
+        // A boost (range +6) over the threshold; and below it: a quiet band brought up, a loud one left alone.
+        {
+            fx::ParametricEq up;
+            up.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, 6)}, 0);
+            const Run u = run(up, in);
+            QVERIFY2(std::fabs(heard(in, u.out, 0.6, 1.0) - 6) < 0.1 && std::fabs(heard(in, u.out, 0.1, 0.5)) < 1e-6,
+                     qPrintable(QString::number(heard(in, u.out, 0.6, 1.0))));
+            fx::ParametricEq below;
+            below.set(sr, {dynamicBell(1000, fx::EqDynamics::Below, -30, 6)}, 0);
+            const Run b = run(below, in);
+            qInfo("below the threshold: %+.2f dB while quiet, %+.2f during the burst", heard(in, b.out, 0.3, 0.5), heard(in, b.out, 0.7, 1.0));
+            QVERIFY(std::fabs(heard(in, b.out, 0.3, 0.5) - 6) < 0.1 && std::fabs(heard(in, b.out, 0.8, 1.0)) < 0.05);
+            // (with a ratio of 2, ten dB past the threshold is five of gain)
+            fx::EqBand gentle = dynamicBell(1000, fx::EqDynamics::Above, -20, -12);
+            gentle.ratio = 2;
+            fx::ParametricEq half;
+            half.set(sr, {gentle}, 0);
+            const Run h = run(half, in);
+            QVERIFY2(std::fabs(h.gainDb[stepAt(0.9)] + 5) < 0.3, qPrintable(QString::number(h.gainDb[stepAt(0.9)])));
+        }
+
+        // A band listens to its own part of the sound: a low shelf (200 Hz) acts on a loud 100 Hz burst and not on as
+        // loud a 5 kHz one.
+        {
+            fx::EqBand shelf{200, 0, M_SQRT1_2, fx::EqShape::LowShelf};
+            shelf.slot = eqBandSlot("b1");
+            shelf.dynamics = fx::EqDynamics::Above, shelf.thresholdDb = -30, shelf.rangeDb = -6, shelf.ratio = 100;
+            fx::ParametricEq lows, highs;
+            lows.set(sr, {shelf}, 0);
+            highs.set(sr, {shelf}, 0);
+            const Run l = run(lows, burst(100, -60, -10, 0.2, 0.6, 0.7)), h = run(highs, burst(5000, -60, -10, 0.2, 0.6, 0.7));
+            QVERIFY2(std::fabs(l.gainDb[stepAt(0.5)] + 6) < 1e-6 && h.gainDb[stepAt(0.5)] == 0,
+                     qPrintable(QString("%1 %2").arg(l.gainDb[stepAt(0.5)]).arg(h.gainDb[stepAt(0.5)])));
+        }
+
+        // A sidechain: a steady tone under the threshold ducked by 9 dB only while the key's 1 kHz bursts.
+        {
+            const std::vector<float> steady = burst(1000, -40, -40, 0, 0, 1.6);
+            fx::ParametricEq keyed;
+            keyed.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            const Run k = run(keyed, steady, &in);
+            QVERIFY2(std::fabs(heard(steady, k.out, 0.6, 1.0) + 9) < 0.1 && std::fabs(heard(steady, k.out, 0.1, 0.5)) < 1e-6,
+                     qPrintable(QString::number(heard(steady, k.out, 0.6, 1.0))));
+        }
+
+        // The gains noted and played back: the input at half its level, turned by the gains the whole made, is exactly
+        // half of what the whole became (where hearing itself, a band at half the level would hardly have acted).
+        {
+            fx::ParametricEq rec, play;
+            rec.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            play.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            QCOMPARE(rec.dynamicGainCount(100), 7);
+            std::vector<float> tape(stepAt(1.6) + 1, 99.0f);
+            const Run whole = run(rec, in, nullptr, tape.data());
+            std::vector<float> halfIn = in;
+            for (float& v : halfIn) v *= 0.5f;
+            const Run part = run(play, halfIn, nullptr, tape.data(), true);
+            double worst = 0;
+            for (size_t i = 0; i < in.size(); ++i) worst = std::max(worst, double(std::fabs(part.out[i] - 0.5f * whole.out[i])));
+            QVERIFY2(worst < 1e-7, qPrintable(QString::number(worst)));
+            QCOMPARE(part.gainDb, whole.gainDb);
+        }
+
+        // Settings: a band made dynamic as params (eqBandsOf), and the rows listed for it; a band never made dynamic
+        // lists none, one switched back to static lists its switch alone, and a cut cannot be dynamic.
+        Effect e = makeEffect("parametric_eq", 1);
+        QVERIFY(e.strings.count("sidechain"));
+        const std::string b = addEqBand(e, kEqBell, 2000, 3, 2);
+        const std::string cut = addEqBand(e, kEqLowCut, 80);
+        QCOMPARE(effectParams(e).size(), size_t(1 + 2 * 6));
+        QVERIFY(fx::eqBandsOf(e, 0)[0].dynamics == fx::EqDynamics::Off);
+        e.params[b + "_dyn"] = Param(1.0);
+        e.params[b + "_thr"] = Param(-18.0);
+        e.params[b + "_range"] = Param(-4.0);
+        e.params[b + "_attack"] = Param(5.0);
+        const fx::EqBand got = fx::eqBandsOf(e, 0)[0];
+        QVERIFY(got.dynamic() && got.thresholdDb == -18 && got.rangeDb == -4 && got.attackMs == 5 && got.releaseMs == 150 && got.ratio == 4);
+        QCOMPARE(effectParams(e).size(), size_t(1 + 2 * 6 + 6));
+        for (const ParamInfo& pi : effectParams(e))
+            if (pi.name == b + "_thr" || pi.name == b + "_range") QVERIFY(pi.keyframeable);
+        e.params[b + "_dyn"] = Param(0.0);
+        QCOMPARE(effectParams(e).size(), size_t(1 + 2 * 6 + 1));
+        QVERIFY(!fx::eqBandsOf(e, 0)[0].dynamic());
+        e.params[cut + "_dyn"] = Param(1.0);
+        QVERIFY(!fx::eqBandsOf(e, 0)[1].dynamic());
+        QVERIFY(isEqBandParam(b + "_release") && isEqBandParam(b + "_dyn") && !isEqBandParam(b + "_knee"));
     }
 
     void streamingPackage() {

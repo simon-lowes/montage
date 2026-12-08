@@ -1617,7 +1617,7 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
             field->setObjectName(QStringLiteral("mediaAmbisonic"));
             field->setCheckable(true);
             field->setChecked(allAmbisonic);
-            field->setToolTip(tr("The file's channels are an ambisonic field (AmbiX: ACN order, SN3D), to the highest order they hold: four for first order, nine for second, 16 for third"));
+            field->setToolTip(tr("The file's channels are an ambisonic field (AmbiX: ACN order, SN3D), to the highest order they hold: four for first order, nine for second, 16 for third, 25 for fourth, 36 for fifth"));
         }
     }
     // Audio Channels (Premiere's Modify > Audio Channels): how new clips of files with several channels take them.

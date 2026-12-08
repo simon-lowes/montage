@@ -5150,6 +5150,225 @@ private slots:
         QCOMPARE(clip().effects.size(), size_t(2));  // the blur and the curves
     }
 
+    void gradeGraphCompounds() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        for (int i = 0; i < 2; ++i) {
+            Clip c = makeGeneratorClip(p, "color", 30);
+            c.start = i * 30;
+            c.effects = i ? std::vector<Effect>{makeEffect(p, "invert")}
+                          : std::vector<Effect>{makeEffect(p, "color_correct"), makeEffect(p, "curves"), makeEffect(p, "hue_sat")};
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        }
+        const Id id = s.videoTracks[0].clips[0].id, other = s.videoTracks[0].clips[1].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        // Refused: a key crossing the compound's edge (node 1's key into node 3), and nodes that are not joined (1 and 3,
+        // with 2 between, take two pictures in).
+        QVERIFY(edit::connectGradeNodes(s, id, {1, 3, 1, true}).ok);
+        QVERIFY(!edit::makeCompound(s, id, {2, 3}).ok);
+        QVERIFY(edit::disconnectGradeNodes(s, id, 3, 1).ok);
+        QVERIFY(!edit::makeCompound(s, id, {1, 3}).ok);
+        QVERIFY(!edit::makeCompound(s, id, {}).ok);
+        // Nodes 2 and 3 as one: the graph holds the compound, its inside the two, keys unique through it.
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, id, {2, 3}, &comp).ok);
+        QCOMPARE(comp, 4);
+        QCOMPARE(gradeOrder(clip().grade), (std::vector<int>{1, 4}));
+        QCOMPARE(gradeScopeOf(clip().grade, 3), comp);
+        QCOMPARE(gradeScopeOf(clip().grade, 1), 0);
+        QCOMPARE(gradeScopeOf(clip().grade, 9), -1);
+        QCOMPARE(gradeOrder(*gradeScope(clip().grade, comp)), (std::vector<int>{2, 3}));
+        QCOMPARE(nextGradeNodeKey(clip().grade), 5);
+        QVERIFY(validGrade(clip().grade));
+        QVERIFY(!serialGrade(clip().grade));
+        // Edits inside it: a node after node 2 (inside), removed again.
+        int inside = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Serial, 2, &inside).ok);
+        QCOMPARE(inside, 5);
+        QCOMPARE(gradeScopeOf(clip().grade, inside), comp);
+        QCOMPARE(gradeOrder(*gradeScope(clip().grade, comp)), (std::vector<int>{2, 5, 3}));
+        QVERIFY(edit::removeGradeNode(p, s, id, inside).ok);
+        QCOMPARE(gradeOrder(*gradeScope(clip().grade, comp)), (std::vector<int>{2, 3}));
+        // A node at the end of its inside, by the compound's scope.
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Serial, 0, &inside, comp).ok);
+        QCOMPARE(gradeOrder(*gradeScope(clip().grade, comp)), (std::vector<int>{2, 3, inside}));
+        QVERIFY(edit::removeGradeNode(p, s, id, inside).ok);
+        // Checked inside too: an inside not feeding its output, or a key used twice, does not hold together.
+        {
+            GradeGraph g = clip().grade;
+            std::erase_if(gradeScope(g, comp)->links, [](const GradeLink& l) { return l.to == 0; });
+            QVERIFY(!validGrade(g));
+            g = clip().grade;
+            gradeScope(g, comp)->nodes[0].key = 1;
+            QVERIFY(!validGrade(g));
+            g = clip().grade;
+            g.links.push_back({comp, 0, 1, true});  // the alpha from a compound's key: allowed at the top only
+            QVERIFY(validGrade(g));
+            gradeScope(g, comp)->links.push_back({2, 0, 1, true});
+            QVERIFY(!validGrade(g));
+        }
+        // Flattened, its inside's effects in their order.
+        {
+            const std::vector<Effect> flat = flattenedEffects(s, clip());
+            QCOMPARE(flat.size(), size_t(3));
+            QCOMPARE(flat[0].type, std::string("color_correct"));
+            QCOMPARE(flat[1].type, std::string("curves"));
+            QCOMPARE(flat[2].type, std::string("hue_sat"));
+        }
+        // Saved and put into the other clip after its own node: fresh keys, fresh effect ids.
+        const std::string saved = compoundToJson(s, clip().grade, clip().effects, comp, "Look");
+        QVERIFY(compoundToJson(s, clip().grade, clip().effects, 1, "Look").empty());
+        SavedCompound sc;
+        QVERIFY(compoundFromJson(saved, sc));
+        QVERIFY(!compoundFromJson("{\"montage\":\"something-else\"}", sc) && !compoundFromJson("not json", sc));
+        QVERIFY(compoundFromJson(saved, sc));
+        QCOMPARE(sc.effects.size(), size_t(2));
+        int put = 0;
+        QVERIFY(edit::insertCompound(p, s, other, sc, 0, &put).ok);
+        const Clip& o = *edit::clipById(s, other);
+        QVERIFY(validGrade(o.grade));
+        QCOMPARE(put, 2);
+        QCOMPARE(gradeOrder(o.grade), (std::vector<int>{1, put}));
+        QCOMPARE(gradeOrder(*gradeScope(o.grade, put)), (std::vector<int>{3, 4}));
+        QCOMPARE(gradeNodeEffects(s, o.grade, o.effects, 3).at(0)->type, std::string("curves"));
+        QCOMPARE(gradeNodeEffects(s, o.grade, o.effects, 4).at(0)->type, std::string("hue_sat"));
+        for (const Effect& e : o.effects)
+            for (const Effect& f : clip().effects) QVERIFY(e.id != f.id);
+        // Expanded: nodes 2 and 3 back in series where the compound was.
+        QVERIFY(edit::expandCompound(s, id, comp).ok);
+        QVERIFY(!edit::expandCompound(s, id, 1).ok);
+        QCOMPARE(gradeOrder(clip().grade), (std::vector<int>{1, 2, 3}));
+        QVERIFY(serialGrade(clip().grade));
+
+        // A splitter and combiner after node 3: three correctors between, each taking its channel; a link from a fourth
+        // channel, a mode not known, or a node added after the splitter itself are refused.
+        int split = 0;
+        QVERIFY(!edit::addSplitterCombiner(p, s, id, "hsv", 3).ok);
+        QVERIFY(edit::addSplitterCombiner(p, s, id, "ycbcr", 3, &split).ok);
+        QCOMPARE(split, 4);
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(gradeLinkInto(clip().grade, split + 1 + i, 0)->from, split);
+            QCOMPARE(gradeLinkInto(clip().grade, split + 1 + i, 0)->output, i);
+            QCOMPARE(gradeLinkInto(clip().grade, split + 4, i)->from, split + 1 + i);
+        }
+        QCOMPARE(gradeLinkInto(clip().grade, 0, 0)->from, split + 4);
+        QCOMPARE(gradeNodeOutputs(*findGradeNode(clip().grade, split)), 3);
+        QVERIFY(!edit::connectGradeNodes(s, id, {split, split + 1, 0, false, 3}).ok);
+        QVERIFY(!edit::addGradeNode(p, s, id, edit::NodeHow::Serial, split).ok);
+        GradeNode wrong = *findGradeNode(clip().grade, split);
+        wrong.mode = "hsv";
+        QVERIFY(!edit::setGradeNode(s, id, wrong).ok);
+        QVERIFY(!gpuDrawnGrade(clip().grade, clip().effects));
+        // Removing the combiner leaves a graph that holds together.
+        QVERIFY(edit::removeGradeNode(p, s, id, split + 4).ok);
+        QVERIFY(validGrade(clip().grade));
+
+        // A matte (a bin item's picture): its key only into a corrector's key input, refused as a picture or for
+        // anything not a picture; the clip's alpha from it, and not from a node inside a compound.
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Image;
+        m.path = "/nowhere/matte.png";
+        m.width = 64, m.height = 36;
+        m.hasVideo = true;
+        p.media.push_back(m);
+        MediaItem sound;
+        sound.id = p.newId();
+        sound.kind = MediaKind::Audio;
+        sound.path = "/nowhere/sound.wav";
+        sound.hasAudio = true;
+        p.media.push_back(sound);
+        QVERIFY(edit::flattenGrade(p, s, id).ok);
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int matte = 0;
+        QVERIFY(!edit::addMatteNode(p, s, id, 1, sound.id).ok);
+        QVERIFY(!edit::addMatteNode(p, s, id, 1, m.id, "red").ok);
+        QVERIFY(edit::addMatteNode(p, s, id, 1, m.id, "alpha", 12, &matte).ok);
+        QVERIFY(givesKeyOnly(*findGradeNode(clip().grade, matte)));
+        QVERIFY(!edit::connectGradeNodes(s, id, {matte, 2, 0, false}).ok);
+        QVERIFY(!edit::connectGradeNodes(s, id, {1, matte, 0, false}).ok);
+        QVERIFY(!edit::addGradeNode(p, s, id, edit::NodeHow::Serial, matte).ok);
+        QVERIFY(edit::setGradeAlpha(s, id, matte).ok);
+        QCOMPARE(gradeLinkInto(clip().grade, 0, 1)->from, matte);
+        QVERIFY(edit::makeCompound(s, id, {2, 3}, &comp).ok);
+        QVERIFY(!edit::setGradeAlpha(s, id, 2).ok);
+        // The colour space a corrector works in: a known one, back to the working space.
+        QVERIFY(!edit::setGradeNodeSpace(p, s, id, 1, "Nowhere").ok);
+        QVERIFY(!edit::setGradeNodeSpace(p, s, id, matte, "ACEScct").ok);
+        QVERIFY(edit::setGradeNodeSpace(p, s, id, 1, "ACEScct").ok);
+        QCOMPARE(gradeNodeSpace(clip().effects, 1), std::string("ACEScct"));
+        QVERIFY(!gpuDrawnGrade(clip().grade, clip().effects));
+        // Saved and loaded: the matte, the alpha link, the compound and the space.
+        Project back;
+        QVERIFY(projectFromJson(projectToJson(p), back));
+        const Clip* loaded = edit::clipById(*back.active(), id);
+        QVERIFY(loaded && loaded->grade == clip().grade);
+        const GradeNode* lm = findGradeNode(loaded->grade, matte);
+        QVERIFY(lm && lm->media == m.id && lm->channel == "alpha" && lm->offset == 12);
+        QCOMPARE(gradeNodeSpace(loaded->effects, 1), std::string("ACEScct"));
+        QCOMPARE(edit::clipById(*back.active(), other)->grade, edit::clipById(s, other)->grade);
+
+        // A graph as earlier versions wrote it (no link outputs, no insides, no mattes) reads as it was.
+        GradeGraph old;
+        QVERIFY(gradeGraphFromJsonString(
+            "{\"nodes\":[{\"key\":1,\"kind\":\"corrector\",\"x\":0,\"y\":0},{\"key\":2,\"kind\":\"corrector\",\"x\":160,\"y\":0}],"
+            "\"links\":[{\"from\":0,\"to\":1,\"input\":0},{\"from\":1,\"to\":2,\"input\":0},{\"from\":2,\"to\":0,\"input\":0},"
+            "{\"from\":1,\"to\":2,\"input\":1,\"key\":true}]}",
+            old));
+        QCOMPARE(old.nodes.size(), size_t(2));
+        QCOMPARE(old.links.size(), size_t(4));
+        for (const GradeNode& n : old.nodes) QVERIFY(n.inner.empty() && n.mode.empty() && !n.media && n.offset == 0 && n.channel.empty());
+        for (const GradeLink& l : old.links) QCOMPARE(l.output, 0);
+        QVERIFY(validGrade(old) && gpuDrawnGrade(old, {}));
+        QCOMPARE(gradeOrder(old), (std::vector<int>{1, 2}));
+        // Written again: as it was read (nothing new written for what it does not use).
+        QVERIFY(!QString::fromStdString(gradeGraphToJsonString(old)).contains("output"));
+        QVERIFY(!QString::fromStdString(gradeGraphToJsonString(old)).contains("inner"));
+    }
+
+    void gradeGraphOfColorGroups() {
+        // A colour group's pre- and post-clip grades as graphs, edited by the group's id and its post-clip id; a clip's id
+        // edits the clip's own.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        Clip c = makeGeneratorClip(p, "color", 30);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        Id group = 0;
+        QVERIFY(edit::makeColorGroup(p, s, {id}, "Day", &group).ok);
+        findColorGroup(s, group)->pre = {makeEffect(p, "color_correct"), makeEffect(p, "curves")};
+        findColorGroup(s, group)->post = {makeEffect(p, "hue_sat")};
+        const Id post = findColorGroup(s, group)->postId;
+        QVERIFY(post && post != group);
+        QVERIFY(edit::convertToNodes(s, group).ok);
+        QVERIFY(edit::convertToNodes(s, post).ok);
+        const ColorGroup& g = *findColorGroup(s, group);
+        QCOMPARE(gradeOrder(g.preGrade), (std::vector<int>{1, 2}));
+        QCOMPARE(gradeOrder(g.postGrade), (std::vector<int>{1}));
+        QCOMPARE(g.pre[1].node, 2);
+        QVERIFY(edit::clipById(s, id)->grade.empty());
+        int n3 = 0;
+        QVERIFY(edit::addGradeNode(p, s, group, edit::NodeHow::Parallel, 2, &n3).ok);
+        QVERIFY(validGrade(g.preGrade) && !serialGrade(g.preGrade));
+        QVERIFY(g.postGrade.nodes.size() == 1);
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, group, {1}, &comp).ok);
+        QCOMPARE(findGradeNode(findColorGroup(s, group)->preGrade, comp)->kind, std::string("compound"));
+        QVERIFY(edit::removeGradeNode(p, s, post, 1).ok);
+        QVERIFY(findColorGroup(s, group)->postGrade.empty());
+        // A group's graph is drawn on the CPU; flattening gives its list back in the order it runs.
+        QVERIFY(edit::flattenGrade(p, s, group).ok);
+        QVERIFY(findColorGroup(s, group)->preGrade.empty());
+        for (const Effect& e : findColorGroup(s, group)->pre) QCOMPARE(e.node, 0);
+        // Saved and loaded with its graphs; split groups keep theirs.
+        QVERIFY(edit::convertToNodes(s, group).ok);
+        Project back;
+        QVERIFY(projectFromJson(projectToJson(p), back));
+        QCOMPARE(findColorGroup(*back.active(), group)->preGrade, findColorGroup(s, group)->preGrade);
+        QVERIFY(!edit::convertToNodes(s, 999999).ok);
+    }
+
     void gradeGraphKeptWithTheClip() {
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
@@ -8203,6 +8422,63 @@ private slots:
         nestedItem.hasVideo = true;
         p.media.push_back(nestedItem);
         QVERIFY(!simple::addToStory(p, fx.s(), nestedItem.id, 0).ok);
+    }
+
+    void simpleRowClipsSwap() {
+        // A music, voice or title clip dropped on another of its row: the two change places, each keeping its length;
+        // those between keep their order, the row its span and the gap between clips its length.
+        SimpleFixture fx;
+        Project& p = fx.p;
+        QVERIFY(simple::addToStory(p, fx.s(), fx.a, 0).ok);
+        QVERIFY(simple::addTitle(p, fx.s(), 0, "One").ok);  // (5 s each)
+        QVERIFY(simple::addTitle(p, fx.s(), 150, "Two").ok);
+        QVERIFY(simple::addTitle(p, fx.s(), 275, "Three").ok);
+        auto titles = [&] { return simple::storyOf(p, fx.s()).titles; };
+        const Id one = titles()[0].clip, two = titles()[1].clip, three = titles()[2].clip;
+        QVERIFY(simple::trimClip(p, fx.s(), three, edit::Edge::Out, -50).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), three, edit::Edge::Out, "cross_dissolve", 10).ok);  // (a fade out)
+        auto text = [&](Id id) { return edit::clipById(fx.s(), id)->generator.s("text"); };
+        auto span = [&](const simple::RowClip& r) { return std::pair{r.start, r.start + r.duration}; };
+        // One and Three, with Two between: Three [0, 75), the gap of 25, Two [100, 225), One [225, 350).
+        QVERIFY(simple::swapOnRow(p, fx.s(), one, three).ok);
+        std::vector<simple::RowClip> t = titles();
+        QCOMPARE(int(t.size()), 3);
+        QCOMPARE(t[0].clip, three);
+        QCOMPARE(t[1].clip, two);
+        QCOMPARE(t[2].clip, one);
+        QCOMPARE(span(t[0]), (std::pair<FrameTime, FrameTime>{0, 75}));
+        QCOMPARE(span(t[1]), (std::pair<FrameTime, FrameTime>{100, 225}));
+        QCOMPARE(span(t[2]), (std::pair<FrameTime, FrameTime>{225, 350}));
+        QCOMPARE(text(three), std::string("Three"));
+        // Three's fade out still meets nothing (the gap follows it): kept.
+        const Track& row = fx.s().videoTracks[1];
+        QVERIFY(std::any_of(row.transitions.begin(), row.transitions.end(), [&](const Transition& tr) { return tr.clipA == three && !tr.clipB; }));
+        // Back again (either one named first): as it was.
+        QVERIFY(simple::swapOnRow(p, fx.s(), one, three).ok);
+        t = titles();
+        QCOMPARE(t[0].clip, one);
+        QCOMPARE(t[2].clip, three);
+        QCOMPARE(span(t[0]), (std::pair<FrameTime, FrameTime>{0, 125}));
+        QCOMPARE(span(t[1]), (std::pair<FrameTime, FrameTime>{150, 275}));
+        QCOMPARE(span(t[2]), (std::pair<FrameTime, FrameTime>{275, 350}));
+        // Neighbours on the voice row.
+        QVERIFY(simple::addVoice(p, fx.s(), fx.voice, 0).ok);
+        QVERIFY(simple::trimClip(p, fx.s(), simple::storyOf(p, fx.s()).voice[0].clip, edit::Edge::Out, -400).ok);  // 4 s
+        QVERIFY(simple::addVoice(p, fx.s(), fx.voice, 100).ok);  // 20 s
+        std::vector<simple::RowClip> v = simple::storyOf(p, fx.s()).voice;
+        QCOMPARE(int(v.size()), 2);
+        QVERIFY(simple::swapOnRow(p, fx.s(), v[1].clip, v[0].clip).ok);
+        const std::vector<simple::RowClip> w = simple::storyOf(p, fx.s()).voice;
+        QCOMPARE(w[0].clip, v[1].clip);
+        QCOMPARE(w[1].clip, v[0].clip);
+        QCOMPARE(span(w[0]), (std::pair<FrameTime, FrameTime>{0, 500}));
+        QCOMPARE(span(w[1]), (std::pair<FrameTime, FrameTime>{500, 600}));
+        QCOMPARE(simple::tooComplex(p, fx.s()), std::string());
+        // Not on the story row (moved by place), not across rows, not with itself.
+        const Id story = simple::storyOf(p, fx.s()).story[0].clip;
+        QVERIFY(!simple::swapOnRow(p, fx.s(), story, one).ok);
+        QVERIFY(!simple::swapOnRow(p, fx.s(), one, w[0].clip).ok);
+        QVERIFY(!simple::swapOnRow(p, fx.s(), one, one).ok);
     }
 
     void simpleStoryFullModeWork() {
@@ -11671,7 +11947,7 @@ private slots:
         QCOMPARE(ambisonicOrderForChannels(3), 0);
         QCOMPARE(ambisonicOrderForChannels(8), 1);
         QCOMPARE(ambisonicOrderForChannels(9), 2);
-        QCOMPARE(ambisonicOrderForChannels(25), 3);
+        QCOMPARE(ambisonicOrderForChannels(16), 3);
         // The harmonics are SN3D: over the sphere each one's mean square is 1/(2l + 1), and they are orthogonal (Lebedev's
         // 50 directions integrate them exactly).
         const auto& dirs = binauralDirections();
@@ -11835,6 +12111,216 @@ private slots:
         auto other = sphericalHeadHrirs(44100);
         QCOMPARE(AmbisonicBinaural(1, 48000, other).hrirs()->sampleRate, 48000.0);
         QCOMPARE(sphericalHeadHrirs(44100).get(), other.get());  // made once
+    }
+
+    void fifthOrderAmbisonics() {
+        auto near = [](double a, double b, double tol = 1e-4) { return std::fabs(a - b) < tol; };
+        // 25 and 36 channels hold fourth and fifth order; a file is played no higher than fifth.
+        QCOMPARE(kMaxAmbisonicOrder, 5);
+        QCOMPARE(ambisonicChannels(4), 25);
+        QCOMPARE(ambisonicChannels(5), 36);
+        QCOMPARE(ambisonicOrderForChannels(24), 3);
+        QCOMPARE(ambisonicOrderForChannels(25), 4);
+        QCOMPARE(ambisonicOrderForChannels(36), 5);
+        QCOMPARE(ambisonicOrderForChannels(49), 5);
+        QCOMPARE(playedAmbisonicOrder(5, 36), 5);
+        QCOMPARE(playedAmbisonicOrder(5, 30), 4);
+        QCOMPARE(playedAmbisonicOrder(7, 64), 5);
+        // The first three orders are what they were (written out), to the last bit; fourth and fifth agree with their
+        // closed forms (SN3D, no Condon-Shortley phase).
+        for (const auto& [angle, el] : std::vector<std::array<double, 2>>{{0, 0}, {37, 12}, {-120, -50}, {175, 81}, {0, 90}}) {
+            float h5[36], h3[16];
+            ambisonicEncode(5, angle, el, h5);
+            ambisonicEncode(3, angle, el, h3);
+            for (int k = 0; k < 16; ++k) QCOMPARE(h5[k], h3[k]);
+            const double az = -angle * M_PI / 180, e = el * M_PI / 180;
+            const double x = std::cos(az) * std::cos(e), y = std::sin(az) * std::cos(e), z = std::sin(e);
+            // (x + iy)^4 and ^5, as real and imaginary parts.
+            double re4 = 1, im4 = 0;
+            for (int i = 0; i < 4; ++i) std::tie(re4, im4) = std::make_pair(re4 * x - im4 * y, im4 * x + re4 * y);
+            const double re5 = re4 * x - im4 * y, im5 = im4 * x + re4 * y;
+            QVERIFY(near(h5[20], (35 * std::pow(z, 4) - 30 * z * z + 3) / 8));
+            QVERIFY(near(h5[16], std::sqrt(35.0 / 64) * im4));
+            QVERIFY(near(h5[24], std::sqrt(35.0 / 64) * re4));
+            QVERIFY(near(h5[30], (63 * std::pow(z, 5) - 70 * std::pow(z, 3) + 15 * z) / 8));
+            QVERIFY(near(h5[35], std::sqrt(63.0 / 128) * re5));
+            QVERIFY(near(h5[25], std::sqrt(63.0 / 128) * im5));
+            QVERIFY(near(h5[31], std::sqrt(15.0) / 8 * x * (21 * std::pow(z, 4) - 14 * z * z + 1)));
+        }
+        // SN3D over the sphere to fifth order: each harmonic's mean square 1/(2l + 1), all orthogonal (Lebedev's 50
+        // directions are exact to degree 11).
+        const auto& dirs = binauralDirections();
+        std::vector<double> gram(36 * 36, 0.0);
+        for (size_t k = 0; k < dirs.size(); ++k) {
+            const double w = k < 6 ? 0.0126984126984127 : k < 18 ? 0.02257495590828924 : k < 26 ? 0.02109375 : 0.02017333553791887;
+            float h[36];
+            ambisonicEncode(5, dirs[k][0], dirs[k][1], h);
+            for (int a = 0; a < 36; ++a)
+                for (int b = 0; b < 36; ++b) gram[size_t(a * 36 + b)] += w * h[a] * h[b];
+        }
+        for (int a = 0; a < 36; ++a)
+            for (int b = 0; b < 36; ++b) {
+                const int l = int(std::sqrt(a + 0.5));
+                QVERIFY2(near(gram[size_t(a * 36 + b)], a == b ? 1.0 / (2 * l + 1) : 0.0, 1e-5),
+                         qPrintable(QString("%1 %2 %3").arg(a).arg(b).arg(gram[size_t(a * 36 + b)])));
+            }
+        // Focus scales order l by focus^l.
+        {
+            float full[36], half[36];
+            ambisonicEncode(5, 40, 20, full);
+            ambisonicEncode(5, 40, 20, half, 0.5);
+            for (int k = 0; k < 36; ++k) QVERIFY(near(half[k], full[k] * std::pow(0.5, int(std::sqrt(k + 0.5)))));
+        }
+        // Turning a fourth- or fifth-order field is encoding the turned direction.
+        for (int order = 4; order <= 5; ++order)
+            for (const auto& [yaw, pitch, roll] : std::vector<std::array<double, 3>>{{90, 0, 0}, {30, 45, 0}, {-120, -30, 60}, {170, 80, -45}}) {
+                const FoaRotation turn = foaRotation(yaw, pitch, roll);
+                const AmbisonicRotation r = ambisonicRotation(order, turn);
+                QCOMPARE(r.order, order);
+                for (const auto& [angle, el] : std::vector<std::array<double, 2>>{{0, 0}, {-90, 10}, {135, -40}, {20, 70}}) {
+                    float field[36], first[4];
+                    ambisonicEncode(order, angle, el, field);
+                    std::copy_n(field, 4, first);
+                    ambisonicRotate(r, field);
+                    foaRotate(turn, first);
+                    const double az = -std::atan2(first[1], first[3]) * 180 / M_PI, up = std::asin(std::clamp<double>(first[2], -1, 1)) * 180 / M_PI;
+                    float want[36];
+                    ambisonicEncode(order, az, up, want);
+                    for (int k = 0; k < ambisonicChannels(order); ++k)
+                        QVERIFY2(near(field[k], want[k], 2e-4), qPrintable(QString("o%1 ch%2 %3 %4").arg(order).arg(k).arg(field[k]).arg(want[k])));
+                }
+            }
+        // The layouts: 25 and 36 channels named by ACN number, metered by W, panned to their order, folded from first.
+        QCOMPARE(ambisonicOrder("ambix4"), 4);
+        QCOMPARE(ambisonicOrder("ambix5"), 5);
+        QCOMPARE(ambisonicLayoutFor(5), std::string("ambix5"));
+        QCOMPARE(ambisonicLayoutFor(9), std::string("ambix5"));
+        QCOMPARE(layoutChannels("ambix4"), 25);
+        QCOMPARE(layoutChannels("ambix5"), 36);
+        QVERIFY(std::find(audioLayouts().begin(), audioLayouts().end(), "ambix5") != audioLayouts().end());
+        QCOMPARE(QString(layoutSpeakers("ambix5")[35].name), QString("ACN35"));
+        QCOMPARE(QString(layoutSpeakers("ambix5")[3].name), QString("X"));
+        QVERIFY(layoutSpeakers("ambix5")[0].loudnessWeight == 1 && layoutSpeakers("ambix5")[35].loudnessWeight == 0);
+        QVERIFY(ambisonicLayout("ambix5") && !immersiveLayout("ambix5") && layoutDecoder("ambix5", 5).empty());
+        {
+            const auto pg = panGains("ambix5", 60, 1, 0);
+            float h[36];
+            ambisonicEncode(5, 60, 0, h);
+            QCOMPARE(int(pg.size()), 36);
+            for (int k = 0; k < 36; ++k) QVERIFY(near(pg[size_t(k)], h[k]));
+            std::vector<float> field(36 * 2, 0.0f), st(4);
+            ambisonicEncode(5, -90, 0, field.data());
+            ambisonicEncode(5, 90, 0, field.data() + 36);
+            downmixToStereo("ambix5", field.data(), 2, st.data());
+            QVERIFY(st[0] > 4 * st[1] && st[3] > 4 * st[2]);
+        }
+        // A fifth-order source panned round a ring of twelve speakers (every 30°), every 5°: the loudest speaker is
+        // the nearest, the energy points at the source within 2°, and at least 93 % of it (94 % measured) is within
+        // the order's spread of it (max-rE: 137.9° / (N + 1.51), 21° at fifth order) and half the speakers' spacing;
+        // a lower order spreads wider (third 90 %, first 69 %).
+        std::vector<std::array<double, 2>> ring;
+        for (int s = 0; s < 12; ++s) ring.push_back({s <= 6 ? 30.0 * s : 30.0 * s - 360, 0});
+        QString wrong;  // (a lambda that returns a value cannot QVERIFY)
+        auto within = [&](int order) {
+            const std::vector<float> dec = allradDecoder(order, ring, std::vector<bool>(12, false));
+            const int nch = ambisonicChannels(order);
+            const double spread = 137.9 / (order + 1.51) + 15;
+            double worst = 1;
+            for (int a = -180; a < 180; a += 5) {
+                float x[36];
+                ambisonicEncode(order, a, 0, x);
+                double total = 0, inside = 0, loudest = -1e9, ex = 0, ey = 0;
+                int at = -1;
+                for (int s = 0; s < 12; ++s) {
+                    double v = 0;
+                    for (int k = 0; k < nch; ++k) v += dec[size_t(s * nch + k)] * x[k];
+                    total += v * v;
+                    double d = std::fabs(ring[size_t(s)][0] - a);
+                    d = std::min(d, 360 - d);
+                    if (d <= spread) inside += v * v;
+                    if (v > loudest) loudest = v, at = s;
+                    ex += v * v * std::cos(ring[size_t(s)][0] * M_PI / 180), ey += v * v * std::sin(ring[size_t(s)][0] * M_PI / 180);
+                }
+                // The energy's direction is the source's.
+                double off = std::fabs(std::atan2(ey, ex) * 180 / M_PI - a);
+                off = std::min(off, 360 - off);
+                if (order == 5 && off > 2) wrong += QString("at %1 energy towards %2; ").arg(a).arg(std::atan2(ey, ex) * 180 / M_PI);
+                double d = std::fabs(ring[size_t(at)][0] - a);
+                d = std::min(d, 360 - d);
+                if (order == 5 && (d > 15 + 1e-9 || total < 0.5 || total > 2))
+                    wrong += QString("at %1 loudest %2 power %3; ").arg(a).arg(ring[size_t(at)][0]).arg(total);
+                worst = std::min(worst, inside / total);
+            }
+            return worst;
+        };
+        const double fifth = within(5), third = within(3), first = within(1);
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong));
+        QVERIFY2(fifth > 0.93, qPrintable(QString::number(fifth)));
+        QVERIFY2(fifth > third && third > first, qPrintable(QString("%1 %2 %3").arg(fifth).arg(third).arg(first)));
+        // AllRAD onto 7.1.4 at fourth and fifth order: a sound at a speaker is loudest there, the LFE silent, the power
+        // kept round the listener.
+        const auto& sp = layoutSpeakers("7.1.4");
+        for (int order = 4; order <= 5; ++order) {
+            const std::vector<float>& dec = layoutDecoder("7.1.4", order);
+            const int nch = ambisonicChannels(order);
+            QCOMPARE(int(dec.size()), int(sp.size()) * nch);
+            for (size_t s = 0; s < sp.size(); ++s) {
+                float x[36];
+                ambisonicEncode(order, sp[s].lfe ? 0 : sp[s].angle, sp[s].elevation, x);
+                std::vector<double> out(sp.size(), 0.0);
+                double power = 0;
+                for (size_t t = 0; t < sp.size(); ++t) {
+                    for (int k = 0; k < nch; ++k) out[t] += dec[t * size_t(nch) + size_t(k)] * x[k];
+                    power += out[t] * out[t];
+                }
+                if (sp[s].lfe) {
+                    for (int k = 0; k < nch; ++k) QCOMPARE(dec[s * size_t(nch) + size_t(k)], 0.0f);
+                    continue;
+                }
+                QCOMPARE(size_t(std::max_element(out.begin(), out.end()) - out.begin()), s);
+                QVERIFY2(power > 0.5 && power < 2.0, qPrintable(QString("order %1 %2: %3").arg(order).arg(sp[s].name).arg(power)));
+            }
+        }
+        // Binaurally at fifth order: from the left the left ear first and louder, sharper than third order; from the
+        // front the ears agree; a diffuse field keeps its power.
+        double ratio[6] = {};
+        for (int order : {3, 5}) {
+            AmbisonicBinaural bin(order, 48000);
+            QCOMPARE(bin.order(), order);
+            const int nch = ambisonicChannels(order);
+            std::vector<float> in(size_t(512) * size_t(nch), 0.0f), out(size_t(512) * 2);
+            ambisonicEncode(order, -90, 0, &in[size_t(10) * size_t(nch)]);
+            bin.process(in.data(), 512, out.data());
+            int peakL = 0, peakR = 0;
+            double eL = 0, eR = 0;
+            for (int i = 0; i < 512; ++i) {
+                if (std::fabs(out[size_t(i) * 2]) > std::fabs(out[size_t(peakL) * 2])) peakL = i;
+                if (std::fabs(out[size_t(i) * 2 + 1]) > std::fabs(out[size_t(peakR) * 2 + 1])) peakR = i;
+                eL += out[size_t(i) * 2] * out[size_t(i) * 2];
+                eR += out[size_t(i) * 2 + 1] * out[size_t(i) * 2 + 1];
+            }
+            QVERIFY2(peakR - peakL >= 10 && eL > 2 * eR, qPrintable(QString("order %1: %2 %3 %4 %5").arg(order).arg(peakL).arg(peakR).arg(eL).arg(eR)));
+            ratio[order] = eL / eR;
+            bin.reset();
+            std::fill(in.begin(), in.end(), 0.0f);
+            ambisonicEncode(order, 0, 0, &in[size_t(10) * size_t(nch)]);
+            bin.process(in.data(), 512, out.data());
+            for (int i = 0; i < 512; ++i) QVERIFY(near(out[size_t(i) * 2], out[size_t(i) * 2 + 1], 1e-5));
+        }
+        QVERIFY2(ratio[5] > ratio[3], qPrintable(QString("%1 %2").arg(ratio[5]).arg(ratio[3])));
+        for (int order = 4; order <= 5; ++order) {
+            const int nch = ambisonicChannels(order);
+            double energy = 0;
+            for (size_t k = 0; k < dirs.size(); ++k) {
+                AmbisonicBinaural bin(order, 48000);
+                std::vector<float> in(size_t(256) * size_t(nch), 0.0f), out(size_t(256) * 2);
+                ambisonicEncode(order, dirs[k][0], dirs[k][1], in.data());
+                bin.process(in.data(), 256, out.data());
+                const double w = k < 6 ? 0.0126984126984127 : k < 18 ? 0.02257495590828924 : k < 26 ? 0.02109375 : 0.02017333553791887;
+                for (float v : out) energy += w * v * v;
+            }
+            QVERIFY2(near(energy, 1, 1e-3), qPrintable(QString("order %1: %2").arg(order).arg(energy)));
+        }
     }
 
     void stereoInterpretation() {
@@ -14221,6 +14707,9 @@ private slots:
         fx.p.findMedia(fx.media)->metadata["comment"] = "Dialogue separated from Reel 1 (mix.wav) with Bandit v2 in Montage";
         made = sequenceProvenance(fx.p, fx.s());
         QVERIFY(std::find(made.ai.begin(), made.ai.end(), AiUse{"Stem Separation", "Bandit v2", AiRole::Enhanced}) != made.ai.end());
+        fx.p.findMedia(fx.media)->metadata["comment"] = "Speaker 2 separated from Interview (talk.wav) with Conv-TasNet in Montage";
+        made = sequenceProvenance(fx.p, fx.s());
+        QVERIFY(std::find(made.ai.begin(), made.ai.end(), AiUse{"Stem Separation", "Conv-TasNet", AiRole::Enhanced}) != made.ai.end());
         fx.p.findMedia(fx.media)->metadata.erase("comment");
         fx.p.findMedia(fx.media)->keywords.clear();
 

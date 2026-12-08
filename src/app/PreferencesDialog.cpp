@@ -26,6 +26,8 @@
 #include "core/Preferences.h"
 #include "core/ProposedEdit.h"
 #include "media/Inference.h"
+#include "media/MediaPool.h"
+#include "media/YcbcrExact.h"
 
 namespace montage {
 
@@ -198,6 +200,11 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         InferenceMode m = InferenceMode::Auto;
         parseInferenceMode(prefs::text(key).toStdString(), m);
         setInferenceMode(m);
+    });
+    connect(this, &PreferencesDialog::changed, this, [](const QString& key) {
+        if (key != QLatin1String("playback/exactYcbcr")) return;
+        setExactYcbcr(prefs::toggle(key));
+        MediaPool::instance().clear();  // (frames decoded the other way are not kept)
     });
     connect(all, &QPushButton::clicked, this, [this] {
         if (QMessageBox::question(this, tr("Restore All"), tr("Use every setting's default again?")) != QMessageBox::Yes) return;

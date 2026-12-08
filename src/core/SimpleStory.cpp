@@ -419,26 +419,23 @@ edit::Result addTitle(Project& p, Sequence& s, FrameTime at, const std::string& 
     return edit::overwrite(p, s, kTitleTrack, c);
 }
 
-edit::Result moveInStory(Project& p, Sequence& s, Id clip, int index) {
-    auto loc = where(s, clip);
-    if (!loc || loc->track != kStoryTrack) return edit::Result::fail("Not a clip of the story");
-    const int n = int(track(s, kStoryTrack)->clips.size());
-    index = std::clamp(index, 0, n - 1);
-    int at = int(loc->index);
-    if (at == index) return edit::Result::fail({});
-    // Every transition before the move (each swap keeps only the swapped pair's, as Full mode's Swap does), by track.
-    std::vector<std::pair<TrackRef, Transition>> before;
+namespace {
+
+using Transitions = std::vector<std::pair<TrackRef, Transition>>;
+
+// Every transition of the cut, by track.
+Transitions transitionsOf(const Sequence& s) {
+    Transitions all;
     for (TrackRef r : allTracks(s))
-        for (const Transition& tr : track(s, r)->transitions) before.push_back({r, tr});
-    while (at != index) {
-        const bool later = at < index;
-        edit::Result r = edit::swapClip(p, s, clip, later);
-        if (!r.ok) return r;
-        at += later ? 1 : -1;
-    }
-    // Those the swaps dropped come back where their clips still meet in the same order (or, for a fade, where its
-    // edge still meets nothing) and the edit has none: a move of more than one place keeps the transitions between
-    // clips that are still next to each other, of whatever type, picture and sound.
+        for (const Transition& tr : track(s, r)->transitions) all.push_back({r, tr});
+    return all;
+}
+
+// After swaps (each keeps only the swapped pair's transition, as Full mode's Swap does), those they dropped come back
+// where their clips still meet in the same order (or, for a fade, where its edge still meets nothing) and the edit has
+// none: a move of more than one place keeps the transitions between clips that are still next to each other, of
+// whatever type, picture and sound.
+void keepTransitions(Sequence& s, const Transitions& before) {
     std::set<TrackRef> changed;
     for (const auto& [r, tr] : before) {
         Track* t = trackAt(s, r);
@@ -473,6 +470,45 @@ edit::Result moveInStory(Project& p, Sequence& s, Id clip, int index) {
                          [&](const Transition& x, const Transition& y) { return order(r, x.id) < order(r, y.id); });
         edit::normalize(t);
     }
+}
+
+}  // namespace
+
+edit::Result moveInStory(Project& p, Sequence& s, Id clip, int index) {
+    auto loc = where(s, clip);
+    if (!loc || loc->track != kStoryTrack) return edit::Result::fail("Not a clip of the story");
+    const int n = int(track(s, kStoryTrack)->clips.size());
+    index = std::clamp(index, 0, n - 1);
+    int at = int(loc->index);
+    if (at == index) return edit::Result::fail({});
+    const Transitions before = transitionsOf(s);
+    while (at != index) {
+        const bool later = at < index;
+        edit::Result r = edit::swapClip(p, s, clip, later);
+        if (!r.ok) return r;
+        at += later ? 1 : -1;
+    }
+    keepTransitions(s, before);
+    return {};
+}
+
+edit::Result swapOnRow(Project& p, Sequence& s, Id clip, Id other) {
+    if (clip == other) return edit::Result::fail({});
+    const auto a = where(s, clip), b = where(s, other);
+    if (!a || !b || a->track != b->track) return edit::Result::fail("Not two clips of one row");
+    if (a->track == kStoryTrack) return edit::Result::fail("Story clips are moved by their place in the story");
+    if (a->track != kTitleTrack && a->track != kMusicTrack && a->track != kVoiceTrack) return edit::Result::fail("Not a clip of a row");
+    // The earlier one passes every clip up to the later one's place, then the later one goes back to the earlier one's:
+    // the two change places and those between keep their order.
+    const bool clipFirst = a->index < b->index;
+    const Id first = clipFirst ? clip : other, second = clipFirst ? other : clip;
+    const int i = int(std::min(a->index, b->index)), j = int(std::max(a->index, b->index));
+    const Transitions before = transitionsOf(s);
+    for (int k = i; k < j; ++k)
+        if (edit::Result r = edit::swapClip(p, s, first, true); !r.ok) return r;
+    for (int k = j - 1; k > i; --k)
+        if (edit::Result r = edit::swapClip(p, s, second, false); !r.ok) return r;
+    keepTransitions(s, before);
     return {};
 }
 

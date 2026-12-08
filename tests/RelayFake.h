@@ -15,6 +15,7 @@
 #include <QMessageAuthenticationCode>
 #include <QList>
 #include <QNetworkProxy>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QStringList>
 #include <QSet>
@@ -81,6 +82,14 @@ public:
     // way), not to those it sends beside it under a nonce made up; and this many more new ones after the relay's own.
     std::atomic<bool> madeUpFirstOnly{false};
     std::atomic<int> madeUpAfter{0};
+    // One on the way that answers the first request under a nonce it made up (after each new request under another)
+    // with a challenge naming that request's own nonce, then one naming each nonce it made up since that no request has
+    // come under yet; and that answers each request under a nonce it made up with madeUpBeside new ones at once.
+    std::atomic<bool> madeUpNamedAgain{false};
+    std::atomic<int> madeUpBeside{0};
+    // The relay's own stale-nonce answer (UDP) sent this long after the request came, as from a relay further away
+    // than one on the way; the relay goes on with other requests meanwhile.
+    std::atomic<int> ownStaleLateMs{0};
     // The relay's nonce: a request signed with any other is answered 438 Stale Nonce, unsigned, with the relay's
     // (RFC 8489). Raising nonceAge gives the relay a new nonce, as when its nonce's time is up.
     std::atomic<int> nonceAge{0};
@@ -182,6 +191,12 @@ public:
 
 private:
     QSet<QByteArray> keptAsked_;  // (on the relay's thread) the kept made-up nonces requests have come under
+    // (on the relay's thread, for madeUpNamedAgain) the new made-up nonces named since the last new request under
+    // another nonce, in order, those requests have come under, that request's id, and whether they have been named again
+    std::vector<QByteArray> madeSince_;
+    QSet<QByteArray> madeAsked_;
+    QByteArray ownId_;
+    bool namedAgain_ = false;
     void note(const QString& what) {
         std::lock_guard lock(logMutex_);
         if (log_.size() < 300) log_.append(what);
@@ -518,14 +533,51 @@ private:
             attribute(a, 0x0009, QByteArray::fromHex("0000") + code + (code == QByteArray::fromHex("0426") ? "Stale Nonce" : "Unauthorized"));
             attribute(a, 0x0014, realm);
             attribute(a, 0x0015, nonce);
-            write(c, udp, message(type | 0x0110, id, a));
+            const QByteArray b = message(type | 0x0110, id, a);
+            if (const int late = ownStaleLateMs; late > 0 && !c.stream && udp && code == QByteArray::fromHex("0426")) {
+                QTimer::singleShot(late, home_, [sock = QPointer<QUdpSocket>(udp), to = c.from, port = c.fromPort, b] {
+                    if (sock) sock->writeDatagram(b, to, port);
+                });
+                return;
+            }
+            write(c, udp, b);
         };
         // (made up by someone on the way ahead of the relay's own answer to a Refresh that keeps the address)
         const bool keeping = type == 0x0004 && c.back && !(lifetimeGiven && lifetime == 0);
+        const bool underMadeUp = nonceGiven.startsWith("a nonce made up on the way");
+        auto madeOne = [&](const QByteArray& named) {
+            const int code = madeUpChallenge;
+            QByteArray m;
+            attribute(m, 0x0009, QByteArray::fromHex("0000") + (code == 438 ? QByteArray::fromHex("0426") + "Stale Nonce" : QByteArray::fromHex("0401") + "Unauthorized"));
+            if (madeUpRealm) attribute(m, 0x0014, "a realm made up on the way");
+            attribute(m, 0x0015, named);
+            ++challengesMadeUp;
+            write(c, udp, message(type | 0x0110, id, m));
+        };
         auto madeUp = [&](bool after = false) {
             const int code = madeUpChallenge;
             if (!keeping || !code) return;
-            if (madeUpFirstOnly && nonceGiven.startsWith("a nonce made up on the way")) return;
+            if (!underMadeUp && id != ownId_) {
+                ownId_ = id;
+                madeSince_.clear();
+                madeAsked_.clear();
+                namedAgain_ = false;
+            }
+            if (underMadeUp && madeUpNonce && !after) {
+                if (madeUpNamedAgain && !namedAgain_) {
+                    namedAgain_ = true;
+                    madeOne(nonceGiven);
+                    for (const QByteArray& n : madeSince_)
+                        if (n != nonceGiven && !madeAsked_.contains(n)) madeOne(n);
+                }
+                madeAsked_.insert(nonceGiven);
+                for (int j = madeUpBeside; j > 0; --j) {
+                    const QByteArray n = "a nonce made up on the way " + QByteArray::number(int(challengesMadeUp));
+                    madeSince_.push_back(n);
+                    madeOne(n);
+                }
+            }
+            if (madeUpFirstOnly && underMadeUp) return;
             const int each = after ? madeUpAfter.load() : madeUpEach.load(), kept = after ? 0 : std::clamp(madeUpKept.load(), 0, each);
             if (kept && nonceGiven.startsWith("a nonce made up on the way, kept ")) keptAsked_.insert(nonceGiven);
             const bool news = !kept || keptAsked_.size() >= madeUpNewAfter;
@@ -535,9 +587,11 @@ private:
                 QByteArray made;
                 attribute(made, 0x0009, QByteArray::fromHex("0000") + (code == 438 ? QByteArray::fromHex("0426") + "Stale Nonce" : QByteArray::fromHex("0401") + "Unauthorized"));
                 if (madeUpRealm) attribute(made, 0x0014, "a realm made up on the way");
-                if (madeUpNonce)
+                if (madeUpNonce) {
+                    if (k >= kept) madeSince_.push_back("a nonce made up on the way " + QByteArray::number(int(challengesMadeUp)));
                     attribute(made, 0x0015, k < kept ? "a nonce made up on the way, kept " + QByteArray::number(k)
                                                 : "a nonce made up on the way " + QByteArray::number(int(challengesMadeUp)));
+                }
                 ++challengesMadeUp;
                 write(c, udp, message(type | 0x0110, id, made));
             }

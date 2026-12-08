@@ -4,6 +4,8 @@
 // playhead is marked. Lightbox shows them as a grid of larger thumbnails to judge a scene's grades together. Groups
 // shows the colour groups as rows (core/ColorGroups.h: scene groups holding angle groups holding clips): Group Shots
 // makes them (render/ShotGroups.h) at the sensitivity set beside it; rows can be split, joined, locked and dragged into.
+// A filter narrows the strip (graded or not, flagged with a colour label, one label, one colour group); graded clips are
+// marked. In the lightbox a thumbnail dragged before another moves its clip there along its track.
 #pragma once
 
 #include <QHash>
@@ -14,6 +16,7 @@
 
 #include "core/Model.h"
 
+class QComboBox;
 class QListWidget;
 class QSlider;
 class QToolButton;
@@ -31,8 +34,18 @@ public:
 
     void setLightbox(bool on);
     bool lightbox() const;
-    // The clips shown, in order.
+    // The clips shown, in order (those the filter lets through).
     std::vector<Id> clips() const;
+    // The filter: "all", "graded", "ungraded", "flagged", "label:<n>" or "group:<id>" (a colour group and the groups
+    // in it); one not offered (a group gone) shows all.
+    void setFilter(const QString& key);
+    QString filter() const;
+    QStringList filters() const;  // those offered now
+    // Whether the strip marks the clip as graded.
+    bool markedGraded(Id clip) const;
+    // Moves `clip` to just before `before` on their track (0: after the last clip there), as dragging it in the
+    // lightbox does: one undo step; false with a message when they are on different tracks.
+    bool reorder(Id clip, Id before);
     // Thumbnails still being drawn.
     int pending() const { return pending_; }
     // Lists the clips again now (it also does so shortly after each change).
@@ -61,7 +74,9 @@ private:
     std::vector<Id> selectedRows(int kind) const;  // the ids of the selected rows of a kind (0 clip, 1 group)
 
     EditorState* state_;
+    void rebuildFilters();
     QListWidget* list_;
+    QComboBox* filter_;
     QToolButton* lightbox_;
     QToolButton* groups_;
     QWidget* groupBar_;

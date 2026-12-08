@@ -34,6 +34,7 @@ private:
 
 struct Biquad {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+    bool unity = true;  // (b0 1, b1 a1, b2 a2: passes the sound unchanged)
     double z1[2] = {0, 0}, z2[2] = {0, 0};
     void peaking(double fs, double f0, double q, double db);
     // Shelves: Q 0.707 rises without overshoot (the cookbook's slope S = 1); more makes a bump either side.
@@ -46,6 +47,17 @@ struct Biquad {
     // The filter's gain at `hz`, in dB.
     double responseDb(double fs, double hz) const;
     float process(int ch, float x) {
+        if (unity) {
+            // Numerator and denominator the same (a bell or shelf at 0 dB): the input as it is, and what is left of
+            // the state of an earlier setting dies away by the poles alone. Worked out in full, b1 * x - a1 * y leaves
+            // the rounding of b1 * x wherever a compiler fuses it into one multiply-add (Apple's arm64 does), so a band
+            // at rest would not hand the sound back sample for sample.
+            const double was = z1[ch];
+            const double y = double(x) + was;
+            z1[ch] = z2[ch] - a1 * was;
+            z2[ch] = -a2 * was;
+            return float(y);
+        }
         const double y = b0 * x + z1[ch];
         z1[ch] = b1 * x - a1 * y + z2[ch];
         z2[ch] = b2 * x - a2 * y;
@@ -68,12 +80,27 @@ private:
 // tilt: a low shelf and a high shelf about the same frequency, cutting one side by half the gain and lifting the other
 // by half, so it is flat at the frequency. Frequency, gain and Q are independent: Q never follows the gain.
 enum class EqShape { Bell, LowShelf, HighShelf, LowCut, HighCut, Notch, BandPass, Tilt };  // as core/Effects.h EqBandType
+// A band whose gain moves with its level (a dynamic band: a bell, a shelf or a tilt): it listens to its own part of the
+// sound (as Solo hears it: a band-pass at a bell's frequency and Q, below a low shelf's frequency, above a high
+// shelf's; a tilt to the whole sound), or to the same part of a sidechain, as a sine's peak level. While that level is
+// over the threshold (`dyn` 1) or under it (2), the band's gain goes from its own `db` towards `db` + `rangeDb` (a
+// cut or a boost), by (1 - 1/ratio) dB for each dB past the threshold, up to the range; it moves by the whole range in
+// `attackMs` and back in `releaseMs`. Not past the threshold, the band is as it would be without dynamics, sample for
+// sample.
+enum class EqDynamics { Off, Above, Below };
 struct EqBand {
     double hz = 1000, db = 0, q = 1;
     EqShape shape = EqShape::Bell;
     int slope = 24;  // a cut's, dB an octave: 12, 24, 36 or 48
     bool on = true;
     int slot = -1;   // which band it is (core/Effects.h eqBandSlot), whatever others come and go; -1: known by its place
+    EqDynamics dynamics = EqDynamics::Off;
+    double thresholdDb = -24, rangeDb = -6, ratio = 4, attackMs = 10, releaseMs = 150;
+    // Whether its gain moves (a type with gain, set to move by something).
+    bool dynamic() const {
+        return dynamics != EqDynamics::Off && rangeDb != 0 &&
+               (shape == EqShape::Bell || shape == EqShape::LowShelf || shape == EqShape::HighShelf || shape == EqShape::Tilt);
+    }
 };
 class ParametricEq {
 public:
@@ -92,7 +119,15 @@ public:
     void set(double sr, const std::vector<EqBand>& bands, double outputDb, int solo = -1);
     static constexpr double kFadeSeconds = 0.01;
     static constexpr int kMaxStages = 2 * kMaxBands;  // (the bands, and as many removed still fading out)
-    void process(float* buf, int frames);
+    // Dynamic bands' gains are worked out every kDynamicStep samples (from the first of a block on).
+    static constexpr int kDynamicStep = 16;
+    // `key` (interleaved stereo, `frames` long): what the dynamic bands listen to in place of the EQ's own input (a
+    // sidechain). `gains`: where to note the dynamic bands' gains, dynamicGainCount(frames) of them, or with `replay`
+    // the gains to use instead of listening (so a part of a mix run alone is turned as it was in the whole).
+    void process(float* buf, int frames, const float* key = nullptr, float* gains = nullptr, bool replay = false);
+    int dynamicGainCount(int frames) const;
+    // A dynamic band's gain change now, in dB (0 when it is not dynamic or not acting).
+    double dynamicDb(int band) const;
     // The whole EQ's gain at `hz`, in dB, as it is heard (output gain included; the solo filter while soloing).
     double responseDb(double hz) const;
     // One band's own gain at `hz`, in dB (on or off).
@@ -110,6 +145,13 @@ private:
         int id = -1;     // its band's slot (or place)
         float mix = 0;   // how much of it is heard, as it fades in (to 1) or out (to 0)
         bool gone = false;  // its band removed: fading out where it was, then dropped
+        // A dynamic band: its settings (the gain as set), what it listens through, how loud that is (a mean square, a
+        // sine's half peak squared) and how far its gain has moved (dB).
+        EqBand band;
+        bool dynamic = false;
+        Biquad detector;
+        bool detectorAll = false;  // (a tilt listens to the whole sound)
+        double power = 0, dynDb = 0, designedDb = 0, detectorK = 0;
         void clear() {
             for (Biquad& b : sections) b.clear();
         }
@@ -124,6 +166,10 @@ private:
         }
     };
     static void design(Stage& st, double sr, const EqBand& b);
+    // A dynamic band's sections made again at its gain moved by `dynDb`, and its detector made.
+    static void designDynamic(Stage& st, double sr);
+    // A dynamic band's gain change for the level it hears (a mean square), before attack and release.
+    static double dynamicTarget(const EqBand& b, double power);
     // The part of the sound a band works on: a band-pass at a bell's, notch's or band-pass's frequency and Q; below a
     // low shelf's or a low cut's frequency (low-pass), above a high shelf's or a high cut's (high-pass): for a cut, what
     // it takes away; a tilt as it is.

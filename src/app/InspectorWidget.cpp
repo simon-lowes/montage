@@ -220,13 +220,13 @@ QString InspectorWidget::signature() const {
     // Its colour nodes: rebuild when one is added, picked, renamed or shared, or a shared one's effects change.
     if (!c->grade.empty()) {
         sig += QString("|N%1").arg(state_->selectedGradeNode());
-        for (const GradeNode& n : c->grade.nodes) {
-            sig += QString(":%1%2%3%4/%5").arg(n.key).arg(QString::fromStdString(n.kind)).arg(n.enabled ? "+" : "-")
-                       .arg(QString::fromStdString(n.label)).arg(n.shared);
+        forEachGradeNode(c->grade, [&](const GradeNode& n) {
+            sig += QString(":%1%2%3%4/%5%6").arg(n.key).arg(QString::fromStdString(n.kind)).arg(n.enabled ? "+" : "-")
+                       .arg(QString::fromStdString(n.label)).arg(n.shared).arg(QString::fromStdString(n.mode + n.channel));
             for (const std::string& b : n.blend) sig += QString::fromStdString(b) + ',';
             if (const SharedNode* sn = findSharedNode(*s, n.shared))
                 for (const auto& e : sn->effects) sig += QString(";%1%2").arg(e.id).arg(e.enabled ? "+" : "-");
-        }
+        });
     }
     // Its compositing nodes: rebuild when one is added, removed, picked, renamed or switched, or its effects change.
     if (!c->composite.empty()) {
@@ -241,7 +241,14 @@ QString InspectorWidget::signature() const {
     for (const ColorGroup* g : colorGroupsOf(*s, *c)) {
         sig += QString("|G%1:%2:").arg(g->id).arg(QString::fromStdString(g->name));
         for (const auto* chain : {&g->pre, &g->post}) {
-            for (const auto& e : *chain) sig += QString(":%1%2").arg(e.id).arg(e.enabled ? "+" : "-");
+            for (const auto& e : *chain) sig += QString(":%1%2n%3").arg(e.id).arg(e.enabled ? "+" : "-").arg(e.node);
+            sig += '/';
+        }
+        // (its grades' nodes)
+        for (const GradeGraph* graph : {&g->preGrade, &g->postGrade}) {
+            forEachGradeNode(*graph, [&](const GradeNode& n) {
+                sig += QString(":%1%2%3%4").arg(n.key).arg(QString::fromStdString(n.kind)).arg(n.enabled ? "+" : "-").arg(QString::fromStdString(n.label));
+            });
             sig += '/';
         }
     }
@@ -740,7 +747,27 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
             note->setWordWrap(true);
             note->setStyleSheet(QString("color: %1;").arg(theme::kTextDim.name()));
             f->addRow(note);
-            buildEffectStack(stage == 0 ? g.id : g.postId, TrackKind::Video, stage == 0 ? g.pre : g.post, localTime);
+            const Id stageId = stage == 0 ? g.id : g.postId;
+            const std::vector<Effect>& chain = stage == 0 ? g.pre : g.post;
+            const GradeGraph& graph = stage == 0 ? g.preGrade : g.postGrade;
+            if (graph.empty()) {
+                buildEffectStack(stageId, TrackKind::Video, chain, localTime);
+                continue;
+            }
+            // In nodes (the Nodes panel shows them): each corrector's effects under its name, then what runs outside them.
+            std::vector<int> keys = gradeOrder(graph);
+            forEachGradeNode(graph, [&](const GradeNode& n) {
+                if (std::find(keys.begin(), keys.end(), n.key) == keys.end()) keys.push_back(n.key);
+            });
+            for (int key : keys) {
+                const GradeNode* n = findGradeNode(graph, key);
+                if (!n || n->kind != "corrector") continue;
+                addSection(stage == 0 ? tr("%1 (Pre-Clip Node)").arg(QString::fromStdString(gradeNodeName(*n)))
+                                      : tr("%1 (Post-Clip Node)").arg(QString::fromStdString(gradeNodeName(*n))));
+                buildEffectStack(stageId, TrackKind::Video, chain, localTime, key);
+            }
+            addSection(stage == 0 ? tr("Pre-Clip, Outside the Nodes") : tr("Post-Clip, Outside the Nodes"));
+            buildEffectStack(stageId, TrackKind::Video, chain, localTime, 0);
         }
     }
 }
@@ -752,10 +779,11 @@ void InspectorWidget::buildGradeNodes(const Clip& clip, const std::function<Fram
     const GradeGraph graph = clip.grade;  // a copy: building can change the project
     const std::vector<Effect> effects = clip.effects;
     const int picked = state_->selectedGradeNode();
-    // The nodes in the order they run, then any the output does not reach.
+    // The nodes in the order they run, then any the output does not reach (and those inside compound nodes).
     std::vector<int> keys = gradeOrder(graph);
-    for (const GradeNode& n : graph.nodes)
+    forEachGradeNode(graph, [&](const GradeNode& n) {
         if (std::find(keys.begin(), keys.end(), n.key) == keys.end()) keys.push_back(n.key);
+    });
     auto note = [this](QFormLayout* f, const QString& text, const char* name) {
         auto* l = new QLabel(text, content_);
         l->setObjectName(QString::fromLatin1(name));
@@ -804,7 +832,21 @@ void InspectorWidget::buildGradeNodes(const Clip& clip, const std::function<Fram
             QFormLayout* f = addSection(name);
             if (n->kind == "parallel") note(f, tr("Each input where its key is (a node's window or qualifier), or their average."), "gradeMixerNote");
             else if (n->kind == "key_mixer") note(f, tr("Joins the keys coming into it."), "gradeMixerNote");
-            else note(f, tr("Each input over those before it, with its blend mode, where its key is."), "gradeMixerNote");
+            else if (n->kind == "splitter")
+                note(f, gradeChannels(*n) == "ycbcr" ? tr("Gives the picture's luma and colour differences (Y′, Cb, Cr) as three grey pictures, to grade apart.")
+                                                     : tr("Gives the picture's red, green and blue as three grey pictures, to grade apart."),
+                     "gradeMixerNote");
+            else if (n->kind == "combiner")
+                note(f, gradeChannels(*n) == "ycbcr" ? tr("Joins Y′, Cb and Cr again, each from its input.") : tr("Joins red, green and blue again, each from its input."),
+                     "gradeMixerNote");
+            else if (n->kind == "compound")
+                note(f, tr("%n node(s) kept as one. Double-click it in the Nodes panel to open it.", "", int(n->inner.nodes.size())), "gradeMixerNote");
+            else if (n->kind == "matte") {
+                const MediaItem* m = state_->project().findMedia(n->media);
+                note(f, m ? tr("A key from \"%1\" (its %2).").arg(QString::fromStdString(m->name), n->channel == "alpha" ? tr("alpha") : tr("luma"))
+                          : tr("A key from a bin item that is no longer there: none."),
+                     "gradeMixerNote");
+            } else note(f, tr("Each input over those before it, with its blend mode, where its key is."), "gradeMixerNote");
             for (size_t i = 0; n->kind == "layer" && i < n->blend.size(); ++i) {
                 auto* mode = new QComboBox(content_);
                 mode->setObjectName(QStringLiteral("layerBlend%1").arg(i + 1));

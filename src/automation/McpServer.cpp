@@ -193,6 +193,7 @@
 #include "media/SoundSearch.h"
 #include "media/LtcTimecode.h"
 #include "media/StemSeparation.h"
+#include "media/BanditSeparation.h"
 #include "media/Transcriber.h"
 #include "media/VisualSearch.h"
 #include "render/ClipAnalysis.h"
@@ -322,9 +323,20 @@ bool wholeJsonNumber(const QJsonValue& v) {
     return v.isDouble() && d == std::floor(d) && std::fabs(d) <= 9007199254740992.0;
 }
 
-// A JSON number as given, for a message: whole ones without a point, others as written (1e+300 stays that).
+// A JSON value as given, for a message: whole numbers without a point, other numbers as written (1e+300 stays that),
+// a string in quotes, anything else as JSON.
 QString jsonNumberText(const QJsonValue& v) {
+    if (v.isString()) return QStringLiteral("\"%1\"").arg(v.toString());
+    if (!v.isDouble()) return QString::fromUtf8(QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
     return wholeJsonNumber(v) ? QString::number(qint64(v.toDouble())) : QString::number(v.toDouble(), 'g', 15);
+}
+
+// A number from a client (seconds times the frame rate, a frame, samples) rounded to a whole one. One that is not
+// finite or is past 2^53 has no whole value here, and rounding it is undefined (glibc gives LLONG_MIN), so it is an
+// argument error.
+long long roundedArg(double v, const char* name) {
+    if (!(std::fabs(v) <= 9007199254740992.0)) throw ArgError{QStringLiteral("\"%1\" is out of range").arg(name)};
+    return std::llround(v);
 }
 
 QString str(const QJsonObject& a, const char* key, const QString& def = {}) {
@@ -340,17 +352,26 @@ QString need(const QJsonObject& a, const char* key) {
 // A Parametric EQ's `bands` argument: each {type, hz, db, q, slope, on} added to `e` as a band of its own.
 const char* const kEqTypeNames[] = {"bell", "low_shelf", "high_shelf", "low_cut", "high_cut", "notch", "band_pass", "tilt"};
 #define MONTAGE_EQ_BANDS_SCHEMA \
-    R"json({"type":"array","maxItems":16,"description":"parametric_eq: bands to add, each its own (up to 16 in all)","items":{"type":"object","properties":{"type":{"type":"string","enum":["bell","low_shelf","high_shelf","low_cut","high_cut","notch","band_pass","tilt"],"default":"bell"},"hz":{"type":"number","minimum":20,"maximum":20000},"db":{"type":"number","minimum":-30,"maximum":30,"description":"bell, shelves and tilt only"},"q":{"type":"number","minimum":0.1,"maximum":30,"description":"up to 2 for shelves and tilt"},"slope":{"type":"integer","enum":[12,24,36,48],"description":"dB per octave, cuts only"},"on":{"type":"boolean","default":true}},"required":["hz"]}})json"
+    R"json({"type":"array","maxItems":16,"description":"parametric_eq: bands to add, each its own (up to 16 in all)","items":{"type":"object","properties":{"type":{"type":"string","enum":["bell","low_shelf","high_shelf","low_cut","high_cut","notch","band_pass","tilt"],"default":"bell"},"hz":{"type":"number","minimum":20,"maximum":20000},"db":{"type":"number","minimum":-30,"maximum":30,"description":"bell, shelves and tilt only"},"q":{"type":"number","minimum":0.1,"maximum":30,"description":"up to 2 for shelves and tilt"},"slope":{"type":"integer","enum":[12,24,36,48],"description":"dB per octave, cuts only"},"on":{"type":"boolean","default":true},"dynamics":{"type":"string","enum":["static","above","below"],"default":"static","description":"bell, shelves and tilt: the gain moves while the band's level is above or below threshold_db"},"threshold_db":{"type":"number","minimum":-80,"maximum":0,"default":-24},"range_db":{"type":"number","minimum":-30,"maximum":30,"default":-6,"description":"how far the gain moves (a cut below 0, a boost above)"},"ratio":{"type":"number","minimum":1,"maximum":100,"default":4},"attack_ms":{"type":"number","minimum":0.1,"maximum":500,"default":10},"release_ms":{"type":"number","minimum":1,"maximum":5000,"default":150}},"required":["hz"]}})json"
 void addEqBandsArg(Effect& e, const QJsonValue& v) {
-    if (!v.isArray()) throw ArgError{"bands is a list of {type, hz, db, q, slope, on}"};
+    if (!v.isArray()) throw ArgError{"bands is a list of {type, hz, db, q, slope, on, dynamics, ...}"};
+    // (a dynamic band's settings, each as the band's param of that name, and its range)
+    struct DynamicSetting {
+        const char* key;
+        const char* field;
+        double min, max;
+    };
+    static const DynamicSetting kDynamic[] = {{"threshold_db", "thr", -80, 0}, {"range_db", "range", -30, 30}, {"ratio", "ratio", 1, 100},
+                                              {"attack_ms", "attack", 0.1, 500}, {"release_ms", "release", 1, 5000}};
     for (const QJsonValue& item : v.toArray()) {
         const QJsonObject b = item.toObject();
-        if (!item.isObject()) throw ArgError{"Each band is {type, hz, db, q, slope, on}"};
+        if (!item.isObject()) throw ArgError{"Each band is {type, hz, db, q, slope, on, dynamics, ...}"};
         for (auto it = b.begin(); it != b.end(); ++it)
-            if (!QStringList{"type", "hz", "db", "q", "slope", "on"}.contains(it.key()))
-                throw ArgError{QStringLiteral("A band has no \"%1\" (type, hz, db, q, slope, on)").arg(it.key())};
+            if (!QStringList{"type", "hz", "db", "q", "slope", "on", "dynamics", "threshold_db", "range_db", "ratio", "attack_ms", "release_ms"}.contains(it.key()))
+                throw ArgError{QStringLiteral("A band has no \"%1\" (type, hz, db, q, slope, on, dynamics, threshold_db, range_db, ratio, "
+                                              "attack_ms, release_ms)").arg(it.key())};
         // (each as given or refused: a type that is not a name, or a slope of 24.5, is not taken for another)
-        for (const char* key : {"hz", "db", "q", "slope"})
+        for (const char* key : {"hz", "db", "q", "slope", "threshold_db", "range_db", "ratio", "attack_ms", "release_ms"})
             if (b.contains(key) && !b.value(key).isDouble()) throw ArgError{QStringLiteral("A band's %1 is a number").arg(QLatin1String(key))};
         if (b.contains("type") && !b.value("type").isString())
             throw ArgError{"A band's type is a name: bell, low_shelf, high_shelf, low_cut, high_cut, notch, band_pass or tilt"};
@@ -368,10 +389,28 @@ void addEqBandsArg(Effect& e, const QJsonValue& v) {
             throw ArgError{QStringLiteral("A %1 band's q is from 0.1 to %2").arg(typeName).arg(eqMaxQ(t))};
         const double slope = b.value("slope").toDouble(24);
         if (slope != 12 && slope != 24 && slope != 36 && slope != 48) throw ArgError{"A cut's slope is 12, 24, 36 or 48 (dB an octave)"};
+        const QString dynamics = b.value("dynamics").toString(QStringLiteral("static"));
+        const int dyn = dynamics == QLatin1String("above") ? 1 : dynamics == QLatin1String("below") ? 2 : dynamics == QLatin1String("static") ? 0 : -1;
+        if (dyn < 0 || (b.contains("dynamics") && !b.value("dynamics").isString())) throw ArgError{"A band's dynamics is static, above or below"};
+        if (dyn > 0 && !eqTypeHasGain(t)) throw ArgError{QStringLiteral("A %1 band has no gain to move (dynamics)").arg(typeName)};
+        for (const DynamicSetting& d : kDynamic) {
+            if (!b.contains(d.key)) continue;
+            if (dyn == 0) throw ArgError{QStringLiteral("A band's %1 is for one whose dynamics are above or below").arg(QLatin1String(d.key))};
+            const double x = b.value(d.key).toDouble();
+            if (!(x >= d.min && x <= d.max)) throw ArgError{QStringLiteral("A band's %1 is from %2 to %3").arg(QLatin1String(d.key)).arg(d.min).arg(d.max)};
+        }
         const std::string band = addEqBand(e, t, hz, db, q);
         if (band.empty()) throw ArgError{QStringLiteral("An EQ has at most %1 bands").arg(kEqMaxBands)};
         e.params[band + "_slope"] = Param(double(int(slope) / 12 - 1));
         if (b.contains("on")) e.params[band + "_on"] = Param(b.value("on").toBool(true) ? 1.0 : 0.0);
+        if (dyn > 0) {
+            e.params[band + "_dyn"] = Param(double(dyn));
+            for (const ParamInfo& pi : eqBandParams(band, t, dyn))
+                if (const std::string f = pi.name.substr(band.size() + 1); f == "thr" || f == "range" || f == "ratio" || f == "attack" || f == "release")
+                    e.params[pi.name] = Param(pi.def);
+            for (const DynamicSetting& d : kDynamic)
+                if (b.contains(d.key)) e.params[band + "_" + d.field] = Param(b.value(d.key).toDouble());
+        }
     }
 }
 
@@ -394,6 +433,14 @@ void checkEqBands(const Effect& e) {
         if (field == "slope" && !(whole && v >= 0 && v < double(eqSlopes().size())))
             throw ArgError{QStringLiteral("%1 is 0, 1, 2 or 3 (12, 24, 36 or 48 dB an octave)").arg(n)};
         if (field == "on" && v != 0 && v != 1) throw ArgError{QStringLiteral("%1 is 0 or 1").arg(n)};
+        if (field == "dyn" && !(whole && v >= 0 && v < double(eqDynamicsModes().size())))
+            throw ArgError{QStringLiteral("%1 is 0 (static), 1 (above the threshold) or 2 (below it)").arg(n)};
+        if (field == "dyn" && v != 0 && !eqTypeHasGain(type))
+            throw ArgError{QStringLiteral("%1: a %2 band has no gain to move").arg(n, QString::fromStdString(eqBandTypes()[size_t(type)]).toLower())};
+        for (const ParamInfo& pi : eqBandParams(band, type, 1))
+            if (pi.name == name && field != "hz" && field != "db" && field != "q" && field != "dyn" && pi.kind == ParamKind::Number &&
+                !(v >= pi.min && v <= pi.max))
+                throw ArgError{QStringLiteral("%1 is from %2 to %3").arg(n).arg(pi.min).arg(pi.max)};
         if (field == "hz" && !(v >= 20 && v <= 20000)) throw ArgError{QStringLiteral("%1 is from 20 to 20000").arg(n)};
         if (field == "db" && !(v >= -30 && v <= 30)) throw ArgError{QStringLiteral("%1 is from -30 to 30").arg(n)};
         if (field == "db" && v != 0 && !eqTypeHasGain(type))
@@ -408,7 +455,7 @@ void checkEqBands(const Effect& e) {
 
 // Seconds (a number) or a timecode / frame count / "N s" string, in the sequence's frames.
 FrameTime timeArg(const QJsonValue& v, const Sequence& s, const char* name) {
-    if (v.isDouble()) return FrameTime(std::llround(v.toDouble() * s.fpsValue()));
+    if (v.isDouble()) return FrameTime(roundedArg(v.toDouble() * s.fpsValue(), name));
     FrameTime f = 0;
     if (v.isString() && parseTimecode(v.toString().toStdString(), s.fps, f)) return f;
     throw ArgError{QStringLiteral("\"%1\" must be seconds or a timecode like 00:00:01:00").arg(name)};
@@ -2465,7 +2512,7 @@ void McpServer::Impl::addTools() {
             "project":{"type":"string","description":"Path of the .montage file to write"},
             "media":{"type":"array","items":{"type":"string"},"description":"Media files, in order"},
             "width":{"type":"integer"},"height":{"type":"integer"},"fps":{"type":"number"},
-            "audio_layout":{"type":"string","enum":["stereo","5.1","7.1","5.1.2","5.1.4","7.1.2","7.1.4","ambix","ambix2","ambix3"],"default":"stereo"},
+            "audio_layout":{"type":"string","enum":["stereo","5.1","7.1","5.1.2","5.1.4","7.1.2","7.1.4","ambix","ambix2","ambix3","ambix4","ambix5"],"default":"stereo"},
             "film_gauge":{"type":"string","enum":["35mm-4perf","35mm-3perf","35mm-2perf","16mm","65mm-5perf"],"description":"For a cut going back to film: the gauge its feet and frames, burn-ins and film lists count in"}},
             "required":["project"]})json",
         false, [](const QJsonObject& a) {
@@ -2494,7 +2541,7 @@ void McpServer::Impl::addTools() {
             if (a.contains("audio_layout")) {
                 const std::string layout = a.value("audio_layout").toString().toStdString();
                 if (std::find(audioLayouts().begin(), audioLayouts().end(), layout) == audioLayouts().end())
-                    throw ArgError{"\"audio_layout\" must be stereo, 5.1, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4, ambix, ambix2 or ambix3"};
+                    throw ArgError{"\"audio_layout\" must be stereo, 5.1, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4, ambix, ambix2, ambix3, ambix4 or ambix5"};
                 s.audioLayout = layout;
             }
             if (a.contains("film_gauge")) {
@@ -2983,7 +3030,7 @@ void McpServer::Impl::addTools() {
             RoomToneProfile prof;
             std::string err;
             if (!clipRoomTone(l.project, s, *source, prof, &err)) return fail(QString::fromStdString(err));
-            const int64_t samples = int64_t(std::llround(double(end - from) / s.fpsValue() * prof.sampleRate));
+            const int64_t samples = int64_t(roundedArg(double(end - from) / s.fpsValue() * prof.sampleRate, "to"));
             const QString folder = QFileInfo(absolute(need(a, "project"))).absolutePath() + QStringLiteral("/Room Tone");
             QDir().mkpath(folder);
             QString path;
@@ -3021,7 +3068,7 @@ void McpServer::Impl::addTools() {
             const Clip* c = edit::clipById(s, id);
             const auto loc = edit::locate(s, id);
             if (!c || !loc || loc->track.kind != TrackKind::Video) throw ArgError{"\"clip\" is a video clip"};
-            FrameTime frames = FrameTime(std::llround(a.value("seconds").toDouble(1) * s.fpsValue()));
+            FrameTime frames = FrameTime(roundedArg(a.value("seconds").toDouble(1) * s.fpsValue(), "seconds"));
             if (a.contains("to")) frames = timeArg(a.value("to"), s, "to") - c->end();
             if (frames <= 0 || frames > FrameTime(std::llround(10 * s.fpsValue()))) throw ArgError{"Extend by more than nothing and at most 10 seconds"};
             const Clip clip = *c;
@@ -3298,7 +3345,7 @@ void McpServer::Impl::addTools() {
                 return ok(QStringLiteral("Extended by %1 frame(s)").arg(r.applied), c ? clipJson(l.project, s, *c) : QJsonObject{});
             }
             if (!a.contains("edge") || !a.contains("by")) throw ArgError{"Give edge and by, or extend_to"};
-            const FrameTime by = FrameTime(std::llround(a.value("by").toDouble() * s.fpsValue()));
+            const FrameTime by = FrameTime(roundedArg(a.value("by").toDouble() * s.fpsValue(), "by"));
             const auto r = edit::trim(l.project, s, id, str(a, "edge") == "in" ? edit::Edge::In : edit::Edge::Out, by,
                                       a.value("ripple").toBool() ? edit::TrimMode::Ripple : edit::TrimMode::Normal);
             check(r);
@@ -3406,10 +3453,23 @@ void McpServer::Impl::addTools() {
         "as montage_add_effect's, which limit the node to a window, qualifier or depth); move_effect (effect `effect` into "
         "corrector `node`, 0 out of the graph); share (corrector `node` as a shared node `name`, one change seen by every "
         "clip using it); use_shared (shared node `shared` added after the clip's last node); unshare (`node` keeps a copy); "
-        "rename_shared, remove_shared (`shared`: one no clip uses); flatten (back to an effect stack). Add effects to a "
-        "node with montage_add_effect's `node` or `shared`.",
+        "rename_shared, remove_shared (`shared`: one no clip uses); flatten (back to an effect stack); splitter (after "
+        "`anchor`, a splitter into `channels` rgb or ycbcr, a corrector for each channel and a combiner joining them); "
+        "compound (the nodes `keys` as one compound node, with a graph of its own); expand (compound `node` back into its "
+        "graph); save_compound (compound `node` to the file `path`, named `name`); insert_compound (the compound saved at "
+        "`path` after `anchor`); matte (bin item `media`'s luma, or its alpha with `channel` alpha, `offset` frames in, "
+        "as corrector `node`'s key: an external matte); alpha (node `node`'s key as the clip's alpha, 0 its own alpha); "
+        "space (corrector `node` works in colour space `space`, an Apply In choice, or Working space). `scope`: the "
+        "compound whose inside add, splitter, insert_compound, connect and disconnect work in (0 the graph itself); "
+        "connect's `output`: which of a splitter's three pictures. `group` (a colour group's id) edits the group's "
+        "pre-clip grade, or with `stage` post its post-clip grade, instead of a clip's. Add effects to a node with "
+        "montage_add_effect's `node` or `shared`.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
-            "action":{"type":"string","enum":["list","convert","add","key_mixer","remove","connect","disconnect","set","move_effect","share","use_shared","unshare","rename_shared","remove_shared","flatten"]},
+            "action":{"type":"string","enum":["list","convert","add","key_mixer","remove","connect","disconnect","set","move_effect","share","use_shared","unshare","rename_shared","remove_shared","flatten","splitter","compound","expand","save_compound","insert_compound","matte","alpha","space"]},
+            "group":{"type":"number"},"stage":{"type":"string","enum":["pre","post"]},"scope":{"type":"integer"},
+            "output":{"type":"integer"},"channels":{"type":"string","enum":["rgb","ycbcr"]},"path":{"type":"string"},
+            "media":{"type":"number"},"channel":{"type":"string","enum":["luma","alpha"]},"offset":{"type":"number"},
+            "space":{"type":"string"},
             "node":{"type":"integer"},"anchor":{"type":"integer"},"how":{"type":"string","enum":["serial","parallel","layer","outside"]},
             "keys":{"type":"array","items":{"type":"integer"}},"from":{"type":"integer"},"to":{"type":"integer"},
             "input":{"type":"integer"},"key":{"type":"boolean"},"label":{"type":"string"},"enabled":{"type":"boolean"},
@@ -3429,13 +3489,29 @@ void McpServer::Impl::addTools() {
                 return jsonId(a.value("shared"));
             };
             Id id = 0;
-            const bool needsClip = action != "rename_shared" && action != "remove_shared" && !(action == "list" && !a.contains("clip"));
-            if (needsClip) {
+            const ColorGroup* group = nullptr;
+            const bool needsClip = action != "rename_shared" && action != "remove_shared" && !(action == "list" && !a.contains("clip") && !a.contains("group"));
+            if (needsClip && a.contains("group")) {
+                group = findColorGroup(s, jsonId(a.value("group")));
+                if (!group) throw ArgError{"No such colour group (see montage_color_group)"};
+                const QString stage = str(a, "stage", "pre");
+                if (stage != "pre" && stage != "post") throw ArgError{"\"stage\" is pre or post"};
+                id = stage == "post" ? group->postId : group->id;
+            } else if (needsClip) {
                 const Clip& c = clipArg(l, a);
                 const auto loc = edit::locate(s, c.id);
                 if (!loc || loc->track.kind != TrackKind::Video) throw ArgError{"Colour nodes are a picture clip's"};
                 id = c.id;
             }
+            // The graph and effects edited: the clip's, or the group's pre- or post-clip grade.
+            auto graphOf = [&]() -> std::pair<const GradeGraph*, const std::vector<Effect>*> {
+                if (const Clip* c = edit::clipById(s, id)) return {&c->grade, &c->effects};
+                for (const ColorGroup& g : s.colorGroups) {
+                    if (g.id == id) return {&g.preGrade, &g.pre};
+                    if (g.postId == id) return {&g.postGrade, &g.post};
+                }
+                return {nullptr, nullptr};
+            };
             edit::Result r;
             int made = 0;
             Id madeShared = 0;
@@ -3446,7 +3522,39 @@ void McpServer::Impl::addTools() {
                 const edit::NodeHow h = how == "parallel" ? edit::NodeHow::Parallel : how == "layer" ? edit::NodeHow::Layer
                                       : how == "outside" ? edit::NodeHow::Outside : edit::NodeHow::Serial;
                 if (how != "serial" && h == edit::NodeHow::Serial) throw ArgError{"\"how\" is serial, parallel, layer or outside"};
-                r = edit::addGradeNode(l.project, s, id, h, a.value("anchor").toInt(), &made);
+                r = edit::addGradeNode(l.project, s, id, h, a.value("anchor").toInt(), &made, a.value("scope").toInt());
+            } else if (action == "splitter") {
+                r = edit::addSplitterCombiner(l.project, s, id, str(a, "channels", "rgb").toStdString(), a.value("anchor").toInt(), &made,
+                                              a.value("scope").toInt());
+            } else if (action == "compound") {
+                std::vector<int> keys;
+                for (const QJsonValue& v : a.value("keys").toArray()) keys.push_back(v.toInt());
+                r = edit::makeCompound(s, id, keys, &made);
+            } else if (action == "expand") {
+                r = edit::expandCompound(s, id, nodeArg());
+            } else if (action == "save_compound") {
+                const int key = nodeArg();
+                const auto [g, fx] = graphOf();
+                const std::string json = g ? compoundToJson(s, *g, *fx, key, str(a, "name").toStdString()) : std::string();
+                if (json.empty()) throw ArgError{"No compound node with that key (see action list)"};
+                QFile f(need(a, "path"));
+                if (!f.open(QIODevice::WriteOnly) || f.write(QByteArray::fromStdString(json)) != qint64(json.size()))
+                    return fail(QStringLiteral("Could not write %1").arg(f.fileName()));
+            } else if (action == "insert_compound") {
+                QFile f(need(a, "path"));
+                if (!f.open(QIODevice::ReadOnly)) return fail(QStringLiteral("Could not read %1").arg(f.fileName()));
+                SavedCompound saved;
+                std::string why;
+                if (!compoundFromJson(f.readAll().toStdString(), saved, &why)) return fail(QString::fromStdString(why));
+                r = edit::insertCompound(l.project, s, id, saved, a.value("anchor").toInt(), &made, a.value("scope").toInt());
+            } else if (action == "matte") {
+                if (!a.value("media").isDouble()) throw ArgError{"\"media\" must be a bin item's id"};
+                r = edit::addMatteNode(l.project, s, id, nodeArg(), jsonId(a.value("media")), str(a, "channel", "luma").toStdString(),
+                                       a.value("offset").toDouble(), &made);
+            } else if (action == "alpha") {
+                r = edit::setGradeAlpha(s, id, a.value("node").toInt());
+            } else if (action == "space") {
+                r = edit::setGradeNodeSpace(l.project, s, id, nodeArg(), str(a, "space", "Working space").toStdString());
             } else if (action == "key_mixer") {
                 std::vector<int> keys;
                 for (const QJsonValue& v : a.value("keys").toArray()) keys.push_back(v.toInt());
@@ -3454,12 +3562,15 @@ void McpServer::Impl::addTools() {
             } else if (action == "remove") {
                 r = edit::removeGradeNode(l.project, s, id, nodeArg());
             } else if (action == "connect") {
-                r = edit::connectGradeNodes(s, id, {a.value("from").toInt(), a.value("to").toInt(), a.value("input").toInt(), a.value("key").toBool()});
+                r = edit::connectGradeNodes(s, id,
+                                            {a.value("from").toInt(), a.value("to").toInt(), a.value("input").toInt(), a.value("key").toBool(),
+                                             a.value("output").toInt()},
+                                            a.value("scope").toInt());
             } else if (action == "disconnect") {
-                r = edit::disconnectGradeNodes(s, id, nodeArg("to"), a.value("input").toInt());
+                r = edit::disconnectGradeNodes(s, id, nodeArg("to"), a.value("input").toInt(), a.value("scope").toInt());
             } else if (action == "set") {
                 const int key = nodeArg();
-                const GradeNode* n = findGradeNode(edit::clipById(s, id)->grade, key);
+                const GradeNode* n = graphOf().first ? findGradeNode(*graphOf().first, key) : nullptr;
                 if (!n) throw ArgError{"No such node (see action list)"};
                 GradeNode changed = *n;
                 if (a.contains("label")) changed.label = str(a, "label").toStdString();
@@ -3470,6 +3581,16 @@ void McpServer::Impl::addTools() {
                     if (n->kind != "layer") throw ArgError{"Blend modes are a layer mixer's"};
                     changed.blend.clear();
                     for (const QJsonValue& v : a.value("blend").toArray()) changed.blend.push_back(v.toString().toStdString());
+                }
+                if (a.contains("channels")) {
+                    if (n->kind != "splitter" && n->kind != "combiner") throw ArgError{"Channels are a splitter's or combiner's"};
+                    changed.mode = str(a, "channels").toStdString();
+                }
+                if (a.contains("media") || a.contains("channel") || a.contains("offset")) {
+                    if (n->kind != "matte") throw ArgError{"Media, channel and offset are a matte's"};
+                    if (a.contains("media")) changed.media = jsonId(a.value("media"));
+                    if (a.contains("channel")) changed.channel = str(a, "channel").toStdString();
+                    if (a.contains("offset")) changed.offset = a.value("offset").toDouble();
                 }
                 r = edit::setGradeNode(s, id, changed);
                 if (!r.ok && !r.error.empty()) throw ArgError{QString::fromStdString(r.error)};
@@ -3512,44 +3633,61 @@ void McpServer::Impl::addTools() {
             QJsonObject out;
             QStringList lines;
             if (id) {
-                const Clip& c = *edit::clipById(s, id);
-                QJsonArray nodes, links, outside;
-                for (const GradeNode& n : c.grade.nodes) {
-                    QJsonObject o{{"key", n.key}, {"kind", QString::fromStdString(n.kind)}, {"name", QString::fromStdString(gradeNodeName(n))},
-                                  {"enabled", n.enabled}, {"x", n.x}, {"y", n.y}};
-                    if (n.shared) o["shared"] = double(n.shared);
-                    if (n.kind == "layer") {
-                        QJsonArray blend;
-                        for (const std::string& b : n.blend) blend.append(QString::fromStdString(b));
-                        o["blend"] = blend;
-                    }
-                    if (n.kind == "corrector") {
-                        const std::vector<const Effect*> fx = gradeNodeEffects(s, c, n.key);
-                        o["effects"] = effectsJson(fx);
-                        if (const Effect* st = gradeNodeSettings(c, n.key)) {
-                            QJsonObject settings;
-                            for (const auto& [name, prm] : st->params) settings[QString::fromStdString(name)] = prm.value;
-                            o["settings"] = settings;
+                const auto [grade, effects] = graphOf();
+                // A graph's nodes and links (a compound's inside under its node, its lines indented).
+                std::function<QJsonObject(const GradeGraph&, int)> listGraph = [&](const GradeGraph& g, int depth) {
+                    QJsonArray nodes, links;
+                    const QString indent(depth * 2, ' ');
+                    for (const GradeNode& n : g.nodes) {
+                        QJsonObject o{{"key", n.key}, {"kind", QString::fromStdString(n.kind)}, {"name", QString::fromStdString(gradeNodeName(n))},
+                                      {"enabled", n.enabled}, {"x", n.x}, {"y", n.y}};
+                        if (n.shared) o["shared"] = double(n.shared);
+                        if (n.kind == "layer") {
+                            QJsonArray blend;
+                            for (const std::string& b : n.blend) blend.append(QString::fromStdString(b));
+                            o["blend"] = blend;
                         }
-                        QStringList names;
-                        for (const Effect* e : fx) names << QString::fromStdString(findEffectInfo(e->type) ? findEffectInfo(e->type)->displayName : e->type);
-                        lines << QStringLiteral("%1 (%2)%3: %4").arg(QString::fromStdString(gradeNodeName(n))).arg(n.key)
-                                     .arg(n.enabled ? "" : " off").arg(names.isEmpty() ? QStringLiteral("empty") : names.join(", "));
-                    } else {
-                        lines << QStringLiteral("%1 (%2)").arg(QString::fromStdString(gradeNodeName(n))).arg(n.key);
+                        if (n.kind == "splitter" || n.kind == "combiner") o["channels"] = QString::fromStdString(gradeChannels(n));
+                        if (n.kind == "matte")
+                            o["matte"] = QJsonObject{{"media", double(n.media)}, {"channel", QString::fromStdString(n.channel.empty() ? "luma" : n.channel)},
+                                                     {"offset", n.offset}};
+                        if (n.kind == "corrector") {
+                            const std::vector<const Effect*> fx = gradeNodeEffects(s, *grade, *effects, n.key);
+                            o["effects"] = effectsJson(fx);
+                            if (const Effect* st = gradeNodeSettings(*effects, n.key)) {
+                                QJsonObject settings;
+                                for (const auto& [name, prm] : st->params) settings[QString::fromStdString(name)] = prm.value;
+                                o["settings"] = settings;
+                            }
+                            const std::string space = gradeNodeSpace(*effects, n.key);
+                            if (!space.empty()) o["space"] = QString::fromStdString(space);
+                            QStringList names;
+                            for (const Effect* e : fx) names << QString::fromStdString(findEffectInfo(e->type) ? findEffectInfo(e->type)->displayName : e->type);
+                            lines << QStringLiteral("%1%2 (%3)%4%5: %6").arg(indent).arg(QString::fromStdString(gradeNodeName(n))).arg(n.key)
+                                         .arg(n.enabled ? "" : " off").arg(space.empty() ? QString() : QStringLiteral(" in %1").arg(QString::fromStdString(space)))
+                                         .arg(names.isEmpty() ? QStringLiteral("empty") : names.join(", "));
+                        } else {
+                            lines << QStringLiteral("%1%2 (%3)").arg(indent).arg(QString::fromStdString(gradeNodeName(n))).arg(n.key);
+                        }
+                        if (n.kind == "compound") o["inside"] = listGraph(n.inner, depth + 1);
+                        nodes.append(o);
                     }
-                    nodes.append(o);
-                }
-                for (const GradeLink& k : c.grade.links)
-                    links.append(QJsonObject{{"from", k.from}, {"to", k.to}, {"input", k.input}, {"key", k.key}});
+                    for (const GradeLink& k : g.links) {
+                        QJsonObject o{{"from", k.from}, {"to", k.to}, {"input", k.input}, {"key", k.key}};
+                        if (k.output) o["output"] = k.output;
+                        links.append(o);
+                    }
+                    QJsonArray order;
+                    for (int k : gradeOrder(g)) order.append(k);
+                    return QJsonObject{{"nodes", nodes}, {"links", links}, {"order", order}};
+                };
+                out = listGraph(*grade, 0);
                 std::vector<const Effect*> rest;
-                for (const Effect& e : c.effects)
-                    if (!e.node || c.grade.empty()) rest.push_back(&e);
-                out = QJsonObject{{"nodes", nodes}, {"links", links}, {"outside", effectsJson(rest)}};
-                QJsonArray order;
-                for (int k : gradeOrder(c.grade)) order.append(k);
-                out["order"] = order;
-                if (c.grade.empty()) lines << QStringLiteral("No nodes: the clip's effects run as a stack (action convert)");
+                for (const Effect& e : *effects)
+                    if (!e.node || grade->empty()) rest.push_back(&e);
+                out["outside"] = effectsJson(rest);
+                if (const GradeLink* alpha = gradeLinkInto(*grade, 0, 1)) out["alpha"] = alpha->from;
+                if (grade->empty()) lines << QStringLiteral("No nodes: the effects run as a stack (action convert)");
             }
             QJsonArray shared;
             for (const SharedNode& n : s.sharedNodes) {
@@ -3995,7 +4133,7 @@ void McpServer::Impl::addTools() {
                     for (const QJsonValue& kv : pa.value("offset_keys").toArray()) {
                         const QJsonObject ko = kv.toObject();
                         if (!ko.value("frame").isDouble() || !ko.value("offset").isDouble()) throw ArgError{"Each offset key is {frame, offset}"};
-                        off.addKey(FrameTime(std::llround(ko.value("frame").toDouble())), ko.value("offset").toDouble());
+                        off.addKey(FrameTime(roundedArg(ko.value("frame").toDouble(), "frame")), ko.value("offset").toDouble());
                     }
                     if (off.keys.empty()) throw ArgError{"\"offset_keys\" is empty"};
                     c.generator.params["path_offset"] = off;
@@ -4587,7 +4725,7 @@ void McpServer::Impl::addTools() {
             for (const QJsonValue& k : a.value("keys").toArray()) {
                 const QJsonObject o = k.toObject();
                 if (!o.value("frame").isDouble()) throw ArgError{"Each key has a \"frame\""};
-                apply(o, FrameTime(std::llround(o.value("frame").toDouble())), true);
+                apply(o, FrameTime(roundedArg(o.value("frame").toDouble(), "frame")), true);
             }
             TrackRef t{TrackKind::Video, 0};
             if (a.contains("track")) {
@@ -4704,7 +4842,7 @@ void McpServer::Impl::addTools() {
                             }
                             if (stops.size() < 2) throw ArgError{"Each gradient key has two or more stops"};
                             if (!it.stops.empty() && stops.size() != it.stops.size()) throw ArgError{"Each gradient key has as many stops as the gradient"};
-                            keyGradientStops(built, it, FrameTime(std::llround(ko.value("frame").toDouble())), stops);
+                            keyGradientStops(built, it, FrameTime(roundedArg(ko.value("frame").toDouble(), "frame")), stops);
                         }
                         if (it.type == "path") {
                             auto pointsOf = [](const QJsonArray& arr) {
@@ -4731,7 +4869,7 @@ void McpServer::Impl::addTools() {
                                     const std::vector<PathPoint> pts = pointsOf(ko.value("points").toArray());
                                     if (pts.size() < 2 || (count && pts.size() != count)) throw ArgError{"Each key of a path has the same number of points (two or more)"};
                                     count = pts.size();
-                                    setShapePathPoints(built, it.id, FrameTime(std::llround(ko.value("frame").toDouble())), pts, true);
+                                    setShapePathPoints(built, it.id, FrameTime(roundedArg(ko.value("frame").toDouble(), "frame")), pts, true);
                                 }
                             } else {
                                 const std::vector<PathPoint> pts = pointsOf(o.value("points").toArray());
@@ -4807,7 +4945,7 @@ void McpServer::Impl::addTools() {
             if (a.value("stroke_width").isDouble()) g.params["stroke"] = Param(std::max(0.0, a.value("stroke_width").toDouble()));
             if (a.contains("stroke_color")) setColor("stroke_color", str(a, "stroke_color"));
             if (a.value("draw_on").isDouble()) {
-                const FrameTime over = std::max<FrameTime>(1, FrameTime(std::llround(a.value("draw_on").toDouble() * s.fpsValue())));
+                const FrameTime over = std::max<FrameTime>(1, FrameTime(roundedArg(a.value("draw_on").toDouble() * s.fpsValue(), "draw_on")));
                 Param p;
                 p.addKey(0, 0.0);
                 p.addKey(std::min(over, c.duration - 1), 100.0);
@@ -4924,6 +5062,20 @@ void McpServer::Impl::addTools() {
                     }
                     entry["band_params"] = band;
                     entry["max_bands"] = kEqMaxBands;
+                    // (and a dynamic band's: b<k>_dyn 1 or 2, then its threshold, range, ratio, attack and release)
+                    QJsonArray dynamicBand;
+                    const std::vector<ParamInfo> plain = eqBandParams("b1");
+                    for (const ParamInfo& pi : eqBandParams("b1", kEqBell, 1)) {
+                        if (std::any_of(plain.begin(), plain.end(), [&](const ParamInfo& x) { return x.name == pi.name; })) continue;
+                        QJsonObject po{{"name", QString::fromStdString("b<k>" + pi.name.substr(2))}, {"min", pi.min}, {"max", pi.max}, {"default", pi.def}};
+                        if (!pi.choices.empty()) {
+                            QJsonArray ch;
+                            for (const auto& c : pi.choices) ch.append(QString::fromStdString(c));
+                            po["choices"] = ch;
+                        }
+                        dynamicBand.append(po);
+                    }
+                    entry["band_dynamics_params"] = dynamicBand;
                 }
                 list.append(entry);
             }
@@ -5134,7 +5286,10 @@ void McpServer::Impl::addTools() {
         "octave), on}; frequency, gain and Q are independent. A band is also params b<k>_hz, b<k>_db, b<k>_q, b<k>_type "
         "(0 bell, 1 low shelf, 2 high shelf, 3 low cut, 4 high cut, 5 notch, 6 band-pass, 7 tilt), b<k>_slope (0-3: 12-48 "
         "dB an octave) and b<k>_on (k 1-16), with low_* and high_* the shelves of an EQ from before bands could be added; "
-        "output_db after them. "
+        "output_db after them. A bell, shelf or tilt band can be dynamic (a band's dynamics above or below, or b<k>_dyn 1 "
+        "or 2): its gain moves from db by up to range_db (b<k>_range; a cut below 0, a boost above) while its own part of "
+        "the sound (or of strings.sidechain's track) is above or below threshold_db (b<k>_thr), by ratio (b<k>_ratio), "
+        "over attack_ms and release_ms (b<k>_attack, b<k>_release); not past the threshold it is exactly as set. "
         "mesh_warp bends the picture by `pins` as rigidly as it can (a mesh over its alpha, or the whole frame with mesh_from 1; "
         "density vertices): each pin sits at x, y on the picture (fractions of the frame); a position pin is moved to to_x, "
         "to_y, or keyed along path [{frame, x, y}]; a stiff pin keeps the area within radius (sequence pixels) in shape "
@@ -5588,7 +5743,8 @@ void McpServer::Impl::addTools() {
 
     add("montage_track_effect", "Add an effect to an audio track",
         "Add an audio effect to an audio track's inserts (after its clips are mixed, before its fader), or with `remove` "
-        "take one off by its id. A compressor or noise gate can listen to another track instead of its own signal: "
+        "take one off by its id. A compressor, a noise gate or a parametric_eq's dynamic bands can listen to another "
+        "track instead of its own signal: "
         "strings {\"sidechain\": \"A1\"} (a track's reference or name) ducks music under dialogue or opens a gate on a "
         "kick; key_hpf_hz high-passes what it listens to. In a surround or ambisonic sequence, upmix spreads the track's "
         "stereo (after its other inserts) over the speakers so that the stereo fold-down gives it back: centred sound "
@@ -6832,10 +6988,10 @@ void McpServer::Impl::addTools() {
                     if (n.key < 0 || n.key > 127) throw ArgError{QStringLiteral("A note's key must be 0 to 127")};
                     n.velocity = std::clamp(o.value("velocity").toInt(100), 1, 127);
                     const QJsonValue at = o.value("at");
-                    n.at = at.isDouble() ? std::llround(at.toDouble() * s.sampleRate)
-                                         : std::llround(double(timeArg(at, s, "at")) * s.sampleRate / s.fpsValue());
+                    n.at = at.isDouble() ? roundedArg(at.toDouble() * s.sampleRate, "at")
+                                         : roundedArg(double(timeArg(at, s, "at")) * s.sampleRate / s.fpsValue(), "at");
                     if (n.at < 0) throw ArgError{QStringLiteral("A note's \"at\" must not be before the start")};
-                    n.length = std::llround(std::max(0.0, o.value("length").toDouble(0.1)) * s.sampleRate);
+                    n.length = roundedArg(std::max(0.0, o.value("length").toDouble(0.1)) * s.sampleRate, "length");
                     notes.push_back(n);
                 }
                 if (notes.empty()) throw ArgError{QStringLiteral("\"notes\" is required")};
@@ -7119,7 +7275,7 @@ void McpServer::Impl::addTools() {
                 r = grouped ? edit::compGroup(l.project, s, track, laneArg(), from, to, xf) : edit::compTake(l.project, s, track, laneArg(), from, to, xf);
             } else if (action == "join") {
                 const FrameTime at = timeArg(a.value("at"), s, "at");
-                if (a.contains("move")) r = edit::moveCompJoin(l.project, s, track, at, FrameTime(std::llround(a.value("move").toDouble() * fps)));
+                if (a.contains("move")) r = edit::moveCompJoin(l.project, s, track, at, FrameTime(roundedArg(a.value("move").toDouble() * fps, "move")));
                 else if (a.contains("crossfade")) r = edit::setCompCrossfade(l.project, s, track, at, a.value("crossfade").toDouble());
                 else return fail(QStringLiteral("join needs move or crossfade"));
             } else if (action == "rate") {
@@ -8704,7 +8860,7 @@ void McpServer::Impl::addTools() {
             if (secs < 5) return fail("seconds must be 5 or more");
             MusicFit fit;
             std::string err;
-            if (!analyzeMusicFit(l.project, s, c, FrameTime(std::llround(secs * s.fpsValue())), fit, nullptr, &err))
+            if (!analyzeMusicFit(l.project, s, c, FrameTime(roundedArg(secs * s.fpsValue(), "seconds")), fit, nullptr, &err))
                 return fail(QString::fromStdString(err));
             const edit::Result r = applyMusicFit(l.project, s, c.id, fit);
             if (!r.ok) return fail(QString::fromStdString(r.error));
@@ -10000,12 +10156,70 @@ void McpServer::Impl::addTools() {
             return ok(QStringLiteral("Matched %1 clip(s) to %2").arg(n).arg(QString::fromStdString(ref.name)), QJsonObject{{"clips", out}});
         });
 
+    add("montage_match_eq", "Match EQ and level to a reference",
+        "Make clips' tone and loudness those of a reference clip, as an ordinary Parametric EQ first in each clip's "
+        "effects (replacing an earlier EQ and level match): its bands (a low shelf, bells and a high shelf, up to "
+        "max_bands, each editable as any band) fitted to the difference between the long-term spectra, every third "
+        "octave from 25 Hz to 20 kHz, and its Output bringing the clip to the reference's loudness as heard (clip "
+        "volumes counted). It hears all of each sound; speech hears only the louder moments. tone or level false leaves "
+        "that part out.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},"reference":{"type":"number","description":"The clip that sounds right"},
+            "clips":{"type":"array","items":{"type":"number"}},"tone":{"type":"boolean","default":true},"level":{"type":"boolean","default":true},
+            "speech":{"type":"boolean","default":false},"max_bands":{"type":"integer","minimum":2,"maximum":16,"default":16}},
+            "required":["project","reference","clips"]})json",
+        false, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            Sequence& s = l.seq();
+            const Clip& ref = clipArg(l, a, "reference");
+            MatchEqOptions o;
+            o.tone = a.value("tone").toBool(true);
+            o.level = a.value("level").toBool(true);
+            o.speech = a.value("speech").toBool(false);
+            if (a.contains("max_bands")) {
+                const QJsonValue m = a.value("max_bands");
+                if (!m.isDouble() || m.toDouble() != std::floor(m.toDouble()) || m.toDouble() < 2 || m.toDouble() > kEqMaxBands)
+                    throw ArgError{QStringLiteral("max_bands is a whole number from 2 to %1").arg(kEqMaxBands)};
+                o.maxBands = m.toInt();
+            }
+            if (!o.tone && !o.level) throw ArgError{"Nothing to match: tone and level are both false"};
+            std::vector<Id> ids;
+            for (const QJsonValue& v : a.value("clips").toArray()) {
+                const Clip* c = edit::clipById(s, jsonId(v));
+                auto loc = c ? edit::locate(s, c->id) : std::nullopt;
+                if (!c || !loc || loc->track.kind != TrackKind::Audio || c->id == ref.id)
+                    throw ArgError{QStringLiteral("%1 is not an audio clip other than the reference").arg(v.toDouble())};
+                if (std::find(ids.begin(), ids.end(), c->id) == ids.end()) ids.push_back(c->id);
+            }
+            std::vector<std::pair<Id, MatchEq>> plans;
+            std::string err;
+            const QString refName = QString::fromStdString(ref.name);
+            const int n = matchEqToReference(l.project, s, ref.id, ids, o, &plans, &err);
+            if (n == 0) return fail(err.empty() ? QStringLiteral("No clips to match") : QString::fromStdString(err));
+            save(l);
+            QJsonArray out;
+            for (const auto& [id, eq] : plans) {
+                QJsonArray bands;
+                for (const MatchEqBand& b : eq.bands)
+                    bands.append(QJsonObject{{"type", QLatin1String(kEqTypeNames[std::clamp(b.type, 0, 7)])}, {"hz", b.hz}, {"db", b.db}, {"q", b.q}});
+                out.append(QJsonObject{{"clip", double(id)}, {"bands", bands}, {"output_db", eq.outputDb}, {"level_set", eq.levelSet},
+                                       {"difference_before_db", eq.beforeDb}, {"difference_after_db", eq.afterDb},
+                                       {"largest_difference_after_db", eq.worstDb}, {"loudness_lufs", eq.matchedLufs},
+                                       {"reference_loudness_lufs", eq.referenceLufs}});
+            }
+            QJsonArray skipped;
+            for (Id id : ids)
+                if (std::none_of(plans.begin(), plans.end(), [&](const auto& pl) { return pl.first == id; })) skipped.append(double(id));
+            return ok(QStringLiteral("Matched %1 clip(s) to %2").arg(n).arg(refName), QJsonObject{{"clips", out}, {"not_matched", skipped}});
+        });
+
     add("montage_match_dialogue", "Match dialogue to a reference",
         "Make ADR or a pickup sound like the production take it sits with (the reference clip): the reference's room is "
         "measured from its speech (decay time per octave) and added as a Convolution Reverb at the level that leaves as "
         "much late reverberation as the reference has; a Parametric EQ is fitted to the result (with tone_over_time, "
-        "refitted every half second and keyed); the clip volume brings the speech to the reference's loudness. Matching "
-        "again replaces the earlier match (and a Match Voice EQ).",
+        "refitted every half second and keyed); the clip volume brings the speech to the reference's loudness. A stereo "
+        "reference whose sides differ has each side's room measured and added as a true-stereo room (true_stereo, with "
+        "the right side's figures as *_right). The room rings on past the clip's end. Matching again replaces the "
+        "earlier match (and a Match Voice EQ).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"reference":{"type":"number","description":"The production take"},
             "clips":{"type":"array","items":{"type":"number"}},"room":{"type":"boolean","default":true},"tone":{"type":"boolean","default":true},
             "tone_over_time":{"type":"boolean","default":false},"level":{"type":"boolean","default":true}},
@@ -10037,12 +10251,23 @@ void McpServer::Impl::addTools() {
             for (const auto& [id, plan] : plans) {
                 QJsonArray rt;
                 for (double t : plan.room.rt60) rt.append(t);
-                out.append(QJsonObject{{"clip", double(id)}, {"room_added", plan.roomAdded}, {"rt60", rt},
-                                       {"room_level_db", plan.wetDb}, {"late_reverb_db", plan.matchedLateDb},
-                                       {"reference_late_reverb_db", plan.referenceLateDb}, {"eq_keys", int(plan.eqOverTime.size())},
-                                       {"low_db", plan.eq.lowDb}, {"b300_db", plan.eq.b1Db}, {"b1200_db", plan.eq.b2Db},
-                                       {"b4000_db", plan.eq.b3Db}, {"high_db", plan.eq.highDb}, {"gain_db", plan.gainDb},
-                                       {"loudness_lufs", plan.matchedLufs}, {"reference_loudness_lufs", plan.referenceLufs}});
+                QJsonObject one{{"clip", double(id)}, {"room_added", plan.roomAdded}, {"rt60", rt},
+                                {"room_level_db", plan.wetDb}, {"late_reverb_db", plan.matchedLateDb},
+                                {"reference_late_reverb_db", plan.referenceLateDb}, {"eq_keys", int(plan.eqOverTime.size())},
+                                {"low_db", plan.eq.lowDb}, {"b300_db", plan.eq.b1Db}, {"b1200_db", plan.eq.b2Db},
+                                {"b4000_db", plan.eq.b3Db}, {"high_db", plan.eq.highDb}, {"gain_db", plan.gainDb},
+                                {"loudness_lufs", plan.matchedLufs}, {"reference_loudness_lufs", plan.referenceLufs},
+                                {"true_stereo", plan.trueStereo}};
+                if (plan.trueStereo) {
+                    // (the left side's in the fields above, the right's here)
+                    QJsonArray rtRight;
+                    for (double t : plan.roomRight.rt60) rtRight.append(t);
+                    one["rt60_right"] = rtRight;
+                    one["room_level_right_db"] = plan.wetDbRight;
+                    one["late_reverb_right_db"] = plan.matchedLateDbRight;
+                    one["reference_late_reverb_right_db"] = plan.referenceLateDbRight;
+                }
+                out.append(one);
             }
             // (a clip whose sound could not be read is left as it was)
             QJsonArray skipped;
@@ -10107,8 +10332,8 @@ void McpServer::Impl::addTools() {
 
     add("montage_set_surround", "Set up a surround mix",
         "Mix the active sequence in stereo, 5.1 (L R C LFE Ls Rs), 7.1 (L R C LFE Lb Rb Ls Rs), an immersive layout with "
-        "overhead speakers (5.1.2, 5.1.4, 7.1.2 with its overhead pair at the sides, 7.1.4) or an ambisonic field (ambix, ambix2, ambix3: "
-        "first to third order), and place audio tracks among the speakers or in the field. A "
+        "overhead speakers (5.1.2, 5.1.4, 7.1.2 with its overhead pair at the sides, 7.1.4) or an ambisonic field (ambix, ambix2 to ambix5: "
+        "first to fifth order), and place audio tracks among the speakers or in the field. A "
         "position is an angle (0 straight ahead, 90 right, -90 left, 180 behind) and a distance (1 at the speakers, 0 spread "
         "over all of them); height (0 at the ear to 1 overhead) lifts it in immersive layouts; width narrows a stereo track "
         "to a point (0, e.g. dialogue in the centre speaker); lfe_db sends it to the subwoofer (-100 off); object makes the "
@@ -10118,7 +10343,7 @@ void McpServer::Impl::addTools() {
         "master; an empty path stops it moving. A track routed to a bus is placed by its bus. Export with montage_render "
         "(downmix_stereo for a stereo copy).",
         R"json({"type":"object","properties":{"project":{"type":"string"},
-            "layout":{"type":"string","enum":["stereo","5.1","7.1","5.1.2","5.1.4","7.1.2","7.1.4","ambix","ambix2","ambix3"]},
+            "layout":{"type":"string","enum":["stereo","5.1","7.1","5.1.2","5.1.4","7.1.2","7.1.4","ambix","ambix2","ambix3","ambix4","ambix5"]},
             "tracks":{"type":"array","items":{"type":"object","properties":{
                 "track":{"type":"string","description":"Audio track, e.g. A1"},"angle":{"type":"number","default":0},
                 "distance":{"type":"number","default":1},"height":{"type":"number","default":0},"width":{"type":"number","default":1},
@@ -10132,7 +10357,7 @@ void McpServer::Impl::addTools() {
             if (a.contains("layout")) {
                 const std::string layout = a.value("layout").toString().toStdString();
                 if (std::find(audioLayouts().begin(), audioLayouts().end(), layout) == audioLayouts().end())
-                    throw ArgError{"\"layout\" must be stereo, 5.1, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4, ambix, ambix2 or ambix3"};
+                    throw ArgError{"\"layout\" must be stereo, 5.1, 7.1, 5.1.2, 5.1.4, 7.1.2, 7.1.4, ambix, ambix2, ambix3, ambix4 or ambix5"};
                 s.audioLayout = layout;
             }
             QJsonArray out;
@@ -10206,7 +10431,8 @@ void McpServer::Impl::addTools() {
         "Write the active sequence's sound as IAMF (the Alliance for Open Media's Immersive Audio Model and Formats), "
         "which YouTube and players take immersive and ambisonic sound in: an .mp4 (or .m4a) whose track is IAMF, or the "
         "bare stream (.iamf). A surround or immersive layout (5.1 to 7.1.4, montage_set_surround) is a bed in that layout "
-        "with any audio objects rendered into it; an ambisonic one (first to third order) a scene, a substream per "
+        "with any audio objects rendered into it; an ambisonic one (first to third order; a higher order's first "
+        "three) a scene, a substream per "
         "component. The mix presentation carries the loudness measured in the layout and in stereo (BS.1770 integrated, "
         "sample and true peak) and plays binaurally on headphones unless `binaural` is false. FLAC (lossless) or 24-bit "
         "PCM, 48 kHz. Returns what the file holds, read back.",
@@ -11263,22 +11489,34 @@ void McpServer::Impl::addTools() {
     add("montage_separate_stems", "Separate stems",
         "Split the sound of audio clips into stems, on this computer. Music with Spleeter (Deezer Research): 4 (vocals, "
         "drums, bass, other), 5 (vocals, piano, drums, bass, other) or 2 (vocals, accompaniment), as 44.1 kHz WAVs. A "
-        "film's finished mix with Bandit v2 (Watcharasupat, Wu and Lerch; CC BY-SA 4.0): 3 (dialogue, music, effects), as "
+        "film's finished mix with Bandit v2 (Watcharasupat, Wu and Orife; CC BY-SA 4.0): 3 (dialogue, music, effects), as "
         "48 kHz WAVs whose clips get the Dialogue, Music and Effects roles, so montage_export audio_streams dme puts the "
-        "dialogue and an M&E in a master; dialogue is the cleanest, music and effects less exact on real film mixes. Each stem is in "
+        "dialogue and an M&E in a master; dialogue is the cleanest, music and effects less exact on real film mixes. Its "
+        "language picks the model: eng (English), multi (many languages; for any language not listed), deu, fra, "
+        "spa, cmn or fao. Two voices talking over each other with Conv-TasNet (trained on LibriSpeech's read speech; CC "
+        "BY-SA 4.0): \"speakers\", as 16 kHz WAVs heard as mono, one voice each, whose clips get the Dialogue role. Each stem is in "
         "the Stems folder beside the project, separated from the source the clip plays plus handles seconds either side, "
         "and played by a copy of the clip (timing, speed, volume, pan) on an audio track named for the stem (Vocals, "
         "Dialogue...; reused where free, else added), linked with the clip. The clip itself is disabled unless "
         "mute_original is false. Needs the model (montage-cli models lists it; the app downloads it on first use).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clips":{"type":"array","items":{"type":"number"}},
-            "stems":{"type":"integer","enum":[2,3,4,5],"default":4},"mute_original":{"type":"boolean","default":true},
+            "stems":{"oneOf":[{"type":"integer","enum":[2,3,4,5]},{"type":"string","enum":["speakers"]}],"default":4},
+            "language":{"type":"string","enum":["eng","multi","deu","fra","spa","cmn","fao"],"default":"eng"},
+            "mute_original":{"type":"boolean","default":true},
             "handles":{"type":"number","default":2}},"required":["project","clips"]})json",
         false, [this](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
-            const int stems = a.value("stems").toInt(4);
+            int stems = a.value("stems").isString() && a.value("stems").toString() == QLatin1String("speakers") ? kSpeakerStems
+                                                                                                                : a.value("stems").toInt(4);
+            if (stems == 3) {
+                stems = dmeStems(a.value("language").toString(QStringLiteral("eng")).toStdString());
+                if (!stems) throw ArgError{"\"language\" is eng, multi, deu, fra, spa, cmn or fao"};
+            } else if (stems > 5 && !a.value("stems").isString()) {
+                stems = 0;  // (the speakers only by name)
+            }
             const std::vector<std::string>& names = stemNames(stems);
-            if (names.empty()) throw ArgError{"\"stems\" is 2, 3, 4 or 5"};
+            if (names.empty()) throw ArgError{"\"stems\" is 2, 3, 4, 5 or \"speakers\""};
             if (!stemSeparationAvailable()) return fail("This build of Montage has no ONNX Runtime");
             if (!stemModel(stems).installed()) return fail(QString::fromStdString("The " + stemModel(stems).title + " is not downloaded"));
             std::vector<Id> ids;
@@ -11332,7 +11570,11 @@ void McpServer::Impl::addTools() {
                     if (MediaItem* mi = l.project.findMedia(media.back())) {
                         mi->metadata["comment"] = titles[k] + " separated from " + clipName + " (" +
                                                   QFileInfo(QString::fromStdString(uninterpretedPath(source))).fileName().toStdString() +
-                                                  ") with " + (stems == 3 ? "Bandit v2" : "Spleeter") + " in Montage";
+                                                  ") with " +
+                                                  (!dmeLanguageOf(stems).empty() ? "Bandit v2 (" + dmeLanguageName(dmeLanguageOf(stems)) + ")"
+                                                   : stems == kSpeakerStems     ? std::string("Conv-TasNet")
+                                                                                : std::string("Spleeter")) +
+                                                  " in Montage";
                         if (std::find(mi->keywords.begin(), mi->keywords.end(), "Stem") == mi->keywords.end()) mi->keywords.push_back("Stem");
                     }
                 }
@@ -11344,7 +11586,9 @@ void McpServer::Impl::addTools() {
             }
             written.keep = true;
             save(l);
-            return ok(QStringLiteral("Separated %1 clip(s) into %2 stems each").arg(ids.size()).arg(stems), QJsonObject{{"stems", placed}});
+            return ok(QStringLiteral("Separated %1 clip(s) into %2 %3 each").arg(ids.size()).arg(names.size())
+                          .arg(stems == kSpeakerStems ? QStringLiteral("speakers") : QStringLiteral("stems")),
+                      QJsonObject{{"stems", placed}});
         });
 
     add("montage_clone_speech", "Speak in a cloned voice",
@@ -12692,7 +12936,7 @@ void McpServer::Impl::addTools() {
                 std::map<std::pair<Id, std::string>, bool> own, locked;
                 for (const AutoTrim& t : trims)
                     if (const Clip* c = edit::clipById(s, t.clip)) {
-                        own[{t.clip, t.target}] = hasOwnTrim(*c, t.target);
+                        own[{t.clip, t.target}] = hasOwnTrim(*c, t.target) || trimsInside(l.project, s, *c, t.target);
                         const auto loc = edit::locate(s, t.clip);
                         const Track* tr = loc ? trackAt(s, loc->track) : nullptr;
                         locked[{t.clip, t.target}] = !tr || tr->locked;
@@ -12700,7 +12944,7 @@ void McpServer::Impl::addTools() {
                 const bool measureOnly = a.value("measure_only").toBool();
                 FrameTime filled = 0;
                 if (!measureOnly) {
-                    const auto r = edit::fillAutoTrims(s, trims);
+                    const auto r = edit::fillAutoTrims(s, trims, &l.project);
                     if (r.ok) save(l), filled = r.applied;
                 }
                 QJsonArray shots;
@@ -13307,10 +13551,14 @@ void McpServer::Impl::addTools() {
         "sequence's own becomes a copy reframed to follow each shot's subject (captions raised clear of the platforms' "
         "buttons when tall), kept in the project as \"<name> 9x16\" and so on, then every version is rendered into "
         "`folder` with the export preset `preset` (default \"H.264 - High Quality\"), captions burned in when `captions` "
-        "(default true) and the sound brought to `loudness_lufs` (default -14; 0 leaves it). Returns the files.",
+        "(default true) and the sound brought to `loudness_lufs` (default -14; 0 leaves it). `trim_targets` (ids from "
+        "montage_trim, or [\"all\"]) also renders each version as each of those trim passes, \"<version> - <target>\", in "
+        "the target's space (HDR ones with adaptive HDR metadata and, PQ, HDR10+; as 10-bit HEVC when `preset` is H.264); "
+        "`master` (default true, false when `trim_targets` is given) the master grade too. Returns the files.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"shapes":{"type":"array","items":{"type":"string"},"description":"e.g. [\"16:9\", \"9:16\"]"},
             "folder":{"type":"string"},"preset":{"type":"string"},"captions":{"type":"boolean","default":true},
-            "loudness_lufs":{"type":"number","default":-14}},"required":["project","shapes","folder"]})json",
+            "loudness_lufs":{"type":"number","default":-14},"trim_targets":{"type":"array","items":{"type":"string"}},
+            "master":{"type":"boolean"}},"required":["project","shapes","folder"]})json",
         false, [this](const QJsonObject& a) {
             Loaded l = open(a);
             std::vector<VersionShape> shapes;
@@ -13322,6 +13570,20 @@ void McpServer::Impl::addTools() {
             if (shapes.empty()) throw ArgError{"\"shapes\" lists at least one shape"};
             const ExportPreset* preset = findExportPreset(str(a, "preset", "H.264 - High Quality").toStdString());
             if (!preset) throw ArgError{"Unknown preset (see montage_list_presets)"};
+            // The trim passes asked for (the cut's targets, which its reframed copies keep).
+            std::vector<std::string> targets;
+            for (const QJsonValue& v : a.value("trim_targets").toArray()) {
+                const std::string id = v.toString().toStdString();
+                if (id == "all") {
+                    for (const TrimTarget& t : l.seq().trimTargets) targets.push_back(t.id);
+                } else {
+                    if (!findTrimTarget(l.seq(), id)) throw ArgError{QStringLiteral("No trim target \"%1\" (see montage_trim list)").arg(v.toString())};
+                    targets.push_back(id);
+                }
+            }
+            if (a.contains("trim_targets") && targets.empty()) throw ArgError{"The sequence has no trim targets (montage_trim add_target)"};
+            const bool master = a.value("master").toBool(targets.empty());
+            if (!master && targets.empty()) throw ArgError{"Nothing to render: \"master\" is false and no \"trim_targets\""};
             const QString folder = absolute(need(a, "folder"));
             QDir().mkpath(folder);
             std::vector<Id> ids;
@@ -13332,17 +13594,30 @@ void McpServer::Impl::addTools() {
             save(l);
             QJsonArray files;
             QString text;
-            for (size_t i = 0; i < ids.size(); ++i) {
-                const Sequence* v = l.project.findSequence(ids[i]);
-                const ExportSettings st = versionSettings(*v, preset->settings, folder.toStdString(), a.value("captions").toBool(true),
-                                                          a.value("loudness_lufs").toDouble(-14));
-                const double base = 0.3 + 0.7 * double(i) / double(ids.size()), span = 0.7 / double(ids.size());
-                if (!exportSequence(l.project, *v, st, [&](double f, FrameTime) { progress(base + span * f, "Rendering"); }, cancelFlag(), &err))
-                    return fail(QStringLiteral("%1: %2").arg(QString::fromStdString(v->name), QString::fromStdString(err)));
-                files.append(QJsonObject{{"shape", QString::fromStdString(shapes[i].label)}, {"sequence", QString::fromStdString(v->name)},
-                                         {"path", QString::fromStdString(st.path)}, {"width", v->width}, {"height", v->height}});
-                text += QStringLiteral("Wrote %1 (%2 x %3)\n").arg(QString::fromStdString(st.path)).arg(v->width).arg(v->height);
-            }
+            // Each version as the master and as each trim pass asked for ("" the master).
+            std::vector<std::string> grades;
+            if (master) grades.push_back({});
+            grades.insert(grades.end(), targets.begin(), targets.end());
+            const size_t jobs = ids.size() * grades.size();
+            for (size_t i = 0; i < ids.size(); ++i)
+                for (size_t g = 0; g < grades.size(); ++g) {
+                    const Sequence* v = l.project.findSequence(ids[i]);
+                    const TrimTarget* t = grades[g].empty() ? nullptr : findTrimTarget(*v, grades[g]);
+                    if (!grades[g].empty() && !t) return fail(QStringLiteral("%1 has no trim target %2").arg(QString::fromStdString(v->name), QString::fromStdString(grades[g])));
+                    const ExportPreset* use = t && trimTargetSpace(*v, t->id).hdr() ? hdrPassPreset(preset) : preset;
+                    if (!use) return fail("No 10-bit HEVC encoder for the HDR trim passes");
+                    const ExportSettings st = versionSettings(*v, versionBase(use), folder.toStdString(), a.value("captions").toBool(true),
+                                                              a.value("loudness_lufs").toDouble(-14), t);
+                    const size_t job = i * grades.size() + g;
+                    const double base = 0.3 + 0.7 * double(job) / double(jobs), span = 0.7 / double(jobs);
+                    if (!exportSequence(l.project, *v, st, [&](double f, FrameTime) { progress(base + span * f, "Rendering"); }, cancelFlag(), &err))
+                        return fail(QStringLiteral("%1: %2").arg(QString::fromStdString(v->name), QString::fromStdString(err)));
+                    QJsonObject file{{"shape", QString::fromStdString(shapes[i].label)}, {"sequence", QString::fromStdString(v->name)},
+                                     {"path", QString::fromStdString(st.path)}, {"width", v->width}, {"height", v->height}};
+                    if (t) file["trim_target"] = QString::fromStdString(t->id), file["preset"] = QString::fromStdString(use->name);
+                    files.append(file);
+                    text += QStringLiteral("Wrote %1 (%2 x %3)\n").arg(QString::fromStdString(st.path)).arg(v->width).arg(v->height);
+                }
             return ok(text.trimmed(), QJsonObject{{"files", files}});
         });
 
@@ -13918,6 +14193,7 @@ void McpServer::Impl::addTools() {
             "trim_target":{"type":"string","description":"A trim pass (montage_trim): deliver that target of the sequence (its space and peak, each shot's trim) instead of the master"},
             "color_space":{"type":"string","description":"Deliver in this display space (rec709, srgb, rec2100pq, rec2100hlg...) instead of the sequence's; an HDR sequence delivered in SDR is tone mapped"},
             "tone_mapping":{"type":"string","enum":["","bt2446a","bt2446c"],"description":"An HDR sequence delivered in SDR: \"\" Montage's roll-off, or ITU-R BT.2446 Method A or C (a sequence graded scene-referred goes through its output transform instead)"},
+            "exact_ycbcr":{"type":"boolean","default":false,"description":"Make the Y'CbCr to the formula (the matrix's closed form in double precision, each code rounded from it) instead of by FFmpeg's scaler: slower; RGB formats are unaffected"},
             "hdr10plus":{"type":"boolean","default":false,"description":"PQ exports: dynamic HDR metadata (SMPTE ST 2094-40), scene by scene, in HEVC and AV1 video and as name.hdr10plus.json beside the file (measured first unless montage_measure_hdr's analysis still matches the cut)"},
             "film_grain":{"type":"string","description":"AV1 exports, and streaming packages whose rungs are all AV1 (each rung's parameters fitted again at its size): carry grain as parameters. \"measure\": each shot's grain measured (as montage_grain measures it), taken out of the picture before it is encoded and written as AV1 film grain parameters, a set for each shot with a new seed every frame, which the decoder puts back; a profile montage_grain's measure returned, or the name it was saved under (the project's, else the user's library's): that grain for every shot; \"off\" (the default): none"},
             "regions":{"type":"array","description":"Regions coded finer (H.264, HEVC and VP9): parts of the picture given more of the bits, each frame's passed to the encoder as regions of interest. Each is {kind: \"box\" (x, y, w, h: fractions of the frame, from its top left), \"mask\" (the masks of clip `clip`, or of every clip with masks; `effect` for one effect's mask, as tracked) or \"faces\" (each face found), strength: 0 to 1, default 0.5 (at 1, a fifth of the encoder's quantiser range finer)}; where they overlap the stronger wins. VP9 with regions codes in its real-time mode, as libvpx takes them only there. In a streaming package, boxes and masks go to its H.264 and HEVC rungs, each at its own size",
@@ -14235,6 +14511,7 @@ void McpServer::Impl::addTools() {
             st.cea608 = a.value("cea608").toBool();
             st.cea708 = a.value("cea708").toBool(true);
             st.hdr10Plus = a.value("hdr10plus").toBool();
+            st.exactYcbcr = a.value("exact_ycbcr").toBool();
             st.filmGrain = str(a, "film_grain", "").toStdString();
             if (std::string e; !resolveFilmGrainSetting(l.project, st.filmGrain, &e)) throw ArgError{QString::fromStdString(e)};
             if (a.contains("regions")) {
@@ -15135,7 +15412,7 @@ void McpServer::Impl::addTools() {
                 for (const QJsonValue& v : keys) {
                     const QJsonObject k = v.toObject();
                     if (!k.value("frame").isDouble()) throw ArgError{"Each key has a \"frame\""};
-                    const FrameTime t = FrameTime(std::llround(k.value("frame").toDouble()));
+                    const FrameTime t = FrameTime(roundedArg(k.value("frame").toDouble(), "frame"));
                     if (t < 0 || t >= std::max<FrameTime>(1, c.duration)) throw ArgError{QStringLiteral("Frame %1 is outside the clip").arg(t)};
                     Interp interp = Interp::Linear;
                     if (k.contains("interpolation") && !interpFromName(k.value("interpolation").toString().toStdString(), interp))
@@ -15560,18 +15837,18 @@ void McpServer::Impl::addTools() {
 
     add("montage_ambisonics", "Ambisonic audio",
         "Ambisonic (spatial) sound, as Premiere's VR audio, Fairlight and YouTube's spatial audio take it: AmbiX (ACN, SN3D) "
-        "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to third (16 channels), found from a file's "
+        "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to fifth (36 channels), found from a file's "
         "spatial audio metadata or marked here with `media` and `ambisonic` (to `order`, default the highest its channels "
         "hold). With `clip` (an audio clip of ambisonic media): turn its field with `yaw` (degrees right), `pitch` (up) and "
         "`roll` (clockwise), keyed at `at` when given; `follow_view` (default true) turns it with the linked picture's "
         "Reframe 360° view so the sound follows the picture; `decode` binaural (headphones, the default) or stereo "
         "(speakers) in a stereo mix (a surround mix decodes it to its speakers, AllRAD). A sequence whose audio layout is "
-        "\"ambix\", \"ambix2\" or \"ambix3\" (montage_set_surround layout) mixes to a field of that order (tracks placed in "
+        "\"ambix\" or \"ambix2\" to \"ambix5\" (montage_set_surround layout) mixes to a field of that order (tracks placed in "
         "it by their surround panner, ambisonic clips added as they are) and exports as PCM (or AAC) in MP4 or MOV with "
         "the SA3D box YouTube reads (first order). `hrtf` picks what binaural listening hears through: \"head\" (a "
         "spherical-head model), \"ku100\" (SADIE II's measured KU100 dummy head, once downloaded) or a SOFA file's path.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"media":{"type":"number"},"ambisonic":{"type":"boolean"},
-            "order":{"type":"integer","minimum":1,"maximum":3},
+            "order":{"type":"integer","minimum":1,"maximum":5},
             "clip":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"roll":{"type":"number"},"at":{"type":"integer"},
             "follow_view":{"type":"boolean"},"decode":{"type":"string","enum":["binaural","stereo"]},"hrtf":{"type":"string"}},"required":["project"]})json",
         false, [](const QJsonObject& a) {

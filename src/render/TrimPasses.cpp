@@ -149,15 +149,63 @@ bool isNeutralTrim(const Effect& trim, FrameTime t) {
     return true;
 }
 
-const Clip* trimShot(const Sequence& s, FrameTime t) {
+namespace {
+// The shot at t, on track `solo` alone when it is one (a multicam sequence cut in at that angle).
+const Clip* shotAt(const Sequence& s, FrameTime t, int solo) {
     const std::vector<bool> mattes = hiddenMatteTracks(s, t);
     for (int i = int(s.videoTracks.size()) - 1; i >= 0; --i) {
         const Track& track = s.videoTracks[size_t(i)];
-        if (track.muted || mattes[size_t(i)]) continue;
+        if (solo >= 0 ? i != solo : track.muted || mattes[size_t(i)]) continue;
         for (const Clip& c : track.clips)
             if (c.enabled && c.contains(t) && !overlay(c)) return &c;
     }
     return nullptr;
+}
+
+ShotTrim trimIn(const Project& p, const Sequence& s, FrameTime t, const std::string& target, int solo, int depth) {
+    ShotTrim out;
+    out.clip = shotAt(s, t, solo);
+    if (!out.clip) return out;
+    out.in = &s;
+    out.local = t - out.clip->start;
+    const auto it = out.clip->trims.find(target);
+    out.trim = it != out.clip->trims.end() ? &it->second : nullptr;
+    if (hasOwnTrim(*out.clip, target) || out.clip->isGenerator() || depth >= 16) return out;
+    // (a nested sequence's trims, from its frame at this moment, as the compositor renders it)
+    const MediaItem* m = p.findMedia(out.clip->mediaId);
+    const Sequence* nested = m && m->kind == MediaKind::Sequence ? p.findSequence(m->sequenceId) : nullptr;
+    if (!nested || nested == &s || !findTrimTarget(*nested, target)) return out;
+    const FrameTime nf = FrameTime(std::floor(out.clip->sourceFrameAt(t) * nested->fpsValue() / s.fpsValue() + 1e-6));
+    const int angle = nested->multicam ? std::clamp(out.clip->angle, 0, std::max(0, int(nested->videoTracks.size()) - 1)) : -1;
+    const ShotTrim inner = trimIn(p, *nested, nf, target, angle, depth + 1);
+    return inner.trim ? inner : out;
+}
+}  // namespace
+
+const Clip* trimShot(const Sequence& s, FrameTime t) { return shotAt(s, t, -1); }
+
+bool hasOwnTrim(const Clip& c, const std::string& target) {
+    const auto it = c.trims.find(target);
+    if (it == c.trims.end()) return false;
+    for (const auto& [name, prm] : it->second.params)
+        if (prm.varies()) return true;
+    // (one switched off counts by its values: it is being compared against, not given up)
+    Effect on = it->second;
+    on.enabled = true;
+    return !isNeutralTrim(on, 0);
+}
+
+ShotTrim trimFor(const Project& p, const Sequence& s, FrameTime t, const std::string& target) { return trimIn(p, s, t, target, -1, 0); }
+
+bool trimsInside(const Project& p, const Sequence& s, const Clip& c, const std::string& target) {
+    if (c.isGenerator() || hasOwnTrim(c, target) || c.duration <= 0) return false;
+    for (int k = 0; k < 9; ++k) {
+        const FrameTime t = c.start + std::min<FrameTime>(c.duration - 1, FrameTime(double(k) * double(c.duration) / 9));
+        // (a trim from another sequence than this one at a frame this clip is the shot at)
+        const ShotTrim st = trimFor(p, s, t, target);
+        if (st.in != &s && st.trim && trimShot(s, t) == &c) return true;
+    }
+    return false;
 }
 
 void rollOffPq(Image& img, double fromNits, double toNits) {
@@ -188,10 +236,10 @@ void rollOffPq(Image& img, double fromNits, double toNits) {
     });
 }
 
-void applyTrimPass(Image& img, const Sequence& s, FrameTime t, const TrimTarget& target, const ColorSpace* from, bool exact) {
-    const Clip* shot = trimShot(s, t);
-    const auto it = shot ? shot->trims.find(target.id) : decltype(shot->trims)::const_iterator{};
-    applyTrim(img, s, target, shot && it != shot->trims.end() ? &it->second : nullptr, shot ? t - shot->start : 0, from, exact);
+void applyTrimPass(Image& img, const Project& p, const Sequence& s, FrameTime t, const TrimTarget& target, const ColorSpace* from,
+                   bool exact) {
+    const ShotTrim shot = trimFor(p, s, t, target.id);
+    applyTrim(img, s, target, shot.trim, shot.local, from, exact);
 }
 
 void applyTrim(Image& img, const Sequence& s, const TrimTarget& target, const Effect* trimmed, FrameTime local, const ColorSpace* scene,

@@ -11,7 +11,10 @@
 #pragma once
 
 #include <QImage>
+#include <array>
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -76,5 +79,62 @@ QImage patchImage(const CalibrationPatch& p, int width, int height, const Lut3D*
 Image patchFrame(const CalibrationPatch& p, int width, int height, const Lut3D* lut = nullptr);
 
 constexpr int kPatchGeneratorPort = 20002;
+
+// ---- Measuring a display with a probe ---------------------------------------------------------------------------
+// Montage can make a display's calibration LUT itself, from a probe's readings taken through a measuring program the
+// user installs: one that, run with "-e -O", reads the probe once and prints the reading as "Result is XYZ: X Y Z"
+// (cd/m²), as free colour-management packages' spot-reading programs do. Montage only starts that program, as a
+// separate process, for each reading and reads what it prints; nothing of it is linked into Montage or shipped with it.
+
+// The reading in a measuring program's output, as it arrives (lines split across reads, \r\n endings): the last
+// "Result is XYZ: X Y Z" line, or "Result is Yxy: Y x y". Lines that are neither are passed over.
+class ProbeOutput {
+public:
+    void feed(const char* data, size_t size);
+    void finish();  // (the last line, if it had no line end)
+    bool result(double xyz[3]) const;
+    // The last line that was not empty (to say why when there is no reading).
+    const std::string& lastLine() const { return last_; }
+
+private:
+    void line(const std::string& l);
+    std::string pending_, last_;
+    double xyz_[3] = {0, 0, 0};
+    bool has_ = false;
+};
+bool parseProbeResult(const std::string& text, double xyz[3]);
+
+struct ProbeProgram {
+    std::string program;                 // the measuring program's path
+    std::vector<std::string> arguments;  // the user's own, before Montage's (a display type, a correction, a port)
+    double settleSeconds = 0.5;          // after a patch is shown, before it is read
+    double timeoutSeconds = 120;         // for one reading
+};
+// One reading (cd/m²): the program run with the user's arguments then "-e -O" (an emissive reading, once), or for every
+// reading after the first "-e -N -O" (the instrument's own calibration not done again). A first run that ends well
+// with no reading (one that only calibrated the instrument) is run again. False and why when the program cannot be
+// started, fails, prints no reading or is cancelled.
+bool readProbe(const ProbeProgram& p, bool first, double xyz[3], const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
+
+// A calibration made from readings: the LUT (code values to send for each Rec. 709 code value), and how far from the
+// target the verification patches were without it and through it (CIEDE2000, against the target's white).
+struct ProbeCalibration {
+    std::shared_ptr<Lut3D> lut;
+    int readings = 0;
+    double whiteNits = 0, blackNits = 0;  // the target's white (the brightest D65 white the display reaches) and black
+    double meanBefore = 0, maxBefore = 0, meanAfter = 0, maxAfter = 0;
+};
+// Measures the display that `show` puts code values (0..1, as sent to it, in 8-bit steps) on, and returns once they are
+// there (false: stop), for Rec. 709 primaries, a D65 white and BT.1886's response (on the display's own black): black, ramps of
+// each channel, a 6 x 6 x 6 cube; a model of the display (each channel's curve, a matrix, and what the cube adds to
+// them, as channels that leak into each other do); its inverse at each of the LUT's `lutSize`^3 points; then the
+// verification patches measured without and through the LUT.
+bool calibrateWithProbe(const ProbeProgram& p, const std::function<bool(const double rgb[3])>& show, ProbeCalibration& out,
+                        const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr,
+                        const std::function<void(double)>& progress = {}, int lutSize = 33);
+// The target's XYZ (cd/m²) for a Rec. 709 code value, on a display of that white and black.
+void probeTarget(const double rgb[3], double whiteNits, double blackNits, double xyz[3]);
+// The verification patches (Rec. 709 code values).
+std::vector<std::array<double, 3>> probeVerificationPatches();
 
 }  // namespace montage

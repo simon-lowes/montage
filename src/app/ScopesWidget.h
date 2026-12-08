@@ -67,8 +67,28 @@ public:
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
+    // What a point on the scopes reads: on a level trace (the waveform, a parade panel) its channel (-1 the luma, 0..2
+    // R G B) and level (code value 0..1); on the vectorscope its chroma (Cb, Cr of R′G′B′ 0..1, Rec.709 weights).
+    struct ScopePoint {
+        enum Kind { None, Level, Chroma } kind = None;
+        int channel = -1;
+        double level = 0;
+        QPointF cbcr;
+    };
+    ScopePoint scopePointAt(const QPoint& pos) const;
+    // The luma weights the waveform reads with (the signal's space's).
+    void lumaWeights(double w[3]) const;
+    // The median luma (0..1, Rec.709 weights) of the frame's pixels near a chroma, 0.5 when none are.
+    double lumaNearChroma(const QPointF& cbcr) const;
+
 signals:
     void readWorkingChanged(bool on);
+    // Grading by dragging on the traces: a drag starts, moves (each time from where it started) and ends (kept, or
+    // given up with Escape).
+    void gradeDragStarted();
+    void levelDragged(int channel, double from, double to);
+    void chromaDragged(double level, QPointF from, QPointF to);
+    void gradeDragEnded(bool keep);
 
 public slots:
     // Latest program frame (any format), in Rec.709. Analysis happens at most ~15 Hz.
@@ -82,6 +102,10 @@ public slots:
 protected:
     void paintEvent(QPaintEvent* e) override;
     void showEvent(QShowEvent* e) override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
 
 private:
     void scheduleAnalysis();
@@ -137,6 +161,11 @@ private:
     std::vector<uint32_t> cieCounts_;  // the chromaticity scope's bins (kCieBins square)
     double outside709_ = -1, outsideP3_ = -1;
     std::vector<std::pair<QPointF, QPointF>> primaryMoves_;
+    // A drag on the traces: where it was pressed, what it read there and the luma of the colours dragged.
+    bool dragging_ = false;
+    QPoint dragPos_;
+    ScopePoint dragFrom_;
+    double dragLuma_ = 0.5;
 };
 
 }  // namespace montage

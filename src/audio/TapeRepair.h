@@ -7,10 +7,13 @@
 // the sound is resampled along the inverse of that time map with a windowed sinc, so pitch and timing come back
 // together (unlike a time stretch).
 //
+// Wow in speech (no steady partials): the periodic part of the voice's pitch (measureSpeechWow).
+//
 // Azimuth: a tape head out of square delays one channel against the other by a fraction of a sample to a few
-// samples. The delay is found from the cross-spectrum (GCC-PHAT for the whole samples, then the slope of its phase for
-// the fraction), for the clip or adaptively over time, and the right channel is read that much earlier with a
-// fractional-delay filter; a channel wired the wrong way round is turned back over.
+// samples (and on a tape of more tracks, any one against the rest). The delay is found from the cross-spectrum
+// (GCC-PHAT for the whole samples, then the slope of its phase for the fraction), for the clip or adaptively over
+// time, and the right channel is read that much earlier with a fractional-delay filter; a channel wired the wrong way
+// round is turned back over.
 //
 // Strip Silence: the stretches of a clip quieter than a threshold for long enough are found, padded before and after,
 // so the clip can be cut to its sound (core/EditOps.h edit::stripSilence).
@@ -45,6 +48,35 @@ TransferSpeed measureTransferSpeed(const AudioBuffer& in, double pilotHz = 0, co
 bool removeWowFlutter(const AudioBuffer& in, AudioBuffer& out, double wow, double flutter, double pilotHz = 0,
                       const std::atomic<bool>* cancel = nullptr, double* deviation = nullptr, bool* corrected = nullptr,
                       const std::function<void(double)>& progress = {});
+// Wow in speech, which has no steady partials to follow: the voice's pitch is followed hop by hop through its voiced
+// stretches (each stretch's own level taken out, as intonation moves it far more than wow does), and the speed's
+// periodic part is found as the sine that stands out of it: the rotation of an off-centre disc, a capstan or a reel
+// comes round at a steady rate, while intonation does not. `rateHz` 0 looks for the rate between 0.3 and 4 Hz; a rate
+// given (a disc's turns a second, say 0.5556 for 33⅓ rpm) is looked for within 3 % of it, which tells it apart from
+// the speech's own rhythm far more surely. Empty when no rate stands out well enough (`found`, if given, says what was
+// seen). Intonation's own movement at the wow's rate is what limits it, however long the speech: on four minutes of
+// calm read speech a 2 % wow at 0.5 Hz is found (at its rate given, surely; looked for anywhere, mostly) and its depth
+// read to about a third, so correcting it leaves a quarter to a third of it; a wow under about 1 % is not found.
+struct SpeechWow {
+    double rate = 0;          // Hz
+    double depth = 0;         // the speed's peak deviation, a fraction (0.01 is 1 %)
+    double phase = 0;         // radians: the speed is 1 + depth sin(2 pi rate t + phase), t in seconds from the start
+    double significance = 0;  // how far it stands out of the pitch's other slow movements (a ratio)
+    double voiced = 0;        // seconds of voiced speech followed
+};
+TransferSpeed measureSpeechWow(const AudioBuffer& in, double rateHz = 0, const std::atomic<bool>* cancel = nullptr, SpeechWow* found = nullptr,
+                               const std::function<void(double)>& progress = {});
+
+// What removeWowFlutter takes out: the wow and flutter amounts (0..1), a pilot tone (0: the steady partials found), and
+// whether sound with no steady partials is looked at as speech (measureSpeechWow, at `speechRateHz`, 0 to find it).
+struct WowFlutterSettings {
+    double wow = 1, flutter = 1, pilotHz = 0;
+    bool speech = false;
+    double speechRateHz = 0;
+};
+bool removeWowFlutter(const AudioBuffer& in, AudioBuffer& out, const WowFlutterSettings& settings, const std::atomic<bool>* cancel = nullptr,
+                      double* deviation = nullptr, bool* corrected = nullptr, const std::function<void(double)>& progress = {});
+
 // For tests: wow and flutter taken out as Montage first did (each partial's DFT summed directly hop by hop, the sound
 // resampled on one thread), and the azimuth measured and put right so (an FFT for each channel, on one thread), to
 // check and time the quicker way against.
@@ -58,12 +90,21 @@ struct Azimuth {
     double coherence = 0;
 };
 Azimuth measureAzimuth(const AudioBuffer& in, int64_t from = 0, int64_t to = -1);
+// The same for channel `b` against channel `a` (measureAzimuth is channels 1 against 0).
+Azimuth measureAzimuthBetween(const AudioBuffer& in, int a, int b, int64_t from = 0, int64_t to = -1);
 
 // The right channel brought into line with the left: by one delay for the clip, or (`adaptive`) one followed over time;
-// turned over too when inverted and `polarity`. `delay`, if given, is set to the clip's delay. Anything but two channels,
-// or two with little in common (coherence under 0.3), is left as it is.
+// turned over too when inverted and `polarity`. `delay`, if given, is set to the clip's delay. Two channels with little
+// in common (coherence under 0.3) are left as they are.
+//
+// More than two channels (a four- or eight-track tape, a multitrack transfer), with `allChannels`: each is measured
+// against the first, those sharing enough of its sound (coherence 0.3 or more) are brought to the delay most of them
+// have (the median), so one track out of line is moved and the rest stay where they are, and a track inverted against
+// most of the others is turned over (with `polarity`). Channels with little in common with the first are left as they
+// are. `delay` is then the largest move made. Without `allChannels` (effects saved before it was offered), anything
+// but two channels is left as it is, as before.
 bool correctAzimuth(const AudioBuffer& in, AudioBuffer& out, bool adaptive, bool polarity, const std::atomic<bool>* cancel = nullptr,
-                    double* delay = nullptr);
+                    double* delay = nullptr, bool allChannels = false);
 
 // The stretches with sound, in samples [from, to): where any channel passes `thresholdDb` (dBFS), joined across
 // quieter gaps shorter than `minSilence` seconds, then `padBefore` and `padAfter` seconds wider (joined where they meet).

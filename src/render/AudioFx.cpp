@@ -67,6 +67,7 @@ void Biquad::set(double nb0, double nb1, double nb2, double a0, double na1, doub
     b2 = nb2 / a0;
     a1 = na1 / a0;
     a2 = na2 / a0;
+    unity = b0 == 1 && b1 == a1 && b2 == a2;
 }
 
 void Biquad::peaking(double fs, double f0, double q, double db) {
@@ -148,6 +149,42 @@ void ParametricEq::design(Stage& st, double sr, const EqBand& b) {
     st.clearSpare();
 }
 
+void ParametricEq::designDynamic(Stage& st, double sr) {
+    EqBand moved = st.band;
+    moved.db += st.dynDb;
+    design(st, sr, moved);
+    st.designedDb = st.dynDb;
+    const EqBand& b = st.band;
+    st.detectorAll = b.shape == EqShape::Tilt;
+    // (its level smoothed over a period and a half of its frequency, so a steady tone reads steady)
+    const double tau = st.detectorAll ? 0.01 : std::clamp(1.5 / b.hz, 0.0005, 0.02);
+    st.detectorK = 1 - std::exp(-1 / (tau * sr));
+    switch (b.shape) {
+        case EqShape::LowShelf: st.detector.lowPass(sr, b.hz); break;
+        case EqShape::HighShelf: st.detector.highPass(sr, b.hz); break;
+        default: st.detector.bandPass(sr, b.hz, std::max(0.05, b.q)); break;
+    }
+}
+
+double ParametricEq::dynamicTarget(const EqBand& b, double power) {
+    const double level = 10 * std::log10(std::max(1e-30, 2 * power));  // (a sine's peak, dB)
+    const double past = b.dynamics == EqDynamics::Above ? level - b.thresholdDb : b.thresholdDb - level;
+    if (past <= 0) return 0;
+    const double moved = past * (1 - 1 / std::max(1.0, b.ratio));
+    return b.rangeDb < 0 ? std::max(b.rangeDb, -moved) : std::min(b.rangeDb, moved);
+}
+
+int ParametricEq::dynamicGainCount(int frames) const {
+    const int n = int(std::count_if(stages_.begin(), stages_.end(), [](const Stage& st) { return st.dynamic; }));
+    return n * ((std::max(0, frames) + kDynamicStep - 1) / kDynamicStep);
+}
+
+double ParametricEq::dynamicDb(int band) const {
+    for (const Stage& st : stages_)
+        if (!st.gone && band-- == 0) return st.dynamic ? st.dynDb : 0.0;
+    return 0.0;
+}
+
 void ParametricEq::soloFilter(Stage& st, double sr, const EqBand& b) {
     st.on = true;
     switch (b.shape) {
@@ -198,6 +235,16 @@ void ParametricEq::set(double sr, const std::vector<EqBand>& bands, double outpu
         Stage& st = next.back();
         st.id = id, st.gone = false;
         design(st, sr, bands[i]);
+        // A dynamic band keeps how loud it was and how far its gain had moved, as it is set again while it plays; one
+        // made dynamic starts from where it is set, and one no longer dynamic is as set at once.
+        if (bands[i].dynamic()) {
+            if (!st.dynamic) st.detector.clear(), st.power = 0, st.dynDb = 0;
+            st.dynamic = true;
+            st.band = bands[i];
+            designDynamic(st, sr);
+        } else {
+            st.dynamic = false, st.dynDb = st.designedDb = st.power = 0;
+        }
         if (!primed_) st.mix = st.on ? 1 : 0;
         else if (st.on && st.mix <= 0) st.clear();  // (switched back on, or new: from rest, as it fades in)
     }
@@ -210,6 +257,7 @@ void ParametricEq::set(double sr, const std::vector<EqBand>& bands, double outpu
             } else if (old.mix > 0 && next.size() < size_t(kMaxStages)) {
                 Stage& st = *next.insert(next.begin() + ptrdiff_t(at++), old);
                 st.on = false, st.gone = true;
+                st.dynamic = false;  // (its gain held where it was as it fades)
             }
         }
     }
@@ -273,11 +321,54 @@ double ParametricEq::bandResponseDb(int band, double hz) const {
     return 0.0;
 }
 
-void ParametricEq::process(float* buf, int frames) {
+void ParametricEq::process(float* buf, int frames, const float* key, float* gains, bool replay) {
     const float step = float(1 / (kFadeSeconds * sr_));
+    int dynamicCount = 0;
+    for (const Stage& st : stages_) dynamicCount += st.dynamic ? 1 : 0;
     for (int i = 0; i < frames; ++i) {
         float* f = buf + size_t(i) * 2;
         float v[2] = {f[0], f[1]};
+        if (dynamicCount > 0) {
+            // Dynamic bands hear their part of the input (or of the key), and every kDynamicStep samples move their gain
+            // towards what that asks, by the range in the attack time (more) or the release time (less).
+            const float* in = key ? key + size_t(i) * 2 : f;
+            const int at = i % kDynamicStep == 0 ? (i / kDynamicStep) * dynamicCount : -1;
+            int k = 0;
+            for (Stage& st : stages_) {
+                if (!st.dynamic) continue;
+                if (!(gains && replay)) {
+                    double peak = 0;
+                    for (int ch = 0; ch < 2; ++ch) {
+                        const double x = st.detectorAll ? double(in[ch]) : double(st.detector.process(ch, in[ch]));
+                        peak = std::max(peak, x * x);
+                    }
+                    st.power += (peak - st.power) * st.detectorK;
+                }
+                if (at >= 0) {
+                    double want;
+                    if (gains && replay) {
+                        want = double(gains[at + k]);
+                        st.dynDb = want;
+                    } else {
+                        want = dynamicTarget(st.band, st.power);
+                        const bool more = std::fabs(want) > std::fabs(st.dynDb) && want * st.band.rangeDb > 0;
+                        const double ms = more ? st.band.attackMs : st.band.releaseMs;
+                        const double most = std::fabs(st.band.rangeDb) * kDynamicStep / std::max(1.0, ms * 1e-3 * sr_);
+                        // (kept as a float holds it, so a replay from the gains made here turns by just as much)
+                        st.dynDb = double(float(std::fabs(want - st.dynDb) <= most ? want : st.dynDb + (want > st.dynDb ? most : -most)));
+                        if (gains) gains[at + k] = float(st.dynDb);
+                    }
+                    if (st.dynDb != st.designedDb) {
+                        // (made again with its state kept, as a band moved by hand is)
+                        EqBand moved = st.band;
+                        moved.db += st.dynDb;
+                        design(st, sr_, moved);
+                        st.designedDb = st.dynDb;
+                    }
+                }
+                ++k;
+            }
+        }
         for (Stage& st : stages_) {
             if (!st.on && st.mix <= 0) continue;
             float w[2] = {v[0], v[1]};
@@ -320,14 +411,18 @@ void ParametricEq::process(float* buf, int frames) {
     for (Biquad& b : solo_.sections) b.flushTiny();
     for (Stage& o : soloOut_)
         for (Biquad& b : o.sections) b.flushTiny();
-    for (Stage& st : stages_)
+    for (Stage& st : stages_) {
         for (Biquad& b : st.sections) b.flushTiny();
+        st.detector.flushTiny();
+        if (st.power < 1e-30) st.power = 0;
+    }
     primed_ = primed_ || frames > 0;
 }
 
 bool ParametricEq::atRest() const {
-    auto still = [](const Stage& st) {
-        return std::all_of(st.sections.begin(), st.sections.end(), [](const Biquad& b) { return !b.z1[0] && !b.z1[1] && !b.z2[0] && !b.z2[1]; });
+    auto atZero = [](const Biquad& b) { return !b.z1[0] && !b.z1[1] && !b.z2[0] && !b.z2[1]; };
+    auto still = [&](const Stage& st) {
+        return std::all_of(st.sections.begin(), st.sections.end(), atZero) && atZero(st.detector) && st.power == 0;
     };
     return still(solo_) && std::all_of(soloOut_.begin(), soloOut_.end(), still) && std::all_of(stages_.begin(), stages_.end(), still);
 }
@@ -361,6 +456,14 @@ void eqBandsOf(const Effect& e, int64_t t, std::vector<EqBand>& out, int* solo) 
         b.q = std::clamp(e.p(band + "_q", t, eqDefaultQ(type)), 0.05, eqMaxQ(type));
         b.slope = 12 * (1 + std::clamp(int(std::lround(e.p(band + "_slope", t, 1))), 0, 3));
         b.slot = eqBandSlot(band);
+        b.dynamics = EqDynamics(eqBandDynamics(e, band));
+        if (b.dynamics != EqDynamics::Off) {
+            b.thresholdDb = std::clamp(e.p(band + "_thr", t, -24), -80.0, 0.0);
+            b.rangeDb = std::clamp(e.p(band + "_range", t, -6), -30.0, 30.0);
+            b.ratio = std::clamp(e.p(band + "_ratio", t, 4), 1.0, 100.0);
+            b.attackMs = std::clamp(e.p(band + "_attack", t, 10), 0.1, 500.0);
+            b.releaseMs = std::clamp(e.p(band + "_release", t, 150), 1.0, 5000.0);
+        }
         if (solo && band == audition) *solo = int(out.size());
         out.push_back(b);
         if (int(out.size()) == ParametricEq::kMaxBands) break;

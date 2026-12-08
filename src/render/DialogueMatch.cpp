@@ -28,6 +28,41 @@ std::vector<float> mixed(const std::vector<float>& dry, const std::vector<float>
 
 double loudness(const std::vector<float>& mono, int rate) { return classifyAudio(mono, rate).loudness; }
 
+// How much of a room (`wet`, the target through it) leaves the target as much late reverberation as `reference` has,
+// judged at decay time `rt`: the Room Level (dB) and whether any is wanted; the late reverberation of each and of the
+// result.
+struct RoomLevel {
+    bool added = false;
+    double wetDb = -60, referenceLateDb = -60, targetLateDb = -60, matchedLateDb = -60;
+};
+RoomLevel roomLevel(const std::vector<float>& reference, const std::vector<float>& target, const std::vector<float>& wet, int rate, double rt) {
+    RoomLevel r;
+    r.referenceLateDb = lateReverbDb(reference, rate, rt);
+    r.targetLateDb = lateReverbDb(target, rate, rt);
+    auto late = [&](double db) { return lateReverbDb(mixed(target, wet, db), rate, rt); };
+    double lo = -40, hi = 6;
+    if (r.referenceLateDb > r.targetLateDb + 0.5 && late(lo) < r.referenceLateDb) {
+        if (late(hi) <= r.referenceLateDb) {
+            lo = hi;
+        } else {
+            for (int i = 0; i < 14; ++i) {
+                const double mid = (lo + hi) / 2;
+                (late(mid) < r.referenceLateDb ? lo : hi) = mid;
+            }
+        }
+        r.added = true;
+        r.wetDb = (lo + hi) / 2;
+        r.matchedLateDb = late(r.wetDb);
+    } else {
+        r.matchedLateDb = r.targetLateDb;
+    }
+    return r;
+}
+
+// The tone (of `now`: the target with its room) and the level, as the plan's.
+void toneAndLevel(DialogueMatchPlan& plan, const std::vector<float>& reference, const std::vector<float>& target, std::vector<float> now,
+                  int rate, const DialogueMatchOptions& o);
+
 }  // namespace
 
 DialogueMatchPlan planDialogueMatch(const std::vector<float>& reference, const std::vector<float>& target, int rate,
@@ -39,30 +74,65 @@ DialogueMatchPlan planDialogueMatch(const std::vector<float>& reference, const s
         plan.measured = estimateRoom(reference, rate);
         if (plan.measured.broadband > 0 || plan.measured.bandsFound > 0) {
             plan.room = plan.measured.shape();
-            const double rt = judgingTime(plan.measured);
-            plan.referenceLateDb = lateReverbDb(reference, rate, rt);
-            plan.targetLateDb = lateReverbDb(target, rate, rt);
             const std::vector<float> wet = convolve(target, roomImpulse(rate, plan.room, 1));
-            auto late = [&](double db) { return lateReverbDb(mixed(target, wet, db), rate, rt); };
-            double lo = -40, hi = 6;
-            if (plan.referenceLateDb > plan.targetLateDb + 0.5 && late(lo) < plan.referenceLateDb) {
-                if (late(hi) <= plan.referenceLateDb) {
-                    lo = hi;
-                } else {
-                    for (int i = 0; i < 14; ++i) {
-                        const double mid = (lo + hi) / 2;
-                        (late(mid) < plan.referenceLateDb ? lo : hi) = mid;
-                    }
-                }
+            const RoomLevel r = roomLevel(reference, target, wet, rate, judgingTime(plan.measured));
+            plan.referenceLateDb = r.referenceLateDb, plan.targetLateDb = r.targetLateDb, plan.matchedLateDb = r.matchedLateDb;
+            if (r.added) {
                 plan.roomAdded = true;
-                plan.wetDb = (lo + hi) / 2;
+                plan.wetDb = r.wetDb;
                 now = mixed(target, wet, plan.wetDb);
-                plan.matchedLateDb = late(plan.wetDb);
-            } else {
-                plan.matchedLateDb = plan.targetLateDb;
             }
         }
     }
+    toneAndLevel(plan, reference, target, std::move(now), rate, o);
+    return plan;
+}
+
+DialogueMatchPlan planDialogueMatch(const std::vector<float>& referenceLeft, const std::vector<float>& referenceRight,
+                                    const std::vector<float>& target, int rate, const DialogueMatchOptions& o) {
+    // (the sides' mix as a mono clip's sound is read)
+    std::vector<float> reference(std::min(referenceLeft.size(), referenceRight.size()));
+    for (size_t i = 0; i < reference.size(); ++i) reference[i] = 0.5f * (referenceLeft[i] + referenceRight[i]);
+    // Sides that are the same sound (a mono recording, or nearly) have one room.
+    double sum = 0, difference = 0;
+    for (size_t i = 0; i < reference.size(); ++i) {
+        sum += double(reference[i]) * reference[i];
+        const double d = double(referenceLeft[i]) - referenceRight[i];
+        difference += d * d / 4;
+    }
+    if (!o.room || !(difference > 1e-3 * sum)) return planDialogueMatch(reference, target, rate, o);
+    DialogueMatchPlan plan;
+    plan.measured = estimateRoom(referenceLeft, rate);
+    plan.measuredRight = estimateRoom(referenceRight, rate);
+    auto found = [](const RoomEstimate& e) { return e.broadband > 0 || e.bandsFound > 0; };
+    if (!found(plan.measured) && !found(plan.measuredRight)) return planDialogueMatch(reference, target, rate, o);
+    // (a side where no decay could be followed takes the other's)
+    if (!found(plan.measured)) plan.measured = plan.measuredRight;
+    if (!found(plan.measuredRight)) plan.measuredRight = plan.measured;
+    plan.room = plan.measured.shape();
+    plan.roomRight = plan.measuredRight.shape();
+    // Each side of a true-stereo room (the target in both inputs) at its own level.
+    std::vector<float> wetLeft, wetRight;
+    convolveStereo(target, roomResponse(rate, plan.room, plan.roomRight), wetLeft, wetRight);
+    const RoomLevel l = roomLevel(referenceLeft, target, wetLeft, rate, judgingTime(plan.measured));
+    const RoomLevel r = roomLevel(referenceRight, target, wetRight, rate, judgingTime(plan.measuredRight));
+    plan.referenceLateDb = l.referenceLateDb, plan.targetLateDb = l.targetLateDb, plan.matchedLateDb = l.matchedLateDb;
+    plan.referenceLateDbRight = r.referenceLateDb, plan.targetLateDbRight = r.targetLateDb, plan.matchedLateDbRight = r.matchedLateDb;
+    std::vector<float> now = target;
+    if (l.added || r.added) {
+        plan.roomAdded = plan.trueStereo = true;
+        plan.wetDb = l.wetDb, plan.wetDbRight = r.wetDb;  // (-60, the least, on a side that wants none)
+        const std::vector<float> left = mixed(target, wetLeft, plan.wetDb), right = mixed(target, wetRight, plan.wetDbRight);
+        for (size_t i = 0; i < now.size(); ++i) now[i] = 0.5f * (left[i] + right[i]);
+    }
+    toneAndLevel(plan, reference, target, std::move(now), rate, o);
+    return plan;
+}
+
+namespace {
+
+void toneAndLevel(DialogueMatchPlan& plan, const std::vector<float>& reference, const std::vector<float>& target, std::vector<float> now,
+                  int rate, const DialogueMatchOptions& o) {
     // The tone of the room's sound, fitted to the reference's.
     if (o.tone) {
         const std::vector<double> refSpectrum = speechSpectrum(reference, rate);
@@ -104,15 +174,38 @@ DialogueMatchPlan planDialogueMatch(const std::vector<float>& reference, const s
         plan.levelSet = true;
     }
     plan.matchedLufs = before + plan.gainDb;
-    return plan;
 }
 
+}  // namespace
+
 std::vector<float> withDialogueMatch(const std::vector<float>& target, int rate, const DialogueMatchPlan& plan) {
+    if (plan.trueStereo) {
+        std::vector<float> left, right;
+        withDialogueMatch(target, rate, plan, left, right);
+        for (size_t i = 0; i < left.size(); ++i) left[i] = 0.5f * (left[i] + right[i]);
+        return left;
+    }
     std::vector<float> out = plan.roomAdded ? mixed(target, convolve(target, roomImpulse(rate, plan.room, 1)), plan.wetDb) : target;
     applyVoiceEqTo(out, plan.eq, rate);
     const float g = float(std::pow(10.0, plan.gainDb / 20));
     for (float& v : out) v *= g;
     return out;
+}
+
+void withDialogueMatch(const std::vector<float>& target, int rate, const DialogueMatchPlan& plan, std::vector<float>& left,
+                       std::vector<float>& right) {
+    if (!plan.trueStereo) {
+        left = right = withDialogueMatch(target, rate, plan);
+        return;
+    }
+    std::vector<float> wetLeft, wetRight;
+    convolveStereo(target, roomResponse(rate, plan.room, plan.roomRight), wetLeft, wetRight);
+    left = mixed(target, wetLeft, plan.wetDb), right = mixed(target, wetRight, plan.wetDbRight);
+    const float g = float(std::pow(10.0, plan.gainDb / 20));
+    for (std::vector<float>* side : {&left, &right}) {
+        applyVoiceEqTo(*side, plan.eq, rate);
+        for (float& v : *side) v *= g;
+    }
 }
 
 void applyDialogueMatch(Project& p, const Sequence& s, Clip& c, const DialogueMatchPlan& plan, const DialogueMatchOptions& o) {
@@ -148,6 +241,12 @@ void applyDialogueMatch(Project& p, const Sequence& s, Clip& c, const DialogueMa
         room.params["dry_db"] = Param(0.0);
         room.params["predelay_ms"] = Param(plan.room.predelayMs);
         for (int b = 0; b < kRoomBands; ++b) room.params[kRoomDecayParams[b]] = Param(plan.room.rt60[size_t(b)]);
+        if (plan.trueStereo) {
+            room.params["stereo"] = Param(1.0);
+            room.params["wet_r_db"] = Param(plan.wetDbRight);
+            for (int b = 0; b < kRoomBands; ++b) room.params[kRoomRightDecayParams[b]] = Param(plan.roomRight.rt60[size_t(b)]);
+        }
+        room.params["tail"] = Param(1.0);  // (its reverberation goes on into whatever follows the line, as the room's would)
         room.strings["match"] = "dialogue";
         c.effects.insert(c.effects.begin() + std::ptrdiff_t(at), std::move(room));
     }
@@ -163,8 +262,8 @@ int matchDialogue(Project& p, Sequence& s, Id reference, const std::vector<Id>& 
         return 0;
     }
     constexpr int kRate = 48000;
-    std::vector<float> refAudio;
-    if (!clipSpeechAudio(p, s, *ref, refAudio, error, kRate)) return 0;
+    std::vector<float> refLeft, refRight;
+    if (!clipStereoAudio(p, s, *ref, refLeft, refRight, error, kRate)) return 0;
     // (the reference as it is heard: with its clip volume, taken at its middle)
     const double refGain = ref->audio.p("gain_db", ref->duration / 2, 0);
     int n = 0;
@@ -178,7 +277,7 @@ int matchDialogue(Project& p, Sequence& s, Id reference, const std::vector<Id>& 
         if (!loc || loc->track.kind != TrackKind::Audio || !c) continue;
         std::vector<float> audio;
         if (!clipSpeechAudio(p, s, *c, audio, error, kRate)) continue;
-        DialogueMatchPlan plan = planDialogueMatch(refAudio, audio, kRate, o);
+        DialogueMatchPlan plan = planDialogueMatch(refLeft, refRight, audio, kRate, o);
         if (plan.levelSet) {
             plan.gainDb = std::clamp(plan.gainDb + refGain, -30.0, 24.0);
             plan.referenceLufs += refGain, plan.matchedLufs += refGain;

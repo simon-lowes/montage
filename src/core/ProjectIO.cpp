@@ -223,17 +223,23 @@ QJsonObject gradeGraphToJson(const GradeGraph& g) {
             for (const std::string& m : n.blend) b.append(qs(m));
             o["blend"] = b;
         }
+        if (!n.mode.empty()) o["mode"] = qs(n.mode);
+        if (!n.inner.empty() || !n.inner.links.empty()) o["inner"] = gradeGraphToJson(n.inner);
+        if (n.media) o["media"] = double(n.media);
+        if (n.offset != 0) o["offset"] = n.offset;
+        if (!n.channel.empty()) o["channel"] = qs(n.channel);
         nodes.append(o);
     }
     for (const GradeLink& l : g.links) {
         QJsonObject o{{"from", l.from}, {"to", l.to}, {"input", l.input}};
         if (l.key) o["key"] = true;
+        if (l.output) o["output"] = l.output;
         links.append(o);
     }
     return QJsonObject{{"nodes", nodes}, {"links", links}};
 }
 
-GradeGraph gradeGraphFromJson(const QJsonObject& o) {
+GradeGraph gradeGraphFromJson(const QJsonObject& o, int depth = 0) {
     GradeGraph g;
     for (const auto& v : o.value("nodes").toArray()) {
         const QJsonObject n = v.toObject();
@@ -246,11 +252,19 @@ GradeGraph gradeGraphFromJson(const QJsonObject& o) {
         for (const auto& b : n.value("blend").toArray()) node.blend.push_back(ss(b));
         node.x = n.value("x").toDouble();
         node.y = n.value("y").toDouble();
+        node.mode = ss(n.value("mode"));
+        // (a compound's inside; nested past any sensible depth, a file edited by hand, it is left empty and the
+        // graph then does not hold together)
+        if (n.contains("inner") && depth < 64) node.inner = gradeGraphFromJson(n.value("inner").toObject(), depth + 1);
+        node.media = Id(i64(n.value("media")));
+        node.offset = n.value("offset").toDouble();
+        if (!std::isfinite(node.offset)) node.offset = 0;
+        node.channel = ss(n.value("channel"));
         if (node.key > 0) g.nodes.push_back(std::move(node));
     }
     for (const auto& v : o.value("links").toArray()) {
         const QJsonObject l = v.toObject();
-        g.links.push_back({l.value("from").toInt(), l.value("to").toInt(), l.value("input").toInt(), l.value("key").toBool()});
+        g.links.push_back({l.value("from").toInt(), l.value("to").toInt(), l.value("input").toInt(), l.value("key").toBool(), l.value("output").toInt()});
     }
     return g;
 }
@@ -994,6 +1008,8 @@ QJsonObject sequenceToJson(const Sequence& s) {
             for (const auto& e : g.pre) pre.append(effectToJson(e));
             for (const auto& e : g.post) post.append(effectToJson(e));
             QJsonObject go{{"id", double(g.id)}, {"postId", double(g.postId)}, {"name", qs(g.name)}, {"pre", pre}, {"post", post}};
+            if (!g.preGrade.empty()) go["preGrade"] = gradeGraphToJson(g.preGrade);
+            if (!g.postGrade.empty()) go["postGrade"] = gradeGraphToJson(g.postGrade);
             if (g.parent) go["parent"] = double(g.parent);
             if (!g.kind.empty()) go["kind"] = qs(g.kind);
             if (g.locked) go["locked"] = true;
@@ -1266,6 +1282,8 @@ Sequence sequenceFromJson(const QJsonObject& o) {
         g.name = go.value("name").toString().toStdString();
         for (const auto& e : go.value("pre").toArray()) g.pre.push_back(effectFromJson(e));
         for (const auto& e : go.value("post").toArray()) g.post.push_back(effectFromJson(e));
+        g.preGrade = gradeGraphFromJson(go.value("preGrade").toObject());
+        g.postGrade = gradeGraphFromJson(go.value("postGrade").toObject());
         g.parent = Id(i64(go.value("parent")));
         g.kind = go.value("kind").toString().toStdString();
         g.locked = go.value("locked").toBool(false);
@@ -1338,6 +1356,15 @@ Sequence sequenceFromJson(const QJsonObject& o) {
         for (TrackVersion& v : t.versions)
             for (Clip& c : v.clips) check(c);
     }
+    // A colour group's pre- and post-clip graphs likewise.
+    for (ColorGroup& g : s.colorGroups)
+        for (const auto& [effects, graph] : {std::pair{&g.pre, &g.preGrade}, std::pair{&g.post, &g.postGrade}}) {
+            if (!graph->empty() && !validGrade(*graph)) {
+                *effects = flattenedEffects(s, *graph, *effects);
+                *graph = {};
+            }
+            settle(*effects, *graph);
+        }
     s.masterVolumeDb = o.value("masterVolumeDb").toDouble(0);
     return s;
 }
@@ -1384,6 +1411,16 @@ bool clipFromJsonString(const std::string& json, Clip& out) {
 }
 
 std::string effectToJsonString(const Effect& e) { return QJsonDocument(effectToJson(e)).toJson(QJsonDocument::Compact).toStdString(); }
+
+std::string gradeGraphToJsonString(const GradeGraph& g) { return QJsonDocument(gradeGraphToJson(g)).toJson(QJsonDocument::Compact).toStdString(); }
+
+bool gradeGraphFromJsonString(const std::string& json, GradeGraph& out) {
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(json), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject() || !doc.object().value("nodes").isArray()) return false;
+    out = gradeGraphFromJson(doc.object());
+    return true;
+}
 
 std::string compositeGraphToJsonString(const CompositeGraph& g) {
     return QJsonDocument(compositeGraphToJson(g)).toJson(QJsonDocument::Compact).toStdString();
@@ -1863,6 +1900,11 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
             for (Clip& c : t.clips) separateEffectIds(p, s, c);
             for (TrackVersion& v : t.versions)
                 for (Clip& c : v.clips) separateEffectIds(p, s, c);
+        }
+    for (Sequence& s : p.sequences)
+        for (ColorGroup& g : s.colorGroups) {
+            separateEffectIds(p, s, g.pre);
+            separateEffectIds(p, s, g.post);
         }
     // A compositing node shared between clips (saved so) given a fresh owner id.
     for (Sequence& s : p.sequences) separateCompositeIds(p, s);

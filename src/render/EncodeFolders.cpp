@@ -121,11 +121,16 @@ void EncodeFolderScan::readWiredOutputs() {
     for (const auto& [output, made] : ledgerIn(folder_.input)) {
         // (an entry of before names the file it was made from by its bare name, in the input of the folder that made
         // it: a loop when this folder's output has that very file, of that size and time, as two folders wired into
-        // each other have; it names no folder to follow further back)
+        // each other have, and had it before the encode was written. A copy made since with its time kept, as `cp -p`
+        // or rsync make, is a file that came into being after the encode, so a plain chain still takes the encode.
+        // An entry of before names no folder to follow further back, so in a loop of three folders or more each takes
+        // the encode of before once, and its own entry, which names its input, ends the loop from then on)
         if (made.input.isEmpty()) {
-            const QFileInfo was(QDir(folder_.output).filePath(made.name));
+            const QFileInfo was(QDir(folder_.output).filePath(made.name)), encode(made.before.value("output").toString());
+            const QDateTime came = was.birthTime().isValid() ? was.birthTime() : was.metadataChangeTime();
             if (!made.name.isEmpty() && was.isFile() && double(was.size()) == made.before.value("size").toDouble() &&
-                double(was.lastModified().toMSecsSinceEpoch()) == made.before.value("modified").toDouble())
+                double(was.lastModified().toMSecsSinceEpoch()) == made.before.value("modified").toDouble() && encode.isFile() &&
+                came.isValid() && came <= encode.lastModified())
                 wiredOutputs_.insert(output);
             continue;
         }

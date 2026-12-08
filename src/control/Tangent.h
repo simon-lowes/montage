@@ -46,7 +46,14 @@ enum AppCommand : uint32_t {
     AllChange = 0x84,
     ModeValue = 0x85,
     DisplayText = 0x86,
+    // Unmanaged panels (the application maps their controls itself).
+    UnmanagedPanelCapabilitiesRequest = 0xA0,
+    UnmanagedDisplayWrite = 0xA1,
+    PanelConnectionStatesRequest = 0xA5,
 };
+
+// The panel types InitiateComms names (as hs.tangent lists them).
+const char* panelTypeName(uint32_t type);  // "Element-Tk", "Wave"...; "" for one not known
 
 // A message from the Hub. `id` is the parameter, menu, action or mode; `panels` are InitiateComms' (type, id) pairs.
 struct HubMessage {
@@ -56,7 +63,12 @@ struct HubMessage {
     int32_t steps = 0;       // MenuChange (+1 or -1)
     int32_t jog = 0, shuttle = 0;  // Transport
     uint32_t protocolRev = 0;      // InitiateComms
-    std::vector<std::pair<uint32_t, uint32_t>> panels;
+    std::vector<std::pair<uint32_t, uint32_t>> panels;  // (type, id)
+    // Unmanaged panels: the panel, its button or encoder (`id`), a turn's `increment`; PanelConnectionState's
+    // `connected`; UnmanagedPanelCapabilities' counts.
+    uint32_t panel = 0;
+    bool connected = false;
+    uint32_t buttons = 0, encoders = 0, displays = 0, displayLines = 0, displayChars = 0;
     bool known = true;  // false: a command Montage does not take (the rest of its message is skipped)
 };
 
@@ -87,6 +99,17 @@ std::string idCommand(uint32_t command, uint32_t id);  // ParameterReset, ...Val
                                                        // ActionOn, ActionOff, ModeChange
 std::string menuChange(uint32_t id, int32_t steps);
 std::string transport(int32_t jog, int32_t shuttle);
+std::string unmanagedPanelCapabilities(uint32_t panel, uint32_t buttons, uint32_t encoders, uint32_t displays, uint32_t lines, uint32_t chars);
+std::string unmanagedButton(uint32_t panel, uint32_t button, bool down);
+std::string unmanagedEncoderChange(uint32_t panel, uint32_t encoder, float increment);
+std::string unmanagedDisplayRefresh(uint32_t panel);
+std::string panelConnectionState(uint32_t panel, bool connected);
+
+// Application messages for unmanaged panels.
+std::string unmanagedPanelCapabilitiesRequest(uint32_t panel);
+// Text at `pos` on a line of one of the panel's displays (lines and positions from 0).
+std::string unmanagedDisplayWrite(uint32_t panel, uint32_t display, uint32_t line, uint32_t pos, const std::string& text);
+std::string panelConnectionStatesRequest();
 
 // An application message as a stand-in Hub reads it: its command, id, value, default flag and strings.
 struct AppMessage {
@@ -94,7 +117,9 @@ struct AppMessage {
     uint32_t id = 0;
     float value = 0;
     bool atDefault = false;
-    std::vector<std::string> strings;  // ApplicationDefinition's three, MenuString's text, DisplayText's lines
+    std::vector<std::string> strings;  // ApplicationDefinition's three, MenuString's text, DisplayText's lines,
+                                       // UnmanagedDisplayWrite's text
+    uint32_t display = 0, line = 0, pos = 0;  // UnmanagedDisplayWrite (its panel in `id`)
 };
 bool decodeApp(const std::string& bytes, std::vector<AppMessage>& out, size_t* used = nullptr, std::string* error = nullptr);
 

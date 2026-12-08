@@ -141,7 +141,7 @@ void addClipAt(QCryptographicHash& h, const Project& p, const Sequence& seq, con
                 h.addData(QByteArray("|plate"));
                 addClipAt(h, p, seq, *pc, t, o, depth + 1);
             }
-    // Its colour groups' grades run on it too.
+    // Its colour groups' grades run on it too (and their graphs).
     for (const ColorGroup* g : colorGroupsOf(seq, c))
         for (const auto* chain : {&g->pre, &g->post}) {
             h.addData(chain == &g->pre ? QByteArray("|pre") : QByteArray("|post"));
@@ -149,16 +149,33 @@ void addClipAt(QCryptographicHash& h, const Project& p, const Sequence& seq, con
                 e.id = 0;
                 h.addData(QByteArray::fromStdString(effectToJsonString(e)));
             }
+            const GradeGraph& graph = chain == &g->pre ? g->preGrade : g->postGrade;
+            if (!graph.empty()) h.addData("|graph" + QByteArray::fromStdString(gradeGraphToJsonString(graph)));
         }
-    // And the shared grade nodes its graph uses (the graph itself is in the clip's settings).
-    for (const GradeNode& n : c.grade.nodes)
-        if (const SharedNode* sn = findSharedNode(seq, n.shared)) {
-            h.addData(QByteArray("|shared"));
-            for (Effect e : sn->effects) {
-                e.id = 0;
-                h.addData(QByteArray::fromStdString(effectToJsonString(e)));
+    // And the shared grade nodes its graphs use (the clip's graph itself is in its settings), compounds' insides too,
+    // and the media its matte nodes read.
+    auto gradeUses = [&](const GradeGraph& graph) {
+        forEachGradeNode(graph, [&](const GradeNode& n) {
+            if (const SharedNode* sn = findSharedNode(seq, n.shared)) {
+                h.addData(QByteArray("|shared"));
+                for (Effect e : sn->effects) {
+                    e.id = 0;
+                    h.addData(QByteArray::fromStdString(effectToJsonString(e)));
+                }
             }
-        }
+            if (n.kind == "matte" && n.media && depth < 4) {
+                Clip in;
+                in.start = c.start;
+                in.duration = c.duration;
+                in.mediaId = n.media;
+                in.sourceIn = n.offset;
+                h.addData("|matte" + QByteArray::number(n.key));
+                addClipAt(h, p, seq, in, t, o, depth + 1);
+            }
+        });
+    };
+    gradeUses(c.grade);
+    for (const ColorGroup* g : colorGroupsOf(seq, c)) gradeUses(g->preGrade), gradeUses(g->postGrade);
     // And what its compositing graph brings in (core/CompositeGraph.h; the graph itself is in the clip's settings):
     // media and generators as its inputs place them, what other tracks show, the clips its trackers follow, the shared
     // nodes its grades use.

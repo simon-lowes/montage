@@ -263,9 +263,10 @@ void iamfDownmixToStereo(const std::string& layout, const float* in, int frames,
         const int k = ambisonicChannels(order);
         const float* l = order == 1 ? kFoaStereo[0] : order == 2 ? kSoaStereo[0] : kToaStereo[0];
         const float* r = order == 1 ? kFoaStereo[1] : order == 2 ? kSoaStereo[1] : kToaStereo[1];
+        const int used = std::min(k, 16);  // (higher orders than the third: their first three)
         for (int i = 0; i < frames; ++i) {
             float a = 0, b = 0;
-            for (int c = 0; c < k; ++c) {
+            for (int c = 0; c < used; ++c) {
                 const float v = in[size_t(i) * size_t(k) + size_t(c)];
                 a += v * l[c];
                 b += v * r[c];
@@ -308,9 +309,12 @@ bool exportIamf(const Project& p, const Sequence& s, const IamfSettings& setting
         if (error) *error = why;
         return false;
     };
-    const std::string layout = std::find(audioLayouts().begin(), audioLayouts().end(), s.audioLayout) != audioLayouts().end()
-                                   ? s.audioLayout
-                                   : std::string("stereo");
+    std::string layout = std::find(audioLayouts().begin(), audioLayouts().end(), s.audioLayout) != audioLayouts().end()
+                             ? s.audioLayout
+                             : std::string("stereo");
+    // A field of fourth or fifth order goes out as its first three orders: IAMF's reference renderer (whose stereo
+    // decoders the loudness here is measured through) goes to third order.
+    if (ambisonicOrder(layout) > 3) layout = "ambix3";
     const bool scene = ambisonicOrder(layout) > 0;
     const std::vector<std::vector<int>> subs = iamfSubstreams(layout);
     if (subs.empty()) return fail("IAMF has no layout for " + layout);

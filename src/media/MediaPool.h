@@ -25,7 +25,7 @@ std::string audioKeyFile(const std::string& key, std::vector<int>* channels = nu
 // the file holds when lower (media/Decoder.h decodeAmbisonic).
 std::string ambisonicAudioKey(const std::string& path, int order = 1);
 bool isAmbisonicAudioKey(const std::string& key);
-// The order an ambisonic key names (1 to 3), or 0 for any other key.
+// The order an ambisonic key names (1 to 5), or 0 for any other key.
 int ambisonicAudioKeyOrder(const std::string& key);
 
 class MediaPool {

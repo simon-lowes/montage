@@ -23,7 +23,9 @@
 #include "ModelPacks.h"
 #include "core/EditOps.h"
 #include "core/Interpretation.h"
+#include "media/BanditSeparation.h"
 #include "media/Decoder.h"
+#include "media/SpeakerSeparation.h"
 #include "media/StemSeparation.h"
 
 namespace montage {
@@ -49,7 +51,7 @@ std::vector<Id> separateStems(EditorState* state, const std::vector<Id>& clips, 
     };
     const Sequence* s = state->sequence();
     const std::vector<std::string>& names = stemNames(o.stems);
-    if (!s || names.empty()) return fail(QObject::tr("Separation is into 2, 3, 4 or 5 stems"));
+    if (!s || names.empty()) return fail(QObject::tr("Separation is into 2, 3, 4 or 5 stems or two speakers"));
     if (state->readOnly()) return fail(QObject::tr("This project is open read-only"));
     std::vector<Job> jobs;
     QString why;
@@ -70,9 +72,13 @@ std::vector<Id> separateStems(EditorState* state, const std::vector<Id>& clips, 
     }
     if (jobs.empty()) return fail(why.isEmpty() ? QObject::tr("Select the audio clips to separate") : why);
     if (!stemSeparationAvailable()) return fail(QObject::tr("This build of Montage has no ONNX Runtime"));
-    const QString model = o.stems == 3 ? QObject::tr("Separating dialogue, music and effects uses Bandit v2 (Watcharasupat, Wu and Lerch; "
-                                                     "the model is licensed CC BY-SA 4.0), which runs on this computer.")
-                                       : QObject::tr("Separating stems uses Spleeter (Deezer Research, MIT), which runs on this computer.");
+    const bool dme = !dmeLanguageOf(o.stems).empty(), speakers = o.stems == kSpeakerStems;
+    const QString model =
+        dme ? QObject::tr("Separating dialogue, music and effects uses Bandit v2 (Watcharasupat, Wu and Orife; "
+                          "the model is licensed CC BY-SA 4.0), which runs on this computer.")
+        : speakers ? QObject::tr("Separating speakers uses Conv-TasNet (Luo and Mesgarani) as trained by Joris Cosentino on "
+                                 "LibriSpeech's voices (the model is licensed CC BY-SA 4.0), which runs on this computer.")
+                   : QObject::tr("Separating stems uses Spleeter (Deezer Research, MIT), which runs on this computer.");
     if (!ensureModelPack(parent, stemModel(o.stems), QObject::tr("Separate Stems"), model))
         return {};
     // Beside the project, as recorded takes are.
@@ -145,7 +151,8 @@ std::vector<Id> separateStems(EditorState* state, const std::vector<Id>& clips, 
         // Where it came from.
         m.metadata["comment"] = stemTitle(n) + " separated from " + j.name + " (" +
                                 QFileInfo(QString::fromStdString(uninterpretedPath(j.path))).fileName().toStdString() + ") with " +
-                                (o.stems == 3 ? "Bandit v2" : "Spleeter") + " in Montage";
+                                (dme ? "Bandit v2 (" + dmeLanguageName(dmeLanguageOf(o.stems)) + ")"
+                                 : speakers ? std::string("Conv-TasNet") : std::string("Spleeter")) + " in Montage";
         m.keywords.push_back("Stem");
         items.push_back(std::move(m));
     }
@@ -180,7 +187,8 @@ std::vector<Id> separateStems(EditorState* state, const std::vector<Id>& clips, 
     }
     for (const MediaItem& m : items) state->startAudioDecode(m);
     if (!created.empty())
-        state->message(QObject::tr("Separated %n clip(s) into %1 stems each", "", int(jobs.size())).arg(o.stems), 5000);
+        state->message(speakers ? QObject::tr("Separated %n clip(s) into two speakers each", "", int(jobs.size()))
+                                : QObject::tr("Separated %n clip(s) into %1 stems each", "", int(jobs.size())).arg(int(names.size())), 5000);
     return created;
 }
 
@@ -193,7 +201,23 @@ StemsDialog::StemsDialog(QWidget* parent) : QDialog(parent) {
     stems_->addItem(tr("Vocals, piano, drums, bass and other (5 stems)"), 5);
     stems_->addItem(tr("Vocals and accompaniment (2 stems)"), 2);
     stems_->addItem(tr("Dialogue, music and effects (a film's mix)"), 3);
+    stems_->addItem(tr("Two voices talking over each other (one track each)"), kSpeakerStems);
     form->addRow(tr("Separate into:"), stems_);
+    // The dialogue's language: each has its own model (the many-language one for the others).
+    language_ = new QComboBox(this);
+    language_->setObjectName(QStringLiteral("dmeLanguage"));
+    for (const std::string& code : dmeLanguages()) {
+        QString name = QString::fromStdString(dmeLanguageName(code));
+        if (code == "eng") name = tr("English");
+        else if (code == "multi") name = tr("Many languages");
+        else if (code == "deu") name = tr("German");
+        else if (code == "fra") name = tr("French");
+        else if (code == "spa") name = tr("Spanish");
+        else if (code == "cmn") name = tr("Mandarin Chinese");
+        else if (code == "fao") name = tr("Faroese");
+        language_->addItem(name, QString::fromStdString(code));
+    }
+    form->addRow(tr("Dialogue language:"), language_);
     mute_ = new QCheckBox(tr("Mute the original clip"), this);
     mute_->setObjectName(QStringLiteral("muteOriginal"));
     mute_->setChecked(true);
@@ -202,11 +226,17 @@ StemsDialog::StemsDialog(QWidget* parent) : QDialog(parent) {
     note->setObjectName(QStringLiteral("stemsNote"));
     note->setWordWrap(true);
     auto describe = [this, note] {
+        language_->setEnabled(stems_->currentData().toInt() == 3);
         if (stems_->currentData().toInt() == 3)
             note->setText(tr("Each stem goes on its own track (with the Dialogue, Music or Effects role), linked with the clip. Bandit v2 "
-                             "runs on this computer, slower than real time without a GPU; the model is downloaded the first time "
-                             "(447 MB). Dialogue comes out cleanest: music and effects are less exact on real film mixes, so check "
-                             "an M&E built from them."));
+                             "runs on this computer, slower than real time without a GPU; the model for the dialogue's language is "
+                             "downloaded the first time (447 MB each). Dialogue comes out cleanest: music and effects are less exact "
+                             "on real film mixes, so check an M&E built from them. For a language not listed, the many-language "
+                             "model is the one to choose."));
+        else if (stems_->currentData().toInt() == kSpeakerStems)
+            note->setText(tr("Each voice goes on its own track (with the Dialogue role), linked with the clip, heard as mono at 16 kHz. "
+                             "Conv-TasNet runs on this computer; the model is downloaded the first time (20 MB). It was trained on "
+                             "clean read speech: a voice that moves, music or a noisy room under the voices make it less exact."));
         else
             note->setText(tr("Each stem goes on its own track, linked with the clip. Spleeter (Deezer Research) runs on this "
                              "computer; the model is downloaded the first time (73 to 183 MB)."));
@@ -226,6 +256,7 @@ StemsDialog::StemsDialog(QWidget* parent) : QDialog(parent) {
 StemOptions StemsDialog::options() const {
     StemOptions o;
     o.stems = stems_->currentData().toInt();
+    if (o.stems == 3) o.stems = dmeStems(language_->currentData().toString().toStdString());
     o.muteOriginal = mute_->isChecked();
     return o;
 }
