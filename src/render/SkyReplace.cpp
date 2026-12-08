@@ -683,6 +683,73 @@ void composeSky(Image& layer, const Image& sky, const std::vector<float>& matte,
     });
 }
 
+void reflectSky(Image& layer, const Image& sky, const std::vector<float>& matte, const WaterReflection& wr) {
+    const int W = layer.width, H = layer.height;
+    const size_t n = size_t(W) * size_t(H);
+    if (W <= 0 || H <= 0 || sky.width != W || sky.height != H || matte.size() != n || wr.strength <= 0) return;
+    const double left = std::clamp(wr.left, 0.0, 1.0) * W, right = std::clamp(wr.right, 0.0, 1.0) * W;
+    const double top = std::clamp(wr.top, 0.0, 1.0) * H, bottom = std::clamp(wr.bottom, 0.0, 1.0) * H;
+    if (right <= left || bottom <= top) return;
+    const double line = wr.mirrorRow >= 0 ? wr.mirrorRow : top;
+    const double feather = std::max(0.5, wr.feather);
+    // The rows the water box reaches, its edges' softening included.
+    const int r0 = std::clamp(int(std::floor(std::max(top - feather, line))), 0, H), r1 = std::clamp(int(std::ceil(bottom + feather)), 0, H);
+    if (r1 <= r0) return;
+    // How much of each pixel is water: the box, softened at its edges, below the line and outside the sky.
+    auto ramp = [&](double inside) { return float(std::clamp(inside / feather + 0.5, 0.0, 1.0)); };
+    auto cover = [&](int x, int y) {
+        const double cx = x + 0.5, cy = y + 0.5;
+        if (cy <= line) return 0.f;
+        return ramp(cx - left) * ramp(right - cx) * ramp(cy - top) * ramp(bottom - cy);
+    };
+    // The sky mirrored about the line (rows past the picture's edges mirrored back into it, as warpSky does).
+    Image mirror(W, r1 - r0, Image::Uninitialized{});
+    parallelRows(r1 - r0, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            const double from = mirrored(2 * line - (r0 + y + 0.5) - 0.5, H);
+            const int a = int(from), b = std::min(a + 1, H - 1);
+            const float f = float(from - a);
+            const float *pa = sky.row(a), *pb = sky.row(b);
+            float* o = mirror.row(y);
+            for (size_t i = 0; i < size_t(W) * 4; ++i) o[i] = pa[i] + (pb[i] - pa[i]) * f;
+        }
+    });
+    if (wr.blur >= 0.5) gaussianBlur(mirror, wr.blur, false, true);  // (up and down only)
+    // The water's ripples: its brightness against the mean round it.
+    Image mean;
+    const double detail = std::clamp(wr.detail, 0.0, 1.0);
+    if (detail > 0) {
+        mean = Image(W, r1 - r0, Image::Uninitialized{});
+        for (int y = r0; y < r1; ++y) std::copy(layer.row(y), layer.row(y) + size_t(W) * 4, mean.row(y - r0));
+        gaussianBlur(mean, std::max(2.0, H / 90.0));
+    }
+    auto luma = [](const float* p) { return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]; };
+    const float keep = float(1 - std::clamp(wr.darken, 0.0, 1.0)), strength = float(std::min(1.0, wr.strength));
+    const double fade = std::clamp(wr.fade, 0.0, 1.0), from = std::max(top, line), span = std::max(1.0, bottom - from);
+    parallelRows(r1 - r0, [&](int y0, int y1) {
+        for (int yy = y0; yy < y1; ++yy) {
+            const int y = r0 + yy;
+            const float down = float(1 - fade * std::clamp((y + 0.5 - from) / span, 0.0, 1.0));
+            float* row = layer.row(y);
+            const float* m = mirror.row(yy);
+            for (int x = 0; x < W; ++x) {
+                const size_t i = size_t(y) * size_t(W) + size_t(x);
+                const float a = cover(x, y) * (1 - std::clamp(matte[i], 0.f, 1.f)) * strength * down;
+                if (a <= 0) continue;
+                float* p = row + size_t(x) * 4;
+                float ripple = 1;
+                if (detail > 0) {
+                    const float* q = mean.row(yy) + size_t(x) * 4;
+                    const float lm = luma(q);
+                    if (lm > 1e-4f) ripple = 1 + float(detail) * (std::clamp(luma(p) / lm, 0.25f, 4.f) - 1);
+                }
+                const float* s = m + size_t(x) * 4;
+                for (int k = 0; k < 3; ++k) p[k] = p[k] * (1 - a) + s[k] * keep * ripple * a * p[3];
+            }
+        }
+    });
+}
+
 bool skyMotion(const Sequence& seq, const Clip& c, const Effect& e, FrameTime local, int w, int h, Homography& out) {
     const int follow = int(std::lround(e.p("follow", local, 1)));
     const double amount = std::clamp(e.p("follow_amount", local, 100) / 100, 0.0, 2.0);
@@ -823,6 +890,18 @@ void applySkyReplacement(const Sequence& seq, const Clip& c, const Effect& e, Fr
         if (const double blur = e.p("sky_blur", local, 0) * scale; blur >= 0.5) gaussianBlur(sky, blur);
         if (Homography move; skyMotion(seq, c, e, local, W, H, move)) sky = warpSky(sky, move);
         composeSky(layer, sky, matte, e.p("match", local, 30) / 100, e.p("wrap", local, 20) / 100, e.p("wrap_width", local, 20) * scale);
+        // (off in projects from before it)
+        if (e.p("water", local, 0) > 0.5) {
+            WaterReflection wr;
+            wr.left = e.p("water_left", local, 0) / 100, wr.right = e.p("water_right", local, 100) / 100;
+            wr.top = e.p("water_top", local, 60) / 100, wr.bottom = e.p("water_bottom", local, 100) / 100;
+            wr.feather = e.p("water_feather", local, 4) * scale;
+            if (std::lround(e.p("mirror", local, 0)) == 1) wr.mirrorRow = e.p("mirror_line", local, 60) / 100 * H;
+            wr.darken = e.p("reflect_darken", local, 30) / 100, wr.strength = e.p("reflect_strength", local, 100) / 100;
+            wr.fade = e.p("reflect_fade", local, 0) / 100, wr.detail = e.p("water_detail", local, 50) / 100;
+            wr.blur = e.p("reflect_blur", local, 0) * scale;
+            reflectSky(layer, sky, matte, wr);
+        }
     }
     if (!whole)
         for (int y = 0; y < H; ++y) std::copy(part.row(y), part.row(y) + size_t(W) * 4, full.at(x0, y0 + y));

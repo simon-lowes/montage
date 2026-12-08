@@ -58493,6 +58493,48 @@ private slots:
         QVERIFY2(steady < 0.7 * jumpy, qPrintable(QString("%1 vs %2").arg(steady).arg(jumpy)));
     }
 
+    void steadySkyMatteStatic() {
+        // A locked-off shot of the same sky over hazy hills and trees, only its grain different on each frame: held
+        // steady through the shot, the matte changes from frame to frame by less than a set bound (a mean of 0.002 a
+        // pixel: the sky's edge moving under 0.4 px on average) and by at most half as much as found frame by frame.
+        const int W = 320, H = 180, N = 9;
+        std::vector<QImage> frames;
+        for (int i = 0; i < N; ++i) frames.push_back(skyFrame(W, H, 0, 0, uint32_t(i + 11)));
+        const std::string video = path("sky-static.mp4");
+        writeFrames(video, frames, 25, 0);
+        ImageSequence run;
+        QVERIFY(detectImageSequence(path("sky-static.mp4.frame0.png"), run));
+        QCOMPARE(run.frames(), N);
+        run.fps = {25, 1};
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{25, 1};
+        MediaItem m = probeOrFail(p, imageSequencePath(run));
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip& clip = s.videoTracks[0].clips.at(0);
+        Effect sky = makeEffect(p, "sky_replace");
+        sky.params["source"] = Param(1.0);  // (a gradient)
+        sky.params["view"] = Param(1.0);    // the matte
+        sky.params["use_depth"] = Param(0.0);
+        clip.effects.push_back(sky);
+        // The mean change of the matte from each frame to the next, a pixel (the frames at either end have fewer
+        // neighbours to be held by: the middle ones are measured).
+        auto change = [&](bool steady) {
+            clip.effects.back().params["steady"] = Param(steady ? 1.0 : 0.0);
+            std::vector<Image> mattes;
+            for (int i = 2; i < N - 2; ++i) mattes.push_back(renderSequenceFrame(p, s, i, {}));
+            double sum = 0;
+            for (size_t i = 1; i < mattes.size(); ++i)
+                for (size_t k = 1; k < mattes[i].px.size(); k += 4) sum += std::fabs(mattes[i].px[k] - mattes[i - 1].px[k]);
+            return sum / double(mattes.size() - 1) / (double(W) * H);
+        };
+        const double jumpy = change(false), steady = change(true);
+        qInfo("static shot: the matte changes %.5f a pixel frame by frame, %.5f held steady (%.3f px of edge)", jumpy, steady, steady * H);
+        QVERIFY2(steady < 0.002, qPrintable(QString::number(steady)));
+        QVERIFY2(steady <= 0.5 * jumpy, qPrintable(QString("%1 vs %2").arg(steady).arg(jumpy)));
+    }
+
     void bandwidthExtension() {
         // JFK's speech at 48 kHz (the 16 kHz recording's own top is 8 kHz).
         std::string err;

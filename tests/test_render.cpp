@@ -25417,6 +25417,184 @@ colorspaces:
         QVERIFY(findEffectInfo("sky_replace") && findEffectInfo("sky_replace")->group == "Keying");
     }
 
+    void skyWaterReflection() {
+        // A new sky with a pattern up and across (red grows down, green across), over a picture whose top 80 rows are
+        // sky (the matte) and whose rest is flat water.
+        const int W = 160, H = 120;
+        Image sky(W, H), water(W, H);
+        auto skyAt = [&](double x, double y, int k) {
+            return k == 0 ? 0.2 + 0.6 * y / H : k == 1 ? 0.2 + 0.6 * x / W : 0.9;
+        };
+        std::vector<float> matte(size_t(W) * H, 0.f);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                float* s = sky.at(x, y);
+                for (int k = 0; k < 3; ++k) s[k] = float(skyAt(x + 0.5, y + 0.5, k));
+                s[3] = 1;
+                float* w = water.at(x, y);
+                w[0] = 0.3f, w[1] = 0.4f, w[2] = 0.5f, w[3] = 1;
+                if (y < 40) matte[size_t(y) * W + x] = 1;
+            }
+        WaterReflection wr;
+        wr.top = 0.5, wr.bottom = 1, wr.left = 0, wr.right = 1, wr.feather = 0.5, wr.darken = 0.3, wr.detail = 0.5;
+        Image out = water;
+        reflectSky(out, sky, matte, wr);
+        // Each water pixel is the sky mirrored about the water's top (row 60) and darkened by 30 %; above it nothing
+        // changes, nor the sky's pixels.
+        double worst = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                for (int k = 0; k < 3; ++k) {
+                    const double want = y >= 60 ? 0.7 * skyAt(x + 0.5, 120 - (y + 0.5), k) : water.at(x, y)[k];
+                    worst = std::max(worst, std::fabs(out.at(x, y)[k] - want));
+                }
+        QVERIFY2(worst < 1e-5, qPrintable(QString::number(worst)));
+        // Mirrored about a set line (row 50): row 70 shows the sky's row 29, and row 110 the row 11 above the picture's top,
+        // mirrored back into it.
+        wr.mirrorRow = 50;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        QVERIFY(near(out.at(30, 70)[0], float(0.7 * skyAt(30.5, 29.5, 0)), 1e-5f));
+        QVERIFY(near(out.at(30, 110)[0], float(0.7 * skyAt(30.5, 11.5, 0)), 1e-5f));
+        wr.mirrorRow = -1;
+        // Strength 0 changes nothing; half the strength mixes half the reflection in.
+        wr.strength = 0;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        QVERIFY(out.px == water.px);
+        wr.strength = 0.5;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        QVERIFY(near(out.at(80, 90)[1], float(0.5 * 0.4 + 0.5 * 0.7 * skyAt(80.5, 29.5, 1)), 1e-5f));
+        wr.strength = 1;
+        // Fading toward the camera: the water's own picture shows more the lower it is.
+        wr.fade = 1;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        auto own = [&](int y) {  // (how far the pixel is still the water's own colour, 0..1, on its blue)
+            const double refl = 0.7 * skyAt(80.5, 120 - (y + 0.5), 2);
+            return (out.at(80, y)[2] - refl) / (0.5 - refl);
+        };
+        QVERIFY2(own(62) < 0.05 && own(90) > 0.45 && own(90) < 0.55 && own(119) > 0.95,
+                 qPrintable(QString("%1 %2 %3").arg(own(62)).arg(own(90)).arg(own(119))));
+        wr.fade = 0;
+        // A sky pixel in the box is left as it is.
+        for (int x = 0; x < W; ++x) matte[size_t(70) * W + x] = 1;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        QVERIFY(out.at(20, 70)[0] == water.at(20, 70)[0]);
+        for (int x = 0; x < W; ++x) matte[size_t(70) * W + x] = 0;
+        // Ripples: water striped bright and dark every other pair of rows keeps its stripes' contrast in the reflection
+        // with all its detail kept, and none with none.
+        Image ripples = water;
+        for (int y = 60; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                for (int k = 0; k < 3; ++k) ripples.at(x, y)[k] = (y / 2) % 2 ? 0.6f : 0.4f;
+        auto contrast = [&](double detail) {
+            wr.detail = detail;
+            out = ripples;
+            reflectSky(out, sky, matte, wr);
+            // (row 90 is bright, 92 dark; the sky's green is the same down a column)
+            return out.at(40, 90)[1] / out.at(40, 92)[1];
+        };
+        const double kept = contrast(1), none = contrast(0);
+        QVERIFY2(kept > 1.3 && kept < 1.6 && std::fabs(none - 1) < 1e-5, qPrintable(QString("%1 %2").arg(kept).arg(none)));
+        wr.detail = 0.5;
+        // Blurred up and down only: a sky that changes only across is reflected exactly still.
+        Image across = sky;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) across.at(x, y)[0] = float(skyAt(x + 0.5, 0, 1));
+        wr.blur = 6;
+        out = water;
+        reflectSky(out, across, matte, wr);
+        QVERIFY(near(out.at(50, 90)[0], float(0.7 * skyAt(50.5, 0, 1)), 1e-4f));
+        wr.blur = 0;
+
+        // In a sequence: a picture of sky over a dark far shore and flat water, the patterned sky on V2.
+        QTemporaryDir dir;
+        QImage scene(W, H, QImage::Format_RGBA64), newSky(W, H, QImage::Format_RGBA64);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const double v = double(y) / 50;
+                scene.setPixelColor(x, y, y < 50 ? QColor::fromRgbF(0.35 + 0.3 * v, 0.55 + 0.25 * v, 0.9, 1)
+                                          : y < 60 ? QColor::fromRgbF(0.12, 0.16, 0.1, 1)
+                                                   : QColor::fromRgbF(0.3, 0.4, 0.5, 1));
+                newSky.setPixelColor(x, y, QColor::fromRgbF(skyAt(x + 0.5, y + 0.5, 0), skyAt(x + 0.5, y + 0.5, 1), 0.9, 1));
+            }
+        QVERIFY(scene.save(dir.filePath("scene.png")) && newSky.save(dir.filePath("sky.png")));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{25, 1};
+        for (const char* name : {"scene.png", "sky.png"}) {
+            MediaItem media;
+            QVERIFY(probeMedia(dir.filePath(name).toStdString(), media));
+            media.id = p.newId();
+            p.media.push_back(media);
+            QVERIFY(edit::placeMedia(p, s, media.id, 0, 0, 10, {TrackKind::Video, name[1] == 'c' ? 0 : 1}, {}, false).ok);
+        }
+        Clip& shot = s.videoTracks[0].clips.at(0);
+        shot.effects.push_back(makeEffect(p, "sky_replace"));
+        Effect& e = shot.effects.back();
+        e.params["use_depth"] = 0.0;
+        RenderOptions o;
+        const Image before = renderProgramFrame(p, s, 3, o);
+        // Reflect in Water off (as made) is the effect as it was before it had the setting.
+        Effect old = e;
+        for (const char* name : {"water", "water_left", "water_right", "water_top", "water_bottom", "water_feather", "mirror", "mirror_line",
+                                 "reflect_darken", "reflect_strength", "reflect_fade", "water_detail", "reflect_blur"})
+            old.params.erase(name);
+        std::swap(e, old);
+        QVERIFY(renderProgramFrame(p, s, 3, o).px == before.px);
+        std::swap(e, old);
+        // On, over the water from row 60, mirrored about the far shore's foot (row 60) and darkened 40 %.
+        e.params["water"] = 1.0;
+        e.params["water_top"] = 50.0;
+        e.params["mirror"] = 1.0, e.params["mirror_line"] = 50.0;
+        e.params["reflect_darken"] = 40.0;
+        e.params["water_feather"] = 0.0;
+        const Image after = renderProgramFrame(p, s, 3, o);
+        float c[4];
+        for (int y : {70, 90, 115}) {
+            rgb(after, 100, y, c);
+            const double sy = 120 - (y + 0.5);  // (the line at row 60)
+            QVERIFY2(near(c[0], float(0.6 * skyAt(100.5, sy, 0)), 0.01f) && near(c[1], float(0.6 * skyAt(100.5, sy, 1)), 0.01f) &&
+                         near(c[2], 0.54f, 0.01f),
+                     qPrintable(QString("row %1: %2 %3 %4").arg(y).arg(c[0]).arg(c[1]).arg(c[2])));
+        }
+        // The shore (above the line) and the new sky above it are as they were.
+        for (int y : {20, 55}) {
+            rgb(after, 100, y, c);
+            float b[4];
+            rgb(before, 100, y, b);
+            QVERIFY(near(c[0], b[0], 1e-6f) && near(c[1], b[1], 1e-6f) && near(c[2], b[2], 1e-6f));
+        }
+    }
+
+    void skyReplacementBeforeWater() {
+        // A project saved before Sky Replacement could reflect the sky in water (its effect has none of the water
+        // settings) opens with them off and renders as the same effect with Reflect in Water off.
+        Project old;
+        std::string err;
+        QVERIFY2(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/sky-replace-before-8-dec.montage", old, &err), err.c_str());
+        Sequence& s = *old.active();
+        Clip& c = s.videoTracks[0].clips.at(0);
+        QCOMPARE(c.effects.size(), size_t(1));
+        Effect& e = c.effects[0];
+        QCOMPARE(e.type, std::string("sky_replace"));
+        QVERIFY(!e.params.count("water") && !e.params.count("reflect_darken"));
+        RenderOptions o;
+        const Image then = renderProgramFrame(old, s, 2, o);
+        // (the gradient sky went in: the top is the fixture's zenith colour)
+        float top[4];
+        rgb(then, 160, 1, top);
+        QVERIFY2(near(top[0], 0.1f, 0.03f) && near(top[2], 0.7f, 0.05f), qPrintable(QString("%1 %2 %3").arg(top[0]).arg(top[1]).arg(top[2])));
+        e.params["water"] = 0.0;
+        QVERIFY(renderProgramFrame(old, s, 2, o).px == then.px);
+        // Turned on, its water changes the picture's lower part.
+        e.params["water"] = 1.0;
+        QVERIFY(renderProgramFrame(old, s, 2, o).px != then.px);
+    }
+
     void monitorCalibration() {
         using namespace montage::output;
         // A .3dl: 5-point lattice (10-bit input), 12-bit output, blue varying fastest. This one swaps red and blue and
