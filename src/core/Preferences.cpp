@@ -788,6 +788,7 @@ const QStringList& remembered() {
         QStringLiteral("reviewViewer/*"),
         QStringLiteral("scripts/*"),
         QStringLiteral("shorts/*"),
+        QStringLiteral("simple/split"),  // (Simple mode's split between its top parts and the story row)
         QStringLiteral("speedEditor/*"),
         QStringLiteral("spelling/*"),
         QStringLiteral("stripSilence/*"),
