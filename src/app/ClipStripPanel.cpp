@@ -65,7 +65,9 @@ bool clipGraded(const Clip& c) {
     std::vector<Effect> effects;
     std::vector<int> anchors;
     gradeOf(c, effects, anchors);
-    return !effects.empty() || std::any_of(c.grade.nodes.begin(), c.grade.nodes.end(), [](const GradeNode& n) { return n.shared != 0; });
+    bool shared = false;  // (in compound nodes too)
+    forEachGradeNode(c.grade, [&](const GradeNode& n) { shared = shared || n.shared != 0; });
+    return !effects.empty() || shared;
 }
 
 // Whether the strip's filter lets the clip through.

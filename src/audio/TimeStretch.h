@@ -40,6 +40,8 @@ public:
     bool push(const float* samples, size_t frames);
     // The source has ended: the rest is made and handed out.
     bool finish();
+    // Frames of the source held now (what grains still to come may read): for tests that check how little is held.
+    int64_t held() const { return int64_t(mono_.size()); }
 
 private:
     float mono(int64_t at) const;

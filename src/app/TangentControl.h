@@ -131,7 +131,8 @@ private:
     double value(const std::string& name, const Target& t) const;
     double value(const Param& p, const Target& t) const;
     void buildParameters();
-    void stepMenu(uint32_t menu, int steps, bool reset = false);
+    // (`wrap`: past either end to the other, as a panel's button stepping a menu one way does)
+    void stepMenu(uint32_t menu, int steps, bool reset = false, bool wrap = false);
     void switchMode(uint32_t id, bool tellHub);
     void loadMaps();
     void unmanaged(const tangent::HubMessage& m);

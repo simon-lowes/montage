@@ -698,8 +698,10 @@ void TangentControl::switchMode(uint32_t id, bool tellHub) {
     for (const auto& [panel, p] : panels_) writePanelDisplays(panel);
 }
 
-void TangentControl::stepMenu(uint32_t menu, int steps, bool reset) {
+void TangentControl::stepMenu(uint32_t menu, int steps, bool reset, bool wrap) {
     const int dir = steps < 0 ? -1 : 1;
+    // (the pick `dir` on from `at` in `lo`..`hi`)
+    auto step = [&](int at, int lo, int hi) { return wrap ? lo + ((at + dir - lo) % (hi - lo + 1) + (hi - lo + 1)) % (hi - lo + 1) : std::clamp(at + dir, lo, hi); };
     if (menu == kNodeMenu) {
         tangent::HubMessage m;
         m.command = reset ? tangent::MenuReset : tangent::MenuChange;
@@ -708,10 +710,10 @@ void TangentControl::stepMenu(uint32_t menu, int steps, bool reset) {
         handle(m);
         return;
     }
-    if (menu == kZoneMenu) zone_ = reset ? 0 : std::clamp(zone_ + dir, 0, int(hdrZones().size()) - 1);
-    else if (menu == kChannelMenu) channel_ = reset ? 0 : std::clamp(channel_ + dir, 0, int(std::size(kChannels)) - 1);
+    if (menu == kZoneMenu) zone_ = reset ? 0 : step(zone_, 0, int(hdrZones().size()) - 1);
+    else if (menu == kChannelMenu) channel_ = reset ? 0 : step(channel_, 0, int(std::size(kChannels)) - 1);
     else if (menu == kSpokeMenu) spoke_ = reset ? 0 : (spoke_ + dir + kWarpSpokes) % kWarpSpokes;  // (round the hues)
-    else if (menu == kRingMenu) ring_ = reset ? kWarpRings : std::clamp(ring_ + dir, 1, kWarpRings);
+    else if (menu == kRingMenu) ring_ = reset ? kWarpRings : step(ring_, 1, kWarpRings);
     else return;
     sendMenu(menu);
     // (the controls on the pick have other values now)
@@ -852,7 +854,7 @@ void TangentControl::unmanaged(const tangent::HubMessage& m) {
         } else if (!down) {
             return;
         } else if (const uint32_t menu = menuOf(target)) {
-            stepMenu(menu, 1);
+            stepMenu(menu, 1, false, true);  // (round the list: a button steps one way)
         } else if (param(target)) {
             change(target, 0, true);  // (a press puts it back)
             watched_.clear();

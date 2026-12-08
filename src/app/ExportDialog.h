@@ -111,6 +111,7 @@ private:
     QComboBox* jxlDepth_ = nullptr;        // and their depth (the preset's, 8 or 16-bit, half or float)
     QCheckBox* jxlPremultiplied_ = nullptr;  // and alpha written premultiplied
     QCheckBox* smart_ = nullptr;
+    QCheckBox* exact_ = nullptr;  // (Y′CbCr by the formula)
     QLineEdit* startTc_ = nullptr;   // the file's starting timecode (MXF, MOV)
     // Broadcast MXF by the book (render/BroadcastMxf.h): the delivery, its AS-11 metadata, captions as ancillary
     // data, interlaced coding.

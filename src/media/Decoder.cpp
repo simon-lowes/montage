@@ -14,6 +14,7 @@
 #include "Pulldown.h"
 #include "Mlv.h"
 #include "ProResRaw.h"
+#include "YcbcrExact.h"
 #include "Psd.h"
 #include "audio/TimeStretch.h"
 #include "core/Ambisonics.h"
@@ -2194,12 +2195,14 @@ std::shared_ptr<Frame16> VideoDecoder::convertFixed(const AVFrame* f, double pts
     // At other sizes down to half, converted so at its own and then resized (the scaler's bicubic): one chroma filter
     // at every size, so a frame at 99 % differs from the one at 100 % only by the resize. (Smaller, where the chroma is
     // averaged away, the scaler takes the Y′CbCr straight to that size: a 6K or 8K frame is not converted whole.)
-    if (hq && sw * 2 >= f->width && sh * 2 >= f->height)
+    // With exact Y′CbCr asked for (media/YcbcrExact.h), so at every size and quality, the matrix in double precision.
+    const bool exact = exactYcbcr();
+    if ((hq && sw * 2 >= f->width && sh * 2 >= f->height) || exact)
         if (std::shared_ptr<const YcbcrPlanes> yc = ycbcrPlanesOf(f)) {
             auto out = std::make_shared<Frame16>();
             out->width = f->width, out->height = f->height, out->pts = pts;
             out->px.resize(size_t(f->width) * size_t(f->height) * 4);
-            ycbcrToRgba16(*yc, out->px.data());
+            ycbcrToRgba16(*yc, out->px.data(), exact);
             if (sw == f->width && sh == f->height) return out;
             if (auto resized = resizeRgba64(*out, sw, sh)) return resized;
         }
@@ -3207,6 +3210,23 @@ bool decodeAudioStereoBlocks(const std::string& path, int sampleRate, size_t blo
         bool quit = false;
         const int64_t step = 8192, ahead = step * 4;
         std::vector<std::thread> threads;
+        // (every lane told to stop and waited for however this is left: nightly 8 Dec, a throw from starting a lane, from
+        // routing or from the sink left them joinable, which ends the program)
+        struct Joined {
+            std::vector<std::thread>& threads;
+            std::mutex& m;
+            std::condition_variable& cv;
+            bool& quit;
+            ~Joined() {
+                {
+                    std::lock_guard hold(m);
+                    quit = true;
+                }
+                cv.notify_all();
+                for (std::thread& t : threads)
+                    if (t.joinable()) t.join();
+            }
+        } joined{threads, m, cv, quit};
         for (size_t l = 0; l < lanes.size(); ++l)
             threads.emplace_back([&, l] {
                 std::vector<float> got;

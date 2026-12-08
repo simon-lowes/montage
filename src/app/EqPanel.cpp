@@ -252,6 +252,25 @@ void EqPanel::build() {
     solo_->setToolTip(tr("Hold to hear only this band's part of the sound as it plays"));
     solo_->setAccessibleName(tr("Solo band (hold)"));
     flow->addWidget(solo_);
+    // A band's dynamics: its gain moving while its level is above (or below) a threshold.
+    dyn_ = new QComboBox(strip_);
+    dyn_->setObjectName(QStringLiteral("eqBandDynamics"));
+    dyn_->setToolTip(tr("Static: the gain stays where it is set. Above or below threshold: the band's gain moves by up "
+                        "to the range while the sound in its band is louder (or quieter) than the threshold"));
+    for (const char* name : {QT_TR_NOOP("Static"), QT_TR_NOOP("Above Threshold"), QT_TR_NOOP("Below Threshold")}) dyn_->addItem(tr(name));
+    flow->addWidget(labelled(strip_, tr("Dynamics"), dyn_));
+    thr_ = spin(strip_, "eqBandThreshold", -80, 0, 1, 0.5, tr(" dB"));
+    dynamicRows_.push_back(labelled(strip_, tr("Threshold"), thr_));
+    rangeDb_ = spin(strip_, "eqBandRange", -30, 30, 1, 0.5, tr(" dB"));
+    rangeDb_->setToolTip(tr("How far the gain moves: below 0 a cut, above 0 a boost"));
+    dynamicRows_.push_back(labelled(strip_, tr("Range"), rangeDb_));
+    ratio_ = spin(strip_, "eqBandRatio", 1, 100, 1, 0.5, QStringLiteral(":1"));
+    dynamicRows_.push_back(labelled(strip_, tr("Ratio"), ratio_));
+    attack_ = spin(strip_, "eqBandAttack", 0.1, 500, 1, 1, tr(" ms"));
+    dynamicRows_.push_back(labelled(strip_, tr("Attack"), attack_));
+    release_ = spin(strip_, "eqBandRelease", 1, 5000, 0, 10, tr(" ms"));
+    dynamicRows_.push_back(labelled(strip_, tr("Release"), release_));
+    for (QWidget* w : dynamicRows_) flow->addWidget(w);
     remove_ = new QToolButton(strip_);
     remove_->setObjectName(QStringLiteral("eqBandDelete"));
     remove_->setText(tr("Delete"));
@@ -274,6 +293,23 @@ void EqPanel::build() {
     connect(on_, &QCheckBox::toggled, this, [this, bandNow](bool on) {
         write(bandNow(), {{"_on", on ? 1.0 : 0.0}}, on ? tr("Switch EQ Band On") : tr("Switch EQ Band Off"), {});
     });
+    connect(dyn_, &QComboBox::activated, this, [this, bandNow](int mode) {
+        const std::string band = bandNow();
+        if (band.empty()) return;
+        // (its settings appear in the Inspector once it has them: those it had before are kept)
+        reshape(mode ? tr("Make EQ Band Dynamic") : tr("Make EQ Band Static"), [band, mode](Effect& e) {
+            e.params[band + "_dyn"] = Param(double(mode));
+            if (mode)
+                for (const ParamInfo& pi : eqBandParams(band, eqBandType(e, band), mode))
+                    if (!e.params.count(pi.name)) e.params[pi.name] = Param(pi.def);
+            return band;
+        });
+    });
+    connect(thr_, &QDoubleSpinBox::valueChanged, this, [this, bandNow](double v) { write(bandNow(), {{"_thr", v}}, tr("Change EQ Band Threshold"), QStringLiteral("thr")); });
+    connect(rangeDb_, &QDoubleSpinBox::valueChanged, this, [this, bandNow](double v) { write(bandNow(), {{"_range", v}}, tr("Change EQ Band Range"), QStringLiteral("range")); });
+    connect(ratio_, &QDoubleSpinBox::valueChanged, this, [this, bandNow](double v) { write(bandNow(), {{"_ratio", v}}, tr("Change EQ Band Ratio"), QStringLiteral("ratio")); });
+    connect(attack_, &QDoubleSpinBox::valueChanged, this, [this, bandNow](double v) { write(bandNow(), {{"_attack", v}}, tr("Change EQ Band Attack"), QStringLiteral("attack")); });
+    connect(release_, &QDoubleSpinBox::valueChanged, this, [this, bandNow](double v) { write(bandNow(), {{"_release", v}}, tr("Change EQ Band Release"), QStringLiteral("release")); });
     connect(solo_, &QPushButton::pressed, this, [this, bandNow] { solo(bandNow(), true); });
     connect(solo_, &QPushButton::released, this, [this, bandNow] { solo(bandNow(), false); });
     connect(remove_, &QToolButton::clicked, this, [this, bandNow] {
@@ -321,6 +357,9 @@ void EqPanel::build() {
            "as it plays. Let go and everything comes back."),
         tr("• The strip under the display sets the picked band exactly. With the display focused, Tab moves between "
            "bands, the arrow keys move one and Page Up or Page Down change its Q."),
+        tr("• Dynamics makes the picked band's gain move with the sound in its band: by up to its range (a cut or a "
+           "boost) while that sound is above the threshold (or below it), and not at all otherwise. On a track, the "
+           "EQ's Sidechain lets its dynamic bands follow another track instead."),
         tr("• Large Window opens the EQ in a window you can make as big as you like; it stays in step with this one."),
     }.join(QLatin1Char('\n')), tips_);
     static_cast<QLabel*>(tipsBody_)->setWordWrap(true);
@@ -370,6 +409,7 @@ void EqPanel::refresh() {
     for (QWidget* w : strip_->findChildren<QWidget*>())
         if (w != bandName_) w->setEnabled(i >= 0);
     if (i < 0) {
+        for (QWidget* w : dynamicRows_) w->setVisible(false);
         bandName_->setText(display_->bands().empty() ? tr("No bands yet: double-click the display to add one") : tr("No band picked"));
         return;
     }
@@ -385,6 +425,17 @@ void EqPanel::refresh() {
     q_->setMaximum(eqMaxQ(b.type));
     q_->setValue(b.q);
     on_->setChecked(b.on);
+    // (a type without gain has none to move; the settings shown while it moves)
+    const int mode = eqTypeHasGain(b.type) ? eqBandDynamics(*e, b.name) : 0;
+    QSignalBlocker b7(dyn_), b8(thr_), b9(rangeDb_), b10(ratio_), b11(attack_), b12(release_);
+    dyn_->setCurrentIndex(mode);
+    dyn_->setEnabled(eqTypeHasGain(b.type));
+    for (QWidget* w : dynamicRows_) w->setVisible(mode > 0);
+    thr_->setValue(e->p(b.name + "_thr", t, -24));
+    rangeDb_->setValue(e->p(b.name + "_range", t, -6));
+    ratio_->setValue(e->p(b.name + "_ratio", t, 4));
+    attack_->setValue(e->p(b.name + "_attack", t, 10));
+    release_->setValue(e->p(b.name + "_release", t, 150));
 }
 
 void EqPanel::pick(const std::string& band) {
@@ -405,7 +456,7 @@ void EqPanel::write(const std::string& band, const std::vector<std::pair<std::st
         for (const auto& [field, v] : values) {
             if (field == "_db" && !gain) continue;  // (a cut, notch or band-pass has no gain to keep)
             const std::string name = band + field;
-            const bool whole = field == "_on" || field == "_slope";
+            const bool whole = field == "_on" || field == "_slope" || field == "_ratio" || field == "_attack" || field == "_release";
             if (whole) e->params[name] = Param(v);  // (switches are not keyframed)
             else e->params[name].set(t, v);
         }

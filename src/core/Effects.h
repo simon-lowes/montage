@@ -179,15 +179,26 @@ int eqBandType(const Effect& e, const std::string& band);
 int eqBandSlot(const std::string& band);
 std::string eqBandLabel(const std::string& band);  // "Band 4", "Low Band"
 double eqDefaultHz(const std::string& band);       // a band's frequency when it has none (as the five-band EQ had)
-// A band's settings, its Q's range that of `type` (-1: the band's own when it has none). Their names are made from
-// eqBandLabel; for translators they are listed with "%1" in place of the band's number ("Band %1 (Hz)", which
-// app/Language.h engine() fills in).
-std::vector<ParamInfo> eqBandParams(const std::string& band, int type = -1);
+// A band's dynamics (render/AudioFx.h EqBand): "<band>_dyn" 0 static (as when it has none), 1 its gain moving while its
+// level is above "_thr" (dB), 2 while below it, by up to "_range" dB (a cut or a boost), "_ratio" setting how far a dB
+// past the threshold moves it, over "_attack" and "_release" (ms). A type with gain only (bell, shelves, tilt).
+const std::vector<std::string>& eqDynamicsModes();  // their names, by "_dyn"
+int eqBandDynamics(const Effect& e, const std::string& band);
+// A band's settings, its Q's range that of `type` (-1: the band's own when it has none); with `dynamics` 0 (a type with
+// gain) its "_dyn" too, and 1 or 2 its other dynamics' settings as well (-1: none, as a band never made dynamic). Their
+// names are made from eqBandLabel; for translators they are listed with "%1" in place of the band's number
+// ("Band %1 (Hz)", which app/Language.h engine() fills in).
+std::vector<ParamInfo> eqBandParams(const std::string& band, int type = -1, int dynamics = -1);
 // Adds a band named for the first free "b<k>", its params set (q 0: the type's own); "" when it has kEqMaxBands.
 std::string addEqBand(Effect& e, int type, double hz, double db = 0, double q = 0);
 void removeEqBand(Effect& e, const std::string& band);
 // Changes a band's type; a Q left at the old type's own becomes the new type's.
 void setEqBandType(Effect& e, const std::string& band, int type);
+
+// A Convolution Reverb whose right side is its own (a room measured apart on each side): the right's Room Level and
+// decays, listed (after the effect's own) when it has any of them; absent, the right is as the left.
+std::vector<ParamInfo> convolutionReverbRightParams();
+bool hasConvolutionReverbRight(const Effect& e);
 
 // Builds an Effect of the given type populated with default values.
 Effect makeEffect(Project& p, const std::string& type);

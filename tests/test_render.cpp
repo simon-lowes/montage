@@ -96,6 +96,8 @@
 #include "render/XmlCanonical.h"
 #include "core/Interpretation.h"
 #include "media/Decoder.h"
+#include "media/YcbcrExact.h"
+#include "render/ExportScaler.h"
 #include "media/HwAccel.h"
 #include "media/MediaPool.h"
 #include "media/Exr.h"
@@ -20539,7 +20541,8 @@ colorspaces:
         // (the key where the matte is white: as the file decodes, 8-bit white a shade under 1)
         const Frame16Ptr decoded = MediaPool::instance().videoFrame(png.toStdString(), 0, 64, 36);
         QVERIFY(decoded);
-        const float* white = toImage(*decoded).at(8, 18);
+        const Image decodedImage = toImage(*decoded);
+        const float* white = decodedImage.at(8, 18);
         const float k = 0.2126f * white[0] + 0.7152f * white[1] + 0.0722f * white[2];
         QVERIFY(k > 0.99f);
         const float keyed = plain + (gained - plain) * k;
@@ -29666,6 +29669,56 @@ colorspaces:
         QCOMPARE(relay.loginsRefused.load(), 0);
     }
 
+    // Nightly 8 Dec: one on the way, nearer than the relay, sends forged challenges to inflate what the bridge counts. In
+    // the "named again" row it floods the bridge's own sending of each Refresh with 64 nonces of its own, then answers
+    // the first sending beside it with a challenge naming that sending's own nonce and names again each of its nonces
+    // not yet tried (about 120 packets). Before, every untried nonce was then named in answer to two sendings, none
+    // made way, and the relay's nonce never got a place: the Refresh was refused. In the "race" row it answers each
+    // sending beside at once with a new nonce of its own, faster than the relay answers. Before, all 64 tries went to
+    // its nonces before the relay's answer came. Now a sending's answers share one sending's weight, and the tries
+    // begun before each new sending are limited, so the relay's nonce is tried and the address is kept.
+    void reviewRelayForgedChallengesInflateNothing() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        for (const bool race : {false, true}) {
+            const QString row = race ? QStringLiteral("race") : QStringLiteral("named again");
+            FakeRelay::Config config;
+            config.udp = true;
+            config.user = "reviewer";
+            config.password = "relay-password-06";
+            config.lifetime = 20;
+            const TurnLogin login{"reviewer", "relay-password-06"};
+            FakeRelay relay(config);
+            std::string why;
+            QVERIFY2(relay.start(&why), why.c_str());
+            RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+            QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+            relay.madeUpRealm = false;
+            relay.madeUpNonce = true;
+            relay.madeUpFirstOnly = true;
+            relay.madeUpEach = race ? 8 : 64;
+            relay.madeUpNamedAgain = !race;
+            relay.madeUpBeside = race ? 1 : 0;
+            relay.ownStaleLateMs = 25;  // (250 ms on the bridge's clock, within its first wait to send again)
+            relay.madeUpChallenge = 438;
+            const int refreshesBefore = relay.refreshes, staleBefore = relay.staleNonces, madeBefore = relay.challengesMadeUp;
+            relay.nonceAge = 1;
+            QElapsedTimer run;
+            run.start();
+            while (run.elapsed() < 10000 && !bridge.ended() && bridge.lastError().empty()) QThread::msleep(20);
+            QVERIFY2(!bridge.ended(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(bridge.lastError().empty(), qPrintable(row + ": " + QString::fromStdString(bridge.lastError())));
+            QVERIFY2(relay.refreshes >= refreshesBefore + 4, qPrintable(row + "; " + relay.told()));
+            QVERIFY2(relay.staleNonces > staleBefore, qPrintable(row));
+            QVERIFY2(relay.challengesMadeUp >= madeBefore + (race ? 8 + 8 : 64 + 1 + 48), qPrintable(row));
+            QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+            relay.madeUpChallenge = 0;
+            QCOMPARE(relay.loginsRefused.load(), 0);
+        }
+    }
+
     // Phase 16: a review only through a relay that is reached over TCP, over TLS, or on ::1 alone, played in Chrome
     // (and Firefox where there is one and the relay's certificate does not stand in its way). The "fake" rows use the
     // test's own relay, which counts what it carries: every picture Montage sends goes to it over that transport,
@@ -35242,6 +35295,386 @@ colorspaces:
         QCOMPARE(gpu::mappedHardware().find("vulkan") != std::string::npos, mapped);
     }
 
+    void exactYcbcrMeasured_data() {
+        QTest::addColumn<QString>("matrix");
+        QTest::addColumn<bool>("full");
+        for (const YcbcrMatrixInfo& m : ycbcrMatrices())
+            for (const bool full : {false, true})
+                QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(m.id, full ? "full" : "limited"))) << QString::fromLatin1(m.id) << full;
+    }
+
+    void exactYcbcrMeasured() {
+        // Every matrix and range, every eighth code of one component (and the top of the range) with every code of the
+        // other two; BT.709 limited range (what most video is) every code, below.
+        QFETCH(QString, matrix);
+        QFETCH(bool, full);
+        measureExactYcbcr(matrix, full, 8);
+    }
+
+    void exactYcbcrEveryCode() { measureExactYcbcr(QStringLiteral("bt709"), false, 1); }
+
+private:
+    // 10-bit codes of a matrix and range, both ways, through the exact path (media/YcbcrExact.h): bit-exact to the
+    // closed-form formula; the round trip's worst error measured and reported, within what rounding three codes can
+    // make; and FFmpeg's scaler (what decoding and exports use without the setting) measured on the same codes. The
+    // third component every `step` codes (and its top code and limited range's white), the other two every code.
+    void measureExactYcbcr(const QString& matrix, bool full, int step) {
+        const YcbcrMatrixInfo* m = findYcbcrMatrix(matrix.toStdString());
+        QVERIFY(m);
+        const YcbcrCoding c10 = ycbcrCoding(*m, full, 10);
+        const double kr = m->kr, kb = m->kb, kg = 1 - kr - kb;
+        // The levels and the six colours at full strength, from the definitions.
+        {
+            double v[3];
+            rgbToYcbcrExact(c10, 1, 1, 1, v);
+            QCOMPARE(roundCode(v[0], 10), full ? 1023 : 940);
+            QCOMPARE(roundCode(v[1], 10), 512);
+            QCOMPARE(roundCode(v[2], 10), 512);
+            rgbToYcbcrExact(c10, 0, 0, 0, v);
+            QCOMPARE(roundCode(v[0], 10), full ? 0 : 64);
+            // Blue's Cb and red's Cr reach the top of the chroma range: 960 (limited) or 1023.5 held to 1023 (full).
+            rgbToYcbcrExact(c10, 0, 0, 1, v);
+            QCOMPARE(roundCode(v[1], 10), full ? 1023 : 960);
+            rgbToYcbcrExact(c10, 1, 0, 0, v);
+            QCOMPARE(roundCode(v[2], 10), full ? 1023 : 960);
+            if (matrix == "bt709" && !full) {  // (the familiar codes: BT.709 red is 250, 409, 960 at 10 bits; 63, 102, 240 at 8)
+                QCOMPARE(roundCode(v[0], 10), 250);
+                QCOMPARE(roundCode(v[1], 10), 409);
+                rgbToYcbcrExact(ycbcrCoding(*m, false, 8), 1, 0, 0, v);
+                QVERIFY(roundCode(v[0], 8) == 63 && roundCode(v[1], 8) == 102 && roundCode(v[2], 8) == 240);
+            }
+            if (matrix == "bt601" && !full) {  // (and BT.601 red 81, 90, 240 at 8 bits)
+                rgbToYcbcrExact(ycbcrCoding(*m, false, 8), 1, 0, 0, v);
+                QVERIFY(roundCode(v[0], 8) == 81 && roundCode(v[1], 8) == 90 && roundCode(v[2], 8) == 240);
+            }
+            // And back: each colour's codes to R'G'B' within half a code's worth.
+            for (const auto& rgb : std::vector<std::array<double, 3>>{{1, 1, 1}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {0, 1, 1}, {1, 0, 1}}) {
+                double code[3], back[3];
+                rgbToYcbcrExact(c10, rgb[0], rgb[1], rgb[2], code);
+                ycbcrToRgbExact(c10, code[0], code[1], code[2], back);
+                for (int k = 0; k < 3; ++k) QVERIFY(std::fabs(back[k] - rgb[k]) < 1e-12);
+            }
+        }
+        const int N = 1024;  // (each pass: one code of the third component, the other two across and down)
+        std::vector<int> thirds;
+        for (int code = 0; code < N; ++code)
+            if (code % step == 0 || code == 940 || code == N - 1) thirds.push_back(code);
+        const int64_t measured = int64_t(N) * N * int64_t(thirds.size());
+        // 1. The Y'CbCr codes to R'G'B' (4:4:4 planes as a decoder gives them, the weights as the floats it keeps):
+        // the exact path equals the formula in double precision rounded to 16 bits (ycbcrToRgbExact) for each code, and
+        // the formula worked out apart in long double everywhere but where the value is a rounding tie (n + 1/2 to
+        // within 1e-6: a limited-range grey can be one exactly, and the two precisions then round it apart).
+        int64_t decodeOff = 0, longOff = 0, ties = 0;
+        QString firstOff;
+        double floatWorst = 0;  // (the float path, as the GPU converts, against the formula: reported)
+        {
+            std::vector<uint16_t> yp(size_t(N) * N), cbp(yp.size()), crp(yp.size()), exact(yp.size() * 4), fast(exact.size());
+            for (int i = 0; i < N * N; ++i) cbp[size_t(i)] = uint16_t(i % N), crp[size_t(i)] = uint16_t(i / N);
+            YcbcrPlanes p;
+            p.width = p.height = N, p.bits = 10, p.wide = true, p.log2ChromaW = p.log2ChromaH = 0, p.fullRange = full;
+            p.kr = float(kr), p.kb = float(kb), p.chromaY = 0;
+            p.data[0] = reinterpret_cast<const uint8_t*>(yp.data()), p.data[1] = reinterpret_cast<const uint8_t*>(cbp.data());
+            p.data[2] = reinterpret_cast<const uint8_t*>(crp.data());
+            p.stride[0] = p.stride[1] = p.stride[2] = N * 2;
+            const YcbcrLevels lv = ycbcrLevels(c10);
+            std::atomic<int64_t> off{0}, offLong{0}, nearTies{0};
+            std::mutex worstMutex;
+            for (const int Y : thirds) {
+                std::fill(yp.begin(), yp.end(), uint16_t(Y));
+                ycbcrToRgba16(p, exact.data(), true);
+                ycbcrToRgba16(p, fast.data(), false);
+                parallelRows(N, [&](int r0, int r1) {
+                    int64_t bad = 0, badLong = 0, tie = 0;
+                    double worst = 0;
+                    QString first;
+                    for (int r = r0; r < r1; ++r)
+                        for (int x = 0; x < N; ++x) {
+                            double formula[3];
+                            ycbcrToRgbExact(c10, Y, x, r, formula);
+                            const long double y = (Y - (long double)lv.yOff) / lv.yRange, cb = (x - (long double)lv.cOff) / lv.cRange,
+                                              cr = (r - (long double)lv.cOff) / lv.cRange;
+                            const long double R = y + 2 * (1 - (long double)kr) * cr, B = y + 2 * (1 - (long double)kb) * cb;
+                            const long double rgb[3] = {R, (y - kr * R - kb * B) / kg, B};
+                            const size_t i = (size_t(r) * N + size_t(x)) * 4;
+                            for (int k = 0; k < 3; ++k) {
+                                const uint16_t got = exact[i + size_t(k)];
+                                if (got != unitTo16(std::clamp(formula[k], 0.0, 1.0))) {
+                                    if (first.isEmpty()) first = QStringLiteral("%1 %2 %3 -> %4 (formula %5)").arg(Y).arg(x).arg(r).arg(got).arg(formula[k] * 65535, 0, 'f', 9);
+                                    ++bad;
+                                }
+                                const long double v = std::clamp(rgb[k], 0.0L, 1.0L) * 65535;
+                                const bool atTie = std::fabs(v - std::floor(v) - 0.5L) < 1e-6L;
+                                tie += atTie;
+                                badLong += !atTie && got != uint16_t(std::floor(v + 0.5L));
+                                worst = std::max(worst, double(std::fabs(fast[i + size_t(k)] - v)));
+                            }
+                        }
+                    off += bad, offLong += badLong, nearTies += tie;
+                    const std::lock_guard<std::mutex> lock(worstMutex);
+                    floatWorst = std::max(floatWorst, worst);
+                    if (firstOff.isEmpty()) firstOff = first;
+                });
+            }
+            decodeOff = off, longOff = offLong, ties = nearTies;
+        }
+        QVERIFY2(decodeOff == 0, qPrintable(QStringLiteral("%1 components off the formula, first %2").arg(decodeOff).arg(firstOff)));
+        QCOMPARE(longOff, int64_t(0));
+        // 2. The 10-bit R'G'B' codes (as 16-bit codes) into yuv444p10 through the exact export conversion: each code the
+        // formula's, rounded; then back through the exact decode, the round trip's error in 10-bit R'G'B' codes.
+        int64_t encodeOff = 0, roundTripOff = 0;
+        int roundTripWorst = 0;
+        double roundTripMean = 0;
+        auto to16 = [](int code10) { return unitTo16(code10 / 1023.0); };
+        {
+            AVFrame* f = av_frame_alloc();
+            QVERIFY(f);
+            auto freeFrame = qScopeGuard([&] { av_frame_free(&f); });
+            f->width = f->height = N, f->format = AV_PIX_FMT_YUV444P10LE;
+            QVERIFY(av_frame_get_buffer(f, 0) >= 0);
+            std::vector<uint16_t> rgba(size_t(N) * N * 4), back(rgba.size());
+            YcbcrPlanes p;
+            p.width = p.height = N, p.bits = 10, p.wide = true, p.log2ChromaW = p.log2ChromaH = 0, p.fullRange = full;
+            p.kr = float(kr), p.kb = float(kb), p.chromaY = 0;
+            for (int k = 0; k < 3; ++k) p.data[k] = f->data[k], p.stride[k] = f->linesize[k];
+            std::atomic<int64_t> off{0}, rtOff{0}, rtSum{0};
+            std::atomic<int> rtWorst{0};
+            const AVColorSpace cs = matrix == "bt601" ? AVCOL_SPC_SMPTE170M : matrix == "bt2020" ? AVCOL_SPC_BT2020_NCL
+                                  : matrix == "smpte240m" ? AVCOL_SPC_SMPTE240M : matrix == "fcc" ? AVCOL_SPC_FCC : AVCOL_SPC_BT709;
+            for (const int B : thirds) {
+                for (int i = 0; i < N * N; ++i) {
+                    uint16_t* px = &rgba[size_t(i) * 4];
+                    px[0] = to16(i % N), px[1] = to16(i / N), px[2] = to16(B), px[3] = 65535;
+                }
+                QVERIFY(exportPictureExact(rgba.data(), f, AVCHROMA_LOC_UNSPECIFIED, cs, full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG));
+                ycbcrToRgba16(p, back.data(), true);
+                parallelRows(N, [&](int r0, int r1) {
+                    int64_t bad = 0, rtBad = 0, sum = 0;
+                    int worst = 0;
+                    for (int r = r0; r < r1; ++r)
+                        for (int x = 0; x < N; ++x) {
+                            const size_t i = size_t(r) * N + size_t(x);
+                            const uint16_t* px = &rgba[i * 4];
+                            double want[3];
+                            rgbToYcbcrExact(c10, px[0] / 65535.0, px[1] / 65535.0, px[2] / 65535.0, want);
+                            for (int k = 0; k < 3; ++k) {
+                                const uint16_t got = reinterpret_cast<const uint16_t*>(f->data[k] + ptrdiff_t(r) * f->linesize[k])[x];
+                                bad += got != roundCode(want[k], 10);
+                            }
+                            const int codes[3] = {x, r, B};
+                            for (int k = 0; k < 3; ++k) {
+                                const int e = std::abs(int(std::lround(back[i * 4 + size_t(k)] * 1023.0 / 65535.0)) - codes[k]);
+                                worst = std::max(worst, e), sum += e, rtBad += e != 0;
+                            }
+                        }
+                    off += bad, rtOff += rtBad, rtSum += sum;
+                    for (int w = rtWorst.load(); worst > w && !rtWorst.compare_exchange_weak(w, worst);) {}
+                });
+            }
+            encodeOff = off, roundTripOff = rtOff, roundTripWorst = rtWorst;
+            roundTripMean = double(rtSum) / (3.0 * double(measured));
+        }
+        QCOMPARE(encodeOff, int64_t(0));
+        // The round trip can be off only by the three codes' rounding taken through the matrix (half a code each), and
+        // the last rounding: R gets Y' and Cr's, B Y' and Cb's, G all three's (with 0.02 for the 16-bit steps between).
+        const YcbcrLevels lv = ycbcrLevels(c10);
+        const double y = 0.5 / lv.yRange, cc = 0.5 / lv.cRange;
+        const double bound = 1023 * std::max({y + 2 * (1 - kr) * cc, y + 2 * (1 - kb) * cc, y + (2 * (1 - kb) * kb + 2 * (1 - kr) * kr) / kg * cc});
+        QVERIFY2(roundTripWorst <= int(std::floor(bound + 0.52)), qPrintable(QStringLiteral("%1 > %2").arg(roundTripWorst).arg(bound)));
+        // 3. FFmpeg's scaler on the same codes (every eighth blue code of them): into Y'CbCr as exports make it (BT.709 and
+        // BT.2020 through render/ExportScaler; the others, which exports do not write, by the scaler with that matrix),
+        // and back as a decoder's high-quality frames below half size are.
+        double scalerEncodeWorst = 0;
+        int scalerRoundTripWorst = 0;
+        {
+            SwsContext* to = matrix == "bt709" || matrix == "bt2020"
+                                 ? exportPictureScaler(nullptr, N, N, N, N, AV_PIX_FMT_YUV444P10LE, AVCHROMA_LOC_UNSPECIFIED,
+                                                       matrix == "bt2020" ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709, full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG)
+                                 : sws_getContext(N, N, AV_PIX_FMT_RGBA64LE, N, N, AV_PIX_FMT_YUV444P10LE, SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INP,
+                                                  nullptr, nullptr, nullptr);
+            const int swsCs = matrix == "bt601" ? SWS_CS_ITU601 : matrix == "bt2020" ? SWS_CS_BT2020 : matrix == "smpte240m" ? SWS_CS_SMPTE240M
+                            : matrix == "fcc" ? SWS_CS_FCC : SWS_CS_ITU709;
+            SwsContext* back = sws_getContext(N, N, AV_PIX_FMT_YUV444P10LE, N, N, AV_PIX_FMT_RGBA64LE, SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT,
+                                              nullptr, nullptr, nullptr);
+            QVERIFY(to && back);
+            auto freeSws = qScopeGuard([&] {
+                sws_freeContext(to);
+                sws_freeContext(back);
+            });
+            if (matrix != "bt709" && matrix != "bt2020")
+                sws_setColorspaceDetails(to, sws_getCoefficients(SWS_CS_DEFAULT), 1, sws_getCoefficients(swsCs), full ? 1 : 0, 0, 1 << 16, 1 << 16);
+            sws_setColorspaceDetails(back, sws_getCoefficients(swsCs), full ? 1 : 0, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
+            std::vector<uint16_t> rgba(size_t(N) * N * 4), yuv(size_t(N) * N * 3), out(rgba.size());
+            const int rgbStride[4] = {N * 8}, yuvStride[4] = {N * 2, N * 2, N * 2};
+            uint8_t* planes[4] = {reinterpret_cast<uint8_t*>(yuv.data()), reinterpret_cast<uint8_t*>(yuv.data() + size_t(N) * N),
+                                  reinterpret_cast<uint8_t*>(yuv.data() + size_t(N) * N * 2)};
+            for (size_t t = 0; t < thirds.size(); t += 8) {
+                const int B = thirds[t];
+                for (int i = 0; i < N * N; ++i) {
+                    uint16_t* px = &rgba[size_t(i) * 4];
+                    px[0] = to16(i % N), px[1] = to16(i / N), px[2] = to16(B), px[3] = 65535;
+                }
+                const uint8_t* src[4] = {reinterpret_cast<const uint8_t*>(rgba.data())};
+                QCOMPARE(sws_scale(to, src, rgbStride, 0, N, planes, yuvStride), N);
+                uint8_t* dst[4] = {reinterpret_cast<uint8_t*>(out.data())};
+                QCOMPARE(sws_scale(back, planes, yuvStride, 0, N, dst, rgbStride), N);
+                for (int i = 0; i < N * N; ++i) {
+                    const uint16_t* px = &rgba[size_t(i) * 4];
+                    double want[3];
+                    rgbToYcbcrExact(c10, px[0] / 65535.0, px[1] / 65535.0, px[2] / 65535.0, want);
+                    for (int k = 0; k < 3; ++k) {
+                        scalerEncodeWorst = std::max(scalerEncodeWorst, std::fabs(yuv[size_t(k) * N * N + size_t(i)] - std::clamp(want[k], 0.0, 1023.0)));
+                        const int codes[3] = {i % N, i / N, B};
+                        scalerRoundTripWorst = std::max(scalerRoundTripWorst, std::abs(int(std::lround(out[size_t(i) * 4 + size_t(k)] * 1023.0 / 65535.0)) - codes[k]));
+                    }
+                }
+            }
+        }
+        qInfo().noquote() << QStringLiteral("%1 %2 range, 10-bit: exact path bit-exact on %3 codes each way; round trip worst %4 code(s), "
+                                            "mean %5, %6 % of components off; float (GPU) decode worst %7 of 65535; FFmpeg's scaler: "
+                                            "encode worst %8 codes from the formula, round trip worst %9; %10 decoded components at a "
+                                            "rounding tie")
+                                 .arg(QString::fromLatin1(m->label), full ? "full" : "limited")
+                                 .arg(measured)
+                                 .arg(roundTripWorst)
+                                 .arg(roundTripMean, 0, 'f', 4)
+                                 .arg(100.0 * double(roundTripOff) / (3.0 * double(measured)), 0, 'f', 2)
+                                 .arg(floatWorst, 0, 'f', 3)
+                                 .arg(scalerEncodeWorst, 0, 'f', 3)
+                                 .arg(scalerRoundTripWorst)
+                                 .arg(ties);
+        // The exact path is never further from the formula than the scaler (half a code, its rounding), nor worse there and back.
+        QVERIFY2(scalerEncodeWorst >= 0.5, qPrintable(QString::number(scalerEncodeWorst)));
+        QVERIFY(roundTripWorst <= scalerRoundTripWorst);
+    }
+
+private slots:
+    void exactYcbcrSettings() {
+        // The settings switch the exact path on where the scaler was used for speed: decoding a frame of a lossless
+        // 10-bit 4:4:4 file below a render's quality gives the formula's codes with it, the scaler's without; an export
+        // with ExportSettings::exactYcbcr writes the formula's codes (4:4:4 every pixel, 4:2:0 each flat patch's chroma),
+        // and without it exactly what the scaler made before.
+        QTemporaryDir dir;
+        const int W = 64, H = 48;
+        const std::string path = dir.filePath(QStringLiteral("codes.mkv")).toStdString();
+        QVERIFY(writeYcbcrVideo(path, AV_PIX_FMT_YUV444P10LE, W, H, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG, AVCHROMA_LOC_LEFT, [](int c, int x, int y) {
+            const unsigned hash = unsigned(x) * 73856093u ^ unsigned(y) * 19349663u ^ unsigned(c) * 83492791u;
+            return int(64 + hash % 877);
+        }));
+        const YcbcrCoding c709 = ycbcrCoding(*findYcbcrMatrix("bt709"), false, 10);
+        auto formulaOff = [&](const Frame16& f) {
+            int off = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double rgb[3], code[3];
+                    for (int c = 0; c < 3; ++c) code[c] = 64 + (unsigned(x) * 73856093u ^ unsigned(y) * 19349663u ^ unsigned(c) * 83492791u) % 877;
+                    ycbcrToRgbExact(c709, code[0], code[1], code[2], rgb);
+                    for (int k = 0; k < 3; ++k) off += f.px[(size_t(y) * W + size_t(x)) * 4 + size_t(k)] != unitTo16(std::clamp(rgb[k], 0.0, 1.0));
+                }
+            return off;
+        };
+        auto restore = qScopeGuard([] {
+            setExactYcbcr(false);
+            MediaPool::instance().clear();
+        });
+        MediaPool::instance().clear();
+        setExactYcbcr(false);
+        Frame16Ptr fast = MediaPool::instance().videoFrame(path, 0, W, H, false);
+        QVERIFY(fast && fast->width == W && !fast->px.empty());
+        const int fastOff = formulaOff(*fast);
+        QVERIFY2(fastOff > W * H, qPrintable(QString::number(fastOff)));  // (the scaler's: most components a code or more off)
+        MediaPool::instance().clear();
+        setExactYcbcr(true);
+        Frame16Ptr exact = MediaPool::instance().videoFrame(path, 0, W, H, false);
+        QVERIFY(exact && exact->width == W && !exact->px.empty());
+        QCOMPARE(formulaOff(*exact), 0);
+        // Smaller, it is the exact frame resized.
+        Frame16Ptr small = MediaPool::instance().videoFrame(path, 0, W / 4, H / 4, false);
+        QVERIFY(small && small->width == W / 4 && small->height == H / 4);
+        setExactYcbcr(false);
+
+        // Exports: colour patches in a 4:4:4 and a 4:2:0 10-bit FFV1 file, read back as planes.
+        Project p = makeDefaultProject();
+        Sequence& s = p.sequences.front();
+        s.width = 64, s.height = 32;
+        s.videoTracks[0].clips.push_back(colorClip(p, 0.8f, 0.2f, 0.1f, 0, 2));
+        Clip bars = makeGeneratorClip(p, "bars", 2);
+        bars.start = 2;
+        s.videoTracks[0].clips.push_back(bars);
+        for (const char* fmt : {"yuv444p10le", "yuv420p10le"})
+            for (const bool exactOn : {true, false}) {
+                ExportSettings st;
+                st.videoCodec = "ffv1";
+                st.pixFmt = fmt;
+                st.audioCodec = "none";
+                st.exactYcbcr = exactOn;
+                st.path = dir.filePath(QStringLiteral("%1-%2.mkv").arg(fmt).arg(exactOn)).toStdString();
+                std::string err;
+                QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+                for (const FrameTime t : {FrameTime(0), FrameTime(2)}) {
+                    // What the export converted: the rendered frame as 16-bit straight RGBA.
+                    RenderOptions o;
+                    o.highQuality = true;
+                    std::vector<uint16_t> rgba;
+                    toRgba16(renderProgramFrame(p, s, t, o), rgba);
+                    MediaPool::instance().clear();
+                    Frame16Ptr f = MediaPool::instance().videoFrame(st.path, double(t) / s.fpsValue(), 0, 0, false, true);
+                    QVERIFY(f && f->planes);
+                    const YcbcrPlanes& pl = *f->planes;
+                    QCOMPARE(pl.width, s.width);
+                    auto code = [&](int plane, int x, int y) {
+                        uint16_t v;
+                        std::memcpy(&v, pl.data[plane] + size_t(y) * size_t(pl.stride[plane]) + size_t(x) * 2, 2);
+                        return int(v >> pl.shift);
+                    };
+                    // What the scaler makes of the same picture (the export without the setting, as before).
+                    AVFrame* ref = av_frame_alloc();
+                    auto freeRef = qScopeGuard([&] { av_frame_free(&ref); });
+                    ref->width = s.width, ref->height = s.height, ref->format = av_get_pix_fmt(fmt);
+                    QVERIFY(av_frame_get_buffer(ref, 0) >= 0);
+                    // (FFV1's chroma is left untagged: the scaler centres it)
+                    SwsContext* sws = exportPictureScaler(nullptr, s.width, s.height, s.width, s.height, AVPixelFormat(ref->format),
+                                                          AVCHROMA_LOC_UNSPECIFIED, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG);
+                    QVERIFY(sws);
+                    const uint8_t* src[4] = {reinterpret_cast<const uint8_t*>(rgba.data())};
+                    const int srcStride[4] = {s.width * 8};
+                    sws_scale(sws, src, srcStride, 0, s.height, ref->data, ref->linesize);
+                    sws_freeContext(sws);
+                    int sameAsScaler = 0, total = 0, formula = 0, patches = 0;
+                    const bool sub = std::string(fmt) == "yuv420p10le";
+                    for (int y = 0; y < s.height; ++y)
+                        for (int x = 0; x < s.width; ++x) {
+                            const uint16_t* px = &rgba[(size_t(y) * s.width + size_t(x)) * 4];
+                            double want[3];
+                            rgbToYcbcrExact(c709, px[0] / 65535.0, px[1] / 65535.0, px[2] / 65535.0, want);
+                            for (int k = 0; k < 3; ++k) {
+                                const int cx = k && sub ? x / 2 : x, cy = k && sub ? y / 2 : y;
+                                if (k && sub && (cx * 2 != x || cy * 2 != y)) continue;
+                                const int got = code(k, cx, cy);
+                                ++total;
+                                sameAsScaler += got == reinterpret_cast<const uint16_t*>(ref->data[k] + ptrdiff_t(cy) * ref->linesize[k])[cx];
+                                // (in 4:2:0, chroma is checked where the 2 x 2 pixels it is made from, and those either side, are one colour)
+                                bool flat = true;
+                                if (k && sub)
+                                    for (int dy = 0; dy < 2 && flat; ++dy)
+                                        for (int dx = -1; dx < 3 && flat; ++dx) {
+                                            const int xx = std::clamp(x + dx, 0, s.width - 1), yy = std::min(y + dy, s.height - 1);
+                                            flat = std::equal(px, px + 3, &rgba[(size_t(yy) * s.width + size_t(xx)) * 4]);
+                                        }
+                                if (!flat) continue;
+                                ++patches;
+                                formula += got == roundCode(want[k], 10);
+                            }
+                        }
+                    if (exactOn) {
+                        QCOMPARE(formula, patches);
+                        QVERIFY(patches > total / 2);
+                    } else {
+                        QCOMPARE(sameAsScaler, total);
+                    }
+                }
+            }
+    }
+
     void chromaAlikeAtEverySize() {
         // Sharp chroma, each sample its own: a high-quality frame at 99 % is the one at 100 % resized, and nothing else
         // (one chroma filter at every size: the picture is converted at its own size, then resized).
@@ -35577,6 +36010,181 @@ colorspaces:
         QVERIFY2(std::fabs(soloed.responseDb(20)) < 0.5 && soloed.responseDb(2000) < -25, qPrintable(QString::number(soloed.responseDb(2000))));
         soloed.set(sr, cuts, 0, 1);
         QVERIFY2(std::fabs(soloed.responseDb(20000)) < 0.5 && soloed.responseDb(500) < -25, qPrintable(QString::number(soloed.responseDb(500))));
+    }
+
+    void dynamicEqBands() {
+        // Dynamic bands (render/AudioFx.h EqBand's dynamics): a band's gain moves while its own part of the sound (or a
+        // sidechain's) is past its threshold, over its attack and release, and is exactly as set otherwise.
+        const double sr = 48000;
+        const int step = fx::ParametricEq::kDynamicStep;
+        // A 1 kHz tone at `quietDb` (a sine's peak, dBFS) with a burst at `loudDb` from `from` to `to` seconds.
+        auto burst = [&](double hz, double quietDb, double loudDb, double from, double to, double total) {
+            std::vector<float> buf(size_t(total * sr) * 2);
+            for (size_t i = 0; i < buf.size() / 2; ++i) {
+                const double t = double(i) / sr, db = t >= from && t < to ? loudDb : quietDb;
+                buf[i * 2] = buf[i * 2 + 1] = float(std::pow(10.0, db / 20) * std::sin(2 * M_PI * hz * t));
+            }
+            return buf;
+        };
+        auto dynamicBell = [](double hz, fx::EqDynamics mode, double threshold, double range) {
+            fx::EqBand b{hz, 0, 1.0};
+            b.slot = eqBandSlot("b1");
+            b.dynamics = mode, b.thresholdDb = threshold, b.rangeDb = range, b.ratio = 100, b.attackMs = 20, b.releaseMs = 200;
+            return b;
+        };
+        // Runs `eq` over `in` a step at a time, noting the band's gain change after each step (and its output).
+        struct Run {
+            std::vector<float> out;
+            std::vector<double> gainDb;  // after each step
+        };
+        auto run = [&](fx::ParametricEq& eq, std::vector<float> in, const std::vector<float>* key = nullptr, float* tape = nullptr,
+                       bool replay = false) {
+            Run r;
+            for (size_t at = 0; at < in.size() / 2; at += size_t(step)) {
+                const int n = int(std::min(size_t(step), in.size() / 2 - at));
+                eq.process(in.data() + at * 2, n, key ? key->data() + at * 2 : nullptr, tape ? tape + at / size_t(step) : nullptr, replay);
+                r.gainDb.push_back(eq.dynamicDb(0));
+            }
+            r.out = std::move(in);
+            return r;
+        };
+        // The output against the input over [from, to) seconds, dB (left channel, the tone's RMS).
+        auto heard = [&](const std::vector<float>& in, const std::vector<float>& out, double from, double to) {
+            double a = 0, b = 0;
+            for (size_t i = size_t(from * sr); i < size_t(to * sr); ++i) a += double(in[i * 2]) * in[i * 2], b += double(out[i * 2]) * out[i * 2];
+            return 10 * std::log10(b / a);
+        };
+        auto stepAt = [&](double t) { return size_t(t * sr) / size_t(step); };
+
+        // A burst 20 dB over the threshold: the band comes down by its range (-9 dB) within the attack time (20 ms, and
+        // the few ms its level takes to be heard), not much sooner, holds there, and comes back within the release
+        // time (200 ms) once the burst ends; the tone around it, under the threshold, is left as it is.
+        const std::vector<float> in = burst(1000, -40, -10, 0.5, 1.0, 1.6);
+        fx::ParametricEq eq;
+        eq.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+        const Run r = run(eq, in);
+        auto gainAt = [&](double t) { return r.gainDb[stepAt(t)]; };
+        qInfo("burst: %.2f dB at 10 ms, %.2f at 25 ms; held %.2f dB (heard %.2f); %.2f at 100 ms after, %.2f at 210 ms", gainAt(0.51),
+              gainAt(0.525), gainAt(0.9), heard(in, r.out, 0.6, 1.0), gainAt(1.1), gainAt(1.21));
+        QCOMPARE(gainAt(0.499), 0.0);
+        QVERIFY2(gainAt(0.5 + 0.8 * 0.02) > -9 + 0.5, qPrintable(QString::number(gainAt(0.516))));  // (the attack sets the pace)
+        QVERIFY2(std::fabs(gainAt(0.5 + 0.02 + 0.004) + 9) < 1e-6, qPrintable(QString::number(gainAt(0.524))));
+        QVERIFY2(std::fabs(heard(in, r.out, 0.6, 1.0) + 9) < 0.1, qPrintable(QString::number(heard(in, r.out, 0.6, 1.0))));
+        QVERIFY2(gainAt(1.1) < -3.5 && gainAt(1.1) > -6, qPrintable(QString::number(gainAt(1.1))));  // half way back at half the release
+        QVERIFY2(gainAt(1.0 + 0.2 + 0.006) == 0.0, qPrintable(QString::number(gainAt(1.206))));
+        QVERIFY(std::fabs(heard(in, r.out, 1.3, 1.6)) < 0.01);
+        // Before the burst, nothing at all: sample for sample the input.
+        QVERIFY(std::memcmp(in.data(), r.out.data(), size_t(0.5 * sr) * 2 * sizeof(float)) == 0);
+
+        // The same burst under the threshold: the band does nothing, sample for sample; and beside a static band, the
+        // EQ is that band alone, sample for sample.
+        {
+            const std::vector<float> soft = burst(1000, -50, -33, 0.5, 1.0, 1.2);
+            fx::ParametricEq under;
+            under.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            const Run u = run(under, soft);
+            QVERIFY(std::memcmp(soft.data(), u.out.data(), soft.size() * sizeof(float)) == 0);
+            QVERIFY(std::all_of(u.gainDb.begin(), u.gainDb.end(), [](double g) { return g == 0; }));
+            fx::EqBand lift{300, 6, 1.5};
+            lift.slot = eqBandSlot("b2");
+            fx::ParametricEq both, alone;
+            both.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9), lift}, 0);
+            alone.set(sr, {lift}, 0);
+            std::vector<float> a = soft, b = soft;
+            for (size_t at = 0; at < soft.size() / 2; at += 512) {
+                const int n = int(std::min<size_t>(512, soft.size() / 2 - at));
+                both.process(a.data() + at * 2, n);
+                alone.process(b.data() + at * 2, n);
+            }
+            QVERIFY(a == b);
+        }
+
+        // A boost (range +6) over the threshold; and below it: a quiet band brought up, a loud one left alone.
+        {
+            fx::ParametricEq up;
+            up.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, 6)}, 0);
+            const Run u = run(up, in);
+            QVERIFY2(std::fabs(heard(in, u.out, 0.6, 1.0) - 6) < 0.1 && std::fabs(heard(in, u.out, 0.1, 0.5)) < 1e-6,
+                     qPrintable(QString::number(heard(in, u.out, 0.6, 1.0))));
+            fx::ParametricEq below;
+            below.set(sr, {dynamicBell(1000, fx::EqDynamics::Below, -30, 6)}, 0);
+            const Run b = run(below, in);
+            qInfo("below the threshold: %+.2f dB while quiet, %+.2f during the burst", heard(in, b.out, 0.3, 0.5), heard(in, b.out, 0.7, 1.0));
+            QVERIFY(std::fabs(heard(in, b.out, 0.3, 0.5) - 6) < 0.1 && std::fabs(heard(in, b.out, 0.8, 1.0)) < 0.05);
+            // (with a ratio of 2, ten dB past the threshold is five of gain)
+            fx::EqBand gentle = dynamicBell(1000, fx::EqDynamics::Above, -20, -12);
+            gentle.ratio = 2;
+            fx::ParametricEq half;
+            half.set(sr, {gentle}, 0);
+            const Run h = run(half, in);
+            QVERIFY2(std::fabs(h.gainDb[stepAt(0.9)] + 5) < 0.3, qPrintable(QString::number(h.gainDb[stepAt(0.9)])));
+        }
+
+        // A band listens to its own part of the sound: a low shelf (200 Hz) acts on a loud 100 Hz burst and not on as
+        // loud a 5 kHz one.
+        {
+            fx::EqBand shelf{200, 0, M_SQRT1_2, fx::EqShape::LowShelf};
+            shelf.slot = eqBandSlot("b1");
+            shelf.dynamics = fx::EqDynamics::Above, shelf.thresholdDb = -30, shelf.rangeDb = -6, shelf.ratio = 100;
+            fx::ParametricEq lows, highs;
+            lows.set(sr, {shelf}, 0);
+            highs.set(sr, {shelf}, 0);
+            const Run l = run(lows, burst(100, -60, -10, 0.2, 0.6, 0.7)), h = run(highs, burst(5000, -60, -10, 0.2, 0.6, 0.7));
+            QVERIFY2(std::fabs(l.gainDb[stepAt(0.5)] + 6) < 1e-6 && h.gainDb[stepAt(0.5)] == 0,
+                     qPrintable(QString("%1 %2").arg(l.gainDb[stepAt(0.5)]).arg(h.gainDb[stepAt(0.5)])));
+        }
+
+        // A sidechain: a steady tone under the threshold ducked by 9 dB only while the key's 1 kHz bursts.
+        {
+            const std::vector<float> steady = burst(1000, -40, -40, 0, 0, 1.6);
+            fx::ParametricEq keyed;
+            keyed.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            const Run k = run(keyed, steady, &in);
+            QVERIFY2(std::fabs(heard(steady, k.out, 0.6, 1.0) + 9) < 0.1 && std::fabs(heard(steady, k.out, 0.1, 0.5)) < 1e-6,
+                     qPrintable(QString::number(heard(steady, k.out, 0.6, 1.0))));
+        }
+
+        // The gains noted and played back: the input at half its level, turned by the gains the whole made, is exactly
+        // half of what the whole became (where hearing itself, a band at half the level would hardly have acted).
+        {
+            fx::ParametricEq rec, play;
+            rec.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            play.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            QCOMPARE(rec.dynamicGainCount(100), 7);
+            std::vector<float> tape(stepAt(1.6) + 1, 99.0f);
+            const Run whole = run(rec, in, nullptr, tape.data());
+            std::vector<float> halfIn = in;
+            for (float& v : halfIn) v *= 0.5f;
+            const Run part = run(play, halfIn, nullptr, tape.data(), true);
+            double worst = 0;
+            for (size_t i = 0; i < in.size(); ++i) worst = std::max(worst, double(std::fabs(part.out[i] - 0.5f * whole.out[i])));
+            QVERIFY2(worst < 1e-7, qPrintable(QString::number(worst)));
+            QCOMPARE(part.gainDb, whole.gainDb);
+        }
+
+        // Settings: a band made dynamic as params (eqBandsOf), and the rows listed for it; a band never made dynamic
+        // lists none, one switched back to static lists its switch alone, and a cut cannot be dynamic.
+        Effect e = makeEffect("parametric_eq", 1);
+        QVERIFY(e.strings.count("sidechain"));
+        const std::string b = addEqBand(e, kEqBell, 2000, 3, 2);
+        const std::string cut = addEqBand(e, kEqLowCut, 80);
+        QCOMPARE(effectParams(e).size(), size_t(1 + 2 * 6));
+        QVERIFY(fx::eqBandsOf(e, 0)[0].dynamics == fx::EqDynamics::Off);
+        e.params[b + "_dyn"] = Param(1.0);
+        e.params[b + "_thr"] = Param(-18.0);
+        e.params[b + "_range"] = Param(-4.0);
+        e.params[b + "_attack"] = Param(5.0);
+        const fx::EqBand got = fx::eqBandsOf(e, 0)[0];
+        QVERIFY(got.dynamic() && got.thresholdDb == -18 && got.rangeDb == -4 && got.attackMs == 5 && got.releaseMs == 150 && got.ratio == 4);
+        QCOMPARE(effectParams(e).size(), size_t(1 + 2 * 6 + 6));
+        for (const ParamInfo& pi : effectParams(e))
+            if (pi.name == b + "_thr" || pi.name == b + "_range") QVERIFY(pi.keyframeable);
+        e.params[b + "_dyn"] = Param(0.0);
+        QCOMPARE(effectParams(e).size(), size_t(1 + 2 * 6 + 1));
+        QVERIFY(!fx::eqBandsOf(e, 0)[0].dynamic());
+        e.params[cut + "_dyn"] = Param(1.0);
+        QVERIFY(!fx::eqBandsOf(e, 0)[1].dynamic());
+        QVERIFY(isEqBandParam(b + "_release") && isEqBandParam(b + "_dyn") && !isEqBandParam(b + "_knee"));
     }
 
     void streamingPackage() {

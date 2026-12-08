@@ -1,12 +1,14 @@
 #include "Image.h"
 
 #include "core/Expression.h"
+#include "media/YcbcrExact.h"
 
 #include <QtCore/qfloat16.h>
 
 #include <algorithm>
 #include <cmath>
 #include <tuple>
+#include <type_traits>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -98,64 +100,72 @@ namespace {
 
 // Keys' cubic (a = -0.5) at the four samples about a point `f` (0..1) past the second: the GPU's chroma weights too
 // (render/shaders/gpucolor.frag).
-inline void cubicChromaWeights(float f, float w[4]) {
-    w[0] = ((-0.5f * f + 1.0f) * f - 0.5f) * f;
-    w[1] = (1.5f * f - 2.5f) * f * f + 1.0f;
-    w[2] = ((-1.5f * f + 2.0f) * f + 0.5f) * f;
-    w[3] = (0.5f * f - 0.5f) * f * f;
+template <class Real>
+inline void cubicChromaWeights(Real f, Real w[4]) {
+    w[0] = ((Real(-0.5) * f + Real(1.0)) * f - Real(0.5)) * f;
+    w[1] = (Real(1.5) * f - Real(2.5)) * f * f + Real(1.0);
+    w[2] = ((Real(-1.5) * f + Real(2.0)) * f + Real(0.5)) * f;
+    w[3] = (Real(0.5) * f - Real(0.5)) * f * f;
 }
 
 // Each pixel of `p` as straight RGB clamped to 0..1, given to put(x, y, r, g, b) row band by row band in parallel.
-template <class Put>
+// In float as the GPU converts; in double (media/YcbcrExact.h's exact path) with the matrix's closed-form weights.
+template <class Real, class Put>
 void eachYcbcrPixel(const YcbcrPlanes& p, const Put& put) {
     const int W = p.width, H = p.height, cw = p.chromaWidth(), ch = p.chromaHeight();
-    const float top = float((1 << p.bits) - 1), unit = float(1 << (p.bits - 8));
-    const float yOff = p.fullRange ? 0.0f : 16.0f * unit, yRange = p.fullRange ? top : 219.0f * unit;
-    const float cOff = p.fullRange ? float(1 << (p.bits - 1)) : 128.0f * unit, cRange = p.fullRange ? top : 224.0f * unit;
+    const Real top = Real((1 << p.bits) - 1), unit = Real(1 << (p.bits - 8));
+    const Real yOff = p.fullRange ? Real(0) : Real(16) * unit, yRange = p.fullRange ? top : Real(219) * unit;
+    const Real cOff = p.fullRange ? Real(1 << (p.bits - 1)) : Real(128) * unit, cRange = p.fullRange ? top : Real(224) * unit;
     auto sample = [&](int plane, int x, int y) {
         const uint8_t* row = p.data[plane] + size_t(y) * size_t(p.stride[plane]);
-        if (!p.wide) return float(row[x]);
+        if (!p.wide) return Real(row[x]);
         uint16_t v;
         std::memcpy(&v, row + size_t(x) * 2, 2);
-        return float(v >> p.shift);
+        return Real(v >> p.shift);
     };
     auto chroma = [&](int which, int x, int y) {  // (Cb 0, Cr 1)
         return p.interleaved ? sample(1, x * 2 + which, y) : sample(1 + which, x, y);
     };
-    const float sx = float(1 << p.log2ChromaW), sy = float(1 << p.log2ChromaH);
-    const float kr = p.kr, kb = p.kb, kg = 1.0f - kr - kb;
+    const Real sx = Real(1 << p.log2ChromaW), sy = Real(1 << p.log2ChromaH);
+    Real kr = p.kr, kb = p.kb;
+    if constexpr (!std::is_same_v<Real, float>) {
+        double r, b;
+        closedFormWeights(p.kr, p.kb, r, b);
+        kr = Real(r), kb = Real(b);
+    }
+    const Real kg = Real(1) - kr - kb;
     parallelRows(H, [&](int y0, int y1) {
-        std::vector<float> column(size_t(cw) * 2);  // each chroma column's Cb and Cr at this row, interpolated down
+        std::vector<Real> column(size_t(cw) * 2);  // each chroma column's Cb and Cr at this row, interpolated down
         for (int y = y0; y < y1; ++y) {
             // Where the luma sample falls among the chroma samples, interpolated from the four either side (Keys'
             // cubic, edges repeated): down each column first, then along the row.
-            const float cy = (float(y) - p.chromaY) / sy;
+            const Real cy = (Real(y) - Real(p.chromaY)) / sy;
             const int cy0 = int(std::floor(cy));
-            float wy[4];
-            cubicChromaWeights(cy - float(cy0), wy);
+            Real wy[4];
+            cubicChromaWeights(cy - Real(cy0), wy);
             int ys[4];
             for (int j = 0; j < 4; ++j) ys[j] = std::clamp(cy0 - 1 + j, 0, ch - 1);
             for (int x = 0; x < cw; ++x)
                 for (int k = 0; k < 2; ++k) {
-                    float v = 0;
+                    Real v = 0;
                     for (int j = 0; j < 4; ++j) v += wy[j] * chroma(k, x, ys[j]);
                     column[size_t(x) * 2 + size_t(k)] = v;
                 }
             for (int x = 0; x < W; ++x) {
-                const float cx = (float(x) - p.chromaX) / sx;
+                const Real cx = (Real(x) - Real(p.chromaX)) / sx;
                 const int cx0 = int(std::floor(cx));
-                float wx[4];
-                cubicChromaWeights(cx - float(cx0), wx);
-                float c[2] = {0, 0};
+                Real wx[4];
+                cubicChromaWeights(cx - Real(cx0), wx);
+                Real c[2] = {0, 0};
                 for (int i = 0; i < 4; ++i) {
-                    const float* v = &column[size_t(std::clamp(cx0 - 1 + i, 0, cw - 1)) * 2];
+                    const Real* v = &column[size_t(std::clamp(cx0 - 1 + i, 0, cw - 1)) * 2];
                     c[0] += wx[i] * v[0], c[1] += wx[i] * v[1];
                 }
-                for (float& v : c) v = (v - cOff) / cRange;
-                const float Y = (sample(0, x, y) - yOff) / yRange;
-                const float r = Y + 2.0f * (1.0f - kr) * c[1], b = Y + 2.0f * (1.0f - kb) * c[0];
-                const float g = (Y - kr * r - kb * b) / kg;
-                put(x, y, std::clamp(r, 0.0f, 1.0f), std::clamp(g, 0.0f, 1.0f), std::clamp(b, 0.0f, 1.0f));
+                for (Real& v : c) v = (v - cOff) / cRange;
+                const Real Y = (sample(0, x, y) - yOff) / yRange;
+                const Real r = Y + Real(2) * (Real(1) - kr) * c[1], b = Y + Real(2) * (Real(1) - kb) * c[0];
+                const Real g = (Y - kr * r - kb * b) / kg;
+                put(x, y, std::clamp(r, Real(0), Real(1)), std::clamp(g, Real(0), Real(1)), std::clamp(b, Real(0), Real(1)));
             }
         }
     });
@@ -170,7 +180,7 @@ std::vector<float> ycbcrToRgba(const YcbcrPlanes& planes, int w, int h) {
     if (!p) {  // (a hardware frame that could not be copied back: black)
         for (size_t i = 3; i < rgba.size(); i += 4) rgba[i] = 1.0f;
     } else {
-        eachYcbcrPixel(*p, [&](int x, int y, float r, float g, float b) {
+        eachYcbcrPixel<float>(*p, [&](int x, int y, float r, float g, float b) {
             float* o = &rgba[(size_t(y) * size_t(W) + size_t(x)) * 4];
             o[0] = r, o[1] = g, o[2] = b, o[3] = 1.0f;
         });
@@ -180,13 +190,20 @@ std::vector<float> ycbcrToRgba(const YcbcrPlanes& planes, int w, int h) {
     return w == W && h == H ? rgba : resampleRgba(rgba.data(), W, H, w, h);
 }
 
-void ycbcrToRgba16(const YcbcrPlanes& planes, uint16_t* dst) {
+void ycbcrToRgba16(const YcbcrPlanes& planes, uint16_t* dst, bool exact) {
     const YcbcrPlanes* p = planesInMemory(planes);
     if (!p) {
         for (size_t i = 0; i < size_t(planes.width) * size_t(planes.height); ++i) dst[i * 4] = dst[i * 4 + 1] = dst[i * 4 + 2] = 0, dst[i * 4 + 3] = 65535;
         return;
     }
-    eachYcbcrPixel(*p, [&](int x, int y, float r, float g, float b) {
+    if (exact) {
+        eachYcbcrPixel<double>(*p, [&](int x, int y, double r, double g, double b) {
+            uint16_t* o = dst + (size_t(y) * size_t(p->width) + size_t(x)) * 4;
+            o[0] = unitTo16(r), o[1] = unitTo16(g), o[2] = unitTo16(b), o[3] = 65535;
+        });
+        return;
+    }
+    eachYcbcrPixel<float>(*p, [&](int x, int y, float r, float g, float b) {
         uint16_t* o = dst + (size_t(y) * size_t(p->width) + size_t(x)) * 4;
         o[0] = uint16_t(r * 65535.0f + 0.5f), o[1] = uint16_t(g * 65535.0f + 0.5f), o[2] = uint16_t(b * 65535.0f + 0.5f);
         o[3] = 65535;

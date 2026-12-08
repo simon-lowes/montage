@@ -147,8 +147,9 @@ Image toImage(const Frame16& f);
 // (edges repeated), the planes' matrix and range. (A decoder's high-quality frames at any size start from this.) Then, when the
 // size differs, resampled to w x h as the GPU resamples (resampleRgba).
 std::vector<float> ycbcrToRgba(const YcbcrPlanes& p, int w = 0, int h = 0);
-// The same at the planes' own size into 16-bit RGBA (as Frame16's px; alpha 65535).
-void ycbcrToRgba16(const YcbcrPlanes& p, uint16_t* dst);
+// The same at the planes' own size into 16-bit RGBA (as Frame16's px; alpha 65535). `exact`: in double precision with
+// the matrix's closed-form weights, each code rounded from the formula (media/YcbcrExact.h).
+void ycbcrToRgba16(const YcbcrPlanes& p, uint16_t* dst, bool exact = false);
 // Straight RGBA resampled from sw x sh to dw x dh, rows then columns, each output pixel a tent of the source's pixels
 // around where it falls (radius one source pixel, or the scale when shrinking: bilinear enlarging, an area-like
 // average shrinking), edges repeated.

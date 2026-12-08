@@ -5320,16 +5320,31 @@ private slots:
         // Every default map (the user's for the button panel), every mode: each encoder turned and each button
         // pressed drives the control it names, and nothing else; a menu moves its pick; a command runs.
         const std::vector<std::string> names = tc->parameterNames();
+        const char* channels[] = {"master", "red", "green", "blue"};  // (the channel menu's order)
         auto snapshot = [&] {
             std::map<std::string, double> values;
-            for (const std::string& n : names) values[n] = tc->value(n);
+            // (a curve point reads the curve at its input, which a neighbour moved changes: the curves' points as kept
+            // are compared instead, "curves.<channel>@<x>")
+            for (const std::string& n : names)
+                if (n.rfind("curves.point.", 0) != 0) values[n] = tc->value(n);
+            const Effect* e = effectOf("curves");  // (none yet: the curves it starts with)
+            for (const char* ch : channels)
+                for (const QString& point : QString::fromStdString(e ? e->s(ch, "0,0 1,1") : "0,0 1,1").split(' ', Qt::SkipEmptyParts))
+                        values[std::string("curves.") + ch + "@" + point.section(',', 0, 0).toStdString()] = point.section(',', 1, 1).toDouble();
             return values;
         };
-        // (Color Correct's controls go by their own names; a zone's controls are the picked zone's)
+        // (Color Correct's controls go by their own names; a zone's controls are the picked zone's; a curve point is
+        // the picked channel's point at its input)
         auto same = [&](std::string a, std::string b) {
             for (std::string* x : {&a, &b})
                 if (x->rfind("color_correct.", 0) == 0) *x = x->substr(14);
             if (a == b) return true;
+            for (auto [c, d] : {std::pair{a, b}, std::pair{b, a}})
+                if (d.rfind("curves.point.", 0) == 0) {
+                    const double x = std::stoi(d.substr(13)) / 4.0;
+                    const std::string prefix = std::string("curves.") + channels[tc->curveChannel()] + "@";
+                    if (c.rfind(prefix, 0) == 0 && std::abs(std::stod(c.substr(prefix.size())) - x) < 1e-9) return true;
+                }
             for (auto [z, d] : {std::pair{a, b}, std::pair{b, a}})
                 if (z.rfind("hdr_palette.zone.", 0) == 0 && d == "hdr_palette." + std::string(zones[size_t(tc->zone())].name) + "_" + z.substr(17))
                     return true;
@@ -5404,7 +5419,10 @@ private slots:
                             QTRY_VERIFY2(tc->value(target) != was, qPrintable(where));
                             const std::map<std::string, double> after = snapshot();
                             for (const auto& [n, value] : after)
-                                if (value != before.at(n)) QVERIFY2(same(n, target), qPrintable(where + " also moved " + QString::fromStdString(n)));
+                                if (!before.count(n) || value != before.at(n))
+                                    QVERIFY2(same(n, target), qPrintable(where + " also moved " + QString::fromStdString(n)));
+                            for (const auto& [n, value] : before)  // (and took none away)
+                                QVERIFY2(after.count(n), qPrintable(where + " took away " + QString::fromStdString(n)));
                             ++driven;
                         }
                     }
@@ -16243,6 +16261,18 @@ private slots:
         // The reference itself is not matched to itself.
         state()->setSelection({good}, false);
         QCOMPARE(win_->matchDialogue(DialogueMatchOptions{}), 0);
+        // Match EQ and Level: an ordinary Parametric EQ, the match's, first in the clip's effects; one undo takes it off.
+        QVERIFY(win_->findChild<QAction*>("matchEq"));
+        QCOMPARE(win_->matchEq(MatchEqOptions{}), 0);  // (the reference itself)
+        state()->setSelection({other}, false);
+        const size_t effectsBefore = edit::clipById(*state()->sequence(), other)->effects.size();
+        QCOMPARE(win_->matchEq(MatchEqOptions{}), 1);
+        const Clip* toned = edit::clipById(*state()->sequence(), other);
+        QVERIFY(toned->effects.size() == effectsBefore + 1 && toned->effects[0].type == "parametric_eq" && toned->effects[0].s("match") == "eq");
+        QVERIFY(!eqBands(toned->effects[0]).empty());
+        QCOMPARE(state()->undoText(), QString("Match EQ and Level"));
+        state()->undo();
+        QCOMPARE(edit::clipById(*state()->sequence(), other)->effects.size(), effectsBefore);
         state()->newProject();
     }
 
@@ -19848,6 +19878,53 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(outer.applied.value("message").toString(), QStringLiteral("Applied"));
         QCOMPARE(appliedOnce->load(), 1);
         QTRY_VERIFY(jobsHere.tasks().empty());
+
+        // Behind two dialogs, the first one let go of it first (Cancel, or Run in Background) while the second still
+        // waits, then Cancel in the second: it is stopped, and nothing of it is applied (nightly 8 Dec: the first one
+        // was still counted as waiting, as its wait cannot end before the second's, so neither Cancel stopped it).
+        release->store(false);
+        auto letGo = qScopeGuard([release] { release->store(true); });  // (never left running past the test)
+        for (const char* first : {"jobCancel", "jobBackground"}) {
+            const QString media = QStringLiteral("3-") + first;
+            const QString id = jobsHere.start(&state, "test-once", "Once", QJsonObject{{"media", media}});
+            TaskOutcome second;
+            QWidget* outerDialog = nullptr;
+            int pressed = 0;
+            QTimer order;  // (the first dialog's button once the second one shows, then the second's Cancel)
+            connect(&order, &QTimer::timeout, this, [&] {
+                for (QWidget* w : QApplication::topLevelWidgets()) {
+                    if (w->objectName() != QLatin1String("jobProgress") || !w->isVisible() || w == outerDialog) continue;
+                    auto* b = pressed == 0 ? outerDialog->findChild<QPushButton*>(QString::fromLatin1(first)) : w->findChild<QPushButton*>("jobCancel");
+                    if (!b) return;
+                    ++pressed;
+                    b->click();
+                    if (pressed == 2) order.stop();
+                    return;
+                }
+            });
+            QTimer ask;
+            connect(&ask, &QTimer::timeout, this, [&] {
+                for (QWidget* w : QApplication::topLevelWidgets())
+                    if (w->objectName() == QLatin1String("jobProgress") && w->isVisible()) {
+                        ask.stop();
+                        outerDialog = w;
+                        order.start(20);
+                        second = jobsHere.run(&state, "test-once", "Once", QJsonObject{{"media", media}}, nullptr);
+                        order.stop();
+                        return;
+                    }
+            });
+            ask.start(20);
+            const TaskOutcome firstOutcome = jobsHere.watch(id, nullptr);
+            ask.stop();
+            QCOMPARE(pressed, 2);
+            QCOMPARE(second.id, id);
+            QCOMPARE(firstOutcome.how, QByteArray(first) == "jobCancel" ? TaskOutcome::Cancelled : TaskOutcome::Background);
+            QCOMPARE(second.how, TaskOutcome::Cancelled);
+            QTRY_VERIFY2(jobsHere.tasks().empty(), first);
+            QTest::qWait(100);
+            QCOMPARE(appliedOnce->load(), 1);
+        }
     }
 
     void simpleAnalysisTakenUpAfterRestart() {
@@ -20013,21 +20090,25 @@ const auto seq = [this] { return state()->sequence(); };
     void speechModelCheckedOffTheWindowThread() {
         // A speech model found where the Transcribe dialog downloads it is checked against its SHA-256 on a thread of its
         // own, not on the window's (nightly 7 Dec: Simple mode hashed its 140 MB there the first time it looked): until
-        // then it is not there, and once it is checked Simple mode is told. A file of the right size but other contents
-        // is still refused.
+        // then it is not there, and once it is checked Simple mode is told, once however often it looked meanwhile
+        // (nightly 8 Dec: each look queued one more look). A check asked for again while it runs, or waited for, is not
+        // made again. A file of the right size but other contents is still refused.
         QTemporaryDir empty, dialogs;
         const auto guard = noSimpleModels(empty.path());
         qputenv("MONTAGE_WHISPER_MODELS", QFile::encodeName(dialogs.path()));  // (put back with the rest by `guard`)
         QFile fake(dialogs.path() + "/ggml-base.bin");
         QVERIFY(fake.open(QIODevice::WriteOnly) && fake.resize(transcriptionModel().files.at(0).bytes));  // (sparse: nothing written)
         fake.close();
-        std::atomic<bool> called{false};
-        std::thread::id where;
-        QVERIFY(transcriptionModelPathChecked([&] { where = std::this_thread::get_id(), called = true; }).empty());
-        QVERIFY(waitFor([&] { return called.load(); }, 300000));
-        QVERIFY(where != std::this_thread::get_id());
-        QVERIFY(transcriptionModelPath().empty());  // (checked: refused, without hashing again)
-        // Simple mode asking for it: told once the check is made, and the model still missing.
+        const int checksBefore = modelFileChecks();
+        bool checking = false;
+        QVERIFY(transcriptionModelPathChecked(&checking).empty());
+        QVERIFY(checking);
+        transcriptionModelPathChecked(&checking);  // (asked again: the same check)
+        QVERIFY(transcriptionModelPath().empty());  // (waited for: refused)
+        QVERIFY(transcriptionModelPathChecked(&checking).empty());
+        QVERIFY(!checking);
+        QCOMPARE(modelFileChecks(), checksBefore + 1);
+        // Simple mode looking for it five times while it is checked: told once, and the model still missing.
         QFile other(dialogs.path() + "/ggml-base.bin");
         QVERIFY(other.open(QIODevice::ReadWrite) && other.seek(5) && other.write("x", 1) == 1 && other.flush());  // (a new file to check)
         QVERIFY(other.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
@@ -20036,10 +20117,12 @@ const auto seq = [this] { return state()->sequence(); };
         EditorState state;
         SimpleAnalysis simple(&state, &window);
         QSignalSpy checked(&simple, &SimpleAnalysis::modelsChecked);
-        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        for (int i = 0; i < 5; ++i) QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
         QVERIFY(checked.wait(300000));
-        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QTest::qWait(600);
         QCOMPARE(checked.size(), 1);
+        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QCOMPARE(modelFileChecks(), checksBefore + 2);
         bool speechMissing = false;
         for (const OptionalModel& m : missingSimpleModels()) speechMissing = speechMissing || m.pack.id == transcriptionModel().id;
         QVERIFY(speechMissing || !modelLicenceAccepted(transcriptionModel().licence));
@@ -22862,6 +22945,20 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(call("montage_keyframes", {{"project", project}, {"clip", double(red)}, {"param", "rotation"}, {"action", "set"},
                                            {"keys", QJsonArray{QJsonObject{{"frame", 5}, {"interpolation", "wobbly"}}}}})
                     .value("isError").toBool());
+        // Nightly 8 Dec: a key's frame, a trim's seconds or a time past what a frame number holds is refused as out of
+        // range, not rounded into one (glibc gave -9223372036854775808, "Frame -9223372036854775808 is outside the clip").
+        for (const double huge : {1e300, -1e300}) {
+            const QJsonObject keyed = call("montage_keyframes", {{"project", project}, {"clip", double(red)}, {"param", "rotation"}, {"action", "set"},
+                                                                 {"keys", QJsonArray{QJsonObject{{"frame", huge}}}}});
+            const QByteArray keyedText = QJsonDocument(keyed).toJson();
+            QVERIFY2(keyed.value("isError").toBool() && keyedText.contains("\\\"frame\\\" is out of range"), keyedText.constData());
+            const QJsonObject trimmed = call("montage_trim_clip", {{"project", project}, {"clip", double(red)}, {"edge", "out"}, {"by", huge}});
+            const QByteArray trimmedText = QJsonDocument(trimmed).toJson();
+            QVERIFY2(trimmed.value("isError").toBool() && trimmedText.contains("\\\"by\\\" is out of range"), trimmedText.constData());
+            const QJsonObject extended = call("montage_trim_clip", {{"project", project}, {"clip", double(red)}, {"extend_to", huge}});
+            const QByteArray extendedText = QJsonDocument(extended).toJson();
+            QVERIFY2(extended.value("isError").toBool() && extendedText.contains("\\\"extend_to\\\" is out of range"), extendedText.constData());
+        }
         r = call("montage_scale_keys", {{"project", project}, {"clip", double(red)}, {"param", "rotation"}, {"factor", 2}});
         QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
         Project back;
@@ -23412,6 +23509,24 @@ const auto seq = [this] { return state()->sequence(); };
         EncodeFolderScan p({root + "/p", "Audio - AAC (M4A)", root + "/q"}, 0), q({root + "/q", "Audio - WAV 24-bit", root + "/p"}, 0);
         QVERIFY(p.ready(now += 1000).empty());
         QVERIFY(q.ready(now += 1000).empty());
+        // Nightly 8 Dec: in a plain chain (r to s, then s to t), a copy of the first one's source in t, made after its
+        // encode with its name, size and time kept (cp -p, rsync), is not that source: t's folder takes the encode.
+        for (const char* d : {"r", "s", "t"}) QVERIFY(QDir().mkpath(root + "/" + d));
+        QVERIFY(write(root + "/r/song.wav", "source") && write(root + "/s/song.m4a", "aac"));
+        const QFileInfo song(root + "/r/song.wav");
+        {
+            QFile encode(root + "/s/song.m4a");
+            QVERIFY(encode.open(QIODevice::ReadWrite) && encode.setFileTime(QDateTime::currentDateTime().addSecs(-60), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(write(root + "/t/song.wav", "source"));
+        {
+            QFile copy(root + "/t/song.wav");
+            QVERIFY(copy.open(QIODevice::ReadWrite) && copy.setFileTime(song.lastModified(), QFileDevice::FileModificationTime));
+        }
+        const QJsonObject songEntry{{"size", double(song.size())}, {"modified", double(song.lastModified().toMSecsSinceEpoch())}, {"output", root + "/s/song.m4a"}};
+        QVERIFY(write(root + "/s/.montage-encoded.json", QJsonDocument(QJsonObject{{"files", QJsonObject{{"song.wav", songEntry}}}}).toJson()));
+        EncodeFolderScan chained({root + "/s", "Audio - WAV 24-bit", root + "/t"}, 0);
+        QCOMPARE(chained.ready(now += 1000), std::vector<QString>{"song.m4a"});
         QDir(root).removeRecursively();
     }
 
@@ -32574,6 +32689,26 @@ print("added " + ui["name"])
         gain->setValue(-4.5);
         QCOMPARE(eq()->p("b1_db", 0), -4.5);
         QCOMPARE(display()->bands()[size_t(display()->bandIndex("b1"))].db, -4.5);
+        // Dynamics from the strip: the band made to move above a threshold (its settings at their defaults, shown), one
+        // of them changed, and the band static again (its settings kept for another time).
+        auto* dynamics = panelIn(win_.get())->findChild<QComboBox*>("eqBandDynamics");
+        auto threshold = [&] { return panelIn(win_.get())->findChild<QDoubleSpinBox*>("eqBandThreshold"); };
+        QVERIFY(dynamics && dynamics->isEnabled() && dynamics->currentIndex() == 0 && !threshold()->isVisibleTo(panelIn(win_.get())));
+        dynamics->setCurrentIndex(1);
+        emit dynamics->activated(1);
+        QApplication::processEvents();
+        QCOMPARE(eqBandDynamics(*eq(), "b1"), 1);
+        QVERIFY(eq()->p("b1_thr", 0) == -24 && eq()->p("b1_range", 0) == -6 && eq()->p("b1_release", 0) == 150);
+        QCOMPARE(state()->undoText(), QString("Make EQ Band Dynamic"));
+        QVERIFY(threshold()->isVisibleTo(panelIn(win_.get())) && threshold()->value() == -24);
+        threshold()->setValue(-30);
+        QCOMPARE(eq()->p("b1_thr", 0), -30.0);
+        dynamics = panelIn(win_.get())->findChild<QComboBox*>("eqBandDynamics");
+        dynamics->setCurrentIndex(0);
+        emit dynamics->activated(0);
+        QApplication::processEvents();
+        QVERIFY(eqBandDynamics(*eq(), "b1") == 0 && eq()->p("b1_thr", 0) == -30);
+        QVERIFY(!threshold()->isVisibleTo(panelIn(win_.get())));
 
         // A keyframed band: its dot clicked and let go where it was writes nothing and makes no undo step (a key added
         // between two would change their curve); the wheel writes only its Q, and an arrow only what it moves.
@@ -32600,6 +32735,9 @@ print("added " + ui["name"])
         QApplication::sendEvent(display(), &turn);
         QApplication::processEvents();
         QVERIFY(eq()->params.at("b1_hz") == keyed.params.at("b1_hz") && eq()->params.at("b1_db") == keyed.params.at("b1_db"));
+        qInfo("DEBUGD q now %g keyed %g; display q %g; node %d; from %g,%g; size %dx%d; panels %d", eq()->p("b1_q", 30), keyed.p("b1_q", 30),
+              display()->bands()[size_t(display()->bandIndex("b1"))].q, display()->bandIndex("b1"), from.x(), from.y(), display()->width(),
+              display()->height(), int(win_->findChildren<EqPanel*>().size()));
         QVERIFY(eq()->p("b1_q", 30) > keyed.p("b1_q", 30));
         display()->setFocus();
         QTest::keyClick(display(), Qt::Key_Up);

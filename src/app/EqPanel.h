@@ -76,6 +76,9 @@ private:
     QDoubleSpinBox* db_ = nullptr;
     QDoubleSpinBox* q_ = nullptr;
     QCheckBox* on_ = nullptr;
+    QComboBox* dyn_ = nullptr;
+    QDoubleSpinBox *thr_ = nullptr, *rangeDb_ = nullptr, *ratio_ = nullptr, *attack_ = nullptr, *release_ = nullptr;
+    std::vector<QWidget*> dynamicRows_;  // the dynamics' settings, shown while the band's gain moves
     QPushButton* solo_ = nullptr;
     QToolButton* remove_ = nullptr;
     // the tips

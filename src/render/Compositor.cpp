@@ -4695,35 +4695,76 @@ inline float dbToLin(double db) { return db <= -96 ? 0.0f : float(std::pow(10.0,
 
 namespace {
 
-// What a Convolution Reverb's room is built from: the rate, its file (or none), and its decays and pre-delay (to the
-// 1/100 s and 1 ms).
+// What a Convolution Reverb's room is built from: the rate, its file (or none), its decays and pre-delay (to the
+// 1/100 s and 1 ms), the right side's decays (as the left's when it has none of its own) and whether it is true stereo.
 struct RoomKey {
     int rate = 0;
     std::string ir;
     std::array<long, kRoomBands + 1> shape{};
+    std::array<long, kRoomBands> right{};
+    int stereo = 0;
     bool operator==(const RoomKey&) const = default;
-    bool operator<(const RoomKey& o) const { return std::tie(rate, ir, shape) < std::tie(o.rate, o.ir, o.shape); }
+    bool operator<(const RoomKey& o) const {
+        return std::tie(rate, ir, shape, right, stereo) < std::tie(o.rate, o.ir, o.shape, o.right, o.stereo);
+    }
 };
+// Each side's response (left to left, right to right), and in true stereo the crossed ones (left to right, right to
+// left).
 struct RoomKernels {
-    std::shared_ptr<const ConvolutionKernel> left, right;
+    std::shared_ptr<const ConvolutionKernel> left, right, leftToRight, rightToLeft;
+    int64_t taps = 0;  // the longest response's length
 };
 
-std::shared_ptr<const RoomKernels> buildRoomKernels(const RoomKey& key, const RoomShape& room) {
+// A Convolution Reverb's room at `lt`: its key, and the left and right sides' shapes.
+RoomKey roomKeyOf(const Effect& e, FrameTime lt, double sr, RoomShape& room, RoomShape& right) {
+    RoomKey key;
+    key.rate = int(sr);
+    if (auto it = e.strings.find("ir"); it != e.strings.end()) key.ir = it->second;
+    for (int b = 0; b < kRoomBands; ++b) {
+        room.rt60[size_t(b)] = std::clamp(e.p(kRoomDecayParams[b], lt, room.rt60[size_t(b)]), 0.1, 10.0);
+        key.shape[size_t(b)] = std::lround(room.rt60[size_t(b)] * 100);
+    }
+    room.predelayMs = std::clamp(e.p("predelay_ms", lt, 12), 0.0, 200.0);
+    key.shape[kRoomBands] = std::lround(room.predelayMs);
+    right = room;
+    for (int b = 0; b < kRoomBands; ++b) {
+        right.rt60[size_t(b)] = std::clamp(e.p(kRoomRightDecayParams[b], lt, room.rt60[size_t(b)]), 0.1, 10.0);
+        key.right[size_t(b)] = std::lround(right.rt60[size_t(b)] * 100);
+    }
+    key.stereo = e.p("stereo", lt, 0) > 0.5 ? 1 : 0;
+    return key;
+}
+
+std::shared_ptr<const RoomKernels> buildRoomKernels(const RoomKey& key, const RoomShape& room, const RoomShape& right) {
+    auto k = std::make_shared<RoomKernels>();
+    const size_t pre = size_t(room.predelayMs * 1e-3 * key.rate);
+    if (key.stereo == 1) {
+        StereoResponse r;
+        if (!key.ir.empty() && loadStereoResponse(key.ir, key.rate, r)) {
+            for (std::vector<float>* v : {&r.ll, &r.lr, &r.rl, &r.rr}) v->insert(v->begin(), pre, 0.0f);
+        } else {
+            r = roomResponse(key.rate, room, right);
+        }
+        k->left = makeConvolutionKernel(r.ll), k->right = makeConvolutionKernel(r.rr);
+        k->leftToRight = makeConvolutionKernel(r.lr), k->rightToLeft = makeConvolutionKernel(r.rl);
+        k->taps = int64_t(std::max({r.ll.size(), r.lr.size(), r.rl.size(), r.rr.size()}));
+        return k;
+    }
     std::vector<float> l, r;
     if (!key.ir.empty() && loadImpulseResponse(key.ir, key.rate, l, r)) {
-        const size_t pre = size_t(room.predelayMs * 1e-3 * key.rate);
         l.insert(l.begin(), pre, 0.0f), r.insert(r.begin(), pre, 0.0f);
     } else {  // (a made room stands in for a file that cannot be read)
-        l = roomImpulse(key.rate, room, 1), r = roomImpulse(key.rate, room, 2);
+        l = roomImpulse(key.rate, room, 1), r = roomImpulse(key.rate, right, 2);
     }
-    auto k = std::make_shared<RoomKernels>();
     k->left = makeConvolutionKernel(l), k->right = makeConvolutionKernel(r);
+    k->taps = int64_t(std::max(l.size(), r.size()));
     return k;
 }
 
 // Rooms built, shared by every mixer and kept for the latest few. Playback (`wait` false) gets null until a room is
 // built in the background, so a new room never holds up the sound; exports wait for it.
-std::shared_ptr<const RoomKernels> roomKernels(const RoomKey& key, const RoomShape& room, bool wait) {
+std::shared_ptr<const RoomKernels> roomKernels(const RoomKey& key, const RoomShape& room, const RoomShape& right, bool wait,
+                                               bool build = true) {
     struct Cache {
         std::mutex mutex;
         std::map<RoomKey, std::shared_ptr<const RoomKernels>> ready;
@@ -4743,14 +4784,39 @@ std::shared_ptr<const RoomKernels> roomKernels(const RoomKey& key, const RoomSha
     {
         std::lock_guard lock(cache->mutex);
         if (auto it = cache->ready.find(key); it != cache->ready.end()) return it->second;
+        if (!build) return nullptr;
         if (!wait) {
-            if (cache->building.insert(key).second) std::thread([key, room, keep] { keep(key, buildRoomKernels(key, room)); }).detach();
+            if (cache->building.insert(key).second)
+                std::thread([key, room, right, keep] { keep(key, buildRoomKernels(key, room, right)); }).detach();
             return nullptr;
         }
     }
-    auto built = buildRoomKernels(key, room);
+    auto built = buildRoomKernels(key, room, right);
     keep(key, built);
     return built;
+}
+
+// How long a clip's sound rings on past its end, in samples: as long as the longest response of its Convolution Reverbs
+// set to ring on (and a block over, for the response's last partition), 0 for none. A room not built yet counts as
+// long as it can be (a file's 10 s, or a made room's length).
+int64_t clipTailSamples(const Clip& c, double sr) {
+    int64_t tail = 0;
+    for (const Effect& e : c.effects) {
+        if (!e.enabled || e.type != "convolution_reverb" || e.p("tail", 0, 0) < 0.5) continue;
+        RoomShape room, right;
+        const RoomKey key = roomKeyOf(e, std::max<FrameTime>(0, c.duration - 1), sr, room, right);
+        int64_t taps = 0;
+        if (auto k = roomKernels(key, room, right, false, false)) {
+            taps = k->taps;
+        } else {
+            double longest = 0.05;
+            for (const RoomShape* side : {&room, &right})
+                for (double t : side->rt60) longest = std::max(longest, t);
+            taps = int64_t((room.predelayMs * 1e-3 + (key.ir.empty() ? std::min(10.0, 1.2 * longest) : 10.0)) * sr);
+        }
+        tail = std::max(tail, taps + 512);
+    }
+    return tail;
 }
 
 }  // namespace
@@ -4785,10 +4851,11 @@ struct AudioMixer::State {
     bool pluginFailed = false;
     std::string pluginState;  // the effect's saved state the plugin last loaded
     std::vector<float> planar, keyPlanar;
-    // Convolution Reverb: each side's room, and what it was built from (kept across seeks, as rooms take a while).
-    Convolver roomL, roomR;
+    // Convolution Reverb: each side's room (and in true stereo the crossed paths), and what it was built from (kept
+    // across seeks, as rooms take a while).
+    Convolver roomL, roomR, roomLR, roomRL;
     RoomKey roomKey;
-    std::vector<float> roomOut;
+    std::vector<float> roomOut, roomCross;
     // Upmix: the upmixer (where the sound stays stereo, `delay` holds its latency instead).
     std::unique_ptr<Upmixer> upmix;
 };
@@ -4942,10 +5009,12 @@ void AudioMixer::resetLocked() {
             ++it;
         } else if (!it->second->roomL.empty()) {
             Convolver l = std::move(it->second->roomL), r = std::move(it->second->roomR);
+            Convolver lr = std::move(it->second->roomLR), rl = std::move(it->second->roomRL);
             RoomKey key = std::move(it->second->roomKey);
-            l.reset(), r.reset();
+            l.reset(), r.reset(), lr.reset(), rl.reset();
             *it->second = State{};
             it->second->roomL = std::move(l), it->second->roomR = std::move(r), it->second->roomKey = std::move(key);
+            it->second->roomLR = std::move(lr), it->second->roomRL = std::move(rl);
             ++it;
         } else {
             it = states_.erase(it);
@@ -4979,11 +5048,12 @@ void AudioMixer::processChain(const std::vector<Effect>& chain, Id owner, FrameT
     };
     // This block's gains for a dynamics effect (`per` a sample): where to note them (recording), or the ones to use
     // (replaying; null when the recording has none, so it listens for itself).
-    auto tapeFor = [&](const Effect& e, int per) -> float* {
+    // (`count`: so many in all this block, in place of `per` a sample)
+    auto tapeFor = [&](const Effect& e, int per, size_t count = 0) -> float* {
         if (!tape_) return nullptr;
         const GainTape::Key key{tapeScope_, owner, e.id};
         std::vector<float>& g = tape_->gains[key];
-        const size_t want = size_t(frames) * size_t(per);
+        const size_t want = count ? count : size_t(frames) * size_t(per);
         if (!replayTape_) {
             g.resize(g.size() + want);
             return g.data() + g.size() - want;
@@ -5087,7 +5157,11 @@ void AudioMixer::processChain(const std::vector<Effect>& chain, Id owner, FrameT
                 st->eq.set(sr, st->eqBands, e.p("output_db", lt, 0), solo);
                 st->eqShape = std::move(shape);
             }
-            st->eq.process(buf, frames);
+            // Dynamic bands: listening to the sidechain's track when it has one, their gains on the tape.
+            const int dynamicGains = st->eq.dynamicGainCount(frames);
+            float* tape = dynamicGains > 0 ? tapeFor(e, 0, size_t(dynamicGains)) : nullptr;
+            const float* key = dynamicGains > 0 && !e.s("sidechain").empty() && !(tape && replayTape_) ? detector(e, *st) : nullptr;
+            st->eq.process(buf, frames, key, tape, replayTape_);
         } else if (e.type == "deesser") {
             float* tape = tapeFor(e, 1);
             st->deesser.process(buf, frames, sr, e.p("hz", lt, 6000), e.p("threshold_db", lt, -30), e.p("reduction_db", lt, 10), tape,
@@ -5101,30 +5175,33 @@ void AudioMixer::processChain(const std::vector<Effect>& chain, Id owner, FrameT
             st->reverb.process(buf, frames, sr, e.p("size", lt, 50) / 100, e.p("damping", lt, 50) / 100, e.p("width", lt, 100) / 100,
                                e.p("mix", lt, 25) / 100);
         } else if (e.type == "convolution_reverb") {
-            RoomShape room;
-            RoomKey key;
-            key.rate = int(sr);
-            if (auto it = e.strings.find("ir"); it != e.strings.end()) key.ir = it->second;
-            for (int b = 0; b < kRoomBands; ++b) {
-                room.rt60[size_t(b)] = std::clamp(e.p(kRoomDecayParams[b], lt, room.rt60[size_t(b)]), 0.1, 10.0);
-                key.shape[size_t(b)] = std::lround(room.rt60[size_t(b)] * 100);
-            }
-            room.predelayMs = std::clamp(e.p("predelay_ms", lt, 12), 0.0, 200.0);
-            key.shape[kRoomBands] = std::lround(room.predelayMs);
+            RoomShape room, right;
+            const RoomKey key = roomKeyOf(e, lt, sr, room, right);
             if (!(key == st->roomKey) || st->roomL.empty()) {
-                if (auto k = roomKernels(key, room, !nonBlocking_)) {
+                if (auto k = roomKernels(key, room, right, !nonBlocking_)) {
                     st->roomL.setKernel(k->left), st->roomR.setKernel(k->right);
+                    if (k->leftToRight) st->roomLR.setKernel(k->leftToRight), st->roomRL.setKernel(k->rightToLeft);
                     st->roomKey = key;
                 }
             }
-            const float wet = dbToLin(e.p("wet_db", lt, -12)), dry = dbToLin(e.p("dry_db", lt, 0));
+            const double wetDb = e.p("wet_db", lt, -12);
+            const float wet = dbToLin(wetDb), dry = dbToLin(e.p("dry_db", lt, 0));
             if (st->roomL.empty() || !(key == st->roomKey)) {  // (the room is being built: the direct sound meanwhile)
                 for (size_t i = 0; i < size_t(frames) * 2; ++i) buf[i] *= dry;
             } else {
                 st->roomOut.resize(size_t(frames) * 2);
                 st->roomL.process(buf, st->roomOut.data(), frames, 2);
                 st->roomR.process(buf + 1, st->roomOut.data() + 1, frames, 2);
-                for (size_t i = 0; i < size_t(frames) * 2; ++i) buf[i] = buf[i] * dry + st->roomOut[i] * wet;
+                if (key.stereo == 1 && !st->roomLR.empty()) {
+                    // True stereo: each input reaches the other side too, through its own response.
+                    st->roomCross.resize(size_t(frames) * 2);
+                    st->roomRL.process(buf + 1, st->roomCross.data(), frames, 2);
+                    st->roomLR.process(buf, st->roomCross.data() + 1, frames, 2);
+                    for (size_t i = 0; i < size_t(frames) * 2; ++i) st->roomOut[i] += st->roomCross[i];
+                }
+                // (the right side at its own level when it has one)
+                const float wetRight = e.params.count("wet_r_db") ? dbToLin(e.p("wet_r_db", lt, wetDb)) : wet;
+                for (size_t i = 0; i < size_t(frames) * 2; ++i) buf[i] = buf[i] * dry + st->roomOut[i] * (i % 2 ? wetRight : wet);
             }
         } else if (e.type == "multiband") {
             fx::BandSettings b[3];
@@ -5344,7 +5421,9 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
         const int64_t lat = chainLatency(c.effects, c.id, sr);
         const MediaItem* m = c.mediaId ? p.findMedia(c.mediaId) : nullptr;
         if (!m) continue;
-        if (pe <= start || ps - lat >= end) {
+        // A room set to ring on past the clip's end: its chain runs on (on silence) after the clip, and is heard there.
+        const int64_t ringing = clipTailSamples(c, sr);
+        if (pe + ringing <= start || ps - lat >= end) {
             // A kept field is read where the master is fed from, behind the track's window by the track's and bus's
             // plugin latency: skipped only when it misses that window too.
             const Sequence* inner = m->kind == MediaKind::Sequence ? p.findSequence(m->sequenceId) : nullptr;
@@ -5662,6 +5741,18 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                 for (const Keyframe& key : k->keys) keySamples.push_back(int64_t(std::ceil((double(c.start) + key.time()) * sr / fps - 1e-6)));
         std::sort(keySamples.begin(), keySamples.end());
         const bool keyedGain = !keySamples.empty() && (!gainKeys || gainKeys->expr.empty()) && (!adDuck || adDuck->expr.empty());
+        if (ringing > 0 && pe > ps && start < pe + ringing && end > pe) {
+            // The room ringing on after the clip: at the clip's volume, pan and fade at its last sample.
+            float pl, pr;
+            panGains(c.audio.pAt("pan", double(pe - 1) * fps / sr - double(c.start), 0), pl, pr);
+            const float g = gainAt(pe - 1) * fadeAt(pe - 1);
+            for (int64_t k = std::max(start, pe); k < std::min(end, pe + ringing); ++k) {
+                const float* d = &clipBuf[size_t(k - start) * 2];
+                float* tb = &(dialogueBuf && c.role == "Dialogue" ? dialogueBuf : trackBuf)[size_t(k - start) * 2];
+                tb[0] += d[0] * g * pl;
+                tb[1] += d[1] * g * pr;
+            }
+        }
         const int64_t o0 = std::max(start, ps), o1 = std::min(end, pe);
         for (int64_t s = o0; s < o1; s += 64) {
             int64_t e2 = std::min(o1, s + 64);

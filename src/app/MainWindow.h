@@ -179,6 +179,11 @@ public:
     // Returns how many were matched. The dialog asks which first.
     int matchDialogue(const DialogueMatchOptions& o, bool roomTone = false);
     void matchDialogueDialog();
+    // EQ and level matching (render/VoiceMatch.h matchEqToReference): the selected audio clips' tone and loudness made
+    // the voice reference clip's, as a Parametric EQ each (one undo step). Returns how many were matched. The dialog
+    // asks what to match first.
+    int matchEq(const MatchEqOptions& o);
+    void matchEqDialog();
     int addBeatMarkers(bool everyBeat);
     int cutMediaToBeat(int every, bool bars);  // the bin's selected media, cut on the music clip's beats
     Id makeHighlights(double seconds, const QString& lookFor = {});  // a new Highlights sequence; its id, or 0

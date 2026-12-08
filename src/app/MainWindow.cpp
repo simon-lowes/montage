@@ -142,6 +142,7 @@ extern "C" {
 #include "media/LtcTimecode.h"
 #include "media/TextReader.h"
 #include "media/Decoder.h"
+#include "media/YcbcrExact.h"
 #include "media/HwAccel.h"
 #include "media/MediaPool.h"
 #include "media/Faces.h"
@@ -2295,6 +2296,7 @@ void MainWindow::buildMenus() {
     add(clipM, QT_TR_NOOP("Match Voice to Reference"), QKeySequence(), [this] { matchVoice(); })->setObjectName(QStringLiteral("matchVoice"));
     add(clipM, QT_TR_NOOP("Match Dialogue to Reference…"), QKeySequence(), [this] { matchDialogueDialog(); })
         ->setObjectName(QStringLiteral("matchDialogue"));
+    add(clipM, QT_TR_NOOP("Match EQ and Level to Reference…"), QKeySequence(), [this] { matchEqDialog(); })->setObjectName(QStringLiteral("matchEq"));
     add(clipM, QT_TR_NOOP("Convert Voice…"), QKeySequence(), [this] {
         const Sequence* s = state_->sequence();
         const Id clip = s ? voiceConversionClip(state_->project(), *s, state_->selectedClips()) : 0;
@@ -2827,6 +2829,7 @@ void MainWindow::buildMenus() {
         // Hardware decoding (on by default; MONTAGE_HWACCEL=off overrides the saved choice: Preferences, Playback).
         const bool hw = prefs::toggle(QStringLiteral("playback/hardwareDecoding"));
         setHwDecodeMode(hw ? HwDecodeMode::Auto : HwDecodeMode::Off);
+        setExactYcbcr(prefs::toggle(QStringLiteral("playback/exactYcbcr")));  // (Preferences, Playback)
         QAction* a = add(play, QT_TR_NOOP("&Hardware Decoding"), QKeySequence(), [this](bool on) {
             if (!mayChange(this, QStringLiteral("playback/hardwareDecoding"))) {
                 if (auto* self = findChild<QAction*>(QStringLiteral("hardwareDecoding"))) self->setChecked(hwDecodeMode() != HwDecodeMode::Off);
@@ -7147,6 +7150,82 @@ void MainWindow::matchDialogueDialog() {
     DialogueMatchOptions o;
     o.room = room->isChecked(), o.tone = tone->isChecked(), o.toneOverTime = o.tone && overTime->isChecked(), o.level = level->isChecked();
     matchDialogue(o, fill->isChecked());
+}
+
+int MainWindow::matchEq(const MatchEqOptions& o) {
+    const Sequence* s = state_->sequence();
+    if (!s) return 0;
+    const Clip* ref = voiceRefClip_ && voiceRefGeneration_ == state_->projectGeneration() ? edit::clipById(*s, voiceRefClip_) : nullptr;
+    if (!ref) {
+        state_->message(tr("Select the clip that sounds right and choose Clip › Set Voice Reference first"), 5000);
+        return 0;
+    }
+    const Id refId = ref->id, seqId = s->id;
+    const QString refName = QString::fromStdString(ref->name);
+    std::vector<Id> clips;
+    for (Id id : state_->selectedClips())
+        if (auto loc = edit::locate(*s, id); loc && loc->track.kind == TrackKind::Audio && id != refId) clips.push_back(id);
+    if (clips.empty()) {
+        state_->message(tr("Select the audio clips to match"));
+        return 0;
+    }
+    auto project = std::make_shared<Project>(state_->project());
+    std::vector<std::pair<Id, MatchEq>> plans;
+    if (!runWithProgress(this, state_, tr("Matching EQ and level..."), [&, project](const auto& progress, const auto* cancel, std::string* err) {
+            Sequence* sq = project->findSequence(seqId);
+            return sq && matchEqToReference(*project, *sq, refId, clips, o, &plans, err, progress, cancel) > 0;
+        }))
+        return 0;
+    // One step: each clip's match EQ, its bands and Output as any Parametric EQ's.
+    state_->edit(tr("Match EQ and Level"), [&](Project& p, Sequence& sq) {
+        for (const auto& [id, eq] : plans)
+            if (Clip* k = edit::clipById(sq, id)) applyMatchEq(p, *k, eq);
+        return true;
+    });
+    state_->message(tr("Matched %n clip(s) to %1", "", int(plans.size())).arg(refName), 5000);
+    inspectorDock_->raise();
+    return int(plans.size());
+}
+
+void MainWindow::matchEqDialog() {
+    QDialog d(this);
+    d.setWindowTitle(tr("Match EQ and Level to Reference"));
+    auto* form = new QVBoxLayout(&d);
+    form->addWidget(new QLabel(tr("Make the selected clips' tone and loudness those of the reference clip, as a Parametric EQ "
+                                  "you can edit:"), &d));
+    auto box = [&](const QString& text, const char* name, bool on) {
+        auto* b = new QCheckBox(text, &d);
+        b->setObjectName(QLatin1String(name));
+        b->setChecked(on);
+        form->addWidget(b);
+        return b;
+    };
+    QCheckBox* tone = box(tr("Tone: its EQ"), "tone", true);
+    QCheckBox* level = box(tr("Level: its loudness"), "level", true);
+    QCheckBox* speech = box(tr("Listen to the louder moments only (speech)"), "speech", false);
+    auto* row = new QHBoxLayout;
+    row->addWidget(new QLabel(tr("At most"), &d));
+    auto* bands = new QSpinBox(&d);
+    bands->setObjectName(QStringLiteral("maxBands"));
+    bands->setRange(2, kEqMaxBands);
+    bands->setValue(kEqMaxBands);
+    row->addWidget(bands);
+    row->addWidget(new QLabel(tr("bands"), &d));
+    row->addStretch();
+    form->addLayout(row);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    auto update = [=] { buttons->button(QDialogButtonBox::Ok)->setEnabled(tone->isChecked() || level->isChecked()); };
+    connect(tone, &QCheckBox::toggled, &d, update);
+    connect(level, &QCheckBox::toggled, &d, update);
+    connect(tone, &QCheckBox::toggled, speech, &QWidget::setEnabled);
+    connect(tone, &QCheckBox::toggled, bands, &QWidget::setEnabled);
+    form->addWidget(buttons);
+    if (d.exec() != QDialog::Accepted) return;
+    MatchEqOptions o;
+    o.tone = tone->isChecked(), o.level = level->isChecked(), o.speech = speech->isChecked(), o.maxBands = bands->value();
+    matchEq(o);
 }
 
 int MainWindow::addBeatMarkers(bool everyBeat) {

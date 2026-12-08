@@ -6,6 +6,8 @@
 #include <QStandardPaths>
 #include <QString>
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <cstdlib>
 #include <map>
 #include <mutex>
@@ -79,49 +81,50 @@ const ModelPack& transcriptionModel() {
 
 namespace {
 
+std::atomic<int> gModelChecks{0};
+
 // Whether `path` is the pack's file: checked against its SHA-256 (a file of the same size from another address is not
-// trusted), once for each file as it is (its size and when it was written), not at every look. Given `later`, the
-// check is not waited for: until it has been made (on a thread of its own), false, and `later` is called once it has.
-bool sameModelFile(const std::string& path, const ModelFile& f, const std::function<void()>* later = nullptr) {
+// trusted), once for each file as it is (its size and when it was written), not at every look. Given `pending`, the
+// check is not waited for: until it has been made (on a thread of its own), false with `*pending` set. A check of the
+// file as it is that is running already is waited for (or, given `pending`, left to run), not made again beside it;
+// one of the file as it was before is let go, its result not kept (nightly 8 Dec: a late one replaced a newer one).
+bool sameModelFile(const std::string& path, const ModelFile& f, bool* pending = nullptr) {
     // (never destroyed: a check on its own thread may still be running as Montage quits)
     static auto& lock = *new std::mutex;
+    static auto& done = *new std::condition_variable;
     static auto& checked = *new std::map<std::string, std::pair<QString, bool>>;  // path -> (size:written, verified)
-    static auto& checking = *new std::map<std::string, std::pair<QString, std::vector<std::function<void()>>>>;  // path -> (stamp, to call)
+    static auto& checking = *new std::map<std::string, QString>;                  // path -> the stamp checked now
+    if (pending) *pending = false;
     const QFileInfo fi(QString::fromStdString(path));
     if (fi.size() != f.bytes) return false;
     const QString stamp = QString::number(fi.size()) + QLatin1Char(':') + QString::number(fi.lastModified().toMSecsSinceEpoch());
-    {
-        std::lock_guard l(lock);
+    std::unique_lock l(lock);
+    for (;;) {
         if (const auto it = checked.find(path); it != checked.end() && it->second.first == stamp) return it->second.second;
-        if (later) {
-            auto [it, fresh] = checking.try_emplace(path);
-            if (!fresh && it->second.first == stamp) {
-                if (*later) it->second.second.push_back(*later);
-                return false;
-            }
-            it->second.first = stamp;
-            it->second.second.clear();
-            if (*later) it->second.second.push_back(*later);
-            std::thread([path, f, stamp] {
-                const bool ok = modelFileVerified(path, f);
-                std::vector<std::function<void()>> call;
-                {
-                    std::lock_guard l(lock);
-                    checked[path] = {stamp, ok};
-                    if (const auto it = checking.find(path); it != checking.end() && it->second.first == stamp) {
-                        call = std::move(it->second.second);
-                        checking.erase(it);
-                    }
-                }
-                for (const auto& c : call) c();
-            }).detach();
-            return false;
-        }
+        const auto c = checking.find(path);
+        if (c == checking.end() || c->second != stamp) break;
+        if (pending) return *pending = true, false;
+        done.wait(l);  // (the same check, running already)
     }
-    const bool ok = modelFileVerified(path, f);
-    std::lock_guard l(lock);
-    checked[path] = {stamp, ok};
-    return ok;
+    checking[path] = stamp;
+    auto check = [path, f, stamp] {
+        ++gModelChecks;
+        const bool ok = modelFileVerified(path, f);
+        {
+            std::lock_guard g(lock);
+            if (const auto c = checking.find(path); c != checking.end() && c->second == stamp) {
+                checked[path] = {stamp, ok};
+                checking.erase(c);
+            }
+        }
+        done.notify_all();
+        return ok;
+    };
+    l.unlock();
+    if (!pending) return check();
+    *pending = true;
+    std::thread(check).detach();
+    return false;
 }
 
 }  // namespace
@@ -135,13 +138,16 @@ std::string transcriptionModelPath() {
     return {};
 }
 
-std::string transcriptionModelPathChecked(const std::function<void()>& checked) {
+std::string transcriptionModelPathChecked(bool* checking) {
+    *checking = false;
     const ModelPack& pack = transcriptionModel();
     if (pack.installed()) return pack.path(pack.files[0]);
     const std::string other = whisperModelPath("base");
-    if (!other.empty() && sameModelFile(other, pack.files[0], &checked)) return other;
+    if (!other.empty() && sameModelFile(other, pack.files[0], checking)) return other;
     return {};
 }
+
+int modelFileChecks() { return gModelChecks.load(); }
 
 bool transcriberAvailable() {
 #ifdef MONTAGE_WITH_WHISPER

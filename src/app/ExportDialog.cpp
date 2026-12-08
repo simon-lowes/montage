@@ -412,6 +412,12 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     smart_->setObjectName(QStringLiteral("exportSmartRender"));
     smart_->setChecked(appSettings().value("export/smartRender", true).toBool());
     form->addRow(QString(), smart_);
+    exact_ = new QCheckBox(tr("Exact Y′CbCr conversion (slower)"), form_);
+    exact_->setObjectName(QStringLiteral("exportExactYcbcr"));
+    exact_->setToolTip(tr("Every Y′CbCr code worked out from the matrix and range formulas in double precision and rounded,\n"
+                          "rather than by the scaler's faster fixed-point arithmetic (planar Y′CbCr formats, 8 to 16 bits)"));
+    exact_->setChecked(appSettings().value("export/exactYcbcr", false).toBool());
+    form->addRow(QString(), exact_);
     color_ = new QComboBox(form_);
     color_->setObjectName(QStringLiteral("exportColor"));
     color_->addItem(tr("Same as sequence (%1)").arg(language::engine(seq ? sequenceColorSpace(*seq).label : "Rec.709")),
@@ -1491,6 +1497,8 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
     settings.setValue("export/as11Metadata", as11Text_);
     s.smartRender = smart_->isChecked();
     settings.setValue("export/smartRender", smart_->isChecked());
+    s.exactYcbcr = exact_->isChecked();
+    settings.setValue("export/exactYcbcr", exact_->isChecked());
     if (hasVideo(s)) s.colorSpace = color_->currentData().toString().toStdString();
     if (hasVideo(s) && toneMapping_->isEnabled()) s.toneMapping = toneMapping_->currentData().toString().toStdString();
     if (hasVideo(s) && state_->sequence() && state_->sequence()->stereo3d) {

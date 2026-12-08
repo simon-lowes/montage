@@ -791,22 +791,39 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
         lay->addWidget(bar);
         lay->addLayout(row);
         QEventLoop loop;
-        bool left = false;
+        bool left = false, shown = false;
         const auto ended = connect(this, &DialogJobs::taskEnded, &loop, [&](const QString& which) {
             if (which == id) loop.quit();
         });
-        connect(background, &QPushButton::clicked, &loop, [&] {
-            left = true;
+        // This dialog no longer waits on the task: it stops counting among those that do at once, and goes. (A dialog
+        // opened from inside this one's wait holds this loop until it returns: nightly 8 Dec, Cancel here and then
+        // there found this one still counted, so neither stopped the task.)
+        bool counted = true;
+        auto leave = [&] {
+            if (!counted) return;
+            counted = false;
+            if (Task* x = task(id)) {
+                x->watchers = std::max(0, x->watchers - 1);
+                x->watched = x->watchers > 0;
+            }
+            shown = shown || dlg.isVisible();
+            dlg.hide();
             loop.quit();
+        };
+        connect(background, &QPushButton::clicked, &loop, [&] {
+            if (!counted) return;
+            left = true;
+            leave();
         });
         // (a task started again while it ran, onceAtATime, may be waited on behind another progress dialog too: Cancel
         // here leaves it to that one. Nobody else waiting on it (its first asker left it to run in the background), Cancel
         // stops it: nightly 7 Dec, the dialog said it was cancelled and its result was applied later.)
         bool released = false;
         auto cancelThis = [&] {
+            if (!counted) return;  // (this one has already let it go)
             if (Task* x = task(id); x && x->watchers > 1) {
                 released = true;
-                loop.quit();
+                leave();
             } else {
                 stop(id);
             }
@@ -821,12 +838,7 @@ TaskOutcome DialogJobs::watch(const QString& id, QWidget* parent) {
         QTimer::singleShot(400, &dlg, [&dlg] { dlg.show(); });  // (a short job shows nothing)
         loop.exec();
         disconnect(ended);
-        if (Task* x = task(id)) {
-            x->watchers = std::max(0, x->watchers - 1);
-            x->watched = x->watchers > 0;
-        }
-        const bool shown = dlg.isVisible();
-        dlg.hide();
+        leave();
         // (Its window given the focus back, as the progress dialogs these jobs replaced gave it: a hidden modal dialog
         // leaves no window active on some platforms.)
         if (shown && parent) parent->window()->activateWindow();

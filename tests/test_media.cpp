@@ -4621,6 +4621,9 @@ private slots:
         // into (-9223372036854775808 for 1e300 on x86).
         r = call("montage_vfx_shots", {{"project", project}, {"action", "set_status"}, {"status", "approved"}, {"clips", QJsonArray{1e300}}});
         QVERIFY2(r.value("isError").toBool() && text(r).contains("Clip 1e+300 is not a VFX shot"), qPrintable(text(r)));
+        // (and a clip given as a string is named as the string, not as 0)
+        r = call("montage_vfx_shots", {{"project", project}, {"action", "set_status"}, {"status", "approved"}, {"clips", QJsonArray{"shot-12"}}});
+        QVERIFY2(r.value("isError").toBool() && text(r).contains("Clip \"shot-12\" is not a VFX shot"), qPrintable(text(r)));
         r = call("montage_fdl", {{"project", project}, {"action", "list"}, {"media", QJsonArray{1e300}}});
         QVERIFY2(r.value("isError").toBool() && text(r).contains("No media 1e+300"), qPrintable(text(r)));
         // Set by hand, in a camera log, then out as a collection and back by id.
@@ -7999,6 +8002,83 @@ private slots:
                  qPrintable(QString("%1 %2").arg(toneLevel(out, 0, 880, 0)).arg(toneLevel(out, 0, 440, 0))));
     }
 
+    void steadyStretchMatchesWholeStretch() {
+        // The pitch-kept stretch made as the sound comes, handed the source in blocks of changing sizes, is the stretch
+        // of the whole sound to 1e-6, over many lengths and speeds, including lengths where the last grains, once the
+        // source has ended, would have dropped more of the source than was held (nightly 8 Dec: speed 0.96 and 131614
+        // frames at 48 kHz among them).
+        constexpr int sr = 48000;
+        const int hop = stretchHop(sr);
+        constexpr int64_t longest = 200000;
+        std::vector<float> source(size_t(longest) * 2);
+        uint32_t noise = 12345;
+        double phase = 0;
+        for (int64_t i = 0; i < longest; ++i) {
+            phase += 2 * M_PI * (220 + 330 * std::sin(double(i) / 20000)) / sr;
+            noise = noise * 1664525u + 1013904223u;
+            const float n = float(noise >> 8) / float(1 << 24) - 0.5f;
+            source[size_t(i) * 2] = 0.4f * float(std::sin(phase)) + 0.05f * n;
+            source[size_t(i) * 2 + 1] = 0.3f * float(std::sin(phase * 1.5)) - 0.05f * n;
+        }
+        uint32_t pick = 777;
+        auto next = [&](uint32_t below) { return ((pick = pick * 1103515245u + 12345u) >> 8) % below; };
+        int runs = 0;
+        for (const double speed : {0.5, 0.8, 0.96, 1.0, 25.0 / 24.0, 1.25, 1.5, 2.0}) {
+            std::vector<int64_t> lengths{1, hop - 1, 3 * hop + 7, 20000, 65536 + 3 * hop, 131614, longest};
+            for (int i = 0; i < 8; ++i) lengths.push_back(66000 + int64_t(next(uint32_t(longest - 66000))));
+            for (const int64_t frames : lengths) {
+                AudioBuffer in;
+                in.sampleRate = sr;
+                in.samples.assign(source.begin(), source.begin() + std::ptrdiff_t(frames * 2));
+                const int64_t outFrames = int64_t(std::llround(double(frames) / speed));
+                std::vector<double> positions(size_t(outFrames / hop + 2));
+                for (size_t j = 0; j < positions.size(); ++j) positions[j] = double(j) * hop * speed;
+                AudioBuffer whole;
+                wsolaStretch(in, positions, hop, outFrames, whole);
+                std::vector<float> streamed;
+                SteadyStretch stretch(2, hop, speed, [&](const float* s, size_t n) { return streamed.insert(streamed.end(), s, s + n * 2), true; });
+                for (int64_t at = 0; at < frames;) {
+                    const int64_t n = std::min<int64_t>(frames - at, 1 + int64_t(next(9000)));
+                    stretch.push(in.samples.data() + at * 2, size_t(n));
+                    at += n;
+                }
+                stretch.finish();
+                const QString what = QString("speed %1, %2 frames").arg(speed).arg(frames);
+                QVERIFY2(streamed.size() == whole.samples.size(), qPrintable(what + QString(": %1 against %2").arg(streamed.size()).arg(whole.samples.size())));
+                for (size_t j = 0; j < streamed.size(); ++j)
+                    QVERIFY2(std::fabs(streamed[j] - whole.samples[j]) < 1e-6f, qPrintable(what + QString(": sample %1").arg(j)));
+                ++runs;
+            }
+        }
+        QCOMPARE(runs, 8 * 15);
+        // A plain tone handed 4096 frames at a time: these lengths end with a grain that would drop the source up to past
+        // its end. What is held stays within what was read, and the sound is the whole stretch's.
+        for (int64_t i = 0; i < longest; ++i) source[size_t(i) * 2] = source[size_t(i) * 2 + 1] = float(std::sin(double(i) * 0.01));
+        for (const auto& [speed, frames] : {std::pair{0.8, int64_t(131802)}, std::pair{0.96, int64_t(131669)}, std::pair{1.0, int64_t(131378)},
+                                            std::pair{25.0 / 24.0, int64_t(131475)}, std::pair{1.25, int64_t(131766)}}) {
+            AudioBuffer in;
+            in.sampleRate = sr;
+            in.samples.assign(source.begin(), source.begin() + std::ptrdiff_t(frames * 2));
+            const int64_t outFrames = int64_t(std::llround(double(frames) / speed));
+            std::vector<double> positions(size_t(outFrames / hop + 2));
+            for (size_t j = 0; j < positions.size(); ++j) positions[j] = double(j) * hop * speed;
+            AudioBuffer whole;
+            wsolaStretch(in, positions, hop, outFrames, whole);
+            std::vector<float> streamed;
+            SteadyStretch stretch(2, hop, speed, [&](const float* s, size_t n) { return streamed.insert(streamed.end(), s, s + n * 2), true; });
+            for (int64_t at = 0; at < frames; at += 4096) {
+                stretch.push(in.samples.data() + at * 2, size_t(std::min<int64_t>(4096, frames - at)));
+                QVERIFY(stretch.held() >= 0 && stretch.held() <= std::min(frames, at + 4096));
+            }
+            stretch.finish();
+            const QString what = QString("speed %1, %2 frames").arg(speed).arg(frames);
+            QVERIFY2(stretch.held() >= 0 && stretch.held() <= frames, qPrintable(what + QString(": %1 held").arg(stretch.held())));
+            QVERIFY2(streamed.size() == whole.samples.size(), qPrintable(what));
+            for (size_t j = 0; j < streamed.size(); ++j)
+                QVERIFY2(std::fabs(streamed[j] - whole.samples[j]) < 1e-6f, qPrintable(what + QString(": sample %1").arg(j)));
+        }
+    }
+
     void maintainPitchOnSpeedChanges() {
         constexpr int sr = 48000;
         // A 200 Hz tone with harmonics, two seconds.
@@ -10344,6 +10424,21 @@ private slots:
                      err.c_str());
             QCOMPARE(got.size(), whole->samples.size());
             for (size_t i = 0; i < got.size(); ++i) QVERIFY2(std::fabs(got[i] - whole->samples[i]) < 1e-6f, qPrintable(QString::number(i)));
+        }
+        // A sink that throws: the throw reaches the caller, the streams' threads stopped and waited for (they were left
+        // running, which ends the program).
+        for (int at : {1, 5}) {
+            int blocks = 0;
+            bool threw = false;
+            try {
+                decodeAudioStereoBlocks(master.path, sr, 3000, [&](const std::vector<float>&) {
+                    if (++blocks == at) throw std::runtime_error("enough");
+                    return true;
+                }, &err, nullptr, {2, 5});
+            } catch (const std::runtime_error&) {
+                threw = true;
+            }
+            QVERIFY(threw && blocks == at);
         }
         // Over MCP: list, set, split pairs, and a media's mode.
         Project mp = makeDefaultProject();
@@ -54811,6 +54906,471 @@ private slots:
         }
     }
 
+    void matchEqAndLevel() {
+        // Pink noise (Paul Kellet's filter) through one EQ is the reference; the same noise through another EQ, 8 dB
+        // quieter, is matched to it. Afterwards every third octave from 25 Hz to 20 kHz is within a dB of the
+        // reference's and the loudness within half a LU; the match is an ordinary Parametric EQ.
+        constexpr int sr = 48000;
+        std::vector<float> pink(size_t(sr) * 12);
+        {
+            std::mt19937 rng(11);
+            std::normal_distribution<double> white(0, 1);
+            double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, e = 0;
+            for (float& v : pink) {
+                const double w = white(rng);
+                b0 = 0.99886 * b0 + w * 0.0555179, b1 = 0.99332 * b1 + w * 0.0750759, b2 = 0.96900 * b2 + w * 0.1538520;
+                b3 = 0.86650 * b3 + w * 0.3104856, b4 = 0.55000 * b4 + w * 0.5329522, b5 = -0.7616 * b5 - w * 0.0168980;
+                v = float(b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362);
+                b6 = w * 0.115926;
+                e += double(v) * v;
+            }
+            const double k = 0.05 / std::sqrt(e / double(pink.size()));
+            for (float& v : pink) v = float(v * k);
+        }
+        auto through = [&](const std::vector<MatchEqBand>& bands, double outputDb) {
+            MatchEq eq;
+            eq.bands = bands, eq.outputDb = outputDb;
+            std::vector<float> x = pink;
+            applyMatchEqTo(x, eq, sr);
+            return x;
+        };
+        const std::vector<float> reference =
+            through({{kEqLowShelf, 120, 5, 0.7}, {kEqBell, 900, -6, 1.4}, {kEqBell, 3500, 4, 2}, {kEqHighShelf, 9000, -8, 0.7}}, 0);
+        const std::vector<float> target = through({{kEqLowShelf, 80, -7, 0.7}, {kEqBell, 400, 5, 1}, {kEqHighShelf, 6000, 6, 0.7}}, -8);
+        auto bandsApart = [&](const std::vector<float>& x, const std::vector<float>& to, double* worstAt = nullptr) {
+            const std::vector<double> a = longTermSpectrum(to, sr), b = longTermSpectrum(x, sr);
+            double worst = 0;
+            for (size_t k = 0; k < a.size(); ++k)
+                if (std::fabs(a[k] - b[k]) > worst) {
+                    worst = std::fabs(a[k] - b[k]);
+                    if (worstAt) *worstAt = matchBands()[k];
+                }
+            return worst;
+        };
+        QCOMPARE(matchBands().size(), size_t(30));
+        QCOMPARE(matchBands().front(), 25.0);
+        QCOMPARE(matchBands().back(), 20000.0);
+        const MatchEq plan = planMatchEq(reference, target, sr);
+        std::vector<float> matched = target;
+        applyMatchEqTo(matched, plan, sr);
+        double at = 0;
+        const double before = bandsApart(target, reference), after = bandsApart(matched, reference, &at);
+        const double refLufs = classifyAudio(reference, sr).loudness, lufs = classifyAudio(matched, sr).loudness;
+        qInfo("%zu bands, output %+.1f dB; third octaves up to %.1f dB apart before, %.2f after (at %.0f Hz); shape %.1f -> %.2f dB "
+              "RMS; %.1f -> %.1f LUFS (reference %.1f)",
+              plan.bands.size(), plan.outputDb, before, after, at, plan.beforeDb, plan.afterDb, classifyAudio(target, sr).loudness, lufs,
+              refLufs);
+        QVERIFY(plan.bands.size() >= 3 && plan.bands.size() <= 16 && plan.levelSet);
+        QVERIFY(before > 6);
+        QVERIFY2(after < 1, qPrintable(QString("%1 dB at %2 Hz").arg(after).arg(at)));
+        QVERIFY(std::fabs(lufs - refLufs) < 0.5 && std::fabs(plan.matchedLufs - plan.referenceLufs) < 0.5);
+        QVERIFY(plan.afterDb < plan.beforeDb / 4);
+        // Fewer bands get nearer than none; level alone moves only the Output; a sound matched to itself is left alone.
+        MatchEqOptions six;
+        six.maxBands = 6;
+        const MatchEq fewer = planMatchEq(reference, target, sr, six);
+        QVERIFY(fewer.bands.size() <= 6 && fewer.afterDb < fewer.beforeDb / 2);
+        MatchEqOptions levelOnly;
+        levelOnly.tone = false;
+        const MatchEq level = planMatchEq(reference, target, sr, levelOnly);
+        QVERIFY(level.bands.empty() && level.levelSet && std::fabs(level.matchedLufs - level.referenceLufs) < 0.05);
+        const MatchEq same = planMatchEq(reference, reference, sr);
+        QVERIFY(same.bands.empty() && std::fabs(same.outputDb) < 0.05);
+
+        // The effect is an ordinary Parametric EQ: its bands b1, b2, ... and Output, every param one the EQ shows.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        const Effect eq = matchEqEffect(p, plan);
+        QCOMPARE(eq.type, std::string("parametric_eq"));
+        QCOMPARE(eq.s("match"), std::string("eq"));
+        QCOMPARE(eqBands(eq).size(), plan.bands.size());
+        const std::vector<ParamInfo> shown = effectParams(eq);
+        for (const auto& [name, v] : eq.params)
+            QVERIFY2(std::any_of(shown.begin(), shown.end(), [&](const ParamInfo& pi) { return pi.name == name; }), name.c_str());
+        QCOMPARE(eq.p("output_db", 0, 0), plan.outputDb);
+
+        // In a project and over MCP: the reference at -3 dB clip volume, the target matched as heard; the mixer plays
+        // what the plan made, at the reference's loudness as heard.
+        const std::string refWav = path("match-reference.wav"), targetWav = path("match-target.wav");
+        QVERIFY(writeMonoWav(refWav, reference, sr) && writeMonoWav(targetWav, target, sr));
+        p.media.push_back(probeOrFail(p, refWav));
+        p.media.push_back(probeOrFail(p, targetWav));
+        QVERIFY(edit::placeMedia(p, s, p.media[0].id, 0, 0, -1, {TrackKind::Video, -1}, {TrackKind::Audio, 0}, false).ok);
+        QVERIFY(edit::placeMedia(p, s, p.media[1].id, 400, 0, -1, {TrackKind::Video, -1}, {TrackKind::Audio, 0}, false).ok);
+        s.audioTracks[0].clips[0].audio.params["gain_db"] = Param(-3.0);
+        const Id ref = s.audioTracks[0].clips[0].id, tgt = s.audioTracks[0].clips[1].id;
+        applyMatchEq(p, *edit::clipById(s, tgt), MatchEq{});  // (an earlier match, replaced)
+        const QString project = QString::fromStdString(path("match-eq.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_match_eq"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        const QJsonObject r = call({{"project", project}, {"reference", double(ref)}, {"clips", QJsonArray{double(tgt)}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const QJsonObject one = r.value("structuredContent").toObject().value("clips").toArray().at(0).toObject();
+        QVERIFY2(one.value("level_set").toBool() && one.value("bands").toArray().size() >= 3 &&
+                     std::fabs(one.value("loudness_lufs").toDouble() - one.value("reference_loudness_lufs").toDouble()) < 0.5,
+                 QJsonDocument(one).toJson().constData());
+        QVERIFY(one.value("bands").toArray().at(0).toObject().value("type").toString() == "low_shelf");
+        // (errors: the reference as the target, nothing to match, too few bands)
+        QVERIFY(call({{"project", project}, {"reference", double(ref)}, {"clips", QJsonArray{double(ref)}}}).value("isError").toBool());
+        QVERIFY(call({{"project", project}, {"reference", double(ref)}, {"clips", QJsonArray{double(tgt)}}, {"tone", false}, {"level", false}})
+                    .value("isError")
+                    .toBool());
+        QVERIFY(call({{"project", project}, {"reference", double(ref)}, {"clips", QJsonArray{double(tgt)}}, {"max_bands", 1}})
+                    .value("isError")
+                    .toBool());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        Sequence& bs = *back.active();
+        const Clip* c = edit::clipById(bs, tgt);
+        QVERIFY(c && c->effects.size() == 1 && c->effects[0].type == "parametric_eq" && c->effects[0].s("match") == "eq");
+        QVERIFY(std::fabs(c->effects[0].p("output_db", 0, 0) - one.value("output_db").toDouble()) < 1e-6);
+        std::vector<float> played;
+        std::string err;
+        QVERIFY2(clipSpeechAudio(back, bs, *c, played, &err), err.c_str());
+        MatchEq asPlanned;
+        asPlanned.outputDb = c->effects[0].p("output_db", 0, 0);
+        for (const QJsonValue& v : one.value("bands").toArray()) {
+            const QJsonObject b = v.toObject();
+            const QString type = b.value("type").toString();
+            asPlanned.bands.push_back({type == "low_shelf" ? kEqLowShelf : type == "high_shelf" ? kEqHighShelf : kEqBell, b.value("hz").toDouble(),
+                                       b.value("db").toDouble(), b.value("q").toDouble()});
+        }
+        std::vector<float> offline = played;
+        applyMatchEqTo(offline, asPlanned, sr);
+        AudioMixer mixer;
+        const int64_t from = int64_t(c->start * sr / bs.fpsValue()), n = int64_t(played.size());
+        std::vector<float> out(size_t(n) * 2), left(static_cast<size_t>(n));
+        for (int64_t i = 0; i < n; i += 4800) mixer.mix(back, bs, from + i, int(std::min<int64_t>(4800, n - i)), out.data() + i * 2);
+        double worst = 0;
+        for (int64_t i = 0; i < n; ++i) {
+            left[size_t(i)] = out[size_t(i) * 2];
+            worst = std::max(worst, double(std::fabs(left[size_t(i)] - offline[size_t(i)])));
+        }
+        // (the reference as the same mixer plays it, its clip volume and the pan of a one-channel file counted)
+        const Clip& rc = *edit::clipById(bs, ref);
+        std::vector<float> refPlayed;
+        QVERIFY2(clipSpeechAudio(back, bs, rc, refPlayed, &err), err.c_str());
+        const int64_t refFrom = int64_t(rc.start * sr / bs.fpsValue()), rn = int64_t(refPlayed.size());
+        std::vector<float> refOut(size_t(rn) * 2), refLeft(static_cast<size_t>(rn));
+        AudioMixer refMixer;
+        for (int64_t i = 0; i < rn; i += 4800) refMixer.mix(back, bs, refFrom + i, int(std::min<int64_t>(4800, rn - i)), refOut.data() + i * 2);
+        for (int64_t i = 0; i < rn; ++i) refLeft[size_t(i)] = refOut[size_t(i) * 2];
+        double heardAt = 0;
+        const double mixedLufs = classifyAudio(left, sr).loudness, refHeard = classifyAudio(refLeft, sr).loudness,
+                     mixedApart = bandsApart(left, refLeft, &heardAt);
+        qInfo("mixed: %.2g from the plan's sound, %.1f LUFS (the reference as heard %.1f), third octaves up to %.2f dB from the "
+              "reference's as heard (at %.0f Hz)",
+              worst, mixedLufs, refHeard, mixedApart, heardAt);
+        QVERIFY(worst < 1e-4);
+        QVERIFY(std::fabs(mixedLufs - refHeard) < 0.5);
+        QVERIFY(mixedApart < 1);
+    }
+
+    void dynamicEqInTheMix() {
+        // A voice (1 kHz, quiet and steady) on A1 under music (2 kHz, in half-second bursts) on A2. Over MCP A1 gets a
+        // Parametric EQ whose 1 kHz band dips 10 dB while A2 is loud: the voice is ducked while the music plays and
+        // untouched (to the sample) between.
+        const int rate = 48000, seconds = 3;
+        std::vector<float> voice(size_t(rate) * seconds), music(size_t(rate) * seconds);
+        for (size_t i = 0; i < voice.size(); ++i) {
+            const double t = double(i) / rate;
+            voice[i] = float(0.05 * std::sin(2 * M_PI * 1000 * t));
+            music[i] = float((std::fmod(t, 1.0) < 0.5 ? 0.5 : 0.0) * std::sin(2 * M_PI * 2000 * t));
+        }
+        QVERIFY(writeMonoWav(path("duck-voice.wav"), voice, rate) && writeMonoWav(path("duck-music.wav"), music, rate));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        p.media.push_back(probeOrFail(p, path("duck-voice.wav")));
+        p.media.push_back(probeOrFail(p, path("duck-music.wav")));
+        while (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+        QVERIFY(edit::placeMedia(p, s, p.media[0].id, 0, 0, -1, {TrackKind::Video, -1}, {TrackKind::Audio, 0}, false).ok);
+        QVERIFY(edit::placeMedia(p, s, p.media[1].id, 0, 0, -1, {TrackKind::Video, -1}, {TrackKind::Audio, 1}, false).ok);
+        const QString project = QString::fromStdString(path("dynamic-eq.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const char* tool, const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", tool}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        const QJsonObject band{{"type", "bell"}, {"hz", 1400}, {"q", 0.5},        {"dynamics", "above"}, {"threshold_db", -20},
+                               {"range_db", -10}, {"ratio", 100}, {"attack_ms", 5}, {"release_ms", 50}};
+        QJsonObject r = call("montage_track_effect", {{"project", project}, {"track", "A1"}, {"effect", "parametric_eq"},
+                                                      {"bands", QJsonArray{band}}, {"strings", QJsonObject{{"sidechain", "A2"}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        // (a band that cannot move, and settings out of range, are refused)
+        QJsonObject cut = band;
+        cut["type"] = "low_cut";
+        QJsonObject far = band;
+        far["range_db"] = 40;
+        QJsonObject odd = band;
+        odd["dynamics"] = "sideways";
+        for (const QJsonObject& bad : {cut, far, odd})
+            QVERIFY2(call("montage_track_effect", {{"project", project}, {"track", "A1"}, {"effect", "parametric_eq"}, {"bands", QJsonArray{bad}}})
+                         .value("isError")
+                         .toBool(),
+                     QJsonDocument(bad).toJson().constData());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        Sequence& bs = *back.active();
+        QCOMPARE(bs.audioTracks[0].effects.size(), size_t(1));
+        const Effect& e = bs.audioTracks[0].effects[0];
+        QCOMPARE(e.s("sidechain"), std::to_string(bs.audioTracks[1].id));
+        QCOMPARE(eqBandDynamics(e, "b1"), 1);
+        QVERIFY(e.p("b1_thr", 0, 0) == -20 && e.p("b1_range", 0, 0) == -10 && e.p("b1_ratio", 0, 0) == 100 && e.p("b1_attack", 0, 0) == 5 &&
+                e.p("b1_release", 0, 0) == 50);
+        // 1 kHz (the voice's) ducked while the music plays.
+        AudioMixer mixer;
+        std::vector<float> out(size_t(rate) * seconds * 2);
+        for (int at = 0; at < seconds * rate; at += 1024) mixer.mix(back, bs, at, std::min(1024, seconds * rate - at), out.data() + size_t(at) * 2);
+        const double plain = toneLevel(out, 0, 1000, size_t(rate * 0.7), size_t(rate * 0.95));
+        const double ducked = toneLevel(out, 0, 1000, size_t(rate * 1.1), size_t(rate * 1.45));
+        qInfo("1 kHz: %.4f between the bursts, %.4f under them (%.1f dB)", plain, ducked, 20 * std::log10(ducked / plain));
+        QVERIFY(20 * std::log10(ducked / plain) < -6);
+        // (between the bursts, once released, the voice is as it was, to the sample)
+        AudioMixer dry;
+        Sequence none = bs;
+        none.audioTracks[0].effects.clear();
+        std::vector<float> ref(out.size());
+        for (int at = 0; at < seconds * rate; at += 1024) dry.mix(back, none, at, std::min(1024, seconds * rate - at), ref.data() + size_t(at) * 2);
+        for (size_t i = size_t(rate * 0.75); i < size_t(rate * 0.95); ++i) QVERIFY2(out[i * 2] == ref[i * 2], qPrintable(QString::number(i)));
+
+        // Held to the mix: the keyed EQ on A1 and a self-keyed one on the master; each track mixed alone with the mix's
+        // gains (the tape) is its part of the mix, to the sample.
+        Effect master = makeEffect(back, "parametric_eq");
+        const std::string b = addEqBand(master, kEqBell, 2000, 0, 1);
+        master.params[b + "_dyn"] = Param(1.0);
+        master.params[b + "_thr"] = Param(-30.0);
+        master.params[b + "_range"] = Param(-8.0);
+        master.params[b + "_attack"] = Param(1.0);
+        master.params[b + "_release"] = Param(20.0);
+        bs.masterEffects = {master};
+        Sequence voiceAlone = bs, musicAlone = bs;
+        voiceAlone.audioTracks[1].clips[0].enabled = false;
+        musicAlone.audioTracks[0].clips[0].enabled = false;
+        AudioMixer whole, a, m;
+        AudioMixer::GainTape tape;
+        whole.setGainTape(&tape, false);
+        a.setGainTape(&tape, true);
+        m.setGainTape(&tape, true);
+        std::vector<float> mix(2048), va(2048), mb(2048);
+        double worst = 0, peak = 0;
+        for (int at = 0; at < seconds * rate; at += 1024) {
+            const int n = std::min(1024, seconds * rate - at);
+            whole.mix(back, bs, at, n, mix.data());
+            a.mix(back, voiceAlone, at, n, va.data());
+            m.mix(back, musicAlone, at, n, mb.data());
+            for (int i = 0; i < 2 * n; ++i) {
+                worst = std::max(worst, double(std::fabs(mix[size_t(i)] - va[size_t(i)] - mb[size_t(i)])));
+                peak = std::max(peak, double(std::fabs(mix[size_t(i)])));
+            }
+        }
+        QVERIFY2(peak > 0.1 && worst < 1e-5, qPrintable(QString("peak %1, worst %2").arg(peak).arg(worst)));
+        // (alone without the tape, the voice would not be ducked at all)
+        AudioMixer alone;
+        std::vector<float> self(out.size());
+        for (int at = 0; at < seconds * rate; at += 1024)
+            alone.mix(back, voiceAlone, at, std::min(1024, seconds * rate - at), self.data() + size_t(at) * 2);
+        QVERIFY(toneLevel(self, 0, 1000, size_t(rate * 1.1), size_t(rate * 1.45)) > 0.9 * plain);
+    }
+
+    void dialogueMatchStereoAndTails() {
+        // A stereo production take whose sides are in different rooms (the left 1.3 s and as loud as the voice, the right
+        // 0.7 s and 6 dB under it), and dry ADR. The match adds a true-stereo room whose sides each have their own decay and level, so
+        // the difference survives; and the clip's room rings on past its out point into the silence after it.
+        constexpr int sr = 48000;
+        std::vector<float> dry;
+        std::string err;
+        QVERIFY2(decodeMono(MONTAGE_TEST_DATA_DIR "/jfk.wav", sr, dry, nullptr, &err), err.c_str());
+        RoomShape longRoom, shortRoom;
+        longRoom.rt60.fill(1.3);
+        shortRoom.rt60.fill(0.7);
+        std::vector<float> refL = convolve(dry, roomImpulse(sr, longRoom, 7)), refR = convolve(dry, roomImpulse(sr, shortRoom, 8));
+        for (size_t i = 0; i < dry.size(); ++i) refL[i] = 0.5f * (dry[i] + refL[i]), refR[i] = 0.5f * (dry[i] + refR[i] * 0.5f);
+        std::vector<float> adr = dry;
+        for (float& v : adr) v *= 0.8f;
+        const DialogueMatchPlan plan = planDialogueMatch(refL, refR, adr, sr);
+        qInfo("left: room %.2f s at %.1f dB, late %.1f -> %.1f (reference %.1f); right: room %.2f s at %.1f dB, late %.1f -> %.1f "
+              "(reference %.1f)",
+              plan.measured.broadband, plan.wetDb, plan.targetLateDb, plan.matchedLateDb, plan.referenceLateDb, plan.measuredRight.broadband,
+              plan.wetDbRight, plan.targetLateDbRight, plan.matchedLateDbRight, plan.referenceLateDbRight);
+        QVERIFY(plan.trueStereo && plan.roomAdded);
+        QVERIFY(std::fabs(plan.measured.broadband / 1.3 - 1) < 0.2 && std::fabs(plan.measuredRight.broadband / 0.7 - 1) < 0.25);
+        QVERIFY(plan.measured.broadband > plan.measuredRight.broadband + 0.4 && plan.wetDb > plan.wetDbRight + 2);
+        QVERIFY(std::fabs(plan.matchedLateDb - plan.referenceLateDb) < 0.3 && std::fabs(plan.matchedLateDbRight - plan.referenceLateDbRight) < 0.3);
+        std::vector<float> left, right;
+        withDialogueMatch(adr, sr, plan, left, right);
+        const double lateL = lateReverbDb(left, sr, plan.measured.broadband), lateR = lateReverbDb(right, sr, plan.measuredRight.broadband);
+        const double rtL = estimateRoom(left, sr).broadband, rtR = estimateRoom(right, sr).broadband;
+        qInfo("matched: left %.2f s, late %.1f dB; right %.2f s, late %.1f dB", rtL, lateL, rtR, lateR);
+        QVERIFY(std::fabs(lateL - plan.referenceLateDb) < 0.7 && std::fabs(lateR - plan.referenceLateDbRight) < 0.7);
+        QVERIFY(std::fabs(rtL / 1.3 - 1) < 0.25 && std::fabs(rtR / 0.7 - 1) < 0.3 && rtL > rtR + 0.3);
+        // A reference whose sides are the same sound is matched as one room; so is a mono one.
+        QVERIFY(!planDialogueMatch(refL, refL, adr, sr).trueStereo);
+
+        // In a project: the stereo take and the ADR, followed by a second of silence. The clip gets a true-stereo room
+        // ringing on past its end, and the mixer plays each side's room as the plan has it.
+        std::vector<float> take(refL.size() * 2);
+        for (size_t i = 0; i < refL.size(); ++i) take[2 * i] = refL[i], take[2 * i + 1] = refR[i];
+        const std::string takeWav = path("stereo-take.wav"), adrWav = path("stereo-adr.wav");
+        QVERIFY2(writeStereoWav(takeWav, take, sr, &err), err.c_str());
+        QVERIFY(writeMonoWav(adrWav, adr, sr));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        p.media.push_back(probeOrFail(p, takeWav));
+        p.media.push_back(probeOrFail(p, adrWav));
+        QVERIFY(edit::placeMedia(p, s, p.media[0].id, 0, 0, -1, {TrackKind::Video, -1}, {TrackKind::Audio, 0}, false).ok);
+        QVERIFY(edit::placeMedia(p, s, p.media[1].id, 0, 0, -1, {TrackKind::Video, -1}, {TrackKind::Audio, 1}, false).ok);
+        const Id ref = s.audioTracks[0].clips[0].id, target = s.audioTracks[1].clips[0].id;
+        std::vector<std::pair<Id, DialogueMatchPlan>> plans;
+        QCOMPARE(matchDialogue(p, s, ref, {target}, {}, &plans, &err), 1);
+        const DialogueMatchPlan& filePlan = plans[0].second;
+        QVERIFY(filePlan.trueStereo);
+        Clip& c = *edit::clipById(s, target);
+        QCOMPARE(c.effects.size(), size_t(2));
+        const Effect& room = c.effects[1];
+        QVERIFY(room.type == "convolution_reverb" && room.p("stereo", 0, 0) == 1 && room.p("tail", 0, 0) == 1);
+        QVERIFY(std::fabs(room.p("wet_r_db", 0, 0) - filePlan.wetDbRight) < 1e-9 && std::fabs(room.p("rt_r_1k", 0, 0) - filePlan.roomRight.rt60[3]) < 1e-9);
+        QVERIFY(hasConvolutionReverbRight(room));
+        s.audioTracks[0].clips[0].enabled = false;  // (the ADR heard alone)
+        const int64_t pe = int64_t((c.start + c.duration) * sr / s.fpsValue()), total = pe + sr * 2;
+        auto mixAll = [&](AudioMixer& mx, const Sequence& seq, int64_t from, int64_t count) {
+            std::vector<float> o(size_t(count) * 2);
+            for (int64_t at = 0; at < count; at += 4800) mx.mix(p, seq, from + at, int(std::min<int64_t>(4800, count - at)), o.data() + at * 2);
+            return o;
+        };
+        AudioMixer mixer;
+        const std::vector<float> heard = mixAll(mixer, s, 0, total);
+        std::vector<float> hl(static_cast<size_t>(pe)), hr(static_cast<size_t>(pe));
+        for (int64_t i = 0; i < pe; ++i) hl[size_t(i)] = heard[size_t(i) * 2], hr[size_t(i)] = heard[size_t(i) * 2 + 1];
+        const double mixedL = lateReverbDb(hl, sr, filePlan.measured.broadband), mixedR = lateReverbDb(hr, sr, filePlan.measuredRight.broadband);
+        qInfo("mixed: late reverberation left %.1f dB (reference %.1f), right %.1f dB (reference %.1f)", mixedL, filePlan.referenceLateDb, mixedR,
+              filePlan.referenceLateDbRight);
+        QVERIFY(std::fabs(mixedL - filePlan.referenceLateDb) < 1 && std::fabs(mixedR - filePlan.referenceLateDbRight) < 1);
+        QVERIFY(estimateRoom(hl, sr).broadband > estimateRoom(hr, sr).broadband + 0.3);
+        // Past the out point the room goes on, decaying at each side's own rate: the left's longer.
+        auto energy = [&](const std::vector<float>& b, int ch, int64_t from, int64_t to) {
+            double e = 0;
+            for (int64_t i = from; i < to; ++i) e += double(b[size_t(i) * 2 + size_t(ch)]) * b[size_t(i) * 2 + size_t(ch)];
+            return 10 * std::log10(e / double(to - from) + 1e-30);
+        };
+        const double during = energy(heard, 0, pe - sr, pe), early = energy(heard, 0, pe, pe + sr / 10),
+                     later = energy(heard, 0, pe + sr / 2, pe + sr * 6 / 10), earlyR = energy(heard, 1, pe, pe + sr / 10),
+                     laterR = energy(heard, 1, pe + sr / 2, pe + sr * 6 / 10);
+        qInfo("after the out point: left %.1f dB then %.1f dB half a second on, right %.1f then %.1f (the last second of the clip %.1f dB)", early,
+              later, earlyR, laterR, during);
+        QVERIFY(early > during - 30 && later < early - 6 && later > -150);
+        QVERIFY(early - later < earlyR - laterR);
+        // (as the same room plays it across the cut: the clip's sound with a second of silence after it, offline)
+        std::vector<float> played;
+        QVERIFY(clipSpeechAudio(p, s, c, played, &err));
+        played.resize(size_t(total), 0.0f);
+        std::vector<float> wl, wr;
+        withDialogueMatch(played, sr, filePlan, wl, wr);
+        std::vector<float> offline(size_t(total) * 2);
+        for (int64_t i = 0; i < total; ++i) offline[size_t(i) * 2] = wl[size_t(i)], offline[size_t(i) * 2 + 1] = wr[size_t(i)];
+        QVERIFY2(std::fabs(energy(offline, 0, pe, pe + sr / 10) - early) < 1.5, qPrintable(QString::number(energy(offline, 0, pe, pe + sr / 10))));
+        // A room not set to ring on (as every room before was) stops at the out point.
+        Sequence stops = s;
+        edit::clipById(stops, target)->effects[1].params.erase("tail");
+        AudioMixer cutMixer;
+        const std::vector<float> cut = mixAll(cutMixer, stops, pe - sr / 10, sr / 2);
+        for (int64_t i = sr / 10 * 2; i < sr; ++i) QVERIFY2(cut[size_t(i)] == 0, qPrintable(QString::number(i)));
+
+        // A true-stereo response file of four channels (left to left, left to right, right to left, right to right):
+        // single taps 0, 100, 200 and 300 samples late, each heard where it belongs.
+        {
+            const std::string fourWav = path("true-stereo.wav");
+            std::vector<float> four(size_t(sr) * 4, 0.0f);
+            four[0 * 4 + 0] = 0.5f, four[100 * 4 + 1] = 0.5f, four[200 * 4 + 2] = 0.5f, four[300 * 4 + 3] = 0.5f;
+            QFile f(QString::fromStdString(fourWav));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+            const uint32_t bytes = uint32_t(four.size() * 4);
+            f.write("RIFF", 4), u32(36 + bytes), f.write("WAVEfmt ", 8), u32(16), u16(3), u16(4), u32(sr), u32(sr * 16), u16(16), u16(32);
+            f.write("data", 4), u32(bytes), f.write(reinterpret_cast<const char*>(four.data()), qint64(bytes));
+            f.close();
+            StereoResponse loaded;
+            QVERIFY2(loadStereoResponse(fourWav, sr, loaded, &err), err.c_str());
+            const float g = float(1 / std::sqrt(2.0));
+            auto only = [&](const std::vector<float>& h, size_t at) {
+                for (size_t i = 0; i < h.size(); ++i)
+                    if (std::fabs(h[i] - (i == at ? g : 0.0f)) > 1e-5f) return false;
+                return h.size() > at;
+            };
+            QVERIFY(only(loaded.ll, 0) && only(loaded.lr, 100) && only(loaded.rl, 200) && only(loaded.rr, 300));
+            QVERIFY(!loadStereoResponse(path("no-such-room.wav"), sr, loaded));
+            // Through the mixer, on the ADR (the same sound in both inputs): left = taps 0 and 200, right = 100 and 300.
+            Sequence echo = s;
+            Clip& ec = *edit::clipById(echo, target);
+            Effect e4 = makeEffect(p, "convolution_reverb");
+            e4.strings["ir"] = fourWav;
+            e4.params["stereo"] = Param(1.0);
+            e4.params["wet_db"] = Param(0.0);
+            e4.params["dry_db"] = Param(-96.0);
+            e4.params["predelay_ms"] = Param(0.0);
+            ec.effects = {e4};
+            Sequence plain = echo;
+            edit::clipById(plain, target)->effects.clear();
+            AudioMixer m1, m2;
+            const int64_t len = sr;
+            const std::vector<float> direct = mixAll(m1, plain, 0, len), echoed = mixAll(m2, echo, 0, len);
+            double worst = 0, level = 0;
+            auto x = [&](int64_t i) { return i >= 0 ? double(direct[size_t(i) * 2]) : 0.0; };
+            for (int64_t i = 0; i < len; ++i) {
+                level = std::max(level, std::fabs(x(i)));
+                worst = std::max(worst, std::fabs(echoed[size_t(i) * 2] - g * (x(i) + x(i - 200))));
+                worst = std::max(worst, std::fabs(echoed[size_t(i) * 2 + 1] - g * (x(i - 100) + x(i - 300))));
+            }
+            qInfo("true-stereo file: %.2g from the four paths (peak %.2f)", worst, level);
+            QVERIFY(level > 0.05 && worst < 1e-5);
+        }
+
+        // A project saved before rooms could be true stereo or ring on: its room plays as before, stopping at the
+        // clip's out point.
+        {
+            Project old;
+            QVERIFY(loadProject(MONTAGE_TEST_DATA_DIR "/projects/convolution-reverb-before-8-dec.montage", old));
+            Sequence& os = *old.active();
+            QVERIFY(QFileInfo::exists(QString::fromStdString(old.media[0].path)));
+            Clip& oc = os.audioTracks[0].clips[0];
+            QCOMPARE(oc.effects.size(), size_t(1));
+            QVERIFY(!oc.effects[0].params.count("stereo") && !oc.effects[0].params.count("tail") && !hasConvolutionReverbRight(oc.effects[0]));
+            const int64_t end = int64_t((oc.start + oc.duration) * sr / os.fpsValue());
+            Sequence now = os;
+            Effect fresh = makeEffect(old, "convolution_reverb");
+            for (const auto& [name, v] : oc.effects[0].params) fresh.params[name] = v;
+            QVERIFY(fresh.p("stereo", 0, 1) == 0 && fresh.p("tail", 0, 1) == 0);
+            now.audioTracks[0].clips[0].effects = {fresh};
+            AudioMixer o1, o2;
+            std::vector<float> a(size_t(sr) * 2), b2(size_t(sr) * 2);
+            for (int64_t at = end - sr / 2; at < end + sr / 2; at += 4800) {
+                const size_t k = size_t(at - (end - sr / 2)) * 2;
+                o1.mix(old, os, at, 4800, a.data() + k);
+                o2.mix(old, now, at, 4800, b2.data() + k);
+            }
+            double level = 0;
+            for (size_t i = 0; i < a.size(); ++i) {
+                QVERIFY2(a[i] == b2[i], qPrintable(QString::number(i)));
+                if (i < a.size() / 2) level = std::max(level, double(std::fabs(a[i])));
+                else QVERIFY2(a[i] == 0, qPrintable(QString::number(i)));
+            }
+            QVERIFY(level > 0.01);
+        }
+    }
+
     void beatsAndFittingMusic() {
         // A song: intro (C), verse (Am F), chorus (C G) twice, outro (G).
         const int rate = 44100;
@@ -56412,6 +56972,381 @@ private slots:
         QVERIFY(loadProject(project, back));
         QCOMPARE(back.active()->audioTracks[0].clips.size(), size_t(2));
         QCOMPARE(back.active()->videoTracks[0].clips.size(), size_t(1));
+    }
+
+    void speechWowAndMultichannelAzimuth() {
+        // ---- Wow in speech: four minutes of read speech with no steady partials, played with 0.5 Hz wow of 2 % ----
+        constexpr int sr = 16000;
+        const double seconds = 240;
+        const size_t n = size_t(seconds * sr);
+        uint32_t state = 2027;
+        auto uniform = [&](double a, double b) {
+            state = state * 1664525u + 1013904223u;
+            return a + (b - a) * (double(state >> 8) / double(1u << 24));
+        };
+        // The voice on a control grid of 5 ms (80 samples) of content time: its pitch, how loud its voiced and unvoiced
+        // parts are, and its three formants. Phrases of 1.5 to 3.5 s with pauses of 0.3 to 0.8 s; in each, syllables of
+        // 0.15 to 0.3 s, the first 30 % of most a hiss (a fricative), the rest voiced; the pitch falls 1.5 semitones over
+        // the phrase from a level of 105 to 135 Hz, with an accent of 0.5 to 2 semitones on nearly half the syllables,
+        // and a little jitter; the vowel's formants move from the last one's over 50 ms.
+        constexpr size_t G = 80;
+        const size_t controls = n / G + 2;
+        std::vector<double> f0c(controls, 120.0), voicec(controls, 0.0), hissc(controls, 0.0);
+        std::vector<std::array<double, 3>> formc(controls, {500, 1500, 2500});
+        const double vowels[5][3] = {{730, 1090, 2440}, {270, 2290, 3010}, {300, 870, 2240}, {530, 1840, 2480}, {570, 840, 2410}};
+        auto ctl = [&](double t) { return std::min(controls - 1, size_t(std::max(0.0, t) * sr / G)); };
+        std::array<double, 3> last = {500, 1500, 2500};
+        double lastF0 = 120;
+        for (double pos = 0.2; pos < seconds - 1;) {
+            const double L = uniform(1.5, 3.5), base = uniform(105, 135);
+            std::vector<double> syl{0};
+            while (syl.back() < L) syl.push_back(syl.back() + uniform(0.15, 0.3));
+            syl.pop_back();
+            std::vector<std::pair<double, double>> accents;  // (centre, semitones)
+            for (size_t i = 0; i + 1 < syl.size(); ++i)
+                if (uniform(0, 1) < 0.45) accents.push_back({pos + 0.5 * (syl[i] + syl[i + 1]), uniform(0.5, 2)});
+            for (size_t j = ctl(pos); j <= ctl(pos + L); ++j) {
+                const double t = double(j * G) / sr;
+                double semis = -1.5 * (t - pos) / L;
+                for (const auto& [c, a] : accents) semis += a * std::exp(-0.5 * std::pow((t - c) / 0.09, 2));
+                f0c[j] = lastF0 = base * std::pow(2.0, semis / 12);
+            }
+            for (size_t i = 0; i + 1 < syl.size(); ++i) {
+                const double a = pos + syl[i], b = pos + syl[i + 1], v = a + 0.3 * (b - a);
+                const bool fricative = uniform(0, 1) < 0.6;
+                const int vowel = int(uniform(0, 5)) % 5;
+                for (size_t j = ctl(a); j < ctl(b); ++j) {
+                    const double t = double(j * G) / sr;
+                    if (t < v) {
+                        if (fricative) hissc[j] = 0.05 * std::min({1.0, (t - a) / 0.01, (v - t) / 0.01});
+                    } else {
+                        voicec[j] = std::min({1.0, (t - v) / 0.02, (b - t) / 0.03});
+                        const double k = std::clamp((t - v) / 0.05, 0.0, 1.0);
+                        for (int f = 0; f < 3; ++f) formc[j][size_t(f)] = last[size_t(f)] + (vowels[vowel][f] - last[size_t(f)]) * k;
+                    }
+                }
+                for (int f = 0; f < 3; ++f) last[size_t(f)] = vowels[vowel][f];
+            }
+            pos += L;
+            const double gap = uniform(0.3, 0.8);
+            for (size_t j = ctl(pos); j < ctl(pos + gap); ++j) f0c[j] = lastF0;
+            pos += gap;
+        }
+        {
+            double jitter = 0;
+            for (double& f : f0c) {
+                jitter = 0.8 * jitter + 0.6 * 0.002 * uniform(-1.7, 1.7);  // (about 0.2 %, moving every few tens of ms)
+                f *= 1 + jitter;
+            }
+        }
+        // Each harmonic's level at each control point: falling 6 dB an octave, through the formants (bandwidths 80, 100
+        // and 120 Hz), faded out from 3 to 3.8 kHz.
+        constexpr int kHarmonics = 40;
+        std::vector<float> amps(controls * kHarmonics, 0.0f);
+        for (size_t j = 0; j < controls; ++j)
+            for (int h = 1; h <= kHarmonics; ++h) {
+                const double f = h * f0c[j];
+                if (f >= 3800) break;
+                double g = 0.04 / h;
+                for (int k = 0; k < 3; ++k) {
+                    const double F = formc[j][size_t(k)], B = 80.0 + 20 * k;
+                    g *= F * F / std::sqrt(std::pow(F * F - f * f, 2) + std::pow(B * f, 2));
+                }
+                if (f > 3000) g *= 0.5 + 0.5 * std::cos(M_PI * (f - 3000) / 800);
+                amps[j * kHarmonics + size_t(h - 1)] = float(g);
+            }
+        // The glottal phase at each content sample, and the hiss (white noise, differenced).
+        std::vector<double> phase(n + 2, 0.0);
+        auto f0At = [&](double x) {  // x in samples
+            const double y = x / G;
+            const size_t j = std::min(controls - 2, size_t(y));
+            return f0c[j] + (f0c[j + 1] - f0c[j]) * (y - double(j));
+        };
+        for (size_t k = 1; k < phase.size(); ++k) phase[k] = phase[k - 1] + 2 * M_PI * f0At(double(k) - 0.5) / sr;
+        std::vector<float> hissNoise(n + 2);
+        {
+            double prev = 0;
+            for (float& v : hissNoise) {
+                const double w = uniform(-1, 1);
+                v = float(w - prev);
+                prev = w;
+            }
+        }
+        // The speech at content time tau (seconds), read between the grid's points.
+        auto speech = [&](double tau) {
+            const double x = std::clamp(tau * sr, 0.0, double(n));
+            const size_t k = size_t(x);
+            const double fr = x - double(k);
+            const double ph = phase[k] + (phase[k + 1] - phase[k]) * fr;
+            const double y = x / G;
+            const size_t j = std::min(controls - 2, size_t(y));
+            const double g = y - double(j);
+            const double voice = voicec[j] + (voicec[j + 1] - voicec[j]) * g;
+            const double hiss = hissc[j] + (hissc[j + 1] - hissc[j]) * g;
+            double v = 0;
+            if (voice > 0) {
+                const double c2 = 2 * std::cos(ph);
+                double s1 = std::sin(ph), s0 = 0;
+                for (int h = 0; h < kHarmonics; ++h) {
+                    const double a = amps[j * kHarmonics + size_t(h)] * (1 - g) + amps[(j + 1) * kHarmonics + size_t(h)] * g;
+                    if (a == 0) break;
+                    v += a * s1;
+                    const double s2 = c2 * s1 - s0;
+                    s0 = s1, s1 = s2;
+                }
+                v *= voice;
+            }
+            if (hiss > 0) v += hiss * (hissNoise[k] + (hissNoise[k + 1] - hissNoise[k]) * fr);
+            return v;
+        };
+        // Played back with wow: speed 1 + A sin(2 pi 0.5 t + 1), content time its integral.
+        const double A = 0.02, rate = 0.5, phi = 1;
+        auto speedAt = [&](double t) { return 1 + A * std::sin(2 * M_PI * rate * t + phi); };
+        auto tauAt = [&](double t) { return t + A / (2 * M_PI * rate) * (std::cos(phi) - std::cos(2 * M_PI * rate * t + phi)); };
+        AudioBuffer clean, wobbly;
+        clean.sampleRate = wobbly.sampleRate = sr;
+        clean.channels = wobbly.channels = 1;
+        clean.samples.resize(n), wobbly.samples.resize(n);
+        for (size_t i = 0; i < n; ++i) {
+            const double t = double(i) / sr;
+            clean.samples[i] = float(speech(t)), wobbly.samples[i] = float(speech(tauAt(t)));
+        }
+        {
+            float peak = 0;
+            for (float v : clean.samples) peak = std::max(peak, std::fabs(v));
+            QVERIFY2(peak > 0.1 && peak < 1, qPrintable(QString::number(peak)));
+        }
+        // No steady partials: the music method finds nothing, and Wow and Flutter as before leaves it as it is.
+        QVERIFY(measureTransferSpeed(wobbly).speed.empty());
+        {
+            AudioBuffer out;
+            bool corrected = true;
+            QVERIFY(removeWowFlutter(wobbly, out, 1, 1, 0, nullptr, nullptr, &corrected));
+            QVERIFY(!corrected);
+        }
+        // Looked for anywhere from 0.3 to 4 Hz, and at the rate given: found at 0.5 Hz (to 0.002 Hz), its depth within
+        // 35 % of the wow's, and the speed it gives within three quarters of the wow (1.5 %) of the true one throughout.
+        // (The error is the intonation's own movement at that rate, about half a percent of speed however long the
+        // speech; the tolerances are what nine voices made so, this one among them, gave at worst: depth 31 % off,
+        // speed 0.72 of the wow off. Looked for anywhere, seven of the nine were found.)
+        double mean = 0;
+        {
+            int count = 0;
+            for (double t = 0; t < seconds; t += 0.001) mean += speedAt(t), ++count;
+            mean /= count;
+        }
+        for (const double given : {0.0, 0.5}) {
+            SpeechWow found;
+            const TransferSpeed got = measureSpeechWow(wobbly, given, nullptr, &found);
+            const QString seen = QString("given %1: rate %2, depth %3, significance %4, voiced %5 s")
+                                     .arg(given).arg(found.rate).arg(found.depth).arg(found.significance).arg(found.voiced);
+            QVERIFY2(!got.speed.empty(), qPrintable(seen));
+            QVERIFY2(std::fabs(found.rate - rate) < 0.002 && std::fabs(found.depth / A - 1) < 0.35 && found.voiced > 100, qPrintable(seen));
+            double worst = 0;
+            for (double t = 1; t < seconds - 1; t += 0.01) worst = std::max(worst, std::fabs(got.at(t) - speedAt(t) / mean));
+            QVERIFY2(worst < 0.75 * A, qPrintable(QString::number(worst) + "; " + seen));
+        }
+        // Corrected (Wow and Flutter with speech looked at): what is left, measured at that rate, is under 40 % of it
+        // (0.34 at worst of the nine voices).
+        WowFlutterSettings ws;
+        ws.speech = true;
+        {
+            AudioBuffer out;
+            bool corrected = false;
+            double deviation = 0;
+            QVERIFY(removeWowFlutter(wobbly, out, ws, nullptr, &deviation, &corrected));
+            QVERIFY(corrected);
+            QVERIFY2(std::fabs(deviation / A - 1) < 0.35, qPrintable(QString::number(deviation)));
+            SpeechWow left;
+            measureSpeechWow(out, rate, nullptr, &left);
+            QVERIFY2(left.voiced > 100 && left.depth < 0.4 * A, qPrintable(QString("%1 %2").arg(left.depth).arg(left.voiced)));
+        }
+        // The same speech with no wow: nothing found, and left exactly as it was.
+        {
+            SpeechWow found;
+            QVERIFY2(measureSpeechWow(clean, 0, nullptr, &found).speed.empty(), qPrintable(QString::number(found.significance)));
+            QVERIFY2(measureSpeechWow(clean, rate, nullptr, &found).speed.empty(), qPrintable(QString::number(found.significance)));
+            AudioBuffer out;
+            bool corrected = true;
+            QVERIFY(removeWowFlutter(clean, out, ws, nullptr, nullptr, &corrected));
+            QVERIFY(!corrected);
+            AudioBuffer copy;
+            QVERIFY(removeWowFlutter(clean, copy, ws));
+            QVERIFY(copy.samples == clean.samples);
+        }
+        // Cancelled, it stops.
+        {
+            std::atomic<bool> cancel{true};
+            AudioBuffer out;
+            QVERIFY(!removeWowFlutter(wobbly, out, ws, &cancel));
+        }
+        // As a clip's Wow and Flutter: a new one looks at speech and corrects it; one saved before speech was looked at
+        // (no speech settings) leaves it as it played.
+        {
+            const auto source = std::make_shared<AudioBuffer>(wobbly);
+            Effect wf = makeEffect("wow_flutter", 2);
+            QCOMPARE(wf.p("speech", 0), 1.0);
+            const AudioBufferPtr played = cleanedAudio(path("speech-wow.wav"), source, {&wf}, true);
+            QVERIFY(played && played != source && played->frames() == source->frames());
+            Effect old = wf;
+            old.params.erase("speech");
+            old.params.erase("speech_rate_hz");
+            QVERIFY(cleanedAudio(path("speech-wow.wav"), source, {&old}, true) == source);
+        }
+
+        // ---- Azimuth on four tracks ----
+        // One sound on four tracks of a tape (band-limited noise at 48 kHz, each track with its own hiss 60 dB down);
+        // the third 0.6 samples behind the others, the fourth wired the wrong way round.
+        constexpr int ar = 48000;
+        const size_t an = size_t(4 * ar);
+        std::vector<double> white(an + 512);
+        for (double& v : white) v = uniform(-0.5, 0.5);
+        auto band = [&](double d) {  // (12 kHz low-pass, read d samples late: one windowed sinc for both)
+            std::vector<double> y(an, 0.0);
+            for (size_t i = 0; i < an; ++i) {
+                const double at = double(i) - d + 256;
+                const int64_t base = int64_t(std::floor(at));
+                double acc = 0;
+                for (int64_t k = base - 127; k <= base + 128; ++k) {
+                    const double u = double(k) - at, x = 2 * 12000.0 / ar * u;
+                    const double sinc = std::fabs(x) < 1e-12 ? 1 : std::sin(M_PI * x) / (M_PI * x);
+                    const double w = std::fabs(u) >= 128 ? 0 : 0.42 + 0.5 * std::cos(M_PI * u / 128) + 0.08 * std::cos(2 * M_PI * u / 128);
+                    acc += white[size_t(k)] * 2 * 12000.0 / ar * sinc * w;
+                }
+                y[i] = acc;
+            }
+            return y;
+        };
+        const std::vector<double> src = band(0), late = band(0.6);
+        auto tape = [&](const std::vector<int>& which, const std::vector<double>& sign) {  // which: 0 the sound, 1 late
+            AudioBuffer b;
+            b.sampleRate = ar;
+            b.channels = int(which.size());
+            b.samples.resize(an * which.size());
+            for (size_t c = 0; c < which.size(); ++c) {
+                uint32_t hiss = 77 + uint32_t(c);
+                for (size_t i = 0; i < an; ++i) {
+                    hiss = hiss * 1664525u + 1013904223u;
+                    const double own = 0.0003 * (double(hiss >> 8) / double(1u << 24) - 0.5);
+                    b.samples[i * which.size() + c] = float(sign[c] * (which[c] ? late[i] : src[i]) + own);
+                }
+            }
+            return b;
+        };
+        auto nullDb = [&](const AudioBuffer& b, int x, int y) {
+            const size_t C = size_t(b.channels);
+            double diff = 0, level = 0;
+            for (size_t i = ar / 10; i + ar / 10 < an; ++i) {
+                const double l = b.samples[i * C + size_t(x)], r = b.samples[i * C + size_t(y)];
+                diff += (l - r) * (l - r), level += l * l;
+            }
+            return 10 * std::log10(diff / level);
+        };
+        auto sameChannel = [](const AudioBuffer& a, const AudioBuffer& b, int c, float sign) {
+            const size_t C = size_t(a.channels);
+            for (size_t i = 0; i < a.samples.size() / C; ++i)
+                if (a.samples[i * C + size_t(c)] != sign * b.samples[i * C + size_t(c)]) return false;
+            return true;
+        };
+        {
+            const AudioBuffer four = tape({0, 0, 1, 0}, {1, 1, 1, -1});
+            const Azimuth third = measureAzimuthBetween(four, 0, 2), fourth = measureAzimuthBetween(four, 1, 3);
+            QVERIFY2(std::fabs(third.delay - 0.6) < 0.02 && !third.inverted, qPrintable(QString::number(third.delay)));
+            QVERIFY2(std::fabs(fourth.delay) < 0.02 && fourth.inverted, qPrintable(QString::number(fourth.delay)));
+            for (const bool adaptive : {false, true}) {
+                AudioBuffer out;
+                double moved = 0;
+                QVERIFY(correctAzimuth(four, out, adaptive, true, nullptr, &moved, true));
+                QVERIFY2(std::fabs(moved - 0.6) < 0.02, qPrintable(QString::number(moved)));
+                for (int c = 1; c < 4; ++c) {
+                    const double db = nullDb(out, 0, c);
+                    QVERIFY2(db < -50, qPrintable(QString("channel %1: %2 dB (adaptive %3)").arg(c).arg(db).arg(adaptive)));
+                }
+                // Only the third moved, and the fourth turned over: the first two as they were, to the bit.
+                if (!adaptive) {
+                    QVERIFY(sameChannel(out, four, 0, 1) && sameChannel(out, four, 1, 1) && sameChannel(out, four, 3, -1));
+                    QVERIFY(!sameChannel(out, four, 2, 1));
+                }
+            }
+            // Without every channel (effects saved before it was offered), four channels are left as they were.
+            AudioBuffer out;
+            QVERIFY(correctAzimuth(four, out, false, true));
+            QVERIFY(out.samples == four.samples);
+            std::atomic<bool> cancel{true};
+            QVERIFY(!correctAzimuth(four, out, false, true, &cancel, nullptr, true));
+        }
+        // The first track the one out of line: it is the one moved (to the others), not the other three.
+        {
+            const AudioBuffer four = tape({1, 0, 0, 0}, {1, 1, 1, 1});
+            AudioBuffer out;
+            QVERIFY(correctAzimuth(four, out, false, true, nullptr, nullptr, true));
+            QVERIFY(sameChannel(out, four, 1, 1) && sameChannel(out, four, 2, 1) && sameChannel(out, four, 3, 1));
+            QVERIFY2(nullDb(out, 1, 0) < -50, qPrintable(QString::number(nullDb(out, 1, 0))));
+        }
+        // A track of something else (another microphone) is left alone; the rest are still brought into line.
+        {
+            AudioBuffer four = tape({0, 1, 0, 0}, {1, 1, 1, 1});
+            for (size_t i = 0; i < an; ++i) four.samples[i * 4 + 3] = float(src[(i * 7919 + 13) % an]);
+            AudioBuffer out;
+            QVERIFY(correctAzimuth(four, out, false, true, nullptr, nullptr, true));
+            QVERIFY(sameChannel(out, four, 3, 1) && sameChannel(out, four, 0, 1) && sameChannel(out, four, 2, 1));
+            QVERIFY2(nullDb(out, 0, 1) < -50, qPrintable(QString::number(nullDb(out, 0, 1))));
+        }
+        // Two channels as before, every channel or not; mono left alone.
+        {
+            const AudioBuffer two = tape({0, 1}, {1, 1});
+            AudioBuffer a, b;
+            QVERIFY(correctAzimuth(two, a, false, true, nullptr, nullptr, true));
+            QVERIFY(correctAzimuth(two, b, false, true));
+            QVERIFY(a.samples == b.samples);
+            QVERIFY2(nullDb(a, 0, 1) < -50, qPrintable(QString::number(nullDb(a, 0, 1))));
+            const AudioBuffer one = tape({0}, {1});
+            QVERIFY(correctAzimuth(one, a, false, true, nullptr, nullptr, true));
+            QVERIFY(a.samples == one.samples);
+        }
+        // As a clip's effect on a four-track file: the file's tracks lined up before they are mixed, so the clip plays
+        // what the file in line would; an Azimuth saved before Every Channel works on the mix as it did.
+        {
+            auto writeTape = [&](const std::string& file, const AudioBuffer& b) {
+                QByteArray data;
+                for (float v : b.samples) {
+                    const int16_t q = int16_t(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767));
+                    data.append(reinterpret_cast<const char*>(&q), 2);
+                }
+                auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
+                auto u16 = [](uint16_t v) { return std::string(reinterpret_cast<const char*>(&v), 2); };
+                const uint16_t C = uint16_t(b.channels);
+                const std::string fmt = u16(1) + u16(C) + u32(uint32_t(ar)) + u32(uint32_t(ar * 2 * C)) + u16(uint16_t(2 * C)) + u16(16);
+                const std::string chunks = "fmt " + u32(16) + fmt + "data" + u32(uint32_t(data.size())) + data.toStdString();
+                QFile f(QString::fromStdString(file));
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(QByteArray::fromStdString("RIFF" + u32(uint32_t(4 + chunks.size())) + "WAVE" + chunks));
+            };
+            const std::string off = path("four-tracks-off.wav"), even = path("four-tracks-in-line.wav");
+            writeTape(off, tape({0, 0, 1, 0}, {1, 1, 1, -1}));
+            writeTape(even, tape({0, 0, 0, 0}, {1, 1, 1, 1}));
+            const AudioBufferPtr mix = MediaPool::instance().audio(off, ar), want = MediaPool::instance().audio(even, ar);
+            QVERIFY(mix && want && mix->channels == 2 && want->channels == 2 && mix->frames() == want->frames());
+            Effect e = makeEffect("azimuth", 1);
+            QCOMPARE(e.p("all_channels", 0), 1.0);
+            const AudioBufferPtr played = cleanedAudio(off, mix, {&e}, true);
+            QVERIFY(played && played->channels == 2 && played->frames() == mix->frames());
+            double diff = 0, level = 0, before = 0;
+            for (size_t i = ar / 10; i + ar / 10 < size_t(mix->frames()); ++i)
+                for (int s = 0; s < 2; ++s) {
+                    const double w = want->samples[i * 2 + size_t(s)];
+                    diff += std::pow(played->samples[i * 2 + size_t(s)] - w, 2), level += w * w;
+                    before += std::pow(mix->samples[i * 2 + size_t(s)] - w, 2);
+                }
+            const double db = 10 * std::log10(diff / level), dbBefore = 10 * std::log10(before / level);
+            QVERIFY2(db < -40 && dbBefore > -20, qPrintable(QString("%1 dB, %2 dB before").arg(db).arg(dbBefore)));
+            Effect old = e;
+            old.params.erase("all_channels");
+            const AudioBufferPtr asBefore = cleanedAudio(off, mix, {&old}, true);
+            AudioBuffer onMix;
+            QVERIFY(correctAzimuth(*mix, onMix, false, true));
+            QVERIFY(asBefore && asBefore->samples == onMix.samples);
+        }
     }
 
     void surfaceTrackerOnAClip() {

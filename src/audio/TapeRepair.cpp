@@ -526,7 +526,264 @@ TransferSpeed measureSpeed(const AudioBuffer& in, double pilotHz, const std::ato
     return out;
 }
 
+// The voice's pitch through its voiced stretches: log f0 every 10 ms where the sound is voiced, and which stretch
+// (run of voiced hops one after another) each reading belongs to.
+struct VoicePitch {
+    std::vector<double> t, logF0;
+    std::vector<int> run;
+    double hop = 0;
+};
+
+VoicePitch voicePitch(const AudioBuffer& in, const std::atomic<bool>* cancel, const Progress& report) {
+    VoicePitch out;
+    const double fs = in.sampleRate;
+    const size_t C = size_t(std::max(1, in.channels)), length = in.samples.size() / C;
+    const float* data = in.samples.data();
+    const size_t N = powerOfTwoAtLeast(fs * 0.06), L = 2 * N;  // (1024 at 16 kHz, 4096 at 48: harmonics of a low voice apart)
+    const size_t H = size_t(std::max(1L, std::lround(fs * 0.01)));
+    if (fs <= 0 || length < N * 4) return out;
+    const size_t hops = (length - N) / H + 1;
+    out.hop = double(H) / fs;
+    const std::vector<double> w = hann(N);
+    std::vector<cd> twiddle(L / 2);
+    for (size_t k = 0; k < L / 2; ++k) twiddle[k] = std::polar(1.0, -2 * M_PI * double(k) / double(L));
+    const double df = fs / double(L);
+    // Pitches from 60 to 400 Hz, a 96th of an octave apart.
+    std::vector<double> cands;
+    for (double f = 60; f <= 400; f *= std::pow(2.0, 1.0 / 96)) cands.push_back(f);
+    std::vector<double> f0(hops, 0.0), contrast(hops, -1e9), energy(hops, 0.0);
+    std::atomic<bool> stop{false};
+    std::atomic<size_t> done{0};
+    acrossCores(hops, [&](size_t h0, size_t h1) {
+        std::vector<double> buf(L, 0.0), power(L / 2 + 1), logp(L / 2 + 1);
+        std::vector<cd> z;
+        for (size_t m = h0; m < h1; ++m) {
+            if ((m & 255) == 0 && (stop || cancelled(cancel))) {
+                stop = true;
+                return;
+            }
+            for (size_t i = 0; i < N; ++i) buf[i] = mixed(data, C, m * H + i) * w[i];
+            std::fill(buf.begin() + std::ptrdiff_t(N), buf.end(), 0.0);
+            realPower(buf.data(), L, twiddle, z, power.data());
+            double e = 0;
+            for (size_t k = 0; k <= L / 2; ++k) {
+                logp[k] = 0.5 * std::log(power[k] + 1e-20);
+                const double f = double(k) * df;
+                if (f >= 60 && f <= 4000) e += power[k];
+            }
+            energy[m] = e;
+            // (the log spectrum read between bins)
+            auto at = [&](double f) {
+                const double x = f / df;
+                const size_t k = size_t(x);
+                if (k + 1 > L / 2) return logp[L / 2];
+                return logp[k] + (logp[k + 1] - logp[k]) * (x - double(k));
+            };
+            // Each pitch's harmonics against the points halfway between them, below 3 kHz: high for the voice's own
+            // pitch, low an octave above or below it.
+            double best = -1e9;
+            size_t bi = 0;
+            for (size_t c = 0; c < cands.size(); ++c) {
+                const double f = cands[c];
+                const int count = std::min(12, int(3000 / f));
+                double sum = 0;
+                for (int h = 1; h <= count; ++h) sum += at(h * f) - at((h - 0.5) * f);
+                sum /= count;
+                if (sum > best) best = sum, bi = c;
+            }
+            contrast[m] = best;
+            // The pitch itself from its harmonics' peaks (each between bins from the parabola through it on a log
+            // scale), weighted by their power.
+            const double guess = cands[bi];
+            double num = 0, den = 0;
+            for (int h = 1; h <= std::min(10, int(3000 / guess)); ++h) {
+                const double c = h * guess / df;
+                const size_t lo = size_t(std::max(1.0, std::floor(c * 0.97))), hi = std::min(L / 2 - 1, size_t(std::ceil(c * 1.03)));
+                size_t k = lo;
+                for (size_t j = lo; j <= hi; ++j)
+                    if (power[j] > power[k]) k = j;
+                if (k <= lo || k >= hi) continue;
+                const double a = logp[k - 1], b = logp[k], cc = logp[k + 1];
+                const double off = std::clamp(0.5 * (a - cc) / (a - 2 * b + cc), -0.5, 0.5);
+                const double fh = (double(k) + off) * df / h, wt = power[k];
+                num += wt * fh, den += wt;
+            }
+            f0[m] = den > 0 ? num / den : 0;
+            report(0.8 * double(done.fetch_add(1) + 1) / double(hops));
+        }
+    });
+    if (stop) return {};
+    // Voiced: the harmonics stand well out (6 dB on average over the points between), and the hop is within 30 dB of
+    // the loudest tenth of the sound.
+    std::vector<double> sorted = energy;
+    std::sort(sorted.begin(), sorted.end());
+    const double loud = sorted[std::min(sorted.size() - 1, sorted.size() * 9 / 10)];
+    std::vector<bool> voiced(hops, false);
+    for (size_t m = 0; m < hops; ++m) voiced[m] = f0[m] > 0 && contrast[m] > std::log(2.0) && energy[m] > loud * 1e-3;
+    // A reading more than 3 % from the median of the five about it (an octave slip, a creak) is left out; a jump of
+    // more than 4 % from one reading to the next (no voice moves so far in 10 ms: the follower slipping to a harmonic
+    // for a while) starts a stretch of its own, so the slip's level, taken out with the stretch's, does no harm.
+    int run = -1;
+    bool inRun = false;
+    double lastLog = 0;
+    for (size_t m = 0; m < hops; ++m) {
+        bool keep = voiced[m];
+        if (keep) {
+            std::vector<double> five;
+            for (size_t k = m >= 2 ? m - 2 : 0; k <= std::min(hops - 1, m + 2); ++k)
+                if (voiced[k]) five.push_back(f0[k]);
+            keep = std::fabs(f0[m] / median(five) - 1) < 0.03;
+        }
+        if (!keep) {
+            inRun = false;
+            continue;
+        }
+        const double here = std::log(f0[m]);
+        if (!inRun || std::fabs(here - lastLog) > 0.04) ++run, inRun = true;
+        lastLog = here;
+        out.t.push_back((double(m * H) + double(N) / 2) / fs);
+        out.logF0.push_back(here);
+        out.run.push_back(run);
+    }
+    return out;
+}
+
+TransferSpeed speechSpeed(const AudioBuffer& in, double rateHz, const std::atomic<bool>* cancel, SpeechWow* found, const Progress& report) {
+    TransferSpeed out;
+    SpeechWow w;
+    if (found) *found = w;
+    const VoicePitch vp = voicePitch(in, cancel, report.part(0, 0.8));
+    if (cancelled(cancel)) return out;
+    // Stretches of three readings or more, each less its own mean (intonation's level and the speaker's).
+    std::vector<int> count;
+    for (int r : vp.run) {
+        if (r >= int(count.size())) count.resize(size_t(r) + 1, 0);
+        ++count[size_t(r)];
+    }
+    std::vector<double> t, y;
+    std::vector<int> run;
+    for (size_t i = 0; i < vp.t.size(); ++i)
+        if (count[size_t(vp.run[i])] >= 3) t.push_back(vp.t[i]), y.push_back(vp.logF0[i]), run.push_back(vp.run[i]);
+    w.voiced = double(t.size()) * vp.hop;
+    if (found) *found = w;
+    const double span = t.empty() ? 0 : t.back() - t.front();
+    const int runs = count.empty() ? 0 : int(count.size());
+    // (ten seconds of voice at least)
+    if (t.size() < 1000 || span <= 0) return out;
+    std::vector<double> mean(size_t(runs), 0.0);
+    auto demean = [&](std::vector<double>& v) {
+        std::fill(mean.begin(), mean.end(), 0.0);
+        for (size_t i = 0; i < v.size(); ++i) mean[size_t(run[i])] += v[i];
+        for (size_t i = 0; i < v.size(); ++i) v[i] -= mean[size_t(run[i])] / count[size_t(run[i])];
+    };
+    demean(y);
+    // The least-squares sine at each rate from 0.3 to 4 Hz, a quarter of the sound's own resolution apart (each
+    // reading's cosine and sine turned on from the last rate's, the stretches' means taken out of them too).
+    const double step = 1 / (4 * span), from = 0.3, to = 4;
+    const size_t rates = size_t((to - from) / step) + 1;
+    std::vector<double> amp(rates), depthAt(rates), ph(rates);
+    std::vector<cd> z(t.size()), turn(t.size());
+    for (size_t i = 0; i < t.size(); ++i) z[i] = std::polar(1.0, 2 * M_PI * from * t[i]), turn[i] = std::polar(1.0, 2 * M_PI * step * t[i]);
+    std::vector<double> c(t.size()), s(t.size());
+    for (size_t r = 0; r < rates; ++r) {
+        if ((r & 63) == 0) {
+            if (cancelled(cancel)) return out;
+            report(0.8 + 0.15 * double(r) / double(rates));
+            // (worked out afresh now and then, so rounding does not build up)
+            const double f = from + double(r) * step;
+            for (size_t i = 0; i < t.size(); ++i) z[i] = std::polar(1.0, 2 * M_PI * f * t[i]);
+        }
+        for (size_t i = 0; i < t.size(); ++i) c[i] = z[i].real(), s[i] = z[i].imag();
+        demean(c);
+        demean(s);
+        double cc = 0, ss = 0, cs = 0, cy = 0, sy = 0;
+        for (size_t i = 0; i < t.size(); ++i) cc += c[i] * c[i], ss += s[i] * s[i], cs += c[i] * s[i], cy += c[i] * y[i], sy += s[i] * y[i];
+        const double det = cc * ss - cs * cs;
+        double a = 0, b = 0;  // y = a cos + b sin
+        if (det > 0) a = (cy * ss - sy * cs) / det, b = (sy * cc - cy * cs) / det;
+        depthAt[r] = std::hypot(a, b);
+        ph[r] = std::atan2(a, b);  // a cos + b sin = A sin(x + phase)
+        // (how much of the pitch's movement the sine explains: a slow sine's depth alone would favour the slowest
+        // rates, whose tilt within each short voiced stretch is all that is left of them)
+        amp[r] = std::sqrt(std::max(0.0, a * cy + b * sy));
+        for (size_t i = 0; i < t.size(); ++i) {
+            const cd v = z[i], u = turn[i];
+            z[i] = cd(v.real() * u.real() - v.imag() * u.imag(), v.real() * u.imag() + v.imag() * u.real());
+        }
+    }
+    // The strongest rate (near the one given, or anywhere), against the median of the rates about it but not next to
+    // it (within 0.6 Hz, more than three of the sound's resolution away).
+    size_t best = rates;
+    for (size_t r = 0; r < rates; ++r) {
+        const double f = from + double(r) * step;
+        if (rateHz > 0 && std::fabs(f / rateHz - 1) > 0.03) continue;
+        if (best == rates || amp[r] > amp[best]) best = r;
+    }
+    if (best == rates) return out;
+    const double bf = from + double(best) * step;
+    std::vector<double> around;
+    for (size_t r = 0; r < rates; ++r) {
+        const double d = std::fabs(from + double(r) * step - bf);
+        if (d > 3 / span && d < 0.6) around.push_back(amp[r]);
+    }
+    const double floor = median(around);
+    w.significance = floor > 0 ? amp[best] / floor : 0;
+    // The rate itself between the scan's steps (golden sections over the steps either side), as a rate a quarter of a
+    // step off has drifted an eighth of a turn by the sound's ends.
+    auto fitAt = [&](double f, double* depth, double* phase) {
+        for (size_t i = 0; i < t.size(); ++i) {
+            const cd v = std::polar(1.0, 2 * M_PI * f * t[i]);
+            c[i] = v.real(), s[i] = v.imag();
+        }
+        demean(c);
+        demean(s);
+        double cc = 0, ss = 0, cs = 0, cy = 0, sy = 0;
+        for (size_t i = 0; i < t.size(); ++i) cc += c[i] * c[i], ss += s[i] * s[i], cs += c[i] * s[i], cy += c[i] * y[i], sy += s[i] * y[i];
+        const double det = cc * ss - cs * cs;
+        double a = 0, b = 0;
+        if (det > 0) a = (cy * ss - sy * cs) / det, b = (sy * cc - cy * cs) / det;
+        if (depth) *depth = std::hypot(a, b);
+        if (phase) *phase = std::atan2(a, b);
+        return std::sqrt(std::max(0.0, a * cy + b * sy));
+    };
+    double lo = bf - step, hi = bf + step;
+    const double golden = (std::sqrt(5.0) - 1) / 2;
+    double x1 = hi - golden * (hi - lo), x2 = lo + golden * (hi - lo);
+    double f1 = fitAt(x1, nullptr, nullptr), f2 = fitAt(x2, nullptr, nullptr);
+    for (int k = 0; k < 24; ++k) {
+        if (f1 < f2) lo = x1, x1 = x2, f1 = f2, x2 = lo + golden * (hi - lo), f2 = fitAt(x2, nullptr, nullptr);
+        else hi = x2, x2 = x1, f2 = f1, x1 = hi - golden * (hi - lo), f1 = fitAt(x1, nullptr, nullptr);
+    }
+    w.rate = 0.5 * (lo + hi);
+    fitAt(w.rate, &w.depth, &w.phase);
+    if (rateHz > 0 && std::fabs(w.rate / rateHz - 1) > 0.03) w.rate = bf, w.depth = depthAt[best], w.phase = ph[best];
+    if (found) *found = w;
+    // Taken as wow when it stands out (three times the rest at a rate given; five when looked for anywhere, as speech's
+    // own phrasing can come close to a rate by chance), comes round four times or more, and is 0.1 % to 10 %.
+    if (w.significance < (rateHz > 0 ? 3.0 : 5.0) || bf * span < 4 || w.depth < 0.001 || w.depth > 0.1) return out;
+    // The speed over the whole sound, every 10 ms, with a mean of 1.
+    const double fs = in.sampleRate;
+    const size_t C = size_t(std::max(1, in.channels));
+    const double seconds = double(in.samples.size() / C) / fs;
+    out.hop = vp.hop;
+    out.start = 0;
+    const size_t n = size_t(std::ceil(seconds / out.hop)) + 1;
+    out.speed.resize(n);
+    double total = 0;
+    for (size_t i = 0; i < n; ++i) total += out.speed[i] = std::exp(w.depth * std::sin(2 * M_PI * w.rate * double(i) * out.hop + w.phase));
+    for (double& v : out.speed) v /= total / double(n);
+    report(1);
+    return out;
+}
+
 }  // namespace
+
+TransferSpeed measureSpeechWow(const AudioBuffer& in, double rateHz, const std::atomic<bool>* cancel, SpeechWow* found,
+                               const std::function<void(double)>& progress) {
+    Progress report;
+    report.fn = &progress;
+    return speechSpeed(in, rateHz, cancel, found, report);
+}
 
 TransferSpeed measureTransferSpeed(const AudioBuffer& in, double pilotHz, const std::atomic<bool>* cancel,
                                    const std::function<void(double)>& progress) {
@@ -539,6 +796,14 @@ TransferSpeed measureTransferSpeed(const AudioBuffer& in, double pilotHz, const 
 
 bool removeWowFlutter(const AudioBuffer& in, AudioBuffer& out, double wow, double flutter, double pilotHz, const std::atomic<bool>* cancel,
                       double* deviation, bool* corrected, const std::function<void(double)>& progress) {
+    WowFlutterSettings settings;
+    settings.wow = wow, settings.flutter = flutter, settings.pilotHz = pilotHz;
+    return removeWowFlutter(in, out, settings, cancel, deviation, corrected, progress);
+}
+
+bool removeWowFlutter(const AudioBuffer& in, AudioBuffer& out, const WowFlutterSettings& settings, const std::atomic<bool>* cancel,
+                      double* deviation, bool* corrected, const std::function<void(double)>& progress) {
+    const double wow = settings.wow, flutter = settings.flutter, pilotHz = settings.pilotHz;
     Progress report;
     report.fn = &progress;
     if (deviation) *deviation = 0;
@@ -549,7 +814,10 @@ bool removeWowFlutter(const AudioBuffer& in, AudioBuffer& out, double wow, doubl
         return true;
     };
     // (the speed read in the first half of the time, the sound resampled in the second)
-    const TransferSpeed sp = measureSpeed(in, pilotHz, cancel, report.part(0, 0.5));
+    TransferSpeed sp = measureSpeed(in, pilotHz, cancel, report.part(0, settings.speech && pilotHz <= 0 ? 0.25 : 0.5));
+    if (cancelled(cancel)) return false;
+    // No steady partials: the voice's pitch, if asked to look at it.
+    if (sp.speed.empty() && settings.speech && pilotHz <= 0) sp = speechSpeed(in, settings.speechRateHz, cancel, nullptr, report.part(0.25, 0.5));
     if (cancelled(cancel)) return false;
     auto finish = [&](bool r) {
         if (r) report(1);
@@ -641,7 +909,7 @@ namespace {
 // spectrum's symmetry; the frames are taken in runs of 16 across the cores and the runs' sums added in order, so the
 // result is the same however many cores there are.
 void azimuthSpectra(const AudioBuffer& in, size_t from, size_t frames, size_t every, std::vector<cd>& slr, std::vector<double>& sll,
-                    std::vector<double>& srr) {
+                    std::vector<double>& srr, size_t chA = 0, size_t chB = 1) {
     constexpr size_t N = 4096, H = N / 2 + 1, kRun = 16;
     static const std::vector<double> w = hann(N);
     static const std::vector<cd> twiddle = [] {
@@ -657,8 +925,8 @@ void azimuthSpectra(const AudioBuffer& in, size_t from, size_t frames, size_t ev
         for (size_t f = 0; f < frames; f += every) {
             const size_t at = from + f * (N / 2);
             for (size_t i = 0; i < N; ++i) {
-                bl[i] = in.samples[(at + i) * nch] * w[i];
-                br[i] = in.samples[(at + i) * nch + 1] * w[i];
+                bl[i] = in.samples[(at + i) * nch + chA] * w[i];
+                br[i] = in.samples[(at + i) * nch + chB] * w[i];
             }
             fft(bl, false);
             fft(br, false);
@@ -678,7 +946,7 @@ void azimuthSpectra(const AudioBuffer& in, size_t from, size_t frames, size_t ev
             double *lrIm = lrRe + H, *ll = lrIm + H, *rr = ll + H;
             for (size_t t = r * kRun; t < std::min(taken, (r + 1) * kRun); ++t) {
                 const float* x = in.samples.data() + (from + t * every * (N / 2)) * nch;
-                for (size_t i = 0; i < N; ++i) z[i] = {double(x[i * nch]) * w[i], double(x[i * nch + 1]) * w[i]};
+                for (size_t i = 0; i < N; ++i) z[i] = {double(x[i * nch + chA]) * w[i], double(x[i * nch + chB]) * w[i]};
                 fftQuick(z, twiddle, N);
                 for (size_t k = 0; k < H; ++k) {
                     // (Z[k] = L[k] + i R[k], and conj(Z[N - k]) = L[k] - i R[k] for real channels)
@@ -702,18 +970,20 @@ void azimuthSpectra(const AudioBuffer& in, size_t from, size_t frames, size_t ev
 
 }  // namespace
 
-Azimuth measureAzimuth(const AudioBuffer& in, int64_t from, int64_t to) {
+Azimuth measureAzimuth(const AudioBuffer& in, int64_t from, int64_t to) { return measureAzimuthBetween(in, 0, 1, from, to); }
+
+Azimuth measureAzimuthBetween(const AudioBuffer& in, int chA, int chB, int64_t from, int64_t to) {
     Azimuth a;
     const size_t nch = size_t(std::max(1, in.channels));
     const int64_t n = in.frames();
-    if (nch < 2) return a;
+    if (nch < 2 || chA < 0 || chB < 0 || chA >= int(nch) || chB >= int(nch) || chA == chB) return a;
     from = std::clamp<int64_t>(from, 0, n), to = to < 0 ? n : std::clamp<int64_t>(to, from, n);
     constexpr size_t N = 4096;
     if (to - from < int64_t(N)) return a;
     std::vector<cd> slr;
     std::vector<double> sll, srr;
     const size_t frames = size_t((to - from - int64_t(N)) / int64_t(N / 2)) + 1, every = std::max<size_t>(1, frames / 1500);
-    azimuthSpectra(in, size_t(from), frames, every, slr, sll, srr);
+    azimuthSpectra(in, size_t(from), frames, every, slr, sll, srr, size_t(chA), size_t(chB));
     // Whole samples: the generalised cross-correlation's peak (phase transform), at -D for a right channel D behind.
     std::vector<cd> g(N);
     double coh = 0, cohWeight = 0;
@@ -754,12 +1024,110 @@ Azimuth measureAzimuth(const AudioBuffer& in, int64_t from, int64_t to) {
     return a;
 }
 
-bool correctAzimuth(const AudioBuffer& in, AudioBuffer& out, bool adaptive, bool polarity, const std::atomic<bool>* cancel, double* delay) {
+namespace {
+
+// More than two channels: each against the first, then brought to the delay most of them have (correctAzimuth).
+bool correctAzimuthMany(const AudioBuffer& in, AudioBuffer& out, bool adaptive, bool polarity, const std::atomic<bool>* cancel, double* delay) {
+    const size_t nch = size_t(std::max(1, in.channels));
+    const int64_t n = in.frames();
+    std::vector<Azimuth> whole(nch);
+    std::atomic<bool> stop{false};
+    // (each channel's measure on a core of its own)
+    acrossCores(nch - 1, [&](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1 && !cancelled(cancel); ++i) whole[i + 1] = measureAzimuthBetween(in, 0, int(i + 1));
+    });
+    if (cancelled(cancel)) return false;
+    whole[0].coherence = 1;
+    // The channels that share the first's sound, and the delay and polarity most of them have.
+    std::vector<size_t> group;
+    std::vector<double> delays;
+    int inverted = 0;
+    for (size_t c = 0; c < nch; ++c)
+        if (whole[c].coherence >= 0.3) group.push_back(c), delays.push_back(whole[c].delay), inverted += whole[c].inverted ? 1 : 0;
+    if (group.size() < 2) return true;
+    std::sort(delays.begin(), delays.end());
+    const size_t g = delays.size();
+    const double target = g % 2 ? delays[g / 2] : 0.5 * (delays[g / 2 - 1] + delays[g / 2]);
+    const bool mostInverted = 2 * inverted > int(g);
+    // Adaptive: each channel's delay against the first every half second, as for two channels, less the target.
+    const int64_t hop = std::max<int64_t>(1, in.sampleRate / 2), win = int64_t(in.sampleRate) * 2;
+    const size_t count = size_t((n + hop - 1) / hop);
+    struct Move {
+        size_t channel;
+        double sign;
+        std::vector<double> d;  // per half second (adaptive), or one
+    };
+    std::vector<Move> moves;
+    double largest = 0;
+    for (size_t c : group) {
+        const double sign = polarity && whole[c].inverted != mostInverted ? -1.0 : 1.0;
+        const double shift = whole[c].delay - target;
+        // (a hundredth of a sample, under what can be measured, is no move: those channels are left exactly as they
+        // are, or only turned over)
+        const bool still = !adaptive && std::fabs(shift) < 0.01;
+        if (still && sign > 0) continue;
+        Move m{c, sign, {still ? 0.0 : shift}};
+        if (!still) largest = std::max(largest, std::fabs(shift));
+        if (adaptive && c != 0) {
+            m.d.assign(count, shift);
+            acrossCores(count, [&](size_t i0, size_t i1) {
+                for (size_t i = i0; i < i1 && !cancelled(cancel); ++i) {
+                    const int64_t at = int64_t(i) * hop;
+                    const Azimuth here = measureAzimuthBetween(in, 0, int(c), at - win / 2, at + win / 2);
+                    m.d[i] = (here.coherence > 0.3 && std::fabs(here.delay - whole[c].delay) < 8 ? here.delay : whole[c].delay) - target;
+                }
+            });
+            if (cancelled(cancel)) return false;
+            std::vector<double> steady(m.d.size());
+            for (size_t i = 0; i < m.d.size(); ++i) {
+                std::vector<double> five;
+                for (size_t k = i >= 2 ? i - 2 : 0; k <= std::min(m.d.size() - 1, i + 2); ++k) five.push_back(m.d[k]);
+                steady[i] = median(five);
+            }
+            m.d = std::move(steady);
+        }
+        moves.push_back(std::move(m));
+    }
+    if (delay) *delay = largest;
+    const SincTable& sinc = sincTable();
+    constexpr int64_t kBand = 1 << 12;
+    const size_t bands = size_t((n + kBand - 1) / kBand);
+    for (const Move& m : moves) {
+        auto shiftAt = [&](int64_t o) {
+            if (m.d.size() < 2) return m.d.front();
+            const double i = double(o) / double(hop);
+            if (i >= double(m.d.size() - 1)) return m.d.back();
+            const size_t k = size_t(i);
+            return m.d[k] + (m.d[k + 1] - m.d[k]) * (i - double(k));
+        };
+        acrossCores(bands, [&](size_t b0, size_t b1) {
+            for (size_t b = b0; b < b1; ++b) {
+                if (stop || cancelled(cancel)) {
+                    stop = true;
+                    return;
+                }
+                const bool flipOnly = m.sign < 0 && m.d.size() == 1 && m.d.front() == 0;
+                for (int64_t o = int64_t(b) * kBand; o < std::min(n, int64_t(b + 1) * kBand); ++o)
+                    out.samples[size_t(o) * nch + m.channel] =
+                        flipOnly ? -in.samples[size_t(o) * nch + m.channel]
+                                 : float(m.sign * sinc.read(in.samples.data(), nch, m.channel, n, double(o) + shiftAt(o)));
+            }
+        });
+        if (stop) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool correctAzimuth(const AudioBuffer& in, AudioBuffer& out, bool adaptive, bool polarity, const std::atomic<bool>* cancel, double* delay,
+                    bool allChannels) {
     out = in;
     const size_t nch = size_t(std::max(1, in.channels));
     const int64_t n = in.frames();
     if (delay) *delay = 0;
-    if (nch != 2 || n < 4096) return true;  // (two channels: an ambisonic field's are not a tape's two tracks)
+    if (nch > 2 && allChannels && n >= 4096) return correctAzimuthMany(in, out, adaptive, polarity, cancel, delay);
+    if (nch != 2 || n < 4096) return true;  // (two channels, or more when asked: an ambisonic field's are not a tape's tracks)
     const Azimuth whole = measureAzimuth(in);
     if (cancelled(cancel)) return false;
     // (two channels with little in common, a spaced pair or two microphones, are not one track out of line)

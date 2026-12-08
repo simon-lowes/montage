@@ -27,6 +27,7 @@ extern "C" {
 #include "ElasticAudio.h"
 #include "SpectralRepair.h"
 #include "TapeRepair.h"
+#include "media/MediaPool.h"
 #include "media/SpeechEnhance.h"
 
 namespace montage {
@@ -596,7 +597,7 @@ AudioBufferPtr process(const AudioBufferPtr& source, const std::vector<Effect>& 
             spectralRepair(*cur, *out, spectralRegionsFromString(e.s("regions")), cancel);
             ok = true;
         } else if (e.type == "azimuth") {
-            ok = correctAzimuth(*cur, *out, e.p("adaptive", 0, 0) > 0.5, e.p("polarity", 0, 1) > 0.5, cancel);
+            ok = correctAzimuth(*cur, *out, e.p("adaptive", 0, 0) > 0.5, e.p("polarity", 0, 1) > 0.5, cancel, nullptr, e.p("all_channels", 0, 0) > 0.5);
         } else if (e.type == "pitch_shift") {
             pitchShift(*cur, *out, e.p("semitones", 0, 0) + e.p("cents", 0, 0) / 100, cancel);
             ok = true;
@@ -712,6 +713,105 @@ AudioBufferPtr processField(const AudioBufferPtr& source, const std::vector<Effe
     return out;
 }
 
+// Azimuth on every channel of a file of more than two (a four- or eight-track tape): the file's own tracks lined up
+// (audio/TapeRepair.h correctAzimuth), then mixed as the clip plays them. The clip's mix (`mix`: the file's stereo
+// mix, or the channels it picks) is found to be the tracks weighted (least squares over them, which holds to rounding
+// for FFmpeg's downmix and for picked channels alike), and those weights mix the lined-up tracks; the tracks it does
+// not hear are left out of the lining up. Null where there is nothing to do or the mix is not found so.
+AudioBufferPtr alignedTracks(const std::string& key, const AudioBufferPtr& mix, const Effect& e, const std::atomic<bool>* cancel) {
+    if (!mix || mix->channels != 2 || isAmbisonicAudioKey(key)) return nullptr;
+    const std::string file = audioKeyFile(key);
+    std::vector<std::vector<float>> tracks;
+    int total = 0;
+    const bool read = decodeSourceChannels(
+        file, mix->sampleRate, 1e12,
+        [&](int channel, int count, const float* samples, size_t frames) {
+            if (channel + count > int(tracks.size())) tracks.resize(size_t(channel + count));
+            for (int c = 0; c < count; ++c) {
+                std::vector<float>& t = tracks[size_t(channel + c)];
+                for (size_t i = 0; i < frames; ++i) t.push_back(samples[i * size_t(count) + size_t(c)]);
+            }
+        },
+        &total, nullptr, cancel);
+    if (!read || tracks.size() < 3 || (cancel && cancel->load())) return nullptr;
+    const size_t n = size_t(mix->frames()), N = tracks.size();
+    auto at = [&](size_t c, size_t i) { return i < tracks[c].size() ? double(tracks[c][i]) : 0.0; };
+    // The weights: normal equations over the mix's frames (its first minute: they do not change).
+    const size_t fit = std::min(n, size_t(mix->sampleRate) * 60);
+    std::vector<double> xx(N * N, 0.0), xy(N * 2, 0.0);
+    for (size_t i = 0; i < fit; ++i)
+        for (size_t a = 0; a < N; ++a) {
+            const double va = at(a, i);
+            if (va == 0) continue;
+            for (size_t b = a; b < N; ++b) xx[a * N + b] += va * at(b, i);
+            xy[a * 2] += va * mix->samples[i * 2], xy[a * 2 + 1] += va * mix->samples[i * 2 + 1];
+        }
+    for (size_t a = 0; a < N; ++a)
+        for (size_t b = 0; b < a; ++b) xx[a * N + b] = xx[b * N + a];
+    // (a track silent throughout gets no weight: its row and column are left out of the solve)
+    std::vector<size_t> live;
+    for (size_t a = 0; a < N; ++a)
+        if (xx[a * N + a] > 0) live.push_back(a);
+    const size_t L = live.size();
+    if (L < 2) return nullptr;
+    std::vector<double> m(L * (L + 2), 0.0);  // [A | b0 b1], Gauss-Jordan
+    for (size_t r = 0; r < L; ++r) {
+        for (size_t c = 0; c < L; ++c) m[r * (L + 2) + c] = xx[live[r] * N + live[c]];
+        m[r * (L + 2) + L] = xy[live[r] * 2], m[r * (L + 2) + L + 1] = xy[live[r] * 2 + 1];
+    }
+    for (size_t c = 0; c < L; ++c) {
+        size_t piv = c;
+        for (size_t r = c + 1; r < L; ++r)
+            if (std::fabs(m[r * (L + 2) + c]) > std::fabs(m[piv * (L + 2) + c])) piv = r;
+        if (std::fabs(m[piv * (L + 2) + c]) < 1e-12) return nullptr;  // (two tracks alike: no one way to weigh them)
+        for (size_t k = 0; k < L + 2; ++k) std::swap(m[c * (L + 2) + k], m[piv * (L + 2) + k]);
+        const double d = m[c * (L + 2) + c];
+        for (size_t k = 0; k < L + 2; ++k) m[c * (L + 2) + k] /= d;
+        for (size_t r = 0; r < L; ++r) {
+            if (r == c) continue;
+            const double f = m[r * (L + 2) + c];
+            for (size_t k = 0; k < L + 2; ++k) m[r * (L + 2) + k] -= f * m[c * (L + 2) + k];
+        }
+    }
+    std::vector<double> weight(N * 2, 0.0);
+    for (size_t r = 0; r < L; ++r) weight[live[r] * 2] = m[r * (L + 2) + L], weight[live[r] * 2 + 1] = m[r * (L + 2) + L + 1];
+    // The weights must make the mix (to within -60 dB of it), and the tracks heard be three or more.
+    double err = 0, energy = 0;
+    for (size_t i = 0; i < fit; ++i)
+        for (int s = 0; s < 2; ++s) {
+            double v = 0;
+            for (size_t c : live) v += weight[c * 2 + size_t(s)] * at(c, i);
+            const double want = mix->samples[i * 2 + size_t(s)];
+            err += (v - want) * (v - want), energy += want * want;
+        }
+    if (!(energy > 0) || err > energy * 1e-6) return nullptr;
+    std::vector<size_t> heard;
+    for (size_t c : live)
+        if (std::fabs(weight[c * 2]) + std::fabs(weight[c * 2 + 1]) > 1e-4) heard.push_back(c);
+    if (heard.size() < 3) return nullptr;
+    // The heard tracks lined up, then mixed with the weights.
+    AudioBuffer in;
+    in.sampleRate = mix->sampleRate;
+    in.channels = int(heard.size());
+    in.samples.resize(n * heard.size());
+    for (size_t i = 0; i < n; ++i)
+        for (size_t k = 0; k < heard.size(); ++k) in.samples[i * heard.size() + k] = float(at(heard[k], i));
+    tracks.clear();
+    AudioBuffer lined;
+    if (!correctAzimuth(in, lined, e.p("adaptive", 0, 0) > 0.5, e.p("polarity", 0, 1) > 0.5, cancel, nullptr, true)) return nullptr;
+    auto out = std::make_shared<AudioBuffer>();
+    out->sampleRate = mix->sampleRate;
+    out->channels = 2;
+    out->samples.resize(n * 2);
+    for (size_t i = 0; i < n; ++i)
+        for (int s = 0; s < 2; ++s) {
+            double v = 0;
+            for (size_t k = 0; k < heard.size(); ++k) v += weight[heard[k] * 2 + size_t(s)] * lined.samples[i * heard.size() + k];
+            out->samples[i * 2 + size_t(s)] = float(v);
+        }
+    return out;
+}
+
 }  // namespace
 
 int cleanupsRunning() { return gRunning.load(); }
@@ -763,10 +863,20 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
     }
     std::vector<Effect> copies;
     for (const Effect* e : effects) copies.push_back(*e);
-    auto run = [job, source, copies] {
+    auto run = [job, source, copies, path]() mutable {
         // Dialogue Alignment and elastic audio re-time the sound (every channel cut at the same places, so a field keeps
         // its directions): the effects either side of them run as a chain of their own.
         AudioBufferPtr r = source;
+        // Azimuth on every channel of a file of more than two lines its tracks up first, before they are mixed (and
+        // then not again on the mix).
+        for (auto it = copies.begin(); it != copies.end(); ++it)
+            if (it->type == "azimuth" && it->p("all_channels", 0, 0) > 0.5) {
+                if (AudioBufferPtr lined = alignedTracks(path, source, *it, &job->cancel)) {
+                    r = lined;
+                    copies.erase(it);
+                }
+                break;
+            }
         std::vector<Effect> chain;
         bool missing = false;
         auto ownStage = [](const Effect& e) {
@@ -810,8 +920,11 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
                     bool corrected = false;
                     try {
                         const auto part = [&](double f) { job->progress = std::min(1.0, (stage + std::clamp(f, 0.0, 1.0)) / std::max(1, stages)); };
-                        if (removeWowFlutter(*r, *out, e.p("wow", 0, 100) / 100, e.p("flutter", 0, 100) / 100, e.p("pilot_hz", 0, 0), &job->cancel, nullptr,
-                                             &corrected, part) &&
+                        // (effects saved before speech was looked at do not look at it)
+                        WowFlutterSettings ws;
+                        ws.wow = e.p("wow", 0, 100) / 100, ws.flutter = e.p("flutter", 0, 100) / 100, ws.pilotHz = e.p("pilot_hz", 0, 0);
+                        ws.speech = e.p("speech", 0, 0) > 0.5, ws.speechRateHz = e.p("speech_rate_hz", 0, 0);
+                        if (removeWowFlutter(*r, *out, ws, &job->cancel, nullptr, &corrected, part) &&
                             corrected)
                             r = out;
                     } catch (const std::bad_alloc&) {
@@ -854,7 +967,7 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
         return job->result;
     }
     ++gRunning;
-    std::thread([run] {
+    std::thread([run]() mutable {
         run();
         --gRunning;
     }).detach();

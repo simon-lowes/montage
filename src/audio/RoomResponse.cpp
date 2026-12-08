@@ -153,6 +153,73 @@ bool loadImpulseResponse(const std::string& path, int sampleRate, std::vector<fl
     return true;
 }
 
+StereoResponse roomResponse(int sampleRate, const RoomShape& left, const RoomShape& right) {
+    StereoResponse r;
+    // (the straight paths as a room made for each side its own: seeds 1 and 2; the crossed ones their own noise)
+    r.ll = roomImpulse(sampleRate, left, 1), r.rr = roomImpulse(sampleRate, right, 2);
+    r.rl = roomImpulse(sampleRate, left, 3), r.lr = roomImpulse(sampleRate, right, 4);
+    for (std::vector<float>* v : {&r.ll, &r.lr, &r.rl, &r.rr})
+        for (float& x : *v) x *= float(M_SQRT1_2);
+    return r;
+}
+
+bool loadStereoResponse(const std::string& path, int sampleRate, StereoResponse& out, std::string* error) {
+    // Every channel of the file's first stream, as it is (a little over the 10 s kept).
+    std::string err;
+    std::vector<std::vector<float>> channels;
+    const bool read = decodeSourceChannels(path, sampleRate, 10.5, [&](int first, int count, const float* samples, size_t frames) {
+        if (first != 0) return;
+        channels.resize(size_t(count));
+        for (int c = 0; c < count; ++c)
+            for (size_t i = 0; i < frames; ++i) channels[size_t(c)].push_back(samples[i * size_t(count) + size_t(c)]);
+    }, nullptr, &err);
+    if (!read || channels.empty() || channels[0].empty()) {
+        if (error) *error = err.empty() ? "cannot read the impulse response" : err;
+        return false;
+    }
+    const size_t frames = channels[0].size();
+    const int ch = int(channels.size());
+    // (which channel each path is, and how much of it: a file of fewer than four heard from both inputs alike)
+    const int at[4] = {0, ch >= 4 ? 1 : ch > 1 ? 1 : 0, ch >= 4 ? 2 : 0, ch >= 4 ? 3 : ch > 1 ? 1 : 0};
+    const float share = ch >= 4 ? 1.0f : 0.5f;
+    std::vector<float>* paths[4] = {&out.ll, &out.lr, &out.rl, &out.rr};
+    double peak = 0;
+    for (int k = 0; k < 4; ++k) {
+        *paths[k] = channels[size_t(at[k])];
+        paths[k]->resize(frames, 0.0f);
+        for (float v : *paths[k]) peak = std::max(peak, double(std::abs(v)));
+    }
+    if (peak <= 1e-9) {
+        if (error) *error = "the impulse response is silent";
+        return false;
+    }
+    // The silence after the response ends (90 dB below its peak) left out, as loadImpulseResponse does.
+    size_t end = std::min(size_t(frames), size_t(10) * size_t(std::max(1, sampleRate)));
+    auto quiet = [&](size_t i) {
+        return std::all_of(std::begin(paths), std::end(paths), [&](const std::vector<float>* v) { return std::abs((*v)[i]) < peak * 3e-5; });
+    };
+    while (end > 1 && quiet(end - 1)) --end;
+    // Each output side with unit energy for a sound in both inputs alike (as the two channels of a response file are).
+    double energy = 0;
+    for (std::vector<float>* v : paths) {
+        v->resize(end);
+        for (float x : *v) energy += double(x) * x * share;
+    }
+    const float g = float(share / std::sqrt(std::max(1e-30, energy / 2)));
+    for (std::vector<float>* v : paths)
+        for (float& x : *v) x *= g;
+    return true;
+}
+
+void convolveStereo(const std::vector<float>& signal, const StereoResponse& room, std::vector<float>& left, std::vector<float>& right) {
+    std::vector<float> l = room.ll, r = room.rr;
+    // (a mono signal in both inputs: each output side's two paths add)
+    l.resize(std::max(room.ll.size(), room.rl.size()), 0.0f), r.resize(std::max(room.rr.size(), room.lr.size()), 0.0f);
+    for (size_t i = 0; i < room.rl.size(); ++i) l[i] += room.rl[i];
+    for (size_t i = 0; i < room.lr.size(); ++i) r[i] += room.lr[i];
+    left = convolve(signal, l), right = convolve(signal, r);
+}
+
 // ---- Convolution ----------------------------------------------------------------
 
 std::shared_ptr<const ConvolutionKernel> makeConvolutionKernel(const std::vector<float>& ir, int block) {

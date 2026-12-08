@@ -831,10 +831,14 @@ std::vector<EffectInfo> buildCatalog() {
     // Tape and archive transfers (audio/TapeRepair.h), on the clip's whole source audio.
     c.push_back({"wow_flutter", "Wow and Flutter", EffectCategory::AudioFilter, "Restoration",
                  {pct("wow", "Wow (under 4 Hz)", 0, 100, 100), pct("flutter", "Flutter (over 4 Hz)", 0, 100, 100),
-                  num("pilot_hz", "Pilot Tone (Hz, 0 = find)", 0, 20000, 0, 1)},
+                  num("pilot_hz", "Pilot Tone (Hz, 0 = find)", 0, 20000, 0, 1),
+                  boolean("speech", "Find in Speech", true), num("speech_rate_hz", "Wow Rate in Speech (Hz, 0 = find)", 0, 4, 0, 0.01)},
                  {}});
+    // Speech and every channel are on for a new effect; one saved without them (by earlier versions) reads them as off
+    // (SpeechCleanup), and so sounds as it did.
     c.push_back({"azimuth", "Azimuth", EffectCategory::AudioFilter, "Restoration",
-                 {boolean("adaptive", "Follow Over Time"), boolean("polarity", "Fix Polarity", true)},
+                 {boolean("adaptive", "Follow Over Time"), boolean("polarity", "Fix Polarity", true),
+                  boolean("all_channels", "Every Channel", true)},
                  {}});
     c.push_back({"dewind", "De-Wind", EffectCategory::AudioFilter, "Restoration",
                  {pct("amount", "Amount", 0, 100, 100), num("max_reduction_db", "Max Reduction (dB)", 0, 60, 24, 0.5)},
@@ -864,8 +868,10 @@ std::vector<EffectInfo> buildCatalog() {
                  {choice("mains", "Mains", {"50 Hz", "60 Hz"}, 0), num("harmonics", "Harmonics", 1, 16, 6, 1),
                   num("reduction_db", "Reduction (dB)", 0, 60, 30, 0.5), num("width_hz", "Notch Width (Hz)", 0.5, 10, 2, 0.1)},
                  {}});
-    // Bands are added and removed per effect (eqBands): the catalogue lists only what every EQ has.
-    c.push_back({"parametric_eq", "Parametric EQ", EffectCategory::AudioFilter, "EQ", {num("output_db", "Output (dB)", -24, 24, 0, 0.1)}, {}});
+    // Bands are added and removed per effect (eqBands): the catalogue lists only what every EQ has. The sidechain is
+    // what its dynamic bands listen to (each to its own part of that track's sound) in place of the EQ's input.
+    c.push_back({"parametric_eq", "Parametric EQ", EffectCategory::AudioFilter, "EQ", {num("output_db", "Output (dB)", -24, 24, 0, 0.1)},
+                 {str("sidechain", "Sidechain", StringKind::Track)}});
     c.push_back({"multiband", "Multiband Compressor", EffectCategory::AudioFilter, "Dynamics",
                  {num("low_hz", "Low / Mid Split (Hz)", 40, 2000, 200, 1), num("high_hz", "Mid / High Split (Hz)", 500, 16000, 2500, 1),
                   num("low_threshold_db", "Low Threshold (dB)", -60, 0, -24, 0.1), num("low_ratio", "Low Ratio", 1, 20, 3, 0.1),
@@ -908,12 +914,17 @@ std::vector<EffectInfo> buildCatalog() {
     // A room by convolution (audio/RoomResponse.h): one made to measure from its decay time in each octave, or an
     // impulse-response file (a made room stands in if the file cannot be read). Dialogue Match adds it to put ADR in
     // the production take's room. The room's shape (decays, pre-delay) is built once, not keyed; its levels can be.
+    // Stereo: each side through its own response (as rooms were before true stereo, and still are when it is not set),
+    // or true stereo (four responses: each input reaching both sides; a four-channel file's left to left, left to
+    // right, right to left and right to right). A room whose right side differs has the right's decays and level too
+    // (rt_r_*, wet_r_db: convolutionReverbRightParams). With "tail" on, the room rings on past the clip's end.
     c.push_back({"convolution_reverb", "Convolution Reverb", EffectCategory::AudioFilter, "Time",
                  {num("wet_db", "Room Level (dB)", -60, 12, -12, 0.1), num("dry_db", "Direct Level (dB)", -60, 12, 0, 0.1),
                   num("predelay_ms", "Pre-Delay (ms)", 0, 200, 12, 1), num("rt_125", "Decay at 125 Hz (s)", 0.1, 10, 0.6, 0.01),
                   num("rt_250", "Decay at 250 Hz (s)", 0.1, 10, 0.6, 0.01), num("rt_500", "Decay at 500 Hz (s)", 0.1, 10, 0.6, 0.01),
                   num("rt_1k", "Decay at 1 kHz (s)", 0.1, 10, 0.6, 0.01), num("rt_2k", "Decay at 2 kHz (s)", 0.1, 10, 0.6, 0.01),
-                  num("rt_4k", "Decay at 4 kHz (s)", 0.1, 10, 0.5, 0.01), num("rt_8k", "Decay at 8 kHz (s)", 0.1, 10, 0.4, 0.01)},
+                  num("rt_4k", "Decay at 4 kHz (s)", 0.1, 10, 0.5, 0.01), num("rt_8k", "Decay at 8 kHz (s)", 0.1, 10, 0.4, 0.01),
+                  choice("stereo", "Stereo", {"Each Side Its Own", "True Stereo"}, 0), boolean("tail", "Ring On Past the Clip's End", false)},
                  {str("ir", "Impulse Response", StringKind::File)}});
     c.back().strings[0].fileFilter = "Impulse responses (*.wav *.aif *.aiff *.flac);;All files (*)";
     for (auto& pi : c.back().params)
@@ -1896,10 +1907,29 @@ void removeMeshPin(Effect& e, int k) {
     std::erase_if(e.params, [&](const auto& kv) { return kv.first.rfind(pre, 0) == 0; });
 }
 
+// ---- Convolution Reverb's right side ----------------------------------------------
+
+std::vector<ParamInfo> convolutionReverbRightParams() {
+    std::vector<ParamInfo> out{num("wet_r_db", "Right Room Level (dB)", -60, 12, -12, 0.1)};
+    const char* names[] = {"rt_r_125", "rt_r_250", "rt_r_500", "rt_r_1k", "rt_r_2k", "rt_r_4k", "rt_r_8k"};
+    const char* labels[] = {"125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz"};
+    for (int b = 0; b < 7; ++b) {
+        out.push_back(num(names[b], std::string("Right Decay at ") + labels[b] + " (s)", 0.1, 10, 0.6, 0.01));
+        out.back().keyframeable = false;
+    }
+    return out;
+}
+
+bool hasConvolutionReverbRight(const Effect& e) {
+    for (const ParamInfo& pi : convolutionReverbRightParams())
+        if (e.params.count(pi.name)) return true;
+    return false;
+}
+
 // ---- Parametric EQ bands --------------------------------------------------------
 
 namespace {
-const char* const kEqFields[] = {"on", "type", "hz", "db", "q", "slope"};
+const char* const kEqFields[] = {"on", "type", "hz", "db", "q", "slope", "dyn", "thr", "range", "ratio", "attack", "release"};
 // Every band's name, in the order the EQ runs them.
 const std::vector<std::string>& eqBandNames() {
     static const std::vector<std::string> names = [] {
@@ -1978,14 +2008,36 @@ std::string eqBandLabel(const std::string& band) {
     return "Band " + band.substr(1);
 }
 
-std::vector<ParamInfo> eqBandParams(const std::string& band, int bandType) {
+const std::vector<std::string>& eqDynamicsModes() {
+    static const std::vector<std::string> modes{"Static", "Above Threshold", "Below Threshold"};
+    return modes;
+}
+
+int eqBandDynamics(const Effect& e, const std::string& band) {
+    return std::clamp(int(std::lround(e.p(band + "_dyn", 0, 0))), 0, int(eqDynamicsModes().size()) - 1);
+}
+
+std::vector<ParamInfo> eqBandParams(const std::string& band, int bandType, int dynamics) {
     const std::string l = eqBandLabel(band);
     ParamInfo on = boolean(band + "_on", l + " On", true), type = choice(band + "_type", l + " Type", eqBandTypes(), eqDefaultType(band)),
-              slope = choice(band + "_slope", l + " Slope", eqSlopes(), 1);
-    on.keyframeable = type.keyframeable = slope.keyframeable = false;
+              slope = choice(band + "_slope", l + " Slope", eqSlopes(), 1), dyn = choice(band + "_dyn", l + " Dynamics", eqDynamicsModes(), 0);
+    on.keyframeable = type.keyframeable = slope.keyframeable = dyn.keyframeable = false;
     if (bandType < 0) bandType = eqDefaultType(band);
-    return {on, type, num(band + "_hz", l + " (Hz)", 20, 20000, eqDefaultHz(band), 1), num(band + "_db", l + " (dB)", -30, 30, 0, 0.1),
-            num(band + "_q", l + " Q", 0.1, eqMaxQ(bandType), eqDefaultQ(bandType)), slope};
+    std::vector<ParamInfo> out{on,  type, num(band + "_hz", l + " (Hz)", 20, 20000, eqDefaultHz(band), 1), num(band + "_db", l + " (dB)", -30, 30, 0, 0.1),
+                               num(band + "_q", l + " Q", 0.1, eqMaxQ(bandType), eqDefaultQ(bandType)), slope};
+    // (a type with gain can move it: its dynamics' settings are there once it has been set to, all of them while it does)
+    if (dynamics >= 0 && eqTypeHasGain(bandType)) out.push_back(dyn);
+    if (dynamics > 0 && eqTypeHasGain(bandType)) {
+        ParamInfo ratio = num(band + "_ratio", l + " Ratio", 1, 100, 4, 0.1), attack = num(band + "_attack", l + " Attack (ms)", 0.1, 500, 10, 0.1),
+                  release = num(band + "_release", l + " Release (ms)", 1, 5000, 150, 1);
+        ratio.keyframeable = attack.keyframeable = release.keyframeable = false;
+        out.push_back(num(band + "_thr", l + " Threshold (dB)", -80, 0, -24, 0.1));
+        out.push_back(num(band + "_range", l + " Range (dB)", -30, 30, -6, 0.1));
+        out.push_back(ratio);
+        out.push_back(attack);
+        out.push_back(release);
+    }
+    return out;
 }
 
 std::string addEqBand(Effect& e, int type, double hz, double db, double q) {
@@ -2056,9 +2108,12 @@ std::vector<ParamInfo> effectParams(const Effect& e) {
                 for (ParamInfo& pi : meshPinParams(k, meshPinKind(e, k))) out.push_back(std::move(pi));
         if (e.type == "grid_warp")
             for (ParamInfo& pi : gridWarpParams(e)) out.push_back(std::move(pi));
+        if (e.type == "convolution_reverb" && hasConvolutionReverbRight(e))
+            for (ParamInfo& pi : convolutionReverbRightParams()) out.push_back(std::move(pi));
         if (e.type == "parametric_eq")
             for (const std::string& band : eqBands(e))
-                for (ParamInfo& pi : eqBandParams(band, eqBandType(e, band))) out.push_back(std::move(pi));
+                for (ParamInfo& pi : eqBandParams(band, eqBandType(e, band), e.params.count(band + "_dyn") ? eqBandDynamics(e, band) : -1))
+                    out.push_back(std::move(pi));
         return out;
     }
     std::vector<ParamInfo> out;
