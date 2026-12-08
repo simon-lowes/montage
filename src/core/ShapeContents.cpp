@@ -272,6 +272,55 @@ void keyGradientStops(Effect& g, ShapeItem& item, FrameTime t, const std::vector
     }
 }
 
+std::vector<double> strokeDashes(const Effect& g, const std::string& id, FrameTime t) {
+    std::vector<double> out;
+    const double dash = g.p(id + ".dash", t, 0);
+    if (dash <= 0) return out;
+    out = {dash, std::max(0.0, g.p(id + ".gap", t, 10))};
+    for (int k = 2; k <= 64 && g.params.count(id + ".dash" + std::to_string(k)); ++k) {
+        out.push_back(std::max(0.0, g.p(id + ".dash" + std::to_string(k), t, 0)));
+        out.push_back(std::max(0.0, g.p(id + ".gap" + std::to_string(k), t, 0)));
+    }
+    return out;
+}
+
+void setStrokeDashes(Effect& g, const std::string& id, std::vector<double> pattern) {
+    if (pattern.size() % 2) pattern.insert(pattern.end(), pattern.begin(), pattern.end());
+    if (pattern.size() > 128) pattern.resize(128);
+    auto set = [&](const std::string& name, double v) {
+        auto it = g.params.find(name);
+        if (it != g.params.end() && !it->second.varies() && it->second.value == v) return;
+        if (it != g.params.end() && it->second.varies() && std::fabs(it->second.at(0) - v) < 1e-9) return;
+        g.params[name] = Param(v);
+    };
+    if (pattern.empty()) {
+        set(id + ".dash", 0);
+    } else {
+        set(id + ".dash", std::max(pattern[0], 1e-6));
+        set(id + ".gap", std::max(0.0, pattern[1]));
+    }
+    const size_t pairs = pattern.size() / 2;
+    for (int k = 2; k <= 64; ++k) {
+        const std::string dash = id + ".dash" + std::to_string(k), gap = id + ".gap" + std::to_string(k);
+        if (size_t(k) <= pairs) {
+            set(dash, std::max(0.0, pattern[size_t(k - 1) * 2]));
+            set(gap, std::max(0.0, pattern[size_t(k - 1) * 2 + 1]));
+        } else {
+            g.params.erase(dash);
+            g.params.erase(gap);
+        }
+    }
+}
+
+std::vector<ParamInfo> strokeDashParams(const Effect& g, const std::string& id) {
+    std::vector<ParamInfo> out;
+    for (int k = 2; k <= 64 && g.params.count(id + ".dash" + std::to_string(k)); ++k) {
+        out.push_back(num("dash" + std::to_string(k), "Dash " + std::to_string(k) + " (px)", 0, 2000, 10, 0.5));
+        out.push_back(num("gap" + std::to_string(k), "Gap " + std::to_string(k) + " (px)", 0, 2000, 10, 0.5));
+    }
+    return out;
+}
+
 std::string newShapeItemId(const std::vector<ShapeItem>& items, const std::string& type) {
     std::set<std::string> used;
     eachShapeItem(items, [&](const ShapeItem& it, int) { used.insert(it.id); });

@@ -57,6 +57,8 @@
 #include "media/DepthMap.h"
 #include "media/VideoDepth.h"
 #include "media/Exr.h"
+#include "media/ImageSequence.h"
+#include "media/LottieDocument.h"
 #include "media/Faces.h"
 #include "media/Matting.h"
 #include "media/MotionData.h"
@@ -185,6 +187,11 @@ QString InspectorWidget::signature() const {
         const std::string& contents = c->generator.s("contents");
         sig += QString("|S%1").arg(qHash(QByteArrayView(contents.data(), qsizetype(contents.size()))));
         if (const auto sel = shapeSelection_.find(c->id); sel != shapeSelection_.end()) sig += QString::fromStdString(":" + sel->second);
+        // (and a dash added to or taken off a stroke's pattern)
+        for (const auto& [name, param] : c->generator.params)
+            if (const size_t at = name.rfind(".dash"); at != std::string::npos && at + 5 < name.size() &&
+                                                       name.find_first_not_of("0123456789", at + 5) == std::string::npos)
+                sig += QString::fromStdString("|" + name);
     }
     // A title's text animations: rebuild when one is added or removed.
     if (c->generator.type == "title" || c->generator.type == "title3d") {
@@ -197,8 +204,9 @@ QString InspectorWidget::signature() const {
         for (const TemplateField& f : liveFields(*g))
             sig += QString(":%1/%2/%3").arg(QString::fromStdString(f.id), QString::fromStdString(f.kind), QString::fromStdString(f.label));
     }
-    // The OpenEXR layer it shows (a missing one is listed only while chosen).
-    sig += "|L" + QString::fromStdString(c->layer);
+    // The OpenEXR layer it shows (a missing one is listed only while chosen); not a Lottie clip's words, typed in place
+    // (none and some alike: the box typed in stays).
+    sig += "|L" + QString::fromStdString(c->layer.rfind("text:", 0) == 0 ? std::string() : c->layer);
     // Object, Bézier and Cryptomatte masks have their own controls: rebuild when one is chosen.
     for (const auto& e : c->effects) {
         const long shape = std::lround(e.p("mask.shape", 0));
@@ -541,6 +549,51 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
                 QSignalBlocker b(layers);
                 layers->setCurrentIndex(std::max(0, layers->findData(QString::fromStdString(c->layer))));
             });
+        }
+        // A Lottie's text layers: the clip's own words for each (its style, font and animation kept).
+        std::string lottieJson;
+        const std::string lottieFile = em ? mediaFileOnDisk(em->path) : std::string();
+        const QString lottieExt = QFileInfo(QString::fromStdString(lottieFile)).suffix().toLower();
+        if (em && em->kind != MediaKind::Sequence && (lottieExt == "json" || lottieExt == "lottie") && readLottieJson(lottieFile, lottieJson)) {
+            const std::vector<LottieTextLayer> texts = lottieTextLayers(lottieJson);
+            for (const LottieTextLayer& t : texts) {
+                auto* edit = new QPlainTextEdit(content_);
+                edit->setObjectName(QStringLiteral("lottieText_") + QString::fromStdString(t.name));
+                edit->setFixedHeight(48);
+                edit->setToolTip(tr("The words of the text layer \"%1\" in this clip (in %2)")
+                                     .arg(QString::fromStdString(t.name), QString::fromStdString(t.family + (t.style.empty() ? "" : " " + t.style))));
+                form->addRow(t.name.empty() ? tr("Text") : tr("Text: %1").arg(QString::fromStdString(t.name)), edit);
+                const std::string layerName = t.name, original = t.text;
+                auto read = [this, clipId, layerName, original]() -> QString {
+                    const Sequence* s = state_->sequence();
+                    const Clip* c = s ? edit::clipById(*s, clipId) : nullptr;
+                    LottieTexts words;
+                    if (c && parseLottieTextsLayer(c->layer, words) && words.count(layerName)) return QString::fromStdString(words[layerName]);
+                    return QString::fromStdString(original);
+                };
+                edit->setPlainText(read());
+                connect(edit, &QPlainTextEdit::textChanged, this, [this, edit, clipId, layerName, original] {
+                    const std::string words = edit->toPlainText().toStdString();
+                    state_->edit(tr("Edit Text"), [clipId, layerName, original, words](Project&, Sequence& s) {
+                        Clip* c = edit::clipById(s, clipId);
+                        if (!c) return false;
+                        LottieTexts all;
+                        parseLottieTextsLayer(c->layer, all);
+                        // (the file's own words again: nothing of the clip's own for the layer)
+                        if (words == original) all.erase(layerName);
+                        else all[layerName] = words;
+                        const std::string layer = lottieTextsLayer(all);
+                        if (c->layer == layer) return false;
+                        c->layer = layer;
+                        return true;
+                    }, QStringLiteral("lottieText:%1:%2").arg(clipId).arg(QString::fromStdString(layerName)));
+                });
+                refreshers_.push_back([edit, read] {
+                    if (edit->hasFocus() || edit->toPlainText() == read()) return;
+                    QSignalBlocker b(edit);
+                    edit->setPlainText(read());
+                });
+            }
         }
     }
     refreshers_.push_back([=, this] {
@@ -3319,6 +3372,49 @@ void InspectorWidget::addShapeContents(QFormLayout* form, const Clip& clip, cons
         info.params.push_back(pi);
     }
     addParamRows(section, info, target);
+    // A stroke's dash pattern past its first dash and gap: each further pair keyed like any setting; Add Dash puts one
+    // after the last (as long as it), Remove Dash takes the last away.
+    if (picked->type == "stroke") {
+        if (const std::vector<ParamInfo> more = strokeDashParams(clip.generator, id); !more.empty()) {
+            EffectInfo dashes;
+            dashes.type = "shape";
+            for (ParamInfo pi : more) {
+                pi.name = id + "." + pi.name;
+                dashes.params.push_back(pi);
+            }
+            addParamRows(addSection(tr("Dash Pattern")), dashes, target);
+        }
+        auto* buttons = new QWidget(content_);
+        auto* lay = new QHBoxLayout(buttons);
+        lay->setContentsMargins(0, 0, 0, 0);
+        auto* addDash = new QPushButton(tr("Add Dash"), buttons);
+        addDash->setObjectName(QStringLiteral("addStrokeDash"));
+        addDash->setToolTip(tr("Add a dash and gap to the end of the stroke's dash pattern"));
+        auto* removeDash = new QPushButton(tr("Remove Dash"), buttons);
+        removeDash->setObjectName(QStringLiteral("removeStrokeDash"));
+        removeDash->setToolTip(tr("Take the last dash and gap off the stroke's dash pattern"));
+        removeDash->setEnabled(strokeDashes(clip.generator, id).size() > 2);
+        lay->addWidget(addDash);
+        lay->addWidget(removeDash);
+        section->addRow(QString(), buttons);
+        for (auto* b : {addDash, removeDash})
+            connect(b, &QPushButton::clicked, this, [change, id, target, adding = b == addDash] {
+                const FrameTime t = target.time ? target.time() : 0;
+                change(adding ? tr("Add Dash") : tr("Remove Dash"), [id, t, adding](Effect& e, std::vector<ShapeItem>&, std::string&) {
+                    std::vector<double> pattern = strokeDashes(e, id, t);
+                    if (adding) {
+                        if (pattern.size() >= 128) return false;
+                        if (pattern.empty()) pattern = {10, 10};
+                        else pattern.insert(pattern.end(), {pattern[pattern.size() - 2], pattern.back()});
+                    } else {
+                        if (pattern.size() <= 2) return false;
+                        pattern.resize(pattern.size() - 2);
+                    }
+                    setStrokeDashes(e, id, pattern);
+                    return true;
+                });
+            });
+    }
     // A gradient's stops: each one's place, colour and opacity, keyed like any setting; Add Stop puts one between
     // the last two (a gradient of two colours made a list of its two first).
     if (picked->type == "fill" || picked->type == "stroke") {

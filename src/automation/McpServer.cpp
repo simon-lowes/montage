@@ -102,6 +102,7 @@
 #include "media/MediaPool.h"
 #include "render/Ofx.h"
 #include "media/Psd.h"
+#include "media/VectorLayers.h"
 #include "media/Exr.h"
 #include "core/AutoTag.h"
 #include "core/Automation.h"
@@ -2681,7 +2682,7 @@ void McpServer::Impl::addTools() {
             "image_sequence":{"type":"boolean","default":false,"description":"media is one frame of a numbered image sequence (EXR, DPX, PNG...): place the whole run"},
             "fps":{"type":"number","description":"The image sequence's frame rate; default the sequence's"},
             "psd_mode":{"type":"string","enum":["merged","layer","sequence"],"default":"merged",
-                        "description":"A Photoshop file: merged as one still, one `layer` of it, or its layers as a nested sequence (a track per layer with its blend mode, opacity, visibility, group and clipping)"},
+                        "description":"A Photoshop file: merged as one still, one `layer` of it, or its layers as a nested sequence (a track per layer with its blend mode, opacity, visibility, group and clipping). A layered SVG or PDF: sequence for its layers as a nested sequence, a track each, its text as titles"},
             "layer":{"type":["number","string"],"description":"With psd_mode layer: the layer's name or index (0 = the bottom). For an OpenEXR render: the layer (AOV) the clip shows, as montage_probe_media lists them"},
             "mode":{"type":"string","enum":["overwrite","insert","place_on_top","ripple_overwrite","smart_insert"],
                     "description":"Default overwrite (insert, when insert is true)"}},
@@ -2692,9 +2693,15 @@ void McpServer::Impl::addTools() {
             Id psdMedia = 0;
             if (const QString pm = str(a, "psd_mode", "merged"); pm != QLatin1String("merged")) {
                 const std::string file = absolute(need(a, "media")).toStdString();
-                if (!isPsdFile(file)) throw ArgError{"psd_mode is for Photoshop files (.psd, .psb)"};
+                const bool layeredVector = isLayeredVectorFile(file) && pm == QLatin1String("sequence");
+                if (!isPsdFile(file) && !layeredVector) throw ArgError{"psd_mode is for Photoshop files (.psd, .psb), and sequence for layered SVG and PDF"};
                 std::string err;
-                if (pm == QLatin1String("sequence")) {
+                if (layeredVector) {
+                    // A layered SVG or PDF: a sequence of its layers, its text as titles.
+                    const std::vector<Id> ids = importVectorLayers(l.project, file, 5, &err);
+                    if (ids.empty()) throw ArgError{QString::fromStdString(err)};
+                    psdMedia = ids.back();
+                } else if (pm == QLatin1String("sequence")) {
                     const std::vector<Id> ids = importPsd(l.project, file, PsdImport::Sequence, 5, &err);
                     if (ids.empty()) throw ArgError{QString::fromStdString(err)};
                     psdMedia = ids.back();
@@ -4775,7 +4782,8 @@ void McpServer::Impl::addTools() {
         "{type, settings?, name?} with type a shape (rect, ellipse, polygon, star, or path with points [[x, y] or {x, y, "
         "in: [dx, dy], out: [dx, dy]}], closed, and keys [{frame, points}] to morph it), a paint (fill, stroke: settings "
         "color \"#rrggbb\", width, gradient 1 linear or 2 radial from start_x/y to end_x/y with color2, or stops "
-        "[[offset, \"#rrggbb\", opacity]], and gradient_keys [{frame, stops}] to animate the stops), an operator changing the paths above it in its group (merge: mode 0 keep "
+        "[[offset, \"#rrggbb\", opacity]], and gradient_keys [{frame, stops}] to animate the stops; a stroke's dashes [dash, gap, "
+        "dash, gap...] in pixels for a dash pattern of any length), an operator changing the paths above it in its group (merge: mode 0 keep "
         "each, 1 union, 2 subtract, 3 intersect, 4 exclude; offset: amount, join; round: radius; pucker: amount -100..100; "
         "twist: angle; zigzag: size, ridges, points 1 smooth; wiggle: size, spacing, speed, correlation, seed; trim: "
         "start, end, offset; repeater: copies, offset, pos_x/y, anchor_x/y, scale, rotation, start_opacity, end_opacity) "
@@ -4863,6 +4871,18 @@ void McpServer::Impl::addTools() {
                             if (stops.size() < 2) throw ArgError{"Each gradient key has two or more stops"};
                             if (!it.stops.empty() && stops.size() != it.stops.size()) throw ArgError{"Each gradient key has as many stops as the gradient"};
                             keyGradientStops(built, it, FrameTime(roundedArg(ko.value("frame").toDouble(), "frame")), stops);
+                        }
+                        // A stroke's dash pattern of any length: dash, gap, dash, gap... (pixels).
+                        if (o.contains("dashes")) {
+                            const QJsonArray dashes = o.value("dashes").toArray();
+                            if (it.type != "stroke") throw ArgError{"\"dashes\" is for a stroke"};
+                            std::vector<double> pattern;
+                            for (const QJsonValue& d : dashes) {
+                                if (!d.isDouble() || d.toDouble() < 0) throw ArgError{"\"dashes\" is lengths in pixels: dash, gap, dash, gap..."};
+                                pattern.push_back(d.toDouble());
+                            }
+                            if (pattern.size() > 128) throw ArgError{"\"dashes\" has up to 64 dashes and gaps"};
+                            setStrokeDashes(built, it.id, pattern);
                         }
                         if (it.type == "path") {
                             auto pointsOf = [](const QJsonArray& arr) {

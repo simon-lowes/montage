@@ -213,6 +213,7 @@
 #include "PsdWriter.h"
 #include "SequenceSettingsDialog.h"
 #include "media/Vector.h"
+#include "media/LottieDocument.h"
 #include "SurroundPanner.h"
 #include "audio/AudioDevice.h"
 #include "audio/ElasticAudio.h"
@@ -25326,6 +25327,106 @@ const auto seq = [this] { return state()->sequence(); };
         state()->undo();
         strip->setLightbox(false);
         QVERIFY(!list->dragEnabled());
+    }
+
+    void ografKeysAndLottieTextInInspector() {
+        // An OGraf field keyed at the playhead with its key button; edited there, it is keyed; the row shows the
+        // value at the playhead.
+        state()->newProject();
+        state()->edit("Format", [](Project&, Sequence& s) {
+            s.width = 320;
+            s.height = 180;
+            s.fps = {25, 1};
+            return true;
+        });
+        qputenv("MONTAGE_OGRAF_CACHE", (dir_.path() + "/ograf-keys-cache").toUtf8());
+        struct Unset {
+            ~Unset() { qunsetenv("MONTAGE_OGRAF_CACHE"); }
+        } unset;
+        state()->setPlayhead(0);
+        const Id clip = win_->addOGrafGraphic(QStringLiteral(MONTAGE_TEST_DATA_DIR "/ograf/lower-third/lower.ograf.json"));
+        QVERIFY(clip);
+        state()->setSelection({clip});
+        win_->findChild<QDockWidget*>("inspector")->show();
+        win_->findChild<QDockWidget*>("inspector")->raise();
+        QApplication::processEvents();
+        auto visible = [&]<typename W>(const QString& name, W*) {
+            W* found = nullptr;
+            for (auto* w : win_->findChildren<W*>(name))
+                if (w->isVisibleTo(win_.get())) found = w;
+            return found;
+        };
+        auto keys = [&] {
+            const Clip* c = edit::clipById(*state()->sequence(), clip);
+            return ografDataKeys(c->generator);
+        };
+        auto* size = visible("ograf_size", static_cast<QDoubleSpinBox*>(nullptr));
+        auto* key = visible("ografKey_size", static_cast<QToolButton*>(nullptr));
+        QVERIFY(size && key && !key->isChecked());
+        state()->setPlayhead(5);
+        key->click();
+        QApplication::processEvents();
+        QCOMPARE(keys().at("size").size(), size_t(1));
+        QCOMPARE(keys().at("size").front().frame, FrameTime(5));
+        QVERIFY(key->isChecked());
+        // Edited at another frame: a second key there.
+        state()->setPlayhead(15);
+        QApplication::processEvents();
+        QVERIFY(!key->isChecked());
+        size->setValue(60);
+        QApplication::processEvents();
+        QCOMPARE(keys().at("size").size(), size_t(2));
+        QCOMPARE(keys().at("size").back().value, std::string("60"));
+        // Between them, the row shows the value there (a straight line from 40 to 60).
+        state()->setPlayhead(10);
+        QApplication::processEvents();
+        QCOMPARE(size->value(), 50.0);
+        // Undo takes the second key away; the key button at a key takes it off.
+        state()->undo();
+        QCOMPARE(keys().at("size").size(), size_t(1));
+        state()->setPlayhead(5);
+        QApplication::processEvents();
+        QVERIFY(key->isChecked());
+        key->click();
+        QApplication::processEvents();
+        QVERIFY(!keys().count("size"));
+
+        // A Lottie's text layer: the clip's own words, typed in the Inspector (undoable), the file's kept.
+        const QString lottie = dir_.path() + "/title.json";
+        {
+            QFile f(lottie);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"v":"5.7.4","fr":25,"ip":0,"op":50,"w":320,"h":180,"nm":"t","ddd":0,"assets":[],
+              "fonts":{"list":[{"fName":"Sans","fFamily":"Sans","fStyle":"Regular","ascent":72}]},
+              "layers":[{"ddd":0,"ind":1,"ty":5,"nm":"Name","sr":1,"ao":0,"ip":0,"op":50,"st":0,"bm":0,
+                "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]},"p":{"a":0,"k":[20,100,0]}},
+                "t":{"d":{"k":[{"t":0,"s":{"s":40,"f":"Sans","t":"Ada","j":0,"tr":0,"lh":48,"ls":0,"fc":[1,1,1]}}]},"p":{},"m":{"g":1,"a":{"a":0,"k":[0,0]}},"a":[]}}]})");
+        }
+        const auto ids = state()->importFiles({lottie});
+        QCOMPARE(ids.size(), size_t(1));
+        Id placed = 0;
+        state()->edit("Place", [&](Project& p, Sequence& s) {
+            const edit::Result r = edit::placeMedia(p, s, ids[0], 100, 0, -1, {TrackKind::Video, 1}, {TrackKind::Audio, 0}, false);
+            if (r.ok && !r.created.empty()) placed = r.created.front();
+            return r.ok;
+        });
+        QVERIFY(placed);
+        state()->setSelection({placed});
+        QApplication::processEvents();
+        auto* words = visible("lottieText_Name", static_cast<QPlainTextEdit*>(nullptr));
+        QVERIFY(words);
+        QCOMPARE(words->toPlainText(), QString("Ada"));
+        words->setPlainText("Grace");
+        QApplication::processEvents();
+        auto layer = [&] { return edit::clipById(*state()->sequence(), placed)->layer; };
+        LottieTexts texts;
+        QVERIFY(parseLottieTextsLayer(layer(), texts) && texts.at("Name") == "Grace");
+        // (Typing did not rebuild the Inspector under it.)
+        QCOMPARE(visible("lottieText_Name", static_cast<QPlainTextEdit*>(nullptr)), words);
+        state()->undo();
+        QApplication::processEvents();
+        QVERIFY(layer().empty());
+        QCOMPARE(words->toPlainText(), QString("Ada"));
     }
 
     void ografGraphicInInspector() {

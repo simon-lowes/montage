@@ -174,6 +174,8 @@ public:
     // (media/Psd.h), in one undo step: the ids made, the sequence's media item last; none with `error`. importFiles
     // brings PSDs in the way the "import/psd" preference says (merged, layers or sequence; merged by default).
     std::vector<Id> importPsd(const QString& path, PsdImport mode, QString* error = nullptr);
+    // A layered SVG or PDF as a sequence of its layers, its text as titles (media/VectorLayers.h); one undo step.
+    std::vector<Id> importVectorLayers(const QString& path, QString* error = nullptr);
     // Watch folders (Premiere's watch folder import, for cards being offloaded or renders landing): media files that
     // arrive in them (subfolders too) are imported into a bin named for the folder once they have settled (not written
     // to for a second); what is there when a folder is added comes in too. Saved with the project; each change one undo

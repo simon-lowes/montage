@@ -1273,7 +1273,7 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
     interp_ = in;
     if (isVectorPath(uninterpretedPath(path))) {
         VectorInfo vi;
-        vector_ = openVector(uninterpretedPath(path), vi, error);
+        vector_ = openVector(uninterpretedPath(path), vi, error, in.layer);  // (a Lottie clip's own words)
         if (!vector_) return false;
         dispW_ = vi.width;
         dispH_ = vi.height;

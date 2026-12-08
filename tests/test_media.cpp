@@ -132,6 +132,9 @@
 #include "render/OGraf.h"
 #include "render/ReferenceOutput.h"
 #include "audio/PluginHost.h"
+#include "media/LottieDocument.h"
+#include "media/Pdf.h"
+#include "media/VectorLayers.h"
 #include "render/Restoration.h"
 #include "render/FilmScan.h"
 #include "render/AvidMedia.h"
@@ -41872,6 +41875,746 @@ private slots:
         QVERIFY(before && after);
         qInfo("%d frames sent while playing, %lld late, at most %d frame from due", int(seen.size()), qint64(stats.late), worst);
         QVERIFY(!ografCached(job));
+    }
+
+    // ---- Phase 22: packaged Lottie, Lottie text in installed fonts, layered vector artwork ----------------------
+
+    // A zip archive with its entries deflated (or stored), as packaging tools write them.
+    static std::string zipArchive(const std::vector<std::pair<std::string, std::string>>& entries, bool store) {
+        std::string out, central;
+        auto u16 = [](std::string& s, uint32_t v) {
+            s += char(v & 255);
+            s += char((v >> 8) & 255);
+        };
+        auto u32 = [&](std::string& s, uint32_t v) {
+            u16(s, v & 0xffff);
+            u16(s, v >> 16);
+        };
+        for (const auto& [name, data] : entries) {
+            std::string body = data;
+            if (!store) {
+                const QByteArray z = qCompress(QByteArray::fromStdString(data), 9);  // (a length, then zlib: its header, the data, a check)
+                body = z.mid(6, z.size() - 10).toStdString();
+            }
+            const uint32_t crc = montage::crc32(data.data(), data.size()), offset = uint32_t(out.size());
+            std::string h;
+            u32(h, 0x04034b50), u16(h, 20), u16(h, 0), u16(h, store ? 0 : 8), u16(h, 0), u16(h, 0x21);
+            u32(h, crc), u32(h, uint32_t(body.size())), u32(h, uint32_t(data.size())), u16(h, uint32_t(name.size())), u16(h, 0);
+            out += h + name + body;
+            std::string c;
+            u32(c, 0x02014b50), u16(c, 20), u16(c, 20), u16(c, 0), u16(c, store ? 0 : 8), u16(c, 0), u16(c, 0x21);
+            u32(c, crc), u32(c, uint32_t(body.size())), u32(c, uint32_t(data.size())), u16(c, uint32_t(name.size()));
+            u16(c, 0), u16(c, 0), u16(c, 0), u16(c, 0), u32(c, 0), u32(c, offset);
+            central += c + name;
+        }
+        const uint32_t at = uint32_t(out.size());
+        out += central;
+        std::string end;
+        u32(end, 0x06054b50), u16(end, 0), u16(end, 0), u16(end, uint32_t(entries.size())), u16(end, uint32_t(entries.size()));
+        u32(end, uint32_t(central.size())), u32(end, at), u16(end, 0);
+        return out + end;
+    }
+
+    static void writeBytes(const std::string& file, const std::string& bytes) {
+        QDir().mkpath(QFileInfo(QString::fromStdString(file)).absolutePath());
+        std::ofstream f(file, std::ios::binary);
+        f << bytes;
+    }
+
+    // A 200x100 Lottie, 2 s at 25 fps: a 30 px square in `rgb` moving across, over a 16x16 picture asset.
+    static std::string boxLottie(const char* rgb) {
+        return std::string(R"({"v":"5.7.4","fr":25,"ip":0,"op":50,"w":200,"h":100,"nm":"box","ddd":0,
+          "assets":[{"id":"img","w":16,"h":16,"u":"images/","p":"img_0.png","e":0}],
+          "layers":[
+            {"ddd":0,"ind":1,"ty":4,"nm":"box","sr":1,"ao":0,"ip":0,"op":50,"st":0,"bm":0,
+             "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]},
+                   "p":{"a":1,"k":[{"t":0,"s":[20,50,0],"o":{"x":[0.3],"y":[0]},"i":{"x":[0.7],"y":[1]}},{"t":50,"s":[120,50,0]}]}},
+             "shapes":[{"ty":"gr","nm":"g","it":[
+               {"ty":"rc","nm":"r","d":1,"s":{"a":0,"k":[30,30]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":4}},
+               {"ty":"fl","nm":"f","c":{"a":0,"k":)") + rgb + R"(},"o":{"a":0,"k":100},"r":1},
+               {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":1,"k":[{"t":0,"s":[0]},{"t":50,"s":[90]}]},"o":{"a":0,"k":100}}]}]},
+            {"ddd":0,"ind":2,"ty":2,"nm":"picture","refId":"img","sr":1,"ao":0,"ip":0,"op":50,"st":0,"bm":0,
+             "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[200,200,100]},"p":{"a":0,"k":[160,30,0]}}}]})";
+    }
+
+    void dotLottiePackages() {
+        if (!vectorSupport()) QSKIP("Built without ThorVG");
+        // The picture the animation uses: a gradient, so a wrong one shows.
+        QImage pic(16, 16, QImage::Format_ARGB32);
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x) pic.setPixel(x, y, qRgba(x * 16, 255 - y * 16, 128, 255));
+        QByteArray png;
+        {
+            QBuffer b(&png);
+            b.open(QIODevice::WriteOnly);
+            pic.save(&b, "PNG");
+        }
+        const std::string json = boxLottie("[1,0,0,1]"), other = boxLottie("[0,0,1,1]");
+        // Unpacked: the JSON beside its images folder.
+        const std::string plain = path("lottie-plain/anim.json");
+        writeBytes(plain, json);
+        writeBytes(path("lottie-plain/images/img_0.png"), png.toStdString());
+        // Packaged in the first layout (animations/, images/), stored; and in the second (a/, i/), deflated, holding two
+        // animations and starting on the second.
+        const std::string v1 = path("first.lottie"), v2 = path("second.lottie");
+        writeBytes(v1, zipArchive({{"manifest.json", R"({"version":"1.0","animations":[{"id":"anim","speed":1}]})"},
+                                   {"animations/anim.json", json},
+                                   {"images/img_0.png", png.toStdString()}},
+                                  true));
+        writeBytes(v2, zipArchive({{"manifest.json", R"({"version":"2","animations":[{"id":"other"},{"id":"main"}],"initial":{"animation":"main"}})"},
+                                   {"a/other.json", other},
+                                   {"a/main.json", json},
+                                   {"i/img_0.png", png.toStdString()}},
+                                  false));
+        for (const std::string& f : {v1, v2}) QVERIFY(isVectorPath(f) && isDotLottiePath(f));
+        // The same facts as the JSON's.
+        MediaItem ref, a, b;
+        std::string err;
+        QVERIFY2(probeMedia(plain, ref, &err), err.c_str());
+        QVERIFY2(probeMedia(v1, a, &err), err.c_str());
+        QVERIFY2(probeMedia(v2, b, &err), err.c_str());
+        for (const MediaItem* m : {&a, &b}) {
+            QCOMPARE(m->width, 200);
+            QCOMPARE(m->height, 100);
+            QCOMPARE(m->fps.num, 25);
+            QVERIFY(std::fabs(m->duration - 2.0) < 1e-6);
+            QCOMPARE(m->videoCodec, std::string("lottie"));
+        }
+        // And the same pictures, bit for bit, at several times and sizes.
+        VideoDecoder dr, d1, d2;
+        QVERIFY2(dr.open(plain, &err), err.c_str());
+        QVERIFY2(d1.open(v1, &err), err.c_str());
+        QVERIFY2(d2.open(v2, &err), err.c_str());
+        for (double t : {0.0, 0.52, 1.0, 1.96})
+            for (int scale : {1, 3}) {
+                Frame16Ptr r = dr.frameAt(t, 200 * scale, 100 * scale), x = d1.frameAt(t, 200 * scale, 100 * scale),
+                           y = d2.frameAt(t, 200 * scale, 100 * scale);
+                QVERIFY(r && x && y);
+                QVERIFY2(r->px == x->px, qPrintable(QStringLiteral("first layout differs at %1 s").arg(t)));
+                QVERIFY2(r->px == y->px, qPrintable(QStringLiteral("second layout differs at %1 s").arg(t)));
+                // (The picture is there, from the package: at its middle, (8, 8) of it, its corner at (160, 30) and twice
+                // its size.)
+                const uint16_t* c = &r->px[(size_t(46 * scale) * size_t(200 * scale) + size_t(176 * scale)) * 4];
+                QVERIFY2(c[3] > 65000 && std::abs(int(c[0] >> 8) - 128) <= 16 && std::abs(int(c[1] >> 8) - 127) <= 16,
+                         qPrintable(QStringLiteral("%1 %2 %3 %4").arg(c[0] >> 8).arg(c[1] >> 8).arg(c[2] >> 8).arg(c[3] >> 8)));
+                // (The square is red: the animation the manifest starts on, not the blue one listed first.)
+                if (t == 0.0) {
+                    const uint16_t* s = &y->px[(size_t(50 * scale) * size_t(200 * scale) + size_t(20 * scale)) * 4];
+                    QVERIFY(s[0] > 65000 && s[2] < 500);
+                }
+            }
+        // Packages that are not right say why.
+        const std::string empty = path("empty.lottie"), junk = path("junk.lottie");
+        writeBytes(empty, zipArchive({{"manifest.json", R"({"animations":[]})"}, {"images/x.png", png.toStdString()}}, false));
+        writeBytes(junk, "{\"not\": \"a zip\"}");
+        QVERIFY(!probeMedia(empty, a, &err));
+        QVERIFY2(err.find("holds no animation") != std::string::npos, err.c_str());
+        QVERIFY(!probeMedia(junk, a, &err));
+        QVERIFY2(err.find("not a zip") != std::string::npos, err.c_str());
+
+        // On the timeline, like any animation: the package over a background matches the JSON.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 200, s.height = 100, s.fps = {25, 1};
+        MediaItem pm = probeOrFail(p, v2), jm = probeOrFail(p, plain);
+        p.media.push_back(pm);
+        p.media.push_back(jm);
+        QVERIFY(edit::placeMedia(p, s, pm.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        const Image packaged = renderSequenceFrame(p, s, 13, {});
+        s.videoTracks[0].clips.clear();
+        QVERIFY(edit::placeMedia(p, s, jm.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        const Image unpacked = renderSequenceFrame(p, s, 13, {});
+        QVERIFY(packaged.px.size() == unpacked.px.size() && std::equal(packaged.px.begin(), packaged.px.end(), unpacked.px.begin()));
+    }
+
+    // A 240x120 Lottie with a text layer "Title" in Oswald (not in the file: no glyphs, nothing embedded), 40 px, at
+    // (20, 70), white; its words keyed: `first` from 0, `second` from frame 25.
+    static std::string textLottie(const char* first, const char* second, bool withGlyphs = false) {
+        auto put = [](std::string text, const std::string& mark, const std::string& with) {
+            for (size_t at = text.find(mark); at != std::string::npos; at = text.find(mark, at + with.size())) text.replace(at, mark.size(), with);
+            return text;
+        };
+        std::string chars;
+        if (withGlyphs) {
+            // (Glyphs of its own for every letter: a square each, 50 wide.)
+            std::set<char> letters;
+            for (const char* c = first; *c; ++c) letters.insert(*c);
+            for (const char* c = second; *c; ++c) letters.insert(*c);
+            for (char c : letters)
+                chars += std::string(chars.empty() ? "" : ",") + put(R"({"ch":"@C@","size":100,"style":"Regular","w":50,"fFamily":"Oswald",
+                  "data":{"shapes":[{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],
+                  "v":[[0,0],[40,0],[40,-60],[0,-60]],"c":true}}}]}]}})", "@C@", std::string(1, c));
+        }
+        // (Each raw string holds its quotes in pairs: the moc reads one with an odd number as an open string.)
+        std::string json = R"({"v":"5.7.4","fr":25,"ip":0,"op":50,"w":240,"h":120,"nm":"title","ddd":0,"assets":[],
+          "fonts":{"list":[{"fName":"Oswald-Regular","fFamily":"Oswald","fStyle":"Regular","ascent":72}]},@CHARS@
+          "layers":[{"ddd":0,"ind":1,"ty":5,"nm":"Title","sr":1,"ao":0,"ip":0,"op":50,"st":0,"bm":0,
+            "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]},"p":{"a":0,"k":[20,70,0]}},
+            "t":{"d":{"k":[{"t":0,"s":{"s":40,"f":"Oswald-Regular","t":"@FIRST@","j":0,"tr":0,"lh":48,"ls":0,"fc":[1,1,1]}},
+                           {"t":25,"s":{"s":40,"f":"Oswald-Regular","t":"@SECOND@","j":0,"tr":0,"lh":48,"ls":0,"fc":[1,1,1]}}]},
+                 "p":{},"m":{"g":1,"a":{"a":0,"k":[0,0]}},"a":[]}}]})";
+        json = put(json, "@CHARS@", withGlyphs ? R"("chars":[)" + chars + "]," : std::string());
+        return put(put(json, "@FIRST@", first), "@SECOND@", second);
+    }
+
+    // Words in an installed font, as the glyph outlines draw them: at `size` px, the baseline starting at (x, y).
+    static QImage wordsReference(const QString& words, double size, double x, double y, int w, int h) {
+        QFont font(QStringLiteral("Oswald"));
+        font.setStyleName(QStringLiteral("Regular"));
+        font.setPixelSize(100);
+        font.setHintingPreference(QFont::PreferNoHinting);
+        font.setKerning(false);
+        const QRawFont raw = QRawFont::fromFont(font);
+        QPainterPath outline;
+        double cursor = 0;
+        for (const QChar ch : words) {
+            const quint32 g = raw.glyphIndexesForString(QString(ch)).value(0);
+            outline.addPath(raw.pathForGlyph(g).translated(cursor, 0));
+            cursor += raw.advancesForGlyphIndexes(QList<quint32>{g}).value(0).x();
+        }
+        QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(x, y);
+        p.scale(size / 100, size / 100);
+        p.fillPath(outline, Qt::white);
+        return img;
+    }
+
+    // How far a picture's coverage is from a reference's: the mean difference (code values), and the ink's bounds.
+    static double coverageDifference(const Frame16& f, const QImage& ref, QRect* ink = nullptr, QRect* refInk = nullptr) {
+        double sum = 0;
+        QRect a, b;
+        for (int y = 0; y < f.height; ++y)
+            for (int x = 0; x < f.width; ++x) {
+                const int fa = f.px[(size_t(y) * size_t(f.width) + size_t(x)) * 4 + 3] >> 8, ra = qAlpha(ref.pixel(x, y));
+                sum += std::abs(fa - ra);
+                if (fa > 127) a |= QRect(x, y, 1, 1);
+                if (ra > 127) b |= QRect(x, y, 1, 1);
+            }
+        if (ink) *ink = a;
+        if (refInk) *refInk = b;
+        return sum / (double(f.width) * f.height);
+    }
+
+    void lottieTextInstalledFonts() {
+        if (!vectorSupport()) QSKIP("Built without ThorVG");
+        QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fonts/Oswald-wght.ttf")) >= 0);
+        const std::string file = path("lottie-title.json");
+        writeBytes(file, textLottie("Hello", "Hello"));
+        // Its text layers, words and font.
+        std::string json, err;
+        QVERIFY2(readLottieJson(file, json, &err), err.c_str());
+        const std::vector<LottieTextLayer> layers = lottieTextLayers(json);
+        QCOMPARE(layers.size(), size_t(1));
+        QCOMPARE(layers[0].name, std::string("Title"));
+        QCOMPARE(layers[0].text, std::string("Hello"));
+        QCOMPARE(layers[0].family, std::string("Oswald"));
+        QCOMPARE(layers[0].style, std::string("Regular"));
+        // The installed font's glyphs are put in (the file had none to draw the words with).
+        std::vector<std::string> notes;
+        const std::string prepared = prepareLottie(json, {}, &notes);
+        QVERIFY(prepared != json);
+        QVERIFY2(notes.empty(), notes.empty() ? "" : notes.front().c_str());
+        const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(prepared)).object();
+        QCOMPARE(root.value("chars").toArray().size(), qsizetype(4));  // H e l o
+        // Drawn as the font's outlines draw the words.
+        VideoDecoder dec;
+        QVERIFY2(dec.open(file, &err), err.c_str());
+        Frame16Ptr hello = dec.frameAt(0.0);
+        QVERIFY(hello);
+        QRect ink, refInk;
+        const double d = coverageDifference(*hello, wordsReference("Hello", 40, 20, 70, 240, 120), &ink, &refInk);
+        QVERIFY2(!ink.isEmpty() && d < 1.0, qPrintable(QString::number(d)));
+        QVERIFY2(std::abs(ink.left() - refInk.left()) <= 1 && std::abs(ink.right() - refInk.right()) <= 1 &&
+                     std::abs(ink.top() - refInk.top()) <= 1 && std::abs(ink.bottom() - refInk.bottom()) <= 1,
+                 qPrintable(QStringLiteral("%1,%2 %3x%4 vs %5,%6 %7x%8").arg(ink.x()).arg(ink.y()).arg(ink.width()).arg(ink.height())
+                                .arg(refInk.x()).arg(refInk.y()).arg(refInk.width()).arg(refInk.height())));
+
+        // A clip's own words (its layer string): every key of the layer takes them, in the same font.
+        const std::string words = lottieTextsLayer({{"Title", "World 22"}});
+        LottieTexts back;
+        QVERIFY(parseLottieTextsLayer(words, back) && back.at("Title") == "World 22");
+        QVERIFY(!parseLottieTextsLayer("beauty", back));  // (an OpenEXR layer's name)
+        VectorInfo vi;
+        auto edited = openVector(file, vi, &err, words);
+        QVERIFY2(edited, err.c_str());
+        Frame16Ptr world = renderVector(*edited, 0.0, 240, 120), later = renderVector(*edited, 1.5, 240, 120);
+        QVERIFY(world && later && world->px != hello->px && later->px == world->px);
+        const double dw = coverageDifference(*world, wordsReference("World 22", 40, 20, 70, 240, 120), &ink, &refInk);
+        QVERIFY2(dw < 1.0 && std::abs(ink.right() - refInk.right()) <= 1, qPrintable(QString::number(dw)));
+
+        // Keyed words: each key keeps its own until the clip gives words of its own.
+        const std::string keyed = path("lottie-keyed.json");
+        writeBytes(keyed, textLottie("One", "Two"));
+        VideoDecoder kd;
+        QVERIFY2(kd.open(keyed, &err), err.c_str());
+        Frame16Ptr one = kd.frameAt(0.2), two = kd.frameAt(1.5);
+        QVERIFY(one && two && one->px != two->px);
+        QVERIFY(coverageDifference(*one, wordsReference("One", 40, 20, 70, 240, 120)) < 1.0);
+        QVERIFY(coverageDifference(*two, wordsReference("Two", 40, 20, 70, 240, 120)) < 1.0);
+
+        // A file with glyphs of its own for its words is left as it is (and so drawn as before).
+        const std::string own = textLottie("Hi", "Hi", true);
+        QCOMPARE(prepareLottie(own), own);
+        // A font that is not installed is drawn in the nearest, and said so.
+        std::string missing = textLottie("Hi", "Hi");
+        missing.replace(missing.find("\"fFamily\":\"Oswald\""), 18, "\"fFamily\":\"No Such Font 22\"");
+        notes.clear();
+        prepareLottie(missing, {}, &notes);
+        QVERIFY(!notes.empty() && notes.front().find("not installed") != std::string::npos);
+
+        // On the timeline: the clip's words, in the project file and the picture.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 240, s.height = 120, s.fps = {25, 1};
+        MediaItem m = probeOrFail(p, file);
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        const Image before = renderSequenceFrame(p, s, 5, {});
+        s.videoTracks[0].clips[0].layer = words;
+        const std::string saved = path("lottie-words.montage");
+        QVERIFY(saveProject(p, saved));
+        Project q;
+        QVERIFY(loadProject(saved, q, &err));
+        QCOMPARE(q.active()->videoTracks[0].clips[0].layer, words);
+        const Image after = renderSequenceFrame(q, *q.active(), 5, {});
+        QVERIFY(!std::equal(before.px.begin(), before.px.end(), after.px.begin()));
+        // (Right of where "Hello" ends, "World 22" is drawn.)
+        double right = 0;
+        for (int y = 30; y < 75; ++y)
+            for (int x = 125; x < 200; ++x) right += after.at(x, y)[0];
+        QVERIFY2(right > 50, qPrintable(QString::number(right)));
+    }
+
+    // A sequence frame and a straight-alpha picture over black, as 8-bit code values: the largest difference.
+    // (Each as the 8-bit code value it shows as; `where` says where the worst is, and the two values there.)
+    static int largestDifference(const Image& frame, const Frame16& flat, QString* where = nullptr, int* overOne = nullptr) {
+        int worst = 0;
+        if (overOne) *overOne = 0;
+        for (int y = 0; y < flat.height; ++y)
+            for (int x = 0; x < flat.width; ++x) {
+                const uint16_t* f = &flat.px[(size_t(y) * size_t(flat.width) + size_t(x)) * 4];
+                const float* s = frame.at(x, y);
+                for (int c = 0; c < 3; ++c) {
+                    const long want = std::lround(f[c] / 65535.0 * (f[3] / 65535.0) * 255), got = std::lround(double(s[c]) * 255);
+                    if (overOne && std::labs(got - want) > 1) ++*overOne;
+                    if (std::labs(got - want) <= worst) continue;
+                    worst = int(std::labs(got - want));
+                    if (where) *where = QStringLiteral("%1 at (%2, %3) channel %4: %5, flat %6 (alpha %7)").arg(worst).arg(x).arg(y).arg(c).arg(got).arg(want).arg(f[3] >> 8);
+                }
+            }
+        return worst;
+    }
+
+    // A PDF the test writes: a 200x100 page with three optional content groups (layers), its objects compressed in an
+    // object stream and found through a cross-reference stream, then an update appended renaming the third layer.
+    static std::string layeredPdf() {
+        auto flate = [](const std::string& s) { return qCompress(QByteArray::fromStdString(s), 9).mid(4).toStdString(); };
+        const std::string content =
+            "/OC /L1 BDC 0 0 1 rg 0 0 200 100 re f EMC\n"
+            "/OC /L2 BDC 1 0 0 rg 20 20 80 50 re f 0.5 G 0 J 4 w 10 95 m 190 95 l S EMC\n"
+            "/OC /L3 BDC q /Half gs 0 1 0 rg 0.5 0 0 0.5 60 30 cm 0 0 200 80 re f Q\n"
+            "BT /F1 24 Tf 1 1 1 rg 20 20 Td (Hel) Tj [(l) -10 (o)] TJ ET EMC\n";
+        const std::vector<std::pair<int, std::string>> packed = {
+            {1, "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R] /D << /Order [5 0 R 6 0 R 7 0 R] >> >> >>"},
+            {2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"},
+            {3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /Properties << /L1 5 0 R /L2 6 0 R "
+                "/L3 7 0 R >> /ExtGState << /Half << /ca 0.5 >> >> /Font << /F1 8 0 R >> >> >>"},
+            {5, "<< /Type /OCG /Name (Back) >>"},
+            {6, "<< /Type /OCG /Name (Middle) >>"},
+            {7, "<< /Type /OCG /Name (Front) >>"},
+            {8, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"}};
+        std::string head, body;
+        for (const auto& [n, text] : packed) {
+            head += std::to_string(n) + " " + std::to_string(body.size()) + " ";
+            body += text + "\n";
+        }
+        std::string pdf = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+        std::map<int, size_t> at;
+        auto object = [&](int n, const std::string& dict, const std::string& stream) {
+            at[n] = pdf.size();
+            pdf += std::to_string(n) + " 0 obj\n" + dict + "\nstream\n" + stream + "\nendstream\nendobj\n";
+        };
+        const std::string c = flate(content);
+        object(4, "<< /Length " + std::to_string(c.size()) + " /Filter /FlateDecode >>", c);
+        const std::string objs = flate(head + body);
+        object(9, "<< /Type /ObjStm /N " + std::to_string(packed.size()) + " /First " + std::to_string(head.size()) + " /Length " +
+                      std::to_string(objs.size()) + " /Filter /FlateDecode >>",
+               objs);
+        // The cross-reference stream: in the file (1), in the object stream (2), free (0).
+        std::string xref;
+        auto entry = [&](int type, uint32_t a, int b) {
+            xref += char(type);
+            for (int k = 3; k >= 0; --k) xref += char((a >> (8 * k)) & 255);
+            xref += char((b >> 8) & 255), xref += char(b & 255);
+        };
+        at[10] = pdf.size();
+        int index = 0;
+        std::map<int, int> inStream;
+        for (const auto& [n, text] : packed) inStream[n] = index++;
+        for (int n = 0; n <= 10; ++n) {
+            if (n == 0) entry(0, 0, 65535);
+            else if (inStream.count(n)) entry(2, 9, inStream[n]);
+            else entry(1, uint32_t(at[n]), 0);
+        }
+        const std::string x = flate(xref);
+        object(10, "<< /Type /XRef /Size 11 /W [1 4 2] /Root 1 0 R /Length " + std::to_string(x.size()) + " /Filter /FlateDecode >>", x);
+        pdf += "startxref\n" + std::to_string(at[10]) + "\n%%EOF\n";
+        // The update: the third layer renamed.
+        const size_t prev = at[10], seven = pdf.size();
+        pdf += "7 0 obj\n<< /Type /OCG /Name (Top) >>\nendobj\n";
+        const size_t xr = pdf.size();
+        char line[32];
+        std::snprintf(line, sizeof line, "%010zu 00000 n \n", seven);
+        pdf += "xref\n7 1\n" + std::string(line) + "trailer\n<< /Size 11 /Root 1 0 R /Prev " + std::to_string(prev) + " >>\nstartxref\n" +
+               std::to_string(xr) + "\n%%EOF\n";
+        return pdf;
+    }
+
+    void layeredVectorImport() {
+        if (!vectorSupport()) QSKIP("Built without ThorVG");
+        QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fonts/Oswald-wght.ttf")) >= 0);
+        std::string err;
+        // ---- An SVG with three layers (labelled groups): a background, shapes with soft edges, and see-through ones over them.
+        const std::string art = path("layers.svg");
+        // (The namespaces in a plain string and each '#' written '@': in a class the moc reads a raw string's two slashes
+        // as a comment and its '#' as a directive.)
+        auto hashed = [](std::string text) {
+            std::replace(text.begin(), text.end(), '@', '#');
+            return text;
+        };
+        const std::string namespaces = "xmlns=\"http://www.w3.org/2000/svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\"";
+        writeBytes(art, "<?xml version=\"1.0\"?>\n<svg " + namespaces + hashed(R"~( width="200" height="100" viewBox="0 0 400 200">
+  <defs><linearGradient id="g"><stop offset="0" stop-color="@ff0000"/><stop offset="1" stop-color="@0000ff"/></linearGradient></defs>
+  <g inkscape:groupmode="layer" inkscape:label="Back" id="layer1"><rect width="400" height="200" fill="@203040"/></g>
+  <g inkscape:groupmode="layer" inkscape:label="Middle" id="layer2"><circle cx="120" cy="100" r="70" fill="url(@g)"/>
+    <path d="M 220 20 L 380 180 L 220 180 Z" fill="@ffcc00" stroke="@ffffff" stroke-width="6"/></g>
+  <g inkscape:groupmode="layer" inkscape:label="Front" id="layer3" opacity="0.6"><rect x="60" y="60" width="250" height="80" rx="20" fill="@00ff80"/>
+    <ellipse cx="300" cy="50" rx="60" ry="30" fill="@ffffff" fill-opacity="0.5"/></g>
+</svg>)~"));
+        std::vector<VectorArtLayer> layers;
+        QVERIFY2(readVectorLayers(art, layers, &err), err.c_str());
+        QCOMPARE(layers.size(), size_t(3));
+        QCOMPARE(layers[0].name, std::string("Back"));
+        QCOMPARE(layers[2].name, std::string("Front"));
+        Project p = makeDefaultProject();
+        const std::vector<Id> ids = importVectorLayers(p, art, 2, &err);
+        QVERIFY2(ids.size() == 4, err.c_str());
+        const MediaItem* seqItem = p.findMedia(ids.back());
+        QVERIFY(seqItem && seqItem->kind == MediaKind::Sequence);
+        const Sequence* s = p.findSequence(seqItem->sequenceId);
+        QVERIFY(s && s->width == 200 && s->height == 100);
+        // Three clips in order, bottom up, each its layer.
+        QCOMPARE(s->videoTracks.size(), size_t(3));
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(s->videoTracks[size_t(i)].name, layers[size_t(i)].name);
+            QCOMPARE(s->videoTracks[size_t(i)].clips.size(), size_t(1));
+            const MediaItem* m = p.findMedia(s->videoTracks[size_t(i)].clips[0].mediaId);
+            QVERIFY(m && m->path == vectorLayerPath(art, i) && m->width == 200 && m->height == 100);
+            QCOMPARE(mediaFileOnDisk(m->path), art);
+        }
+        // Their composite is the drawing as a whole.
+        VideoDecoder whole;
+        QVERIFY2(whole.open(art, &err), err.c_str());
+        Frame16Ptr flat = whole.frameAt(0, 200, 100);
+        QVERIFY(flat);
+        const Image composite = renderSequenceFrame(p, *s, 10, {});
+        // (Within one code value but at a few antialiased edges, where the flat drawing's 8-bit blending in ThorVG and
+        // the layers' own rounding can each be a code value out: two at most there.)
+        QString where;
+        int overOne = 0;
+        int worst = largestDifference(composite, *flat, &where, &overOne);
+        qInfo("layers over the flat drawing: worst %s; %d of %d values over one", qPrintable(where), overOne, 200 * 100 * 3);
+        QVERIFY2(worst <= 2 && overOne <= 200 * 100 * 3 / 1000, qPrintable(where));
+
+        // ---- Text comes in as titles, a hidden layer comes in disabled.
+        const std::string words = path("words.svg");
+        writeBytes(words, "<svg " + namespaces + hashed(R"~( width="240" height="120">
+  <g inkscape:groupmode="layer" inkscape:label="Art"><rect width="240" height="120" fill="@000000"/></g>
+  <g inkscape:groupmode="layer" inkscape:label="Words"><rect x="200" y="10" width="20" height="20" fill="@ff0000"/>
+    <text x="20" y="80" font-family="Oswald" font-size="40" fill="@ffffff">Hello</text></g>
+  <g inkscape:groupmode="layer" inkscape:label="Notes" style="display:none"><rect x="0" y="0" width="50" height="50" fill="@00ff00"/></g>
+</svg>)~"));
+        Project q = makeDefaultProject();
+        const std::vector<Id> wids = importVectorLayers(q, words, 2, &err);
+        QVERIFY2(wids.size() == 4, err.c_str());
+        Sequence* ws = q.findSequence(q.findMedia(wids.back())->sequenceId);
+        QVERIFY(ws);
+        // Art, Words, its text, Notes (disabled).
+        QCOMPARE(ws->videoTracks.size(), size_t(4));
+        QCOMPARE(ws->videoTracks[2].name, std::string("Words text"));
+        QVERIFY(!ws->videoTracks[3].clips.at(0).enabled);
+        QVERIFY(ws->videoTracks[1].clips.at(0).enabled);
+        // The hidden layer's own picture shows it (for when its clip is turned on).
+        VideoDecoder notes;
+        QVERIFY2(notes.open(vectorLayerPath(words, 2), &err), err.c_str());
+        Frame16Ptr n = notes.frameAt(0, 240, 120);
+        QVERIFY(n && n->px[(size_t(10) * 240 + 10) * 4 + 1] > 65000);
+        // The layer's picture leaves its text to the title.
+        std::string layerSvg;
+        QVERIFY(vectorLayerSvg(words, 1, true, layerSvg) && layerSvg.find("<text") == std::string::npos && layerSvg.find("#ff0000") != std::string::npos);
+        const Clip& title = ws->videoTracks[2].clips.at(0);
+        QVERIFY(title.isGenerator() && title.generator.type == "title");
+        QCOMPARE(title.generator.s("text"), std::string("Hello"));
+        QCOMPARE(title.generator.s("font"), std::string("Oswald"));
+        QVERIFY(std::fabs(title.generator.p("size", 0) - 40) < 1e-6);
+        QVERIFY(title.generator.p("color.r", 0) > 0.99 && title.generator.p("color.g", 0) > 0.99);
+        // Where the file has it: the words' ink from x 20 on, sitting on the baseline at y 80.
+        const Image shown = renderSequenceFrame(q, *ws, 5, {});
+        QRect ink;
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 190; ++x)
+                if (shown.at(x, y)[0] > 0.5) ink |= QRect(x, y, 1, 1);
+        QVERIFY2(!ink.isEmpty() && std::abs(ink.left() - 21) <= 2 && std::abs(ink.bottom() - 79) <= 2,
+                 qPrintable(QStringLiteral("%1,%2 %3x%4").arg(ink.x()).arg(ink.y()).arg(ink.width()).arg(ink.height())));
+        // Edited, the picture changes.
+        ws->videoTracks[2].clips[0].generator.strings["text"] = "Hi";
+        const Image edited = renderSequenceFrame(q, *ws, 5, {});
+        QVERIFY(!std::equal(shown.px.begin(), shown.px.end(), edited.px.begin()));
+
+        // ---- A PDF: three optional content groups, compressed objects, an update renaming one.
+        const std::string pdf = path("layers.pdf");
+        writeBytes(pdf, layeredPdf());
+        QVERIFY(isVectorPath(pdf));
+        std::string svg;
+        QVERIFY2(pdfToSvg(pdf, svg, &err), err.c_str());
+        QVERIFY2(readVectorLayers(pdf, layers, &err), err.c_str());
+        QCOMPARE(layers.size(), size_t(3));
+        QCOMPARE(layers[0].name, std::string("Back"));
+        QCOMPARE(layers[1].name, std::string("Middle"));
+        QCOMPARE(layers[2].name, std::string("Top"));  // (the update's name)
+        // Drawn as the test paints it.
+        VideoDecoder pd;
+        QVERIFY2(pd.open(pdf, &err), err.c_str());
+        QCOMPARE(pd.displayWidth(), 200);
+        Frame16Ptr page = pd.frameAt(0, 200, 100);
+        QVERIFY(page);
+        QImage painted(200, 100, QImage::Format_ARGB32_Premultiplied);
+        {
+            QPainter g(&painted);
+            g.fillRect(QRect(0, 0, 200, 100), QColor(0, 0, 255));
+            g.fillRect(QRect(20, 30, 80, 50), QColor(255, 0, 0));
+            g.fillRect(QRect(10, 3, 180, 4), QColor(128, 128, 128));
+            g.fillRect(QRect(60, 30, 100, 40), QColor(0, 255, 0, 128));
+        }
+        worst = 0;
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 200; ++x) {
+                const uint16_t* f = &page->px[(size_t(y) * 200 + size_t(x)) * 4];
+                const QRgb r = painted.pixel(x, y);
+                worst = std::max({worst, std::abs(int(f[0] >> 8) - qRed(r)), std::abs(int(f[1] >> 8) - qGreen(r)), std::abs(int(f[2] >> 8) - qBlue(r)),
+                                  std::abs(int(f[3] >> 8) - 255)});
+            }
+        QVERIFY2(worst <= 1, qPrintable(QString::number(worst)));
+        // Its layers as clips, their composite the page; its text a title.
+        Project r = makeDefaultProject();
+        const std::vector<Id> pids = importVectorLayers(r, pdf, 2, &err);
+        QVERIFY2(pids.size() == 4, err.c_str());
+        const Sequence* ps = r.findSequence(r.findMedia(pids.back())->sequenceId);
+        QVERIFY(ps && ps->videoTracks.size() == 4);
+        QCOMPARE(ps->videoTracks[2].name, std::string("Top"));
+        const Clip& hello = ps->videoTracks[3].clips.at(0);
+        QCOMPARE(hello.generator.s("text"), std::string("Hello"));
+        QCOMPARE(hello.generator.s("font"), std::string("Helvetica"));
+        QVERIFY(std::fabs(hello.generator.p("size", 0) - 24) < 1e-6);
+        Sequence noText = *ps;
+        noText.videoTracks[3].clips[0].enabled = false;
+        worst = largestDifference(renderSequenceFrame(r, noText, 3, {}), *page, &where, &overOne);
+        QVERIFY2(worst <= 2 && overOne <= page->width * page->height * 3 / 1000, qPrintable(where));
+    }
+
+    // The largest difference between two pictures (code values), and the mean.
+    // (Each as the 8-bit code value it shows as.)
+    static int largestImageDifference(const Image& a, const Image& b, double* mean = nullptr) {
+        int worst = 0;
+        double sum = 0;
+        for (size_t i = 0; i < a.px.size() && i < b.px.size(); ++i) {
+            const long d = std::labs(std::lround(double(a.px[i]) * 255) - std::lround(double(b.px[i]) * 255));
+            sum += double(d);
+            worst = std::max(worst, int(d));
+        }
+        if (mean) *mean = sum / std::max<size_t>(1, a.px.size());
+        return a.px.size() == b.px.size() ? worst : 255;
+    }
+
+    // A QPainter picture as the compositor's (premultiplied, 0 to 1).
+    static Image imageOfPainting(const QImage& q) {
+        Image out(q.width(), q.height());
+        const QImage pm = q.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        for (int y = 0; y < q.height(); ++y)
+            for (int x = 0; x < q.width(); ++x) {
+                const QRgb c = pm.pixel(x, y);
+                float* o = out.row(y) + size_t(x) * 4;
+                o[0] = qRed(c) / 255.0f, o[1] = qGreen(c) / 255.0f, o[2] = qBlue(c) / 255.0f, o[3] = qAlpha(c) / 255.0f;
+            }
+        return out;
+    }
+
+    void shapeContentsKeyedSizesAndDashes() {
+        Project p = makeDefaultProject();
+        const int W = 400, H = 300;
+        auto item = [](const char* type, const char* id) {
+            ShapeItem it;
+            it.type = type, it.id = id;
+            return it;
+        };
+        // Plain shapes whose sizes are keyed (eased, and a star's inner radius too), made into contents, draw as they
+        // did at every frame: a polygon, a star, a line and an arrow.
+        int worstShape = 0, worstExact = 0;
+        double worstMean = 0;
+        for (const double shape : {2.0, 3.0, 4.0, 5.0}) {
+            Effect plain = makeEffect(p, "shape");
+            plain.params["shape"] = Param(shape);
+            plain.params["points"] = 6.0, plain.params["rotation"] = 15.0, plain.params["pos_x"] = 20.0, plain.params["stroke"] = 5.0;
+            Param w, h, inner;
+            w.addKey(0, 120, Interp::Bezier), w.addKey(20, 300);
+            h.addKey(4, 80), h.addKey(12, 220, Interp::Hold), h.addKey(16, 140);
+            inner.addKey(0, 30), inner.addKey(24, 70);
+            plain.params["width"] = w, plain.params["height"] = h;
+            if (shape == 3) plain.params["inner"] = inner;
+            Effect made = plain;
+            QVERIFY(!plainShapeAsContents(made).empty());
+            for (const FrameTime t : {0, 3, 5, 11, 12, 14, 17, 20, 23, 30}) {
+                // The reference: the shape at that frame's sizes, unkeyed, made into contents. Keyed, the contents draw
+                // exactly that.
+                Effect still = plain;
+                for (const char* k : {"width", "height", "inner"})
+                    if (still.params.count(k)) still.params[k] = Param(plain.p(k, t, 0));
+                QVERIFY(!plainShapeAsContents(still).empty());
+                const Image keyed = renderShape(made, t, W, H, 1);
+                const int exact = largestImageDifference(keyed, renderShape(still, t, W, H, 1));
+                QVERIFY2(exact <= 1, qPrintable(QStringLiteral("shape %1 at frame %2: %3 from its sizes unkeyed").arg(shape).arg(t).arg(exact)));
+                // And as the plain shape draws them, by another sum (as the shapes made into contents unkeyed are): a
+                // code value out along its edges, more at a few pixels of its sharpest corners.
+                double mean = 0;
+                const int worst = largestImageDifference(renderShape(plain, t, W, H, 1), keyed, &mean);
+                QVERIFY2(mean < 0.005, qPrintable(QStringLiteral("shape %1 at frame %2: %3 (mean %4)").arg(shape).arg(t).arg(worst).arg(mean)));
+                worstShape = std::max(worstShape, worst), worstMean = std::max(worstMean, mean), worstExact = std::max(worstExact, exact);
+            }
+        }
+        qInfo("keyed shapes as contents: %d from their sizes unkeyed; from the plain shapes at most %d, mean at most %g", worstExact,
+              worstShape, worstMean);
+
+        // A dash pattern of three dashes and gaps, offset: as QPainter draws it.
+        {
+            Effect g = makeEffect(p, "shape");
+            ShapeItem path = item("path", "path"), stroke = item("stroke", "st");
+            path.closed = false;
+            setShapeContents(g, {path, stroke});
+            setShapePathPoints(g, "path", 0, {{-150, 0}, {150, 0}});
+            g.params["st.width"] = Param(6.0);
+            g.params["st.dash_offset"] = Param(7.0);
+            const std::vector<double> pattern{20, 10, 5, 10, 40, 15};
+            setStrokeDashes(g, "st", pattern);
+            QCOMPARE(strokeDashes(g, "st"), pattern);
+            QCOMPARE(strokeDashParams(g, "st").size(), size_t(4));  // (the second and third pairs)
+            QImage ref(W, H, QImage::Format_ARGB32_Premultiplied);
+            ref.fill(Qt::transparent);
+            {
+                QPainter qp(&ref);
+                qp.setRenderHint(QPainter::Antialiasing);
+                QPen pen(Qt::white, 6, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin);
+                QList<qreal> dashes;
+                for (double d : pattern) dashes << d / 6;
+                pen.setDashPattern(dashes);
+                pen.setDashOffset(7.0 / 6);
+                qp.setPen(pen);
+                QPainterPath line;
+                line.moveTo(W / 2 - 150, H / 2);
+                line.lineTo(W / 2 + 150, H / 2);
+                qp.drawPath(line);
+            }
+            double mean = 0;
+            const int worst = largestImageDifference(renderShape(g, 0, W, H, 1), imageOfPainting(ref), &mean);
+            QVERIFY2(worst <= 1, qPrintable(QStringLiteral("dashes: %1 (mean %2)").arg(worst).arg(mean)));
+            // Shortened, its extra pairs go; set solid, it has none.
+            setStrokeDashes(g, "st", {20, 10});
+            QVERIFY(!g.params.count("st.dash2") && strokeDashes(g, "st").size() == 2);
+            setStrokeDashes(g, "st", {});
+            QVERIFY(strokeDashes(g, "st").empty());
+        }
+
+        // Two fills of their own opacities, one over the other: as QPainter lays them down.
+        {
+            Effect g = makeEffect(p, "shape");
+            ShapeItem a = item("group", "a"), b = item("group", "b");
+            a.items = {item("rect", "ra"), item("fill", "fa")};
+            b.items = {item("rect", "rb"), item("fill", "fb")};
+            setShapeContents(g, {a, b});
+            g.params["ra.width"] = Param(120.0), g.params["ra.height"] = Param(80.0), g.params["ra.pos_x"] = Param(-60.0);
+            g.params["rb.width"] = Param(120.0), g.params["rb.height"] = Param(80.0), g.params["rb.pos_x"] = Param(20.0), g.params["rb.pos_y"] = Param(20.0);
+            for (const char* c : {"fa.color.g", "fa.color.b", "fb.color.r", "fb.color.g"}) g.params[c] = Param(0.0);
+            g.params["fa.color.r"] = Param(1.0), g.params["fb.color.b"] = Param(1.0);
+            g.params["fa.opacity"] = Param(50.0), g.params["fb.opacity"] = Param(30.0);
+            QImage ref(W, H, QImage::Format_ARGB32_Premultiplied);
+            ref.fill(Qt::transparent);
+            {
+                QPainter qp(&ref);
+                qp.setOpacity(0.3);
+                qp.fillRect(QRectF(W / 2 + 20 - 60, H / 2 + 20 - 40, 120, 80), Qt::blue);
+                qp.setOpacity(0.5);
+                qp.fillRect(QRectF(W / 2 - 60 - 60, H / 2 - 40, 120, 80), Qt::red);
+            }
+            double mean = 0;
+            const int worst = largestImageDifference(renderShape(g, 0, W, H, 1), imageOfPainting(ref), &mean);
+            QVERIFY2(worst <= 1, qPrintable(QStringLiteral("opacities: %1 (mean %2)").arg(worst).arg(mean)));
+        }
+
+        // A gradient's stops keyed from red-blue to green-white: halfway, the colours halfway, as QPainter draws them.
+        {
+            Effect g = makeEffect(p, "shape");
+            std::vector<ShapeItem> its{item("rect", "r"), item("fill", "f")};
+            g.params["r.width"] = Param(200.0), g.params["r.height"] = Param(100.0);
+            g.params["f.gradient"] = Param(1.0);
+            g.params["f.start_x"] = Param(-100.0), g.params["f.end_x"] = Param(100.0);
+            keyGradientStops(g, its[1], 0, {{0, 1, 0, 0, 1}, {1, 0, 0, 1, 1}});
+            keyGradientStops(g, its[1], 10, {{0, 0, 1, 0, 1}, {1, 1, 1, 1, 1}});
+            setShapeContents(g, its);
+            QImage ref(W, H, QImage::Format_ARGB32_Premultiplied);
+            ref.fill(Qt::transparent);
+            {
+                QPainter qp(&ref);
+                QLinearGradient grad(W / 2 - 100, H / 2, W / 2 + 100, H / 2);
+                grad.setColorAt(0, QColor::fromRgbF(0.5, 0.5, 0));
+                grad.setColorAt(1, QColor::fromRgbF(0.5, 0.5, 1));
+                qp.fillRect(QRectF(W / 2 - 100, H / 2 - 50, 200, 100), grad);
+            }
+            double mean = 0;
+            const int worst = largestImageDifference(renderShape(g, 5, W, H, 1), imageOfPainting(ref), &mean);
+            QVERIFY2(worst <= 1, qPrintable(QStringLiteral("gradient keys: %1 (mean %2)").arg(worst).arg(mean)));
+        }
+
+        // Through MCP: a stroke's dashes.
+        const QString project = QString::fromStdString(path("dashes.montage"));
+        QVERIFY(saveProject(makeDefaultProject(), project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_add_shape"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QJsonObject r = call({{"project", project}, {"at", 0},
+                              {"items", QJsonArray{QJsonObject{{"type", "ellipse"}},
+                                                   QJsonObject{{"type", "stroke"}, {"dashes", QJsonArray{12, 4, 2, 4, 30, 8}}}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QVERIFY(call({{"project", project}, {"at", 0}, {"items", QJsonArray{QJsonObject{{"type", "fill"}, {"dashes", QJsonArray{1, 2}}}}}})
+                    .value("isError").toBool());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const Clip* made = nullptr;
+        for (const Track& t : back.active()->videoTracks)
+            for (const Clip& c : t.clips)
+                if (c.isGenerator() && !c.generator.s("contents").empty()) made = &c;
+        QVERIFY(made);
+        std::string strokeId;
+        for (const ShapeItem& it : shapeContents(made->generator))
+            if (it.type == "stroke") strokeId = it.id;
+        QCOMPARE(strokeDashes(made->generator, strokeId), (std::vector<double>{12, 4, 2, 4, 30, 8}));
     }
 
     void multicamSpeakerSwitchAndAudioAngles() {

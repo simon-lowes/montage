@@ -13,6 +13,7 @@
 #include "core/Effects.h"
 #include "core/Zip.h"
 #include "media/Decoder.h"
+#include "media/VectorLayers.h"
 
 namespace montage {
 
@@ -386,7 +387,8 @@ bool isPsdFile(const std::string& path) {
 
 bool parsePsdLayerPath(const std::string& path, std::string& file, int& layer) {
     const size_t at = path.rfind("#layer=");
-    if (at == std::string::npos || !isPsdFile(path.substr(0, at))) return false;
+    // (A layered SVG's or PDF's layers are named as a layered PSD file's are: media/VectorLayers.h.)
+    if (at == std::string::npos || !(isPsdFile(path.substr(0, at)) || isLayeredVectorFile(path.substr(0, at)))) return false;
     file = path.substr(0, at);
     layer = std::atoi(path.c_str() + at + 7);
     return layer >= 0;

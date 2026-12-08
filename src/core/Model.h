@@ -515,7 +515,8 @@ struct Clip {
     // streams, in order (MediaItem::audioStreams). Empty = the main audio stream mixed to stereo. One channel plays
     // in the centre, two as left and right; with more, the first, third... go left and the others right.
     std::vector<int> channels;
-    // A multi-layer OpenEXR's layer (AOV) the clip shows (media/Exr.h): "" the main picture.
+    // A multi-layer OpenEXR's layer (AOV) the clip shows (media/Exr.h): "" the main picture. For a Lottie, the clip's
+    // own words for its text layers ("text:" and JSON, media/LottieDocument.h).
     std::string layer;
 
     FrameTime end() const { return start + duration; }

@@ -37,6 +37,7 @@
 #include "media/Proxy.h"
 #include "media/ImageSequence.h"
 #include "media/Relink.h"
+#include "media/VectorLayers.h"
 #include "render/VfxShots.h"
 #include "Settings.h"
 #include "ThumbnailCache.h"
@@ -913,7 +914,7 @@ namespace {
 bool importableMedia(const QString& file) {
     static const QStringList exts = {"mp4", "mov", "mkv",  "avi",  "webm", "m4v", "mxf", "apv", "mts", "m2ts", "ts",  "mpg", "mpeg", "wmv",
                                      "flv", "gif", "wav",  "mp3",  "aac",  "m4a", "flac", "ogg", "opus", "aif", "aiff", "png", "jpg",
-                                     "jpeg", "tif", "tiff", "bmp", "webp", "exr", "dpx", "svg", "psd",  "psb", "heic", "heif", "hif", "avif", "jxl", "dng", "cr2",
+                                     "jpeg", "tif", "tiff", "bmp", "webp", "exr", "dpx", "svg", "pdf", "lottie", "psd",  "psb", "heic", "heif", "hif", "avif", "jxl", "dng", "cr2",
                                      "cr3", "nef", "arw",  "raf",  "rw2",  "orf",  "mlv"};
     return exts.contains(QFileInfo(file).suffix().toLower());
 }
@@ -1057,6 +1058,21 @@ std::vector<Id> EditorState::importPsd(const QString& path, PsdImport mode, QStr
     });
     if (!ok) {
         if (error) *error = QString::fromStdString(err.empty() ? "The Photoshop file could not be read" : err);
+        return {};
+    }
+    return ids;
+}
+
+std::vector<Id> EditorState::importVectorLayers(const QString& path, QString* error) {
+    std::vector<Id> ids;
+    std::string err;
+    const std::string file = QFileInfo(path).absoluteFilePath().toStdString();
+    const bool ok = edit(tr("Import %1").arg(QFileInfo(path).fileName()), [&](Project& p, Sequence&) {
+        ids = montage::importVectorLayers(p, file, 5, &err);
+        return !ids.empty();
+    });
+    if (!ok) {
+        if (error) *error = QString::fromStdString(err.empty() ? "The drawing's layers could not be read" : err);
         return {};
     }
     return ids;

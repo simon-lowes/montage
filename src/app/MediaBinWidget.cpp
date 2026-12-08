@@ -80,6 +80,7 @@
 #include "core/AudioChannels.h"
 #include "media/ImageSequence.h"
 #include "media/Psd.h"
+#include "media/VectorLayers.h"
 #include "core/MediaLog.h"
 #include "core/AutoTag.h"
 #include "media/Analysis.h"
@@ -497,7 +498,7 @@ void MediaBinWidget::importDialog() {
     QStringList files = QFileDialog::getOpenFileNames(
         this, tr("Import Media"), dir,
         tr("Media (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mxf *.apv *.mts *.m2ts *.ts *.mpg *.mpeg *.wmv *.flv *.gif "
-           "*.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.svg *.json "
+           "*.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.svg *.pdf *.json *.lottie "
            "*.mlv *.psd *.psb *.dng *.cr2 *.cr3 *.nef *.arw *.raf *.rw2 *.orf *.pef *.srw *.3fr *.iiq);;All files (*)"));
     if (files.isEmpty()) return;
     settings.setValue("lastImportDir", QFileInfo(files.first()).absolutePath());
@@ -1590,6 +1591,16 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
                     QString err;
                     if (state_->importPsd(path, PsdImport::Layers, &err).empty()) QMessageBox::warning(this, tr("Import Layers"), err);
                 })->setObjectName(QStringLiteral("psdLayersAsStills"));
+            }
+        // A layered SVG or PDF: its layers as a sequence, its text as titles.
+        if (pictures.size() == 1)
+            if (const MediaItem* m = state_->project().findMedia(pictures.front()); m && isLayeredVectorFile(m->path)) {
+                std::vector<VectorArtLayer> layers;
+                if (readVectorLayers(m->path, layers) && layers.size() > 1)
+                    menu.addAction(tr("Import Layers as Sequence"), this, [this, path = QString::fromStdString(m->path)] {
+                        QString err;
+                        if (state_->importVectorLayers(path, &err).empty()) QMessageBox::warning(this, tr("Import Layers"), err);
+                    })->setObjectName(QStringLiteral("vectorLayersAsSequence"));
             }
         // 360° footage: placed in a flat sequence as a view out of the sphere (Reframe 360°).
         bool all360 = true;
