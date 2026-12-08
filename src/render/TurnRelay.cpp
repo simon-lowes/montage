@@ -88,9 +88,11 @@ const int kResendMs[] = {300, 600, 1200, 2400, 1500};  // the waits after each s
 const int kNoncesTried = 8;   // sendings under nonces from unsigned challenges waiting beside one asking at once, at most
 const int kNoncesKept = 64;   // nonces from unsigned challenges one asking keeps in mind, at most
 const int kNoncesEver = 64;   // and tries in all
-// and tries for each step of the asking's sending (its first sending, then each time it is sent again over UDP, or would
-// be over a stream), at most: those made up on the way cannot use up the tries before the relay's own answer comes
-const int kNoncesEachSending = 16;
+// and tries begun at once and then each first wait to send again (kResendMs[0]) since the asking was first sent, at most:
+// those made up on the way cannot use up the tries before the relay's own answer comes (within three such waits), and
+// all of them can be tried within a sixth of the asking's time, the relay's nonce last where every one made up is
+// named in answer to every sending as the relay's is
+const int kNoncesEachWait = 16;
 const int kLookupMs = 5000;   // how long the relay's name is looked up for
 const int kAliasReceiveBuffer = 2 << 20;  // bytes a viewer's socket on this computer holds for the bridge
 const int kReleaseMs = 250;   // how long the address given back waits for the relay's answer, each time
@@ -635,7 +637,7 @@ struct RelayBridge::Impl {
         std::map<QByteArray, int> names;
         int waiting = 0;           // sendings under a tried nonce not yet answered by a challenge, kNoncesTried at most
         int tried = 0;             // nonces tried in all, kNoncesEver at most
-        qint64 begun = -1;         // when the asking was first sent (now()), for kNoncesEachSending
+        qint64 begun = -1;         // when the asking was first sent (now()), for kNoncesEachWait
     };
     struct Request {
         quint16 method = 0;
@@ -826,8 +828,8 @@ struct RelayBridge::Impl {
             if (unprovenLost) unprovenStands = true;
             unprovenLost = false;
         }
-        // (an asking with nonces still to try, its tries held back by kNoncesEachSending: tried once more are allowed,
-        // as when its next sending would be made, though no answer comes then over a stream)
+        // (an asking with nonces still to try, its tries held back by kNoncesEachWait: tried once more are allowed,
+        // though no answer comes then)
         std::vector<std::pair<std::shared_ptr<Unsigned>, Request>> toTry;
         for (const auto& [id, r] : requests) {
             const Unsigned& u = *r.unsure;
@@ -951,14 +953,12 @@ struct RelayBridge::Impl {
         return out;
     }
     // The nonces that weigh most (the first named of those) tried beside the asking, each in a sending of its own made
-    // from `model`, while fewer than kNoncesTried sendings under tried nonces wait unanswered, within kNoncesEachSending
-    // for each step of the asking's sending so far.
+    // from `model`, while fewer than kNoncesTried sendings under tried nonces wait unanswered, within kNoncesEachWait
+    // at once and for each first wait to send again since the asking was first sent.
     void tryNamed(const std::shared_ptr<Unsigned>& unsureOf, const Request& model) {
         Unsigned& unsure = *unsureOf;
-        int steps = 1;
-        for (qint64 at = unsure.begun, k = 0; unsure.begun >= 0 && k + 1 < qint64(std::size(kResendMs)); ++k)
-            if (now() >= (at += kResendMs[k])) ++steps;
-        const int allowed = std::min(kNoncesEver, kNoncesEachSending * steps);
+        const qint64 waits = unsure.begun < 0 ? 0 : std::max<qint64>(0, now() - unsure.begun) / kResendMs[0];
+        const int allowed = int(std::min<qint64>(kNoncesEver, kNoncesEachWait * (1 + std::min<qint64>(waits, kNoncesEver))));
         std::vector<double> weights;
         while (unsure.waiting < kNoncesTried && unsure.tried < allowed) {
             if (weights.empty()) weights = weighed(unsure);
@@ -994,7 +994,7 @@ struct RelayBridge::Impl {
     // answer to it still counts. Whichever sending is answered signed is the asking's answer, and its nonce is the
     // bridge's from then on. The sendings keep the first one's times (six seconds in all over UDP, however many
     // nonces come). At most kNoncesTried sendings under tried nonces wait at once (one a challenge answers no longer
-    // waits), at most kNoncesEachSending more are begun for each step of the asking's sending (so challenges made up
+    // waits), at most kNoncesEachWait more are begun for each first wait to send again (so challenges made up
     // and sent at once, faster than the relay can answer, cannot use up the tries before its answer comes), and the
     // nonce tried next is the one the most sendings' answers named, each sending's weight shared among the nonces
     // named in answer to it: the relay answers each sending once, naming its own, so one made up on the way is level

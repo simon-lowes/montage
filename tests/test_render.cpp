@@ -29806,8 +29806,9 @@ colorspaces:
     // not yet tried (about 120 packets). Before, every untried nonce was then named in answer to two sendings, none
     // made way, and the relay's nonce never got a place: the Refresh was refused. In the "race" row it answers each
     // sending beside at once with a new nonce of its own, faster than the relay answers. Before, all 64 tries went to
-    // its nonces before the relay's answer came. Now a sending's answers share one sending's weight, and the tries
-    // begun before each new sending are limited, so the relay's nonce is tried and the address is kept.
+    // its nonces before the relay's answer came. Now a sending's answers share one sending's weight, and 16 tries at
+    // most are begun at once and in each first wait to send again, so the relay's nonce is tried and the address is
+    // kept.
     void reviewRelayForgedChallengesInflateNothing() {
         using namespace montage::output;
         using montage::reviewtest::FakeRelay;
