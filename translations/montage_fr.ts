@@ -27481,12 +27481,12 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Calibrated: &#x2000; %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Stopped</source>
         <translation type="unfinished">Arrêt</translation>
+    </message>
+    <message>
+        <source>Calibrated: ΔE2000 %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

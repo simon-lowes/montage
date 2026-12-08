@@ -266,7 +266,7 @@ void MonitorCalibrationDialog::measureWithProbe() {
                     self->probeStatus_->setText(setWhy);
                 else {
                     saved = true;
-                    self->probeStatus_->setText(tr("Calibrated: \u0394E2000 %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.")
+                    self->probeStatus_->setText(tr("Calibrated: ΔE2000 %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.")
                                                     .arg(cal.meanAfter, 0, 'f', 2)
                                                     .arg(cal.maxAfter, 0, 'f', 2)
                                                     .arg(cal.meanBefore, 0, 'f', 2)
