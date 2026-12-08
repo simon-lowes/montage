@@ -11,9 +11,13 @@
 #include "core/Effects.h"
 #include "core/Surround.h"
 #include "media/Decoder.h"
+#include "media/DepthMap.h"
+#include "media/Matting.h"
 #include "media/MotionData.h"
 #include "media/Reframe.h"
 #include "media/Segmenter.h"
+#include "media/VideoDepth.h"
+#include "render/Processing.h"
 
 namespace montage {
 
@@ -247,6 +251,97 @@ bool solveClipCamera(const Project& p, const Sequence& s, const Clip& c, const C
     if (!solveMediaCamera(m->path, from, to, options, out, progress, cancel, error)) return false;
     orientScene(out);
     return true;
+}
+
+CameraSolveOptions cameraTrackOptions(const Project& p, const Sequence& s, const Clip& c, const Effect& tracker) {
+    CameraSolveOptions o;
+    o.zoom = tracker.p("zoom", 0, 0) > 0.5;
+    const int matteTrack = int(std::lround(tracker.p("matte_track", 0, 0))) - 1;  // (0: none)
+    const bool matte = matteTrack >= 0 && matteTrack < int(s.videoTracks.size());
+    // (a mask on at any frame: on now, or keyed)
+    bool masked = false;
+    for (const char* n : {"mask.shape", "mask.qualify", "mask.depth", "mask.volume"})
+        if (const auto it = tracker.params.find(n); it != tracker.params.end()) masked = masked || it->second.varies() || it->second.value > 0.5;
+    if (!matte && !masked) return o;
+    const bool keepOnly = std::lround(tracker.p("solve_mask", 0, 0)) == 1;
+    const bool luma = std::lround(tracker.p("matte_from", 0, 0)) == 1;
+    const MediaItem* m = c.mediaId ? p.findMedia(c.mediaId) : nullptr;
+    const std::string path = m ? m->path : std::string();
+    // The pixels of the media's frame the sequence's frame is measured in (as the compositor scales masks' widths).
+    const double mw = m && m->width > 0 ? m->width : s.width, mh = m && m->height > 0 ? m->height : s.height;
+    const int fit = int(std::lround(c.motion.p("fit", 0, 0)));
+    const double fitX = fit == 0 ? std::min(s.width / mw, s.height / mh) : fit == 1 ? std::max(s.width / mw, s.height / mh)
+                        : fit == 2 ? s.width / mw : 1.0;
+    o.leaveOut = [&p, &s, &c, e = tracker, masked, matte, matteTrack, keepOnly, luma, path, mw, fitX](
+                     int, double seconds, const Frame16& picture, std::vector<float>& map) {
+        const int W = picture.width, H = picture.height;
+        if (W <= 0 || H <= 0 || c.duration <= 0) return;
+        const FrameTime lt = std::clamp<FrameTime>(FrameTime(std::llround(localFrame(s, c, seconds))), 0, c.duration - 1);
+        const size_t n = size_t(W) * size_t(H);
+        std::vector<float> cover;
+        bool any = false;
+        if (masked && hasMask(e, lt)) {
+            // The mask as the compositor draws it on the clip's picture, with what the frame holds for it.
+            const Image img = toImage(picture);
+            std::shared_ptr<const ValueMap> people;
+            if (needsPersonMatte(e, lt) && mattingAvailable() && mattingModel().installed()) people = cachedPersonMatte(img);
+            const PersonScope personScope(people);
+            std::shared_ptr<const DepthMap> depth;
+            if (needsDepth(e, lt)) {
+                depth = analysedDepth(path, seconds);
+                if (!depth && depthAvailable() && depthModel().installed()) depth = cachedDepth(img);
+            }
+            const DepthScope depthScope(depth);
+            const CryptomatteScope cryptoScope(needsCryptomatte(e, lt) ? path : std::string());
+            cover = effectMatte(e, lt, img, W / std::max(1.0, mw * fitX), seconds);
+            any = cover.size() == n;
+        }
+        if (cover.size() != n) cover.assign(n, 0.f);
+        if (matte) {
+            // The matte track alone, each pixel of the analysed picture taken to where the clip's transform puts it.
+            const FrameTime t = c.start + lt;
+            RenderOptions ro;
+            ro.scale = std::min(1.0, 1280.0 / std::max(1, s.width));
+            ro.soloVideoTrack = matteTrack;
+            const Image mi = renderSequenceFrame(p, s, t, ro);
+            if (!mi.empty()) {
+                any = true;
+                constexpr int step = 8;
+                const int gw = W / step + 2, gh = H / step + 2;
+                std::vector<double> gx(size_t(gw) * size_t(gh)), gy(gx.size());
+                std::vector<char> gok(gx.size());
+                for (int j = 0; j < gh; ++j)
+                    for (int i = 0; i < gw; ++i) {
+                        double x = 0, y = 0;
+                        const size_t k = size_t(j) * size_t(gw) + size_t(i);
+                        gok[k] = clipFrameToSequence(p, s, c, t, double(i * step + 0.5) / W, double(j * step + 0.5) / H, x, y);
+                        gx[k] = x * ro.scale;
+                        gy[k] = y * ro.scale;
+                    }
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x) {
+                        const int i = x / step, j = y / step;
+                        const double fx = double(x % step) / step, fy = double(y % step) / step;
+                        const size_t k00 = size_t(j) * size_t(gw) + size_t(i), k10 = k00 + 1, k01 = k00 + size_t(gw), k11 = k01 + 1;
+                        if (!gok[k00] || !gok[k10] || !gok[k01] || !gok[k11]) continue;
+                        auto lerp = [&](const std::vector<double>& g) {
+                            return (g[k00] * (1 - fx) + g[k10] * fx) * (1 - fy) + (g[k01] * (1 - fx) + g[k11] * fx) * fy;
+                        };
+                        const int sx = int(std::floor(lerp(gx))), sy = int(std::floor(lerp(gy)));
+                        if (sx < 0 || sy < 0 || sx >= mi.width || sy >= mi.height) continue;
+                        const float* q = &mi.px[(size_t(sy) * size_t(mi.width) + size_t(sx)) * 4];
+                        const float v = luma ? 0.2126f * q[0] + 0.7152f * q[1] + 0.0722f * q[2] : q[3];
+                        float& d = cover[size_t(y) * size_t(W) + size_t(x)];
+                        d = std::max(d, std::clamp(v, 0.f, 1.f));
+                    }
+            }
+        }
+        if (!any) return;
+        map = std::move(cover);
+        if (keepOnly)
+            for (float& v : map) v = 1 - v;
+    };
+    return o;
 }
 
 bool clipCameraSolve(const Clip& c, CameraSolve& out, Id* effect) {

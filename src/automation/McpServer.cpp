@@ -14864,14 +14864,22 @@ void McpServer::Impl::addTools() {
         "The camera that filmed a video clip, solved from its footage (as Fusion's Camera Tracker and After Effects' 3D "
         "Camera Tracker do): features followed through the clip, the camera's path and focal length and the features' "
         "places in the scene, stood on the ground the most features lie on (y up, the first solved frame's camera 1.6 high). "
-        "The camera needs to move (not only turn) over a scene with depth. solve keeps it on the clip in a 3D Camera "
+        "The camera needs to move (not only turn) over a scene with depth. A zoom lens (zoom) has its focal length solved "
+        "for every frame; what moves on its own is left out by the effect's mask (its mask.* settings, as montage_add_effect "
+        "and montage_set_effect set them) or a matte track. "
+        "solve keeps it on the clip in a 3D Camera "
         "Tracker effect (redoing it replaces it); info reports it; place puts a title in the scene: on the ground where "
         "the point (x, y) of the picture at `at` is (or standing there, `upright`), pinned to it in every frame; export "
         "writes the camera as a Nuke .chan file, the points as a PLY, and/or a USD scene (.usda) holding the camera (time "
         "codes 0, 1, 2... a frame), the points and the 3D models placed in the shot.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
             "action":{"type":"string","enum":["solve","info","place","export"],"default":"solve"},
-            "field_of_view":{"type":"number","description":"solve: the lens's horizontal field of view in degrees, when known (else it is solved)"},
+            "field_of_view":{"type":"number","description":"solve: the lens's horizontal field of view in degrees, when known (else it is solved; with zoom, where it starts)"},
+            "zoom":{"type":"boolean","description":"solve: the lens zooms, so its focal length is solved for every frame (kept on the effect)"},
+            "matte_track":{"type":"integer","minimum":0,"description":"solve: a video track (1-based; 0 none) whose picture covers what moves on its own, left out of the solve as the effect's own mask is (kept on the effect)"},
+            "matte_from":{"type":"string","enum":["alpha","luma"],"description":"solve: what of the matte track's picture covers"},
+            "keep_only":{"type":"boolean","description":"solve: keep only what the effect's mask and matte cover, leaving the rest out (default: leave out what they cover)"},
+            "params":{"type":"object","additionalProperties":{"type":"number"},"description":"solve: the 3D Camera Tracker's settings set before it solves, its mask's among them (mask.shape, mask.x, mask.y, mask.w, mask.h, mask.invert...; keys with montage_keyframes)"},
             "text":{"type":"string","default":"Title","description":"place: the title's text"},
             "at":{"type":["number","string"],"description":"place: when on the timeline to pick the point (default the clip's start)"},
             "x":{"type":"number","default":0.5,"description":"place: across the picture, 0 to 1"},
@@ -14891,20 +14899,61 @@ void McpServer::Impl::addTools() {
             auto summary = [](const CameraSolve& cs) {
                 int solved = 0;
                 for (const SolvedCamera& k : cs.cameras) solved += k.valid ? 1 : 0;
-                return QJsonObject{{"focal_px", cs.focal}, {"field_of_view", cs.fieldOfView()}, {"width", cs.width}, {"height", cs.height},
-                                   {"error_px", cs.error}, {"frames", int(cs.cameras.size())}, {"frames_solved", solved},
-                                   {"keyframes", cs.keyframes}, {"points", int(cs.points.size())}, {"on_ground", cs.oriented}};
+                QJsonObject r{{"focal_px", cs.focal}, {"field_of_view", cs.fieldOfView()}, {"width", cs.width}, {"height", cs.height},
+                              {"error_px", cs.error}, {"frames", int(cs.cameras.size())}, {"frames_solved", solved},
+                              {"keyframes", cs.keyframes}, {"points", int(cs.points.size())}, {"on_ground", cs.oriented}, {"zoom", cs.zoom}};
+                if (cs.zoom) {  // (each frame's focal length, null where the camera is not solved)
+                    double shortest = 0, longest = 0;
+                    cs.focalRange(shortest, longest);
+                    QJsonArray each;
+                    for (int i = 0; i < int(cs.cameras.size()); ++i) each.append(cs.cameras[size_t(i)].valid ? QJsonValue(cs.focalAt(i)) : QJsonValue());
+                    r["focal_px_shortest"] = shortest;
+                    r["focal_px_longest"] = longest;
+                    r["focal_px_each_frame"] = each;
+                }
+                return r;
             };
             auto line = [](const CameraSolve& cs) {
-                return QStringLiteral("Focal length %1 px (%2° across), error %3 px, %4 points%5")
+                return QStringLiteral("Focal length %1 px (%2° across)%6, error %3 px, %4 points%5")
                     .arg(cs.focal, 0, 'f', 1)
                     .arg(cs.fieldOfView(), 0, 'f', 1)
                     .arg(cs.error, 0, 'f', 2)
                     .arg(cs.points.size())
-                    .arg(cs.oriented ? QString() : QStringLiteral(" (no ground found: titles cannot be placed)"));
+                    .arg(cs.oriented ? QString() : QStringLiteral(" (no ground found: titles cannot be placed)"))
+                    .arg(cs.zoom ? QStringLiteral(" at the first frame, zooming") : QString());
             };
             if (action == "solve") {
-                CameraSolveOptions o;
+                // The effect first: its Zoom Lens, mask and matte track say how it is solved.
+                Effect* e = nullptr;
+                for (Effect& x : c.effects)
+                    if (!e && x.type == "camera_track") e = &x;
+                if (!e) {
+                    c.effects.push_back(makeEffect(l.project, "camera_track"));
+                    e = &c.effects.back();
+                }
+                const QJsonObject params = a.value("params").toObject();
+                const EffectInfo* info = findEffectInfo("camera_track");
+                for (auto it = params.begin(); it != params.end(); ++it) {
+                    const std::string name = it.key().toStdString();
+                    const bool known = name.rfind("mask.", 0) == 0 ||
+                                       std::any_of(info->params.begin(), info->params.end(), [&](const ParamInfo& pi) { return pi.name == name; });
+                    if (!known || !it.value().isDouble()) throw ArgError{QStringLiteral("The 3D Camera Tracker has no setting \"%1\" (a number)").arg(it.key())};
+                    e->params[name] = Param(it.value().toDouble());
+                }
+                if (a.contains("zoom")) e->params["zoom"] = Param(a.value("zoom").toBool() ? 1.0 : 0.0);
+                if (a.contains("keep_only")) e->params["solve_mask"] = Param(a.value("keep_only").toBool() ? 1.0 : 0.0);
+                if (a.contains("matte_track")) {
+                    const int mt = a.value("matte_track").toInt(-1);
+                    if (!a.value("matte_track").isDouble() || mt < 0 || mt > int(s.videoTracks.size()))
+                        throw ArgError{QStringLiteral("\"matte_track\" is a video track from 1 to %1, or 0 for none").arg(s.videoTracks.size())};
+                    e->params["matte_track"] = Param(double(mt));
+                }
+                if (a.contains("matte_from")) {
+                    const QString from = a.value("matte_from").toString();
+                    if (from != "alpha" && from != "luma") throw ArgError{"\"matte_from\" is alpha or luma"};
+                    e->params["matte_from"] = Param(from == "luma" ? 1.0 : 0.0);
+                }
+                CameraSolveOptions o = cameraTrackOptions(l.project, s, c, *e);
                 if (a.contains("field_of_view")) {
                     const double fov = a.value("field_of_view").toDouble();
                     if (!(fov > 1 && fov < 179)) throw ArgError{"\"field_of_view\" is degrees, between 1 and 179"};
@@ -14913,13 +14962,6 @@ void McpServer::Impl::addTools() {
                 CameraSolve cs;
                 if (!solveClipCamera(l.project, s, c, o, cs, {}, cancelFlag(), &err))
                     return fail(QStringLiteral("Could not solve the camera: %1").arg(QString::fromStdString(err)));
-                Effect* e = nullptr;
-                for (Effect& x : c.effects)
-                    if (!e && x.type == "camera_track") e = &x;
-                if (!e) {
-                    c.effects.push_back(makeEffect(l.project, "camera_track"));
-                    e = &c.effects.back();
-                }
                 e->strings["solve"] = cameraSolveToString(cs);
                 QJsonObject r = summary(cs);
                 r["effect_id"] = double(e->id);

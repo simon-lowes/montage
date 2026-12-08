@@ -352,10 +352,15 @@ std::vector<EffectInfo> buildCatalog() {
     // 3D Camera Tracker (Fusion's Camera Tracker, After Effects' 3D Camera Tracker): the camera that filmed the clip,
     // solved from its footage (media/CameraSolve.h) and kept in strings["solve"]; the picture is untouched. Its tracked
     // points show in the viewer, and titles are placed in the scene from the Inspector (render/ClipAnalysis.h).
+    // Solving: a zoom's focal length for every frame; its mask and a matte track (its alpha or luma) leave what they
+    // cover (something moving on its own) out of the solve, or keep only that (render/ClipAnalysis.h cameraTrackOptions).
     c.push_back({"camera_track", "3D Camera Tracker", EffectCategory::VideoFilter, "Transform",
                  {boolean("show_points", "Show Tracked Points", true), pct("place_x", "Place At X", 0, 100, 50),
                   pct("place_y", "Place At Y", 0, 100, 70), pct("place_size", "Title Width (% of its distance)", 1, 300, 40),
-                  boolean("place_upright", "Stand Upright"), num("place_turn", "Turn (degrees)", -180, 180, 0, 1)},
+                  boolean("place_upright", "Stand Upright"), num("place_turn", "Turn (degrees)", -180, 180, 0, 1),
+                  boolean("zoom", "Zoom Lens (focal length solved for every frame)"),
+                  choice("solve_mask", "The Mask and Matte", {"Leave Out What They Cover", "Keep Only What They Cover"}, 0),
+                  num("matte_track", "Matte Track (0: none)", 0, 99, 0, 1), choice("matte_from", "Matte From", {"Alpha", "Luma"}, 0)},
                  {}});
     for (auto& pi : c.back().params) pi.keyframeable = false;
     // Rolling Shutter Repair (Premiere's, Final Cut's): the same analysis; each row is moved back to where the

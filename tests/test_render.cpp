@@ -74,6 +74,7 @@
 #include "render/Particles.h"
 #include "render/Titles.h"
 #include "render/Title3D.h"
+#include "render/ModelClip.h"
 #include "core/Expression.h"
 #include "render/GpuCompositor.h"
 #include "render/SplatRender.h"
@@ -241,6 +242,7 @@
 #include <numeric>
 #include <random>
 #include "render/Restoration.h"
+#include "render/ClipAnalysis.h"
 #include "render/FilmScan.h"
 #include "render/LensBlur.h"
 #include "render/TransferTables.h"
@@ -17188,6 +17190,42 @@ colorspaces:
         QVERIFY(run(none, grey).px == grey.px);
         none.params["view"] = 1;
         QCOMPARE(run(none, grey).at(5, 5)[0], 0.0f);
+    }
+
+    void cameraSolveFromEarlierProject() {
+        // A project as Montage saved it before the 3D Camera Tracker could solve a zoom or leave out what a mask or a
+        // matte covers (no zoom, solve_mask, matte_track or matte_from; its solve "c1" text): a box seen through it.
+        Project old;
+        QVERIFY(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/camera-solve-before-8-dec.montage", old));
+        const Sequence& os = *old.active();
+        const Clip& footage = os.videoTracks.at(0).clips.at(0);
+        const Effect& tracker = footage.effects.at(0);
+        QCOMPARE(tracker.type, std::string("camera_track"));
+        for (const char* n : {"zoom", "solve_mask", "matte_track", "matte_from"}) QVERIFY2(!tracker.params.count(n), n);
+        QVERIFY(tracker.s("solve").rfind("c1 ", 0) == 0);
+        // Its solve reads as it did: one lens for every frame.
+        CameraSolve solve;
+        QVERIFY(clipCameraSolve(footage, solve));
+        QVERIFY(!solve.zoom && solve.focal == 150 && solve.cameras.size() == 10);
+        for (int i = 0; i < 10; ++i) QCOMPARE(solve.focalAt(i), 150.0);
+        QCOMPARE(cameraSolveToString(solve).substr(0, 3), std::string("c1 "));
+        // Solved again, it would be solved as it was: no zoom, nothing left out.
+        const CameraSolveOptions again = cameraTrackOptions(old, os, footage, tracker);
+        QVERIFY(!again.zoom && !again.leaveOut);
+        // It renders as the same project made now (the tracker with its new settings as they come), the box's middle
+        // where the solve sees it.
+        Project now = old;
+        Effect& fresh = now.active()->videoTracks[0].clips[0].effects[0];
+        for (const auto& [name, param] : makeEffect(now, "camera_track").params)
+            if (!fresh.params.count(name)) fresh.params[name] = param;
+        RenderOptions o;
+        const Image a = renderSequenceFrame(old, os, 3, o), b = renderSequenceFrame(now, *now.active(), 3, o);
+        QVERIFY(!a.empty() && a.width == b.width && a.px == b.px);
+        Point2 middle;
+        QVERIFY(solve.project(3, {0.4, 0.5, 5}, middle));
+        const Image box = renderModelClip(old, os, os.videoTracks.at(1).clips.at(0), 3, 160, 90, 1, {});
+        QVERIFY(box.at(int(middle.x), int(middle.y))[3] > 0.99f);
+        QVERIFY(box.at(2, 2)[3] == 0.0f);
     }
 
     void grainModel() {

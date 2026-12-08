@@ -713,8 +713,10 @@ bool skyMotion(const Sequence& seq, const Clip& c, const Effect& e, FrameTime lo
         // A sky at infinity only turns with the camera: x' = K R_at R_from^T K^-1 x.
         const Mat3 turn = partRotation(mul(solve->cameras[size_t(at)].R, transpose(solve->cameras[size_t(from)].R)), amount);
         const double s = double(w) / solve->width;
-        const Mat3 K = {solve->focal * s, 0, w / 2.0, 0, solve->focal * s, h / 2.0, 0, 0, 1};
-        move = mul(mul(K, turn), inverse(K));
+        // (a zoom's lens at each of the two frames: K_at R_at R_from^T K_from^-1)
+        const Mat3 Kat = {solve->focalAt(at) * s, 0, w / 2.0, 0, solve->focalAt(at) * s, h / 2.0, 0, 0, 1};
+        const Mat3 Kfrom = {solve->focalAt(from) * s, 0, w / 2.0, 0, solve->focalAt(from) * s, h / 2.0, 0, 0, 1};
+        move = mul(mul(Kat, turn), inverse(Kfrom));
     }
     std::copy(move.begin(), move.end(), std::begin(out.h));
     return true;

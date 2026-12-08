@@ -30,6 +30,7 @@ struct SolvedCamera {
     std::array<double, 9> R{1, 0, 0, 0, 1, 0, 0, 0, 1};  // row-major, world to camera
     Vec3 C;                                              // where the camera is
     double error = 0;                                    // its RMS reprojection error, pixels
+    double focal = 0;  // this frame's focal length (pixels) when the lens zooms; 0: the solve's own
 };
 
 struct SolvedPoint {
@@ -49,7 +50,9 @@ struct FeatureTrack {
 
 struct CameraSolve {
     int width = 0, height = 0;  // the picture the solve is in (pixels)
-    double focal = 0;           // pixels (the same for every frame: no zooms)
+    // Pixels: the lens's for every frame, or (a zoom) the first solved frame's, each frame's own in its camera.
+    double focal = 0;
+    bool zoom = false;  // the focal length was solved for every frame (SolvedCamera::focal)
     double fps = 0, start = 0;  // the frames are at media time start + i / fps
     std::vector<SolvedCamera> cameras;  // one per frame
     std::vector<SolvedPoint> points;
@@ -58,15 +61,31 @@ struct CameraSolve {
     bool oriented = false;  // orientScene stood it on its ground (y up)
     // The horizontal field of view the focal length gives, degrees.
     double fieldOfView() const;
+    // Frame i's focal length (pixels) and horizontal field of view (degrees): its own for a zoom, else the solve's.
+    double focalAt(int frame) const;
+    double fieldOfViewAt(int frame) const;
+    // The narrowest and widest focal lengths over the solved frames (both `focal` for a lens that does not zoom).
+    void focalRange(double& shortest, double& longest) const;
     // Where X is in the picture of frame i (pixels); false when behind the camera or the frame has no camera.
     bool project(int frame, const Vec3& X, Point2& out) const;
 };
 
+// What a solve leaves out at a frame: `map` (the analysed picture's width x height, row by row) is more than a half
+// where features are not to be used (something moving on its own, masked out); empty or not given: nothing.
+// `frame` counts from the solve's first frame, `seconds` is its media time and `picture` the frame as decoded at the
+// analysed size.
+using SolveLeaveOut = std::function<void(int frame, double seconds, const Frame16& picture, std::vector<float>& map)>;
+
 struct CameraSolveOptions {
     double focal = 0;        // pixels when known (from the lens); 0 = solved
     double fieldOfView = 0;  // or the horizontal field of view, degrees, when known
+    // The lens zooms: a focal length solved for every frame (a known focal length or field of view is where it starts).
+    bool zoom = false;
     int maxFeatures = 400;
     int minTrackLength = 8;  // frames
+    // Where features are not followed (trackFeatures and solveMediaCamera): none are found there, and one that goes
+    // there ends.
+    SolveLeaveOut leaveOut;
 };
 
 using SolveProgress = std::function<void(double fraction, const char* stage)>;
@@ -78,10 +97,18 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
                  std::string* error = nullptr);
 
 // Feature tracks through the media at `path` from `from` to `to` (seconds), at most `maxWidth` pixels wide; `width`,
-// `height` and `fps` get the analysed picture's size and the media's rate.
+// `height` and `fps` get the analysed picture's size and the media's rate. None are found or kept where `leaveOut`
+// says, or within half the features' spacing of it (a feature that moves there ends; one found after it leaves is a
+// new track).
 std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, double to, int maxWidth, int maxFeatures,
                                         int& width, int& height, double& fps, const SolveProgress& progress = {},
-                                        const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
+                                        const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr,
+                                        const SolveLeaveOut& leaveOut = {});
+
+// Feature tracks with what `covered` says is left out (frame, position) taken out: a track ends where it is first
+// covered, and what is left of it once uncovered again goes on as a track of its own.
+std::vector<FeatureTrack> maskFeatureTracks(const std::vector<FeatureTrack>& tracks,
+                                            const std::function<bool(int frame, Point2 at)>& covered);
 
 // Both: the camera of the media at `path` between `from` and `to`.
 bool solveMediaCamera(const std::string& path, double from, double to, const CameraSolveOptions& options, CameraSolve& out,
@@ -102,14 +129,15 @@ std::array<Vec3, 4> sceneRectangle(const CameraSolve& s, const Vec3& centre, dou
 // false when it does not (the sky, or the scene is not oriented).
 bool groundPoint(const CameraSolve& s, int frame, Point2 pixel, Vec3& out);
 
-// Compact text forms, stored with a clip.
+// Compact text forms, stored with a clip ("c1" for a lens that does not zoom, as earlier versions wrote it; "c2", each
+// frame's focal length too, for a zoom).
 std::string cameraSolveToString(const CameraSolve& s);
 bool cameraSolveFromString(const std::string& text, CameraSolve& s);
 
-// The camera for other programs: Nuke's .chan (frame, translate, rotate ZXY in degrees, vertical field of view) and the
-// points as an ASCII PLY. A scene orientScene could not stand on a ground is turned so the first camera is y up,
-// looking along -z. (Nuke reads the field of view through the camera's vertical aperture: set the aperture to the
-// footage's shape.)
+// The camera for other programs: Nuke's .chan (frame, translate, rotate ZXY in degrees, vertical field of view, each
+// frame's own for a zoom) and the points as an ASCII PLY. A scene orientScene could not stand on a ground is turned so
+// the first camera is y up, looking along -z. (Nuke reads the field of view through the camera's vertical aperture:
+// set the aperture to the footage's shape.)
 bool writeNukeChan(const CameraSolve& s, const std::string& path, int firstFrame = 1, std::string* error = nullptr);
 bool writePointsPly(const CameraSolve& s, const std::string& path, std::string* error = nullptr);
 
@@ -169,6 +197,7 @@ struct SolvedSceneMesh {
 // again as they are (usd::collectStageLayers) in a folder <name>_Model_N. To a .usdz path, a USDZ package: the layer
 // first, then the pictures and models' layers (each aligned to 64 bytes; false if that is more than a package holds:
 // 4 GiB); to a .usda path, the pictures beside it as <name>_Card_N.png.
+// (A zoom's camera has its focal length sampled at each time code too.)
 bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::vector<SolvedSceneMesh>& models = {},
                     std::string* error = nullptr);
 

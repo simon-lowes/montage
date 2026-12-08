@@ -40741,6 +40741,501 @@ private slots:
         QCOMPARE(err, std::string("Cancelled"));
     }
 
+
+    // A zoom (focal length 430 px eased to 640 px over the shot) on the moving camera of sceneCamera, seeing a scene of
+    // points; tracks as cameraTracking makes them (a quarter from the first frame), a few wrong.
+    static double zoomFocal(int i, int frames) {
+        const double t = double(i) / (frames - 1), e = t * t * (3 - 2 * t);
+        return 430 + 210 * e;
+    }
+
+    void cameraTrackingZoom() {
+        const int W = 640, H = 360, frames = 60;
+        std::mt19937 rng(5);
+        std::uniform_real_distribution<double> ux(-5, 5), uz(3, 14), uy(-2.5, 1.4), u01(0, 1);
+        std::normal_distribution<double> noise(0, 0.33);
+        std::vector<Vec3> scene;
+        for (int i = 0; i < 700; ++i) scene.push_back({ux(rng), i % 5 < 3 ? 1.5 : uy(rng), uz(rng)});
+        std::vector<FeatureTrack> tracks;
+        for (size_t j = 0; j < scene.size(); ++j) {
+            const int a = j % 4 == 0 ? 0 : int(u01(rng) * frames * 0.7), len = 10 + int(u01(rng) * frames);
+            FeatureTrack t;
+            for (int i = a; i < std::min(frames, a + len); ++i) {
+                std::array<double, 9> R;
+                Vec3 C;
+                sceneCamera(double(i) / (frames - 1), R, C);
+                Point2 q;
+                if (!sceneProject(R, C, zoomFocal(i, frames), W, H, scene[j], q)) break;
+                if (t.at.empty()) t.first = i;
+                t.at.push_back({q.x + noise(rng), q.y + noise(rng)});
+            }
+            if (t.at.size() >= 2) tracks.push_back(t);
+        }
+        for (int j = 0; j < 30; ++j) {  // features on something moving on its own
+            FeatureTrack t;
+            t.first = int(u01(rng) * 30);
+            Point2 q{50 + u01(rng) * 500, 50 + u01(rng) * 250};
+            for (int i = 0; i < 20; ++i) {
+                q.x += 3;
+                q.y += std::sin(i * 0.9) * 8;
+                t.at.push_back(q);
+            }
+            tracks.push_back(t);
+        }
+        CameraSolveOptions zoom;
+        zoom.zoom = true;
+        CameraSolve s;
+        std::string err;
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY2(solveCamera(tracks, frames, W, H, zoom, s, {}, nullptr, &err), err.c_str());
+        qInfo("zoom solved in %lld ms: error %.3f px, %d keyframes, %zu points", qint64(clock.elapsed()), s.error, s.keyframes, s.points.size());
+        QVERIFY(s.zoom);
+        QCOMPARE(int(s.cameras.size()), frames);
+        // Every frame's focal length within 1 %.
+        double worst = 0;
+        for (int i = 0; i < frames; ++i) {
+            QVERIFY(s.cameras[size_t(i)].valid);
+            QCOMPARE(s.focalAt(i), s.cameras[size_t(i)].focal);
+            worst = std::max(worst, std::fabs(s.focalAt(i) - zoomFocal(i, frames)) / zoomFocal(i, frames));
+        }
+        QVERIFY2(worst < 0.01, qPrintable(QString::number(worst)));
+        QCOMPARE(s.focal, s.focalAt(0));  // (the first frame's)
+        QVERIFY(std::fabs(s.fieldOfViewAt(59) - 2 * std::atan(320 / zoomFocal(59, frames)) * 180 / M_PI) < 0.5);
+        double shortest = 0, longest = 0;
+        s.focalRange(shortest, longest);
+        QVERIFY(std::fabs(shortest / 430 - 1) < 0.01 && std::fabs(longest / 640 - 1) < 0.01);
+        QVERIFY2(s.error < 1.0, qPrintable(QString::number(s.error)));
+        double place = 0, turn = 0;
+        pathMismatch(s, frames, place, turn);
+        QVERIFY2(place < 0.02 && turn < 0.3, qPrintable(QString("%1 %2").arg(place).arg(turn)));
+        // A lens taken to keep one focal length fits the zoom worse: the path and the lens are wrong.
+        CameraSolve prime;
+        if (solveCamera(tracks, frames, W, H, {}, prime, {}, nullptr, &err)) {
+            QVERIFY(!prime.zoom && prime.cameras[30].focal == 0);
+            double pp = 0, pt = 0;
+            pathMismatch(prime, frames, pp, pt);
+            QVERIFY2(pp > 10 * place && pp > 0.1, qPrintable(QString("%1 %2").arg(pp).arg(prime.error)));
+        }
+        // Projections use each frame's own focal length: a solved point lands where its feature was, late in the zoom.
+        int checked = 0;
+        for (const SolvedPoint& p : s.points) {
+            const FeatureTrack& ft = tracks[size_t(p.track)];
+            if (ft.last() < 50) continue;
+            Point2 q;
+            QVERIFY(s.project(ft.last(), p.X, q));
+            const Point2 seen = ft.at.back();
+            QVERIFY2(std::hypot(q.x - seen.x, q.y - seen.y) < 2.5, qPrintable(QString("%1 %2 / %3 %4").arg(q.x).arg(q.y).arg(seen.x).arg(seen.y)));
+            if (++checked == 20) break;
+        }
+        QCOMPARE(checked, 20);
+        // On its ground, the ray through a pixel meets the ground where that ground point projects to, at any frame.
+        CameraSolve o = s;
+        QVERIFY(orientScene(o, 1.6));
+        for (int frame : {0, 30, 59}) {
+            Vec3 g;
+            QVERIFY(groundPoint(o, frame, {320, 300}, g));
+            Point2 back;
+            QVERIFY(o.project(frame, g, back));
+            QVERIFY2(std::hypot(back.x - 320, back.y - 300) < 1e-6, qPrintable(QString("%1 %2").arg(back.x).arg(back.y)));
+        }
+
+        // As text: "c2", each frame's focal length kept.
+        const std::string text = cameraSolveToString(o);
+        QVERIFY(text.rfind("c2 ", 0) == 0);
+        CameraSolve back;
+        QVERIFY(cameraSolveFromString(text, back));
+        QVERIFY(back.zoom && back.oriented);
+        for (int i = 0; i < frames; ++i) QVERIFY(std::fabs(back.focalAt(i) / o.focalAt(i) - 1) < 1e-8);
+        // A zoom's text gives each solved camera's focal length after its error; one missing is refused.
+        CameraSolve one;
+        QVERIFY(cameraSolveFromString("c2 64 36 50 25 0 0.5 1 0 1 1 1 0 0 0 1 0 0 0 1 0 0 0 0.4 55 0", one));
+        QVERIFY(one.zoom && one.focalAt(0) == 55 && one.focal == 50);
+        QVERIFY(!cameraSolveFromString("c2 64 36 50 25 0 0.5 1 0 1 1 1 0 0 0 1 0 0 0 1 0 0 0 0.4 0", one));
+        // A lens that does not zoom is written as earlier versions wrote it, and a solve they wrote reads as it did.
+        CameraSolve fixedLens;
+        fixedLens.width = 64, fixedLens.height = 36, fixedLens.focal = 50, fixedLens.fps = 25;
+        fixedLens.cameras.resize(2);
+        fixedLens.cameras[1].valid = true;
+        QVERIFY(cameraSolveToString(fixedLens).rfind("c1 64 36 50 25 ", 0) == 0);
+        const std::string earlier = "c1 64 36 50 25 0 0.5 2 0 2 1 1 0 0 0 1 0 0 0 1 0 0 0 0.4 0 1 0.1 0.2 5 3 0.3 2 0 1";
+        CameraSolve old;
+        QVERIFY(cameraSolveFromString(earlier, old));
+        QVERIFY(!old.zoom && old.focal == 50 && old.cameras.size() == 2 && old.cameras[0].valid && !old.cameras[1].valid);
+        QCOMPARE(old.focalAt(0), 50.0);
+        QCOMPARE(old.points.size(), size_t(1));
+        Point2 q;
+        QVERIFY(old.project(0, old.points[0].X, q));
+        QVERIFY(std::fabs(q.x - (32 + 50 * 0.1 / 5)) < 1e-9 && std::fabs(q.y - (18 + 50 * 0.2 / 5)) < 1e-9);
+        QCOMPARE(cameraSolveToString(old).substr(0, 3), std::string("c1 "));
+        // .chan: each frame's own vertical field of view.
+        const std::string chan = path("zoom.chan");
+        QVERIFY(writeNukeChan(o, chan, 1, &err));
+        QFile cf(QString::fromStdString(chan));
+        QVERIFY(cf.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(cf.readAll()).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(lines.size(), frames);
+        for (int i : {0, 30, 59})
+            QVERIFY(std::fabs(lines[i].split(' ')[7].toDouble() - 2 * std::atan(180 / o.focalAt(i)) * 180 / M_PI) < 1e-4);
+        // USD: the camera's focal length (on a 36 mm film back) sampled at each frame.
+        const std::string usda = path("zoom.usda");
+        QVERIFY2(writeSolveUsda(o, usda, {}, &err), err.c_str());
+        QFile uf(QString::fromStdString(usda));
+        QVERIFY(uf.open(QIODevice::ReadOnly));
+        const QString layer = QString::fromUtf8(uf.readAll());
+        QVERIFY(layer.contains("float focalLength.timeSamples = {"));
+        const QRegularExpression last(QStringLiteral("\\n\\s+59: ([0-9.]+),\\n"));
+        const QRegularExpressionMatch m59 = last.match(layer, layer.indexOf("focalLength.timeSamples"));
+        QVERIFY(m59.hasMatch());
+        QVERIFY(std::fabs(m59.captured(1).toDouble() - o.focalAt(59) * 36 / W) < 1e-3);
+    }
+
+    // The moving object of cameraTrackingMasked: a box 2.4 wide, 2 high and 0.6 deep, crossing the scene and turning;
+    // a point of it (in its own space) at t in [0, 1].
+    static Vec3 movingBoxPoint(const Vec3& local, double t) {
+        const double a = 0.6 * t, c = std::cos(a), sn = std::sin(a);
+        const Vec3 centre{-1.2 + 3.2 * t, 0.2, 6.5 - 1.0 * t};
+        return {centre.x + c * local.x + sn * local.z, centre.y + local.y, centre.z - sn * local.x + c * local.z};
+    }
+
+    void cameraTrackingMasked() {
+        // Splitting tracks: where a track is covered it ends, and goes on as a new one once uncovered.
+        FeatureTrack line;
+        line.first = 3;
+        for (int i = 0; i < 10; ++i) line.at.push_back({double(i), 0});
+        const std::vector<FeatureTrack> split = maskFeatureTracks({line}, [](int frame, Point2) { return frame == 6 || frame == 7; });
+        QCOMPARE(split.size(), size_t(2));
+        QCOMPARE(split[0].first, 3);
+        QCOMPARE(split[0].at.size(), size_t(3));
+        QCOMPARE(split[1].first, 8);
+        QCOMPARE(split[1].at.size(), size_t(5));
+        QCOMPARE(split[1].at[0].x, 5.0);
+        QCOMPARE(maskFeatureTracks({line}, {}).size(), size_t(1));
+
+        // The scene of cameraTracking (fewer points), and a large box moving on its own across it, its features
+        // followed as long as they are in view: more of them than the scene's.
+        const int W = 640, H = 360, frames = 60;
+        const double f = 520;
+        std::mt19937 rng(5);
+        std::uniform_real_distribution<double> ux(-5, 5), uz(3, 14), uy(-2.5, 1.4), u01(0, 1);
+        std::normal_distribution<double> noise(0, 0.33);
+        std::vector<FeatureTrack> still, moving;
+        for (int j = 0; j < 500; ++j) {
+            const Vec3 X{ux(rng), j % 5 < 3 ? 1.5 : uy(rng), uz(rng)};
+            const int a = j % 4 == 0 ? 0 : int(u01(rng) * frames * 0.7), len = 10 + int(u01(rng) * frames);
+            FeatureTrack t;
+            for (int i = a; i < std::min(frames, a + len); ++i) {
+                std::array<double, 9> R;
+                Vec3 C;
+                sceneCamera(double(i) / (frames - 1), R, C);
+                Point2 q;
+                if (!sceneProject(R, C, f, W, H, X, q)) break;
+                if (t.at.empty()) t.first = i;
+                t.at.push_back({q.x + noise(rng), q.y + noise(rng)});
+            }
+            if (t.at.size() >= 2) still.push_back(t);
+        }
+        for (int j = 0; j < 450; ++j) {
+            Vec3 L{(u01(rng) - 0.5) * 2.4, (u01(rng) - 0.5) * 2.0, (u01(rng) - 0.5) * 0.6};
+            if (j % 3 == 0) L.z = -0.3;
+            else if (j % 3 == 1) L.x = j % 2 ? 1.2 : -1.2;
+            else L.y = -1.0;
+            FeatureTrack t;
+            for (int i = int(u01(rng) * frames * 0.3); i < frames; ++i) {
+                const double tt = double(i) / (frames - 1);
+                std::array<double, 9> R;
+                Vec3 C;
+                sceneCamera(tt, R, C);
+                Point2 q;
+                if (!sceneProject(R, C, f, W, H, movingBoxPoint(L, tt), q)) break;
+                if (t.at.empty()) t.first = i;
+                t.at.push_back({q.x + noise(rng), q.y + noise(rng)});
+            }
+            if (t.at.size() >= 2) moving.push_back(t);
+        }
+        QVERIFY(moving.size() > still.size());
+        // The mask: the box's outline in each frame (its corners' bounds), 6 px wider.
+        auto covered = [&](int i, Point2 at) {
+            const double tt = double(i) / (frames - 1);
+            std::array<double, 9> R;
+            Vec3 C;
+            sceneCamera(tt, R, C);
+            double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            for (int k = 0; k < 8; ++k) {
+                const Vec3 X = movingBoxPoint({k & 1 ? 1.2 : -1.2, k & 2 ? 1.0 : -1.0, k & 4 ? 0.3 : -0.3}, tt);
+                const double d[3] = {X.x - C.x, X.y - C.y, X.z - C.z};
+                const double x = R[0] * d[0] + R[1] * d[1] + R[2] * d[2], y = R[3] * d[0] + R[4] * d[1] + R[5] * d[2],
+                             z = R[6] * d[0] + R[7] * d[1] + R[8] * d[2];
+                x0 = std::min(x0, f * x / z + W / 2.0), x1 = std::max(x1, f * x / z + W / 2.0);
+                y0 = std::min(y0, f * y / z + H / 2.0), y1 = std::max(y1, f * y / z + H / 2.0);
+            }
+            return at.x >= x0 - 6 && at.x <= x1 + 6 && at.y >= y0 - 6 && at.y <= y1 + 6;
+        };
+        std::vector<FeatureTrack> both = still;
+        both.insert(both.end(), moving.begin(), moving.end());
+        std::string err;
+        CameraSolve alone, unmasked, masked;
+        QVERIFY2(solveCamera(still, frames, W, H, {}, alone, {}, nullptr, &err), err.c_str());
+        double place = 0, turn = 0;
+        pathMismatch(alone, frames, place, turn);
+        QVERIFY2(place < 0.02 && turn < 0.5 && alone.error < 1, qPrintable(QString("%1 %2 %3").arg(place).arg(turn).arg(alone.error)));
+        // Unmasked, the box pulls the camera its own way: the path is far off (or there is no solve).
+        if (solveCamera(both, frames, W, H, {}, unmasked, {}, nullptr, &err)) {
+            double up = 0, ut = 0;
+            pathMismatch(unmasked, frames, up, ut);
+            qInfo("unmasked: path %.4f, turn %.3f°, error %.3f px (the scene alone: %.4f, %.3f°, %.3f px)", up, ut, unmasked.error, place, turn,
+                  alone.error);
+            QVERIFY2(up > 0.2 || ut > 2 || unmasked.error > 1.5 * alone.error, qPrintable(QString("%1 %2 %3").arg(up).arg(ut).arg(unmasked.error)));
+        }
+        // Masked, it solves as the scene alone does.
+        const std::vector<FeatureTrack> kept = maskFeatureTracks(both, covered);
+        QVERIFY2(solveCamera(kept, frames, W, H, {}, masked, {}, nullptr, &err), err.c_str());
+        double mp = 0, mt = 0;
+        pathMismatch(masked, frames, mp, mt);
+        qInfo("masked: path %.4f, turn %.3f°, error %.3f px", mp, mt, masked.error);
+        QVERIFY2(mp < 0.02 && mt < 0.5, qPrintable(QString("%1 %2").arg(mp).arg(mt)));
+        QVERIFY2(masked.error < 1.1 * alone.error + 0.02, qPrintable(QString("%1 %2").arg(masked.error).arg(alone.error)));
+        QVERIFY(std::fabs(masked.focal - f) < 0.03 * f);
+    }
+
+    void cameraTrackingMaskedFootage() {
+        // Footage (ray cast, 2 x 2 samples a pixel) of cameraTrackingFootage's scene, a chequered ground, a wall and a
+        // box, as the camera of sceneCamera sees it, with a chequered board sliding across in front, moving on
+        // its own; a run of the same frames without the board; and the board's matte (white, its coverage as alpha).
+        const int W = 320, H = 180, frames = 30;
+        const double f = 0.8 * W;
+        auto grey = [](int a, int b, int face) {
+            uint32_t h = uint32_t(a) * 73856093u ^ uint32_t(b) * 19349663u ^ uint32_t(face) * 83492791u;
+            h ^= h >> 13;
+            h *= 0x5bd1e995u;
+            h ^= h >> 15;
+            return 0.12 + 0.8 * double(h % 1000) / 1000;
+        };
+        // The board at t: a rectangle at z = 4.2 from x - half to x + half and y from top to bottom (y down).
+        auto boardX = [](double t) { return -2.6 + 4.4 * t; };
+        const double half = 1.3, top = -1.2, bottom = 0.7;
+        auto shade = [&](Vec3 o, Vec3 d, double t, bool withBoard, bool& onBoard) {
+            double best = 1e30, value = 0.5;
+            onBoard = false;
+            auto hit = [&](double s, double v, bool board) {
+                if (s > 1e-6 && s < best) best = s, value = v, onBoard = board;
+            };
+            auto tex = [&](double u, double v, int face, double cell) { return grey(int(std::floor(u / cell)), int(std::floor(v / cell)), face); };
+            if (d.y > 1e-9) {
+                const double s = (1.5 - o.y) / d.y;
+                hit(s, tex(o.x + s * d.x, o.z + s * d.z, 1, 0.3), false);
+            }
+            if (d.z > 1e-9) {
+                const double s = (16 - o.z) / d.z;
+                hit(s, tex(o.x + s * d.x, o.y + s * d.y, 2, 0.3), false);
+                // (a box face towards the camera, standing on the ground)
+                const double sb = (7 - o.z) / d.z;
+                const double bx = o.x + sb * d.x, by = o.y + sb * d.y;
+                if (bx > 0.6 && bx < 2.4 && by > -0.2 && by < 1.5) hit(sb, tex(bx, by, 3, 0.3), false);
+                if (withBoard) {
+                    const double sw = (4.2 - o.z) / d.z;
+                    const double x = o.x + sw * d.x - boardX(t), y = o.y + sw * d.y;
+                    if (x > -half && x < half && y > top && y < bottom) hit(sw, tex(x, y, 7, 0.2), true);
+                }
+            }
+            return value;
+        };
+        const QString dir = QString::fromStdString(path("solve_masked"));
+        for (const char* sub : {"/shot", "/still", "/matte"}) QDir().mkpath(dir + sub);
+        for (int i = 0; i < frames; ++i) {
+            const double t = double(i) / (frames - 1);
+            std::array<double, 9> R;
+            Vec3 C;
+            sceneCamera(t, R, C);
+            QImage shot(W, H, QImage::Format_RGB32), still(W, H, QImage::Format_RGB32), matte(W, H, QImage::Format_ARGB32);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double a = 0, b = 0;
+                    int covered = 0;
+                    for (int s = 0; s < 4; ++s) {
+                        const double cx = (x + (s % 2 + 0.5) / 2 - W / 2.0) / f, cy = (y + (s / 2 + 0.5) / 2 - H / 2.0) / f;
+                        const Vec3 d{R[0] * cx + R[3] * cy + R[6], R[1] * cx + R[4] * cy + R[7], R[2] * cx + R[5] * cy + R[8]};
+                        bool on = false;
+                        a += shade(C, d, t, true, on);
+                        covered += on;
+                        b += shade(C, d, t, false, on);
+                    }
+                    const int ga = int(std::lround(255 * a / 4)), gb = int(std::lround(255 * b / 4));
+                    shot.setPixel(x, y, qRgb(ga, ga, ga));
+                    still.setPixel(x, y, qRgb(gb, gb, gb));
+                    matte.setPixel(x, y, qRgba(255, 255, 255, covered * 255 / 4));
+                }
+            const QString name = QStringLiteral("/f_%1.png").arg(i + 1, 4, 10, QLatin1Char('0'));
+            QVERIFY(shot.save(dir + "/shot" + name) && still.save(dir + "/still" + name) && matte.save(dir + "/matte" + name));
+        }
+        auto run = [&](const char* sub) {
+            ImageSequence seq;
+            if (!detectImageSequence((dir + sub + "/f_0001.png").toStdString(), seq)) return std::string();
+            seq.fps = Rational{25, 1};
+            return imageSequencePath(seq);
+        };
+        const std::string shotVideo = run("/shot"), stillVideo = run("/still"), matteVideo = run("/matte");
+        QVERIFY(!shotVideo.empty() && !stillVideo.empty() && !matteVideo.empty());
+
+        // The shot without the board: what masking is to come up to.
+        std::string err;
+        CameraSolve alone;
+        QVERIFY2(solveMediaCamera(stillVideo, 0, frames / 25.0, {}, alone, {}, nullptr, &err), err.c_str());
+        double place = 0, turn = 0;
+        pathMismatch(alone, frames, place, turn);
+        qInfo("without the board: path %.4f, turn %.3f°, error %.3f px", place, turn, alone.error);
+        QVERIFY2(place < 0.03 && turn < 0.5 && alone.error < 1, qPrintable(QString("%1 %2 %3").arg(place).arg(turn).arg(alone.error)));
+
+        // On a clip, the matte on the track over it.
+        Project p = makeDefaultProject();
+        Sequence& sq = *p.active();
+        sq.width = W, sq.height = H, sq.fps = {25, 1};
+        QVERIFY(sq.videoTracks.size() >= 2);
+        MediaItem shot = probeOrFail(p, shotVideo), matte = probeOrFail(p, matteVideo);
+        p.media.push_back(shot);
+        p.media.push_back(matte);
+        QVERIFY(edit::placeMedia(p, sq, shot.id, 0, 0, frames, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        QVERIFY(edit::placeMedia(p, sq, matte.id, 0, 0, frames, {TrackKind::Video, 1}, {TrackKind::Audio, 1}, false).ok);
+        Clip& footage = sq.videoTracks[0].clips.at(0);
+        footage.effects.push_back(makeEffect(p, "camera_track"));
+        auto solveWith = [&](const std::function<void(Effect&)>& set, CameraSolve& out, double& outPlace, double& outTurn) {
+            Effect& tracker = footage.effects.back();
+            set(tracker);
+            const CameraSolveOptions o = cameraTrackOptions(p, sq, footage, tracker);
+            if (!solveClipCamera(p, sq, footage, o, out, {}, nullptr, &err)) {
+                outPlace = outTurn = 1e9;
+                return false;
+            }
+            pathMismatch(out, frames, outPlace, outTurn);
+            return true;
+        };
+        // Without a mask or a matte: the board pulls the camera its own way (or there is no solve).
+        CameraSolve unmasked;
+        double up = 0, ut = 0;
+        const bool solvedUnmasked = solveWith([](Effect&) {}, unmasked, up, ut);
+        qInfo("unmasked: path %.4f, turn %.3f°, error %.3f px", up, ut, solvedUnmasked ? unmasked.error : -1.0);
+        QVERIFY2(!solvedUnmasked || up > 3 * place + 0.02 || ut > 3 * turn + 0.3 || unmasked.error > 1.5 * alone.error,
+                 qPrintable(QString("%1 %2 %3").arg(up).arg(ut).arg(unmasked.error)));
+        // The tracker's own Rectangle mask, keyed to the board's outline (4 px wider) at each frame.
+        auto keyRectangle = [&](Effect& e) {
+            e.params["mask.shape"] = Param(2);
+            e.params["mask.feather"] = Param(0);
+            for (int i = 0; i < frames; ++i) {
+                const double t = double(i) / (frames - 1);
+                std::array<double, 9> R;
+                Vec3 C;
+                sceneCamera(t, R, C);
+                double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+                for (int k = 0; k < 4; ++k) {
+                    const Vec3 X{boardX(t) + (k & 1 ? half : -half), k & 2 ? bottom : top, 4.2};
+                    const double d[3] = {X.x - C.x, X.y - C.y, X.z - C.z};
+                    const double x = R[0] * d[0] + R[1] * d[1] + R[2] * d[2], y = R[3] * d[0] + R[4] * d[1] + R[5] * d[2],
+                                 z = R[6] * d[0] + R[7] * d[1] + R[8] * d[2];
+                    x0 = std::min(x0, f * x / z + W / 2.0), x1 = std::max(x1, f * x / z + W / 2.0);
+                    y0 = std::min(y0, f * y / z + H / 2.0), y1 = std::max(y1, f * y / z + H / 2.0);
+                }
+                x0 -= 4, y0 -= 4, x1 += 4, y1 += 4;
+                e.params["mask.x"].addKey(i, (x0 + x1) / 2 / W);
+                e.params["mask.y"].addKey(i, (y0 + y1) / 2 / H);
+                e.params["mask.w"].addKey(i, (x1 - x0) / W);
+                e.params["mask.h"].addKey(i, (y1 - y0) / H);
+            }
+        };
+        CameraSolve masked;
+        double mp = 0, mt = 0;
+        QVERIFY2(solveWith(keyRectangle, masked, mp, mt), err.c_str());
+        qInfo("masked: path %.4f, turn %.3f°, error %.3f px", mp, mt, masked.error);
+        QVERIFY2(mp < 0.03 && mt < 0.5 && masked.error < 1.2 * alone.error + 0.05,
+                 qPrintable(QString("%1 %2 %3 (%4)").arg(mp).arg(mt).arg(masked.error).arg(alone.error)));
+        // The matte track's alpha instead (the mask off); and kept only where it covers, the board's own motion is
+        // what is solved: not the scene's.
+        CameraSolve matted;
+        QVERIFY2(solveWith([](Effect& e) {
+                     e.params["mask.shape"] = Param(0);
+                     e.params["matte_track"] = Param(2);
+                 }, matted, mp, mt), err.c_str());
+        qInfo("matte track: path %.4f, turn %.3f°, error %.3f px", mp, mt, matted.error);
+        QVERIFY2(mp < 0.03 && mt < 0.5 && matted.error < 1.2 * alone.error + 0.05,
+                 qPrintable(QString("%1 %2 %3 (%4)").arg(mp).arg(mt).arg(matted.error).arg(alone.error)));
+        // What the matte leaves out at a frame: the board (and a little round it), not the rest.
+        const CameraSolveOptions o = cameraTrackOptions(p, sq, footage, footage.effects.back());
+        QVERIFY(o.leaveOut);
+        Frame16 picture;
+        picture.width = W, picture.height = H;
+        picture.px.assign(size_t(W) * size_t(H) * 4, 0);
+        std::vector<float> map;
+        o.leaveOut(15, 15 / 25.0, picture, map);
+        QCOMPARE(map.size(), size_t(W) * size_t(H));
+        {
+            const double t = 15.0 / (frames - 1);
+            std::array<double, 9> R;
+            Vec3 C;
+            sceneCamera(t, R, C);
+            Point2 middle;
+            QVERIFY(sceneProject(R, C, f, W, H, {boardX(t), (top + bottom) / 2, 4.2}, middle));
+            QVERIFY(map[size_t(std::lround(middle.y)) * W + size_t(std::lround(middle.x))] > 0.5f);
+            // (what is not the board: nearly all of it kept, only a little round the board left out too)
+            int clear = 0, seen = 0;
+            for (int y = 0; y < H; y += 7)
+                for (int x = 0; x < W; x += 7) {
+                    const double cx = (x - W / 2.0) / f, cy = (y - H / 2.0) / f;
+                    const Vec3 d{R[0] * cx + R[3] * cy + R[6], R[1] * cx + R[4] * cy + R[7], R[2] * cx + R[5] * cy + R[8]};
+                    bool on = false;
+                    shade(C, d, t, true, on);
+                    if (on) continue;
+                    ++seen;
+                    clear += map[size_t(y) * W + size_t(x)] < 0.5f;
+                }
+            QVERIFY2(clear > seen * 9 / 10, qPrintable(QString("%1 of %2").arg(clear).arg(seen)));
+        }
+        footage.effects.back().params["solve_mask"] = Param(1);
+        const CameraSolveOptions only = cameraTrackOptions(p, sq, footage, footage.effects.back());
+        std::vector<float> inverse;
+        only.leaveOut(15, 15 / 25.0, picture, inverse);
+        QCOMPARE(inverse.size(), map.size());
+        for (size_t i = 0; i < map.size(); i += 97) QCOMPARE(inverse[i], 1.0f - map[i]);
+
+        // Over MCP: a zoom lens and the matte track reach the solve, and are kept on the effect; a track that is not
+        // there is refused.
+        footage.effects.clear();
+        const Id footageId = footage.id;
+        const QString project = QString::fromStdString(path("solve_masked.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_camera_track"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        auto text = [](const QJsonObject& r) { return r.value("content").toArray().at(0).toObject().value("text").toString(); };
+        QJsonObject r = call({{"project", project}, {"clip", double(footageId)}, {"matte_track", 9}});
+        QVERIFY2(r.value("isError").toBool(), qPrintable(text(r)));
+        r = call({{"project", project}, {"clip", double(footageId)}, {"zoom", true}, {"matte_track", 2}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        const QJsonObject sc = r.value("structuredContent").toObject();
+        QVERIFY(sc.value("zoom").toBool());
+        QCOMPARE(sc.value("frames_solved").toInt(), frames);
+        const QJsonArray each = sc.value("focal_px_each_frame").toArray();
+        QCOMPARE(each.size(), frames);
+        // (the lens does not zoom: each frame's focal length near the true one, though free to drift a little)
+        for (const QJsonValue& v : each) QVERIFY2(std::fabs(v.toDouble() - f) < 0.1 * f, qPrintable(QString::number(v.toDouble())));
+        QVERIFY(text(r).contains("zooming"));
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const Clip* kept = edit::clipById(*back.active(), footageId);
+        QVERIFY(kept && kept->effects.size() == 1);
+        QCOMPARE(kept->effects[0].p("zoom", 0, 0), 1.0);
+        QCOMPARE(kept->effects[0].p("matte_track", 0, 0), 2.0);
+        CameraSolve zoomed;
+        QVERIFY(clipCameraSolve(*kept, zoomed) && zoomed.zoom);
+        pathMismatch(zoomed, frames, mp, mt);
+        // (near the true path, a focal length free at every frame trading a little turn for it)
+        QVERIFY2(mp < 0.06 && mt < 2.5, qPrintable(QString("%1 %2").arg(mp).arg(mt)));
+    }
+
     // Writes `text` to `file` (folders made).
     static void writeText(const QString& file, const QString& text) {
         QDir().mkpath(QFileInfo(file).absolutePath());

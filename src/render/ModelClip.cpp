@@ -293,7 +293,7 @@ bool clipCamera(const Project& p, const Sequence& seq, const Clip& c, const Effe
             if (error) *error = "The footage with the solved camera has no picture here";
             return false;
         }
-        const double fu = solve->focal / solve->width, fv = solve->focal / solve->height;
+        const double fu = solve->focalAt(frame) / solve->width, fv = solve->focalAt(frame) / solve->height;  // (a zoom's: this frame's)
         // seq = (x0, y0) + (x1 - x0) u + (x2 - x0) v, with u = fu X + 0.5 and v = fv Y + 0.5.
         cam.screen = {(x1 - x0) * fu * scale, (x2 - x0) * fv * scale, (x0 + (x1 - x0) * 0.5 + (x2 - x0) * 0.5) * scale,
                       (y1 - y0) * fu * scale, (y2 - y0) * fv * scale, (y0 + (y1 - y0) * 0.5 + (y2 - y0) * 0.5) * scale};

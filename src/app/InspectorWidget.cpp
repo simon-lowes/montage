@@ -1413,7 +1413,15 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
             status->setObjectName(QStringLiteral("cameraTrackStatus"));
             status->setWordWrap(true);
             CameraSolve cs;
-            if (cameraSolveFromString(e.s("solve"), cs))
+            double shortest = 0, longest = 0;
+            if (cameraSolveFromString(e.s("solve"), cs) && cs.zoom && (cs.focalRange(shortest, longest), longest > shortest))
+                // (a zoom: the widest and narrowest the lens was over the shot)
+                status->setText(tr("Solved: a zoom from %1° to %2°, %3 px error, %n point(s)%4", "", int(cs.points.size()))
+                                    .arg(2 * std::atan(cs.width / 2.0 / shortest) * 180 / M_PI, 0, 'f', 1)
+                                    .arg(2 * std::atan(cs.width / 2.0 / longest) * 180 / M_PI, 0, 'f', 1)
+                                    .arg(cs.error, 0, 'f', 2)
+                                    .arg(cs.oriented ? QString() : tr("; no ground found")));
+            else if (cs.focal > 0)
                 status->setText(tr("Solved: %1° lens, %2 px error, %n point(s)%3", "", int(cs.points.size()))
                                     .arg(cs.fieldOfView(), 0, 'f', 1)
                                     .arg(cs.error, 0, 'f', 2)
@@ -4065,7 +4073,8 @@ bool runInspectorAnalysis(TaskRun& t) {
         }
     } else if (what == "solve") {
         CameraSolve cs;
-        ok = solveClipCamera(p, *sq, *cl, {}, cs, [&](double f, const char*) { progress(f); }, cancel, err);
+        // (its Zoom Lens, and what its mask and matte track leave out)
+        ok = solveClipCamera(p, *sq, *cl, cameraTrackOptions(p, *sq, *cl, *ef), cs, [&](double f, const char*) { progress(f); }, cancel, err);
         if (ok) {
             after.strings["solve"] = cameraSolveToString(cs);
             r["oriented"] = cs.oriented;
