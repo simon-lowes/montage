@@ -37,6 +37,7 @@
 #include "core/KeyframeEdit.h"
 #include "core/GradeVersions.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/GradeGraph.h"
 #include "core/AudioChannels.h"
 #include "core/TakeLanes.h"
@@ -3714,25 +3715,30 @@ void McpServer::Impl::addTools() {
         "scale, rotation, anchor_x, crop_left..., opacity); mask (input 0 the picture, input 1 an optional mask picture; "
         "settings matte 0 alpha 1 luma 2 inverted alpha 3 inverted luma, and mask.* shapes as montage_add_effect's); key "
         "(its keyers: a Keyer to begin with); track (moves its input as clip `follow`'s transform moves from settings "
-        "reference (a clip frame): follow 0 position, 1 + scale, 2 + rotation, 3 through that clip's Corner Pin); effect "
-        "(any video effects); grade (colour effects, or a clip's whole grade with its colour nodes via action grade_from). "
+        "reference (a clip frame): follow 0 position, 1 + scale, 2 + rotation, 3 through that clip's Corner Pin, 4 carried "
+        "on that clip's surface track); effect (any video effects); grade (colour effects, or a clip's whole grade with its "
+        "colour nodes via action grade_from); shader (up to 8 inputs, made by `code`: a fragment program in a subset of "
+        "GLSL, each uniform sampler2D an input in the order declared, each other uniform a setting u.<name> (a vec2's "
+        "u.<name>.x/.y, a vec3's .r/.g/.b, a vec4's .r/.g/.b/.a), built-in values uv, pixel, resolution, time and frame, "
+        "writing fragColor premultiplied; one that does not compile passes its first input on, and list gives "
+        "shader_error with its line). "
         "`action`: list; add (`kind`, after node `after`, default the one feeding the output: a one-input node goes in "
         "series, a merge takes it as its background, an input becomes the next layer of merge `after`; a clip without a "
         "graph gets one: an input of itself into the output); remove (`node`); connect (`from`, `to` 0 the output, "
         "`input`); disconnect (`to`, `input`); set (`node`: `label`, `enabled`, `x`/`y`, `source`, `media`, `track`, "
-        "`offset`, `generator`, `blend`, `follow`, `settings` numbers; with `effect` and `params`, that effect of the "
+        "`offset`, `generator`, `blend`, `follow`, `code`, `settings` numbers; with `effect` and `params`, that effect of the "
         "node's); grade_from (`node`, clip `from`); clear (no graph); get_json / apply_json (`graph`: the graph as JSON "
         "text, a preset). Add effects to a node with montage_add_effect's `composite_node`.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
             "action":{"type":"string","enum":["list","add","remove","connect","disconnect","set","grade_from","clear","get_json","apply_json"]},
-            "kind":{"type":"string","enum":["input","merge","transform","mask","key","track","effect","grade"]},
+            "kind":{"type":"string","enum":["input","merge","transform","mask","key","track","effect","grade","shader"]},
             "node":{"type":"integer"},"after":{"type":"integer"},"from":{"type":"number"},"to":{"type":"integer"},"input":{"type":"integer"},
             "label":{"type":"string"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},
             "source":{"type":"string","enum":["clip","media","track","generator"]},"media":{"type":"number"},"track":{"type":"integer"},
             "offset":{"type":"number"},"generator":{"type":"string"},
             "generator_params":{"type":"object","additionalProperties":{"type":"number"}},
             "generator_strings":{"type":"object","additionalProperties":{"type":"string"}},
-            "blend":{"type":"string"},"follow":{"type":"number"},
+            "blend":{"type":"string"},"follow":{"type":"number"},"code":{"type":"string"},
             "settings":{"type":"object","additionalProperties":{"type":"number"}},
             "effect":{"type":"number"},"params":{"type":"object","additionalProperties":{"type":"number"}},
             "graph":{"type":"string"}},"required":["project","clip","action"]})json",
@@ -3786,6 +3792,11 @@ void McpServer::Impl::addTools() {
                 r = edit::setCompositeNode(l.project, s, id, changed);
                 if (!r.ok && !r.error.empty()) throw ArgError{QString::fromStdString(r.error)};
                 bool changedAny = r.ok;
+                if (a.contains("code")) {
+                    const edit::Result coded = edit::setCompositeShaderCode(s, id, key, str(a, "code").toStdString());
+                    if (!coded.ok && !coded.error.empty()) throw ArgError{QString::fromStdString(coded.error)};
+                    changedAny = changedAny || coded.ok;
+                }
                 const QJsonObject settings = a.value("settings").toObject();
                 if (!settings.isEmpty()) {
                     std::vector<std::pair<std::string, double>> values;
@@ -3837,6 +3848,15 @@ void McpServer::Impl::addTools() {
                 }
                 if (n.kind == "merge") o["blend"] = QString::fromStdString(n.blend), what = QString::fromStdString(n.blend);
                 if (n.kind == "track") o["follow"] = double(n.follow);
+                if (const Effect* st = compositeSettings(n); st && n.kind == "shader") {
+                    const auto program = shader::compile(st->s("code"));
+                    o["code"] = QString::fromStdString(st->s("code"));
+                    QJsonArray inputs;
+                    for (const std::string& in : program->inputs) inputs.append(QString::fromStdString(in));
+                    o["inputs"] = inputs;
+                    if (!program->ok) o["shader_error"] = QString::fromStdString(program->error), o["shader_error_line"] = program->line;
+                    what = program->ok ? QStringLiteral("program") : QString::fromStdString(program->error);
+                }
                 if (const Effect* st = compositeSettings(n)) {
                     QJsonObject settings;
                     for (const auto& [name, prm] : st->params) settings[QString::fromStdString(name)] = prm.value;

@@ -12,6 +12,7 @@
 #include "core/ColorGroups.h"
 #include "core/FilmCount.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/Expression.h"
 #include "core/GradeGraph.h"
 #include "GradeGraph.h"
@@ -3847,6 +3848,35 @@ struct GpuGraph {
                         made = moved(std::move(made), g);
                     }
                 }
+            }
+        } else if (n->kind == "shader") {
+            // Its program on the GPU (the GLSL written from the same checked program the CPU runs), each input drawn the
+            // frame's size first; one that does not compile passes its first input on, as there.
+            const auto program = shader::compile(settings ? settings->s("code") : std::string());
+            if (!program->ok) {
+                made = first ? *first : blank();
+            } else {
+                const std::string key = "graph-shader-" + std::to_string(std::hash<std::string>()(program->glsl)) + "-" + std::to_string(program->glsl.size());
+                if (!gpu::takesShaders(key)) return refuse("a shader node (programs of its own are not compiled on this GPU)");
+                auto step = std::make_shared<gpu::ShaderStep>();
+                step->key = key, step->source = program->glsl, step->whole = true, step->inputs = int(program->inputs.size());
+                made = gpu::Layer();
+                made.program = std::move(step);
+                for (size_t k = 0; k < program->inputs.size(); ++k) {
+                    const gpu::Layer* x = inputAt(int(k));
+                    std::vector<gpu::Item> items;
+                    if (x && !isBlank(*x)) {
+                        gpu::Item it;
+                        it.a = whole(*x);
+                        items.push_back(std::move(it));
+                    }
+                    made.programInputs.push_back(std::make_shared<const std::vector<gpu::Item>>(std::move(items)));
+                }
+                made.programValues = shader::valueBlock(*program, compositeShaderValues(*settings, *program, lt), W, H, double(lt) / seq.fpsValue(), double(lt));
+                made.place.full = true;
+                std::vector<gpu::ColorOp> ops;
+                if (!effects(n->effects, 1, ops, n)) return false;
+                made = withOps(std::move(made), std::move(ops));
             }
         } else if (n->kind == "grade" && !n->grade.empty()) {
             made = first ? *first : blank();

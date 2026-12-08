@@ -355,6 +355,7 @@
 #include "core/AutoTag.h"
 #include "core/ClipAnimation.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/EditOps.h"
 #include "core/GradeVersions.h"
 #include "core/MergeClips.h"
@@ -11576,6 +11577,85 @@ private slots:
         panel->canvas()->setFocus();
         QTest::keyClick(panel->canvas(), Qt::Key_Delete);
         QVERIFY(!findCompositeNode(clip()->composite, title));
+        dock->setFloating(false);
+        dock->hide();
+        state()->setSelection({}, false);
+    }
+
+    void compositePanelShaderNode() {
+        loadDemo();
+        const Id red = clipNamed(*state()->sequence(), "Red")->id;
+        auto* dock = win_->findChild<QDockWidget*>("composite");
+        QVERIFY(dock);
+        dock->setFloating(true);
+        dock->resize(760, 340);
+        dock->show();
+        auto* panel = win_->findChild<CompositeNodePanel*>();
+        QVERIFY(panel);
+        state()->setSelection({red}, false);
+        QApplication::processEvents();
+        auto clip = [&] { return edit::clipById(*state()->sequence(), red); };
+        auto code = [&](int key) { return findCompositeNode(clip()->composite, key)->effects.at(0).s("code"); };
+        // The panel's Shader button adds a shader node after the clip's input, with the starting program, in one undo step.
+        auto* add = panel->findChild<QToolButton*>("compositeAddShader");
+        QVERIFY(add && add->isEnabled());
+        add->click();
+        QCOMPARE(clip()->composite.nodes.size(), size_t(2));
+        const int node = panel->selectedNode();
+        QCOMPARE(findCompositeNode(clip()->composite, node)->kind, std::string("shader"));
+        const std::string first = code(node);
+        QVERIFY(shader::compile(first)->ok);
+        QApplication::processEvents();
+        auto* inspector = win_->findChild<InspectorWidget*>();
+        auto* box = inspector->findChild<QPlainTextEdit*>("shaderCode");
+        auto* status = inspector->findChild<QLabel*>("shaderStatus");
+        auto* apply = inspector->findChild<QPushButton*>("shaderApply");
+        QVERIFY(box && status && apply);
+        QCOMPARE(box->toPlainText(), QString::fromStdString(first));
+        QVERIFY2(status->text().startsWith("Compiles.") && status->text().contains("source"), qPrintable(status->text()));
+        // Its parameter has a row of its own.
+        auto paramRow = [&](const QString& name) {
+            for (QDoubleSpinBox* s : inspector->findChildren<QDoubleSpinBox*>())
+                if (s->objectName().endsWith("_" + name)) return s;
+            return static_cast<QDoubleSpinBox*>(nullptr);
+        };
+        QVERIFY(paramRow("u.amount"));
+        // A program that does not compile: the box says which line while it is typed, and nothing is taken until Apply.
+        const size_t steps = state()->history().undoCount();
+        box->setPlainText("uniform sampler2D a;\nvoid main() {\n    fragColor = texture(a, uv)\n}\n");
+        QVERIFY2(status->text().startsWith("Does not compile: Line 3"), qPrintable(status->text()));
+        QCOMPARE(code(node), first);
+        apply->click();
+        QCOMPARE(state()->history().undoCount(), steps + 1);
+        QVERIFY(!shader::compile(code(node))->ok);
+        // A frame still renders with it (its first input passed on).
+        QVERIFY(!renderSequenceFrame(state()->project(), *state()->sequence(), clip()->start, {}).empty());
+        // Fixed and applied again: two inputs, and a colour parameter (a row with a colour button) in place of the number.
+        QApplication::processEvents();
+        box = inspector->findChild<QPlainTextEdit*>("shaderCode");
+        apply = inspector->findChild<QPushButton*>("shaderApply");
+        QVERIFY(box && apply);
+        const QString fixed =
+            "uniform sampler2D a;\nuniform sampler2D b;\nuniform vec3 tint = vec3(1.0, 0.5, 0.25);\n"
+            "void main() {\n    fragColor = texture(a, uv) * vec4(tint, 1.0) + texture(b, uv);\n}\n";
+        box->setPlainText(fixed);
+        apply->click();
+        QCOMPARE(state()->history().undoCount(), steps + 2);
+        QCOMPARE(QString::fromStdString(code(node)), fixed);
+        QApplication::processEvents();
+        status = inspector->findChild<QLabel*>("shaderStatus");
+        QVERIFY(status);
+        QVERIFY2(status->text().contains("a, b"), qPrintable(status->text()));
+        bool tintRow = false;
+        for (QLabel* l : inspector->findChildren<QLabel*>()) tintRow = tintRow || l->text() == "tint";
+        QVERIFY(tintRow);
+        QVERIFY(!paramRow("u.amount"));
+        // Each Apply is one step: undone twice, the starting program is back.
+        state()->undo();
+        QVERIFY(!shader::compile(code(node))->ok);
+        state()->undo();
+        QCOMPARE(code(node), first);
+        QVERIFY(!panel->canvas()->grab().isNull());
         dock->setFloating(false);
         dock->hide();
         state()->setSelection({}, false);

@@ -28,6 +28,7 @@
 #include "core/EditOps.h"
 #include "core/Effects.h"
 #include "core/ProjectIO.h"
+#include "core/ShaderProgram.h"
 
 namespace montage {
 
@@ -48,6 +49,7 @@ QColor tintOf(const std::string& kind) {
     if (kind == "merge") return {0x3d, 0x35, 0x2a};
     if (kind == "grade") return {0x3a, 0x34, 0x4a};
     if (kind == "key" || kind == "mask") return {0x2c, 0x40, 0x33};
+    if (kind == "shader") return {0x45, 0x30, 0x3c};
     return theme::kPanelAlt;
 }
 
@@ -70,10 +72,16 @@ public:
 
     // How many input ports a node shows (a merge: one free after those fed).
     int portCount(const CompositeNode& n) const {
-        if (n.kind != "merge") return compositeInputCount(n);
+        if (n.kind != "merge" && n.kind != "shader") return compositeInputCount(n);
         int fed = 0;
         for (const CompositeLink& l : clip()->composite.links)
             if (l.to == n.key) fed = std::max(fed, l.input + 1);
+        if (n.kind == "shader") {
+            // (those its program reads, and any fed beyond them)
+            const Effect* e = compositeSettings(n);
+            const auto program = shader::compile(e ? e->s("code") : std::string());
+            return std::clamp(std::max(fed, program->ok ? int(program->inputs.size()) : 1), 1, shader::kMaxShaderInputs);
+        }
         return std::min(kMaxMergeInputs, fed + 1);
     }
 
@@ -187,6 +195,12 @@ public:
         }
         const int own = int(n.effects.size()) - (compositeSettings(n) ? 1 : 0);
         if (n.kind == "grade" && !n.grade.empty()) return CompositeNodePanel::tr("%n colour node(s)", "", int(n.grade.nodes.size()));
+        if (n.kind == "shader") {
+            const Effect* e = compositeSettings(n);
+            const auto program = shader::compile(e ? e->s("code") : std::string());
+            if (!program->ok) return CompositeNodePanel::tr("does not compile (line %1)").arg(program->line);
+            return own ? CompositeNodePanel::tr("program + %n effect(s)", "", own) : CompositeNodePanel::tr("program");
+        }
         if (n.kind == "transform" || n.kind == "mask") return own ? CompositeNodePanel::tr("+ %n effect(s)", "", own) : QString();
         return CompositeNodePanel::tr("%n effect(s)", "", own);
     }
@@ -437,6 +451,8 @@ CompositeNodePanel::CompositeNodePanel(EditorState* state, QWidget* parent) : QW
                     "compositeAddTrack");
     effect_ = button(tr("Effect"), tr("Add an effect node after the picked node"), "compositeAddEffect");
     grade_ = button(tr("Grade"), tr("Add a grade after the picked node"), "compositeAddGrade");
+    shader_ = button(tr("Shader"), tr("Add a shader node after the picked node: a fragment program of your own, with up to 8 inputs"),
+                     "compositeAddShader");
     remove_ = button(tr("Remove"), tr("Remove the picked node (Delete)"), "compositeRemove");
     presets_ = button(tr("Presets"), tr("Save the graph as a preset, or apply one"), "compositePresets");
     presetMenu_ = new QMenu(presets_);
@@ -454,6 +470,7 @@ CompositeNodePanel::CompositeNodePanel(EditorState* state, QWidget* parent) : QW
     connect(track_, &QToolButton::clicked, this, [this] { addNode("track"); });
     connect(effect_, &QToolButton::clicked, this, [this] { addNode("effect"); });
     connect(grade_, &QToolButton::clicked, this, [this] { addNode("grade"); });
+    connect(shader_, &QToolButton::clicked, this, [this] { addNode("shader"); });
     connect(remove_, &QToolButton::clicked, this, &CompositeNodePanel::removeSelected);
     connect(inputMenu_, &QMenu::aboutToShow, this, [this] {
         inputMenu_->clear();
@@ -529,7 +546,7 @@ void CompositeNodePanel::selectNode(int key) { state_->selectCompositeNode(key);
 void CompositeNodePanel::sync() {
     const Clip* c = clip() ? state_->primaryClip() : nullptr;
     const CompositeNode* n = c ? findCompositeNode(c->composite, selectedNode()) : nullptr;
-    for (QToolButton* b : {input_, merge_, transform_, mask_, key_, track_, effect_, grade_}) b->setEnabled(c);
+    for (QToolButton* b : {input_, merge_, transform_, mask_, key_, track_, effect_, grade_, shader_}) b->setEnabled(c);
     remove_->setEnabled(n);
     presets_->setEnabled(c);
     canvas_->fit();

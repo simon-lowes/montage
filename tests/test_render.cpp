@@ -41,6 +41,7 @@
 #include "core/GradeVersions.h"
 #include "core/GradeGraph.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "render/CompositeRender.h"
 #include "core/Captions.h"
 #include "core/EditOps.h"
@@ -45023,6 +45024,16 @@ colorspaces:
         QVERIFY2(near(px(32, 18)[1], 0.75f), show(px(32, 18)));
     }
 
+    void shaderNodeMatchesBuiltIns() { shaderNodeCase(false); }
+
+    void gpuShaderNode() {
+        // The shader node's case drawn on the GPU as well.
+        std::string why;
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::takesShaders()) QSKIP("this build or GPU compiles no shaders while running");
+        shaderNodeCase(true);
+    }
+
     void volumeMasksInSequence() { volumeMasksInSequenceCase(false); }
 
     void gpuVolumeMasks() {
@@ -45030,6 +45041,166 @@ colorspaces:
         std::string why;
         if (!gpu::initialize(&why)) QSKIP(why.c_str());
         volumeMasksInSequenceCase(true);
+    }
+
+private:
+    void shaderNodeCase(bool onGpu) {
+        // Two pictures (16-bit PNGs, opaque) as a clip and a media input; the built-in nodes invert the clip (an Effect
+        // node with Invert) and merge the other over it at an opacity; a shader node written to do the same takes both.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 96, s.height = 54;
+        auto picture = [&](const char* name, const std::function<QColor(int, int)>& colour) {
+            QImage q(96, 54, QImage::Format_RGBA64);
+            for (int y = 0; y < 54; ++y)
+                for (int x = 0; x < 96; ++x) q.setPixelColor(x, y, colour(x, y));
+            const QString path = dir.filePath(name);
+            MediaItem m;
+            if (!q.save(path) || !probeMedia(path.toStdString(), m)) return Id{};
+            m.id = p.newId();
+            p.media.push_back(m);
+            return m.id;
+        };
+        const Id a = picture("a.png", [](int x, int y) { return QColor::fromRgbF(x / 96.0f, y / 54.0f, 0.4f, 1); });
+        const Id b = picture("b.png", [](int x, int y) {
+            return QColor::fromRgbF(0.5f + 0.4f * std::sin(x * 0.3f), 0.3f + 0.25f * std::cos(y * 0.4f), (x + y) % 7 / 7.0f, 1);
+        });
+        QVERIFY(a && b);
+        QVERIFY(edit::placeMedia(p, s, a, 0, 0, 20, {TrackKind::Video, 0}, {}, false).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        Clip& clip = *edit::clipById(s, id);
+        RenderOptions o;
+        auto worst = [](const Image& x, const Image& y) {
+            if (x.px.size() != y.px.size() || x.px.empty()) return 1.0;
+            double w = 0;
+            for (size_t i = 0; i < x.px.size(); ++i) w = std::max(w, double(std::fabs(x.px[i] - y.px[i])));
+            return w;
+        };
+        // The built-in nodes.
+        int in = 0, fx = 0, merge = 0, other = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "effect", in, &fx).ok);
+        findCompositeNode(clip.composite, fx)->effects = {makeEffect(p, "invert")};
+        QVERIFY(edit::addCompositeNode(p, s, id, "merge", fx, &merge).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", merge, &other).ok);
+        CompositeNode input = *findCompositeNode(clip.composite, other);
+        input.source = "media", input.media = b;
+        QVERIFY(edit::setCompositeNode(p, s, id, input).ok);
+        std::map<double, Image> builtIn;
+        for (double t : {0.0, 0.3, 1.0}) {
+            QVERIFY(edit::setCompositeNodeParams(s, id, merge, {{"opacity", t * 100}}).ok);
+            builtIn[t] = renderProgramFrame(p, s, 4, o);
+        }
+        // The shader node.
+        const std::string program = "uniform sampler2D picture;\n"
+                                    "uniform sampler2D over;\n"
+                                    "uniform float amount = 0.5; // range 0 1\n"
+                                    "void main() {\n"
+                                    "    vec4 c = texture(picture, uv);\n"
+                                    "    vec4 inverted = vec4(c.a - c.rgb, c.a);\n"
+                                    "    fragColor = mix(inverted, texelFetch(over, ivec2(pixel), 0), amount);\n"
+                                    "}\n";
+        clip.composite = {};
+        int sh = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "shader", in, &sh).ok);
+        QVERIFY(findCompositeNode(clip.composite, sh)->kind == "shader" && compositeSettings(*findCompositeNode(clip.composite, sh)));
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, program).ok);
+        QVERIFY(!edit::setCompositeShaderCode(s, id, sh, program).ok);  // (no change)
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", sh, &other).ok);
+        input = *findCompositeNode(clip.composite, other);
+        input.source = "media", input.media = b;
+        QVERIFY(edit::setCompositeNode(p, s, id, input).ok);
+        QVERIFY(edit::connectCompositeNodes(s, id, {other, sh, 1}).ok);
+        std::string why;
+        QVERIFY2(validComposite(clip.composite, &why), why.c_str());
+        // Its setting as the Inspector lists it, and set as any node's.
+        const std::vector<ParamInfo> listed = effectParams(*compositeSettings(*findCompositeNode(clip.composite, sh)));
+        QVERIFY(listed.size() == 1 && listed[0].name == "u.amount" && listed[0].min == 0 && listed[0].max == 1 && listed[0].def == 0.5);
+        for (double t : {0.0, 0.3, 1.0}) {
+            QVERIFY(edit::setCompositeNodeParams(s, id, sh, {{"u.amount", t}}).ok);
+            const Image made = renderProgramFrame(p, s, 4, o);
+            QVERIFY2(worst(made, builtIn[t]) <= 1.0 / 1023, qPrintable(QString("%1: %2").arg(t).arg(worst(made, builtIn[t]))));
+        }
+        const Image mixed = renderProgramFrame(p, s, 4, o);
+        // With nothing linked to its second input, that reads transparent: mixed 30 % of the way to it, the inverted picture's
+        // colours at 70 % (over the frame's black).
+        QVERIFY(edit::disconnectCompositeNodes(s, id, sh, 1).ok);
+        QVERIFY(edit::setCompositeNodeParams(s, id, sh, {{"u.amount", 0.3}}).ok);
+        {
+            const Image inverted = builtIn[0.0], made = renderProgramFrame(p, s, 4, o);
+            double w = 0;
+            for (size_t i = 0; i < made.px.size() && i < inverted.px.size(); ++i)
+                if (i % 4 != 3) w = std::max(w, double(std::fabs(made.px[i] - 0.7f * inverted.px[i])));  // (the frame's own alpha 1)
+            QVERIFY2(!made.px.empty() && w < 1e-5, qPrintable(QString::number(w)));
+        }
+        QVERIFY(edit::setCompositeNodeParams(s, id, sh, {{"u.amount", 1.0}}).ok);
+        QVERIFY(edit::connectCompositeNodes(s, id, {other, sh, 1}).ok);
+        // Kept between frames like any node, and drawn again when its program or a setting changes.
+        const Id owner = findCompositeNode(clip.composite, sh)->id;
+        renderProgramFrame(p, s, 4, o);
+        const uint64_t drawn = compositeNodeRenders(owner);
+        QVERIFY(renderProgramFrame(p, s, 4, o).px == mixed.px && compositeNodeRenders(owner) == drawn);
+        // A program that does not compile says which line; the node passes its first input on and the graph renders.
+        std::string broken = program;
+        broken.replace(broken.find("c.rgb, c.a);"), 12, "c.rgb, c.a)");
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, broken).ok);
+        const auto failed = shader::compile(broken);
+        QVERIFY(!failed->ok && failed->line == 6 && failed->error.rfind("Line 6: ", 0) == 0);
+        QVERIFY(effectParams(*compositeSettings(*findCompositeNode(clip.composite, sh))).empty());
+        {
+            const Image passed = renderProgramFrame(p, s, 4, o);
+            Project plain = p;
+            edit::clipById(*plain.active(), id)->composite = {};
+            QVERIFY2(worst(passed, renderProgramFrame(plain, *plain.active(), 4, o)) < 1e-6, qPrintable(QString::number(worst(passed, renderProgramFrame(plain, *plain.active(), 4, o)))));
+            QVERIFY(compositeNodeRenders(owner) > drawn);
+        }
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, program).ok);
+        QVERIFY(worst(renderProgramFrame(p, s, 4, o), mixed) < 1e-6);
+        // Its time and frame are the clip's own.
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, "void main() { fragColor = vec4(time, frame / 100.0, resolution.x / 1000.0 + resolution.y / 100000.0, 1.0); }\n").ok);
+        {
+            const Image f = renderProgramFrame(p, s, 10, o);
+            QVERIFY2(std::fabs(f.at(3, 3)[0] - float(10 / s.fpsValue())) < 1e-5f && std::fabs(f.at(3, 3)[1] - 0.1f) < 1e-6f,
+                     qPrintable(QString("%1 %2").arg(f.at(3, 3)[0]).arg(f.at(3, 3)[1])));
+            QVERIFY2(std::fabs(f.at(3, 3)[2] - 0.09654f) < 1e-6f, qPrintable(QString::number(f.at(3, 3)[2])));  // (96 x 54)
+        }
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, program).ok);
+        // Saved and read again, the same picture.
+        {
+            Project back;
+            QVERIFY(projectFromJson(projectToJson(p), back));
+            const CompositeNode* n = findCompositeNode(edit::clipById(*back.active(), id)->composite, sh);
+            QVERIFY(n && n->kind == "shader" && compositeSettings(*n)->s("code") == program);
+            QVERIFY(worst(renderProgramFrame(back, *back.active(), 4, o), mixed) < 1e-6);
+        }
+        // On the GPU where one is built and compiles programs: the same picture within a code value, and no frame
+        // made on the CPU.
+        if (onGpu) {
+            RenderOptions g;
+            g.gpu = true;
+            gpu::resetStats();
+            for (double t : {0.0, 0.3, 1.0}) {
+                QVERIFY(edit::setCompositeNodeParams(s, id, sh, {{"u.amount", t}}).ok);
+                const Image made = renderProgramFrame(p, s, 4, g);
+                QVERIFY2(worst(made, builtIn[t]) <= 1.0 / 1023, qPrintable(QString("GPU %1: %2").arg(t).arg(worst(made, builtIn[t]))));
+            }
+            QVERIFY(edit::disconnectCompositeNodes(s, id, sh, 1).ok);
+            QVERIFY(worst(renderProgramFrame(p, s, 4, g), renderProgramFrame(p, s, 4, o)) <= 1.0 / 1023);
+            QVERIFY(edit::connectCompositeNodes(s, id, {other, sh, 1}).ok);
+            const std::string loops = "uniform sampler2D picture;\n"
+                                      "float wave(float x) { float s = 0.0; for (int k = 1; k < 6; ++k) s += sin(x * float(k)) / float(k); return s; }\n"
+                                      "void main() {\n"
+                                      "    vec4 c = texture(picture, uv * 0.75 + 0.1);\n"
+                                      "    int n = int(pixel.x) % 5;\n"
+                                      "    fragColor = vec4(clamp(c.rgb + 0.1 * wave(uv.x * 6.0) - float(n) * 0.02, 0.0, 1.0), 1.0);\n"
+                                      "}\n";
+            QVERIFY(edit::setCompositeShaderCode(s, id, sh, loops).ok);
+            QVERIFY2(worst(renderProgramFrame(p, s, 4, g), renderProgramFrame(p, s, 4, o)) <= 1.0 / 1023,
+                     qPrintable(QString::number(worst(renderProgramFrame(p, s, 4, g), renderProgramFrame(p, s, 4, o)))));
+            QVERIFY2(gpu::stats().cpuFrames == 0, gpu::stats().lastFallback.c_str());
+        }
     }
 
 private slots:

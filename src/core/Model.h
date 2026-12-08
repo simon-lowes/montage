@@ -406,7 +406,7 @@ inline bool GradeGraph::operator==(const GradeGraph& o) const { return nodes == 
 struct CompositeNode {
     int key = 0;                   // 1, 2, 3...: unique in the clip, what links name
     Id id = 0;                     // the owner of its effects (edit::effectChain): unique in the project
-    std::string kind = "input";    // "input", "merge", "transform", "mask", "key", "track", "effect" or "grade"
+    std::string kind = "input";    // "input", "merge", "transform", "mask", "key", "track", "effect", "grade" or "shader"
     std::string label;
     bool enabled = true;           // off: it passes its first input on (an input: nothing)
     double x = 0, y = 0;           // where the node editor shows it

@@ -3,6 +3,7 @@
 #include "SpellUi.h"
 #include "core/ColorGroups.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/GradeGraph.h"
 
 #include <QAbstractItemView>
@@ -235,6 +236,13 @@ QString InspectorWidget::signature() const {
             sig += QString(":%1%2%3%4/%5").arg(n.key).arg(QString::fromStdString(n.kind)).arg(n.enabled ? "+" : "-")
                        .arg(QString::fromStdString(n.label)).arg(QString::fromStdString(n.source + n.generator.type));
             for (const auto& e : n.effects) sig += QString(";%1%2").arg(e.id).arg(e.enabled ? "+" : "-");
+            // A shader node's program: rebuild when its parameters change (or it stops compiling).
+            if (const Effect* e = compositeSettings(n); e && e->type == "composite_shader") {
+                const auto c = shader::compile(e->s("code"));
+                sig += c->ok ? QStringLiteral("s") : QStringLiteral("x");
+                for (const shader::Param& p : c->params)
+                    sig += QString::fromStdString("," + p.name + shader::typeName(p.type)) + QString("%1/%2/%3").arg(p.ranged).arg(p.min).arg(p.max);
+            }
         }
     }
     // Its colour groups: rebuild when it joins or leaves one, or a group's effects change.
@@ -3354,6 +3362,21 @@ void InspectorWidget::addShapeContents(QFormLayout* form, const Clip& clip, cons
     }
 }
 
+namespace {
+// Calls `fn` when the widget it watches loses the keyboard focus.
+class FocusOutWatch : public QObject {
+public:
+    FocusOutWatch(QObject* parent, std::function<void()> fn) : QObject(parent), fn_(std::move(fn)) {}
+    bool eventFilter(QObject* watched, QEvent* e) override {
+        if (e->type() == QEvent::FocusOut) fn_();
+        return QObject::eventFilter(watched, e);
+    }
+
+private:
+    std::function<void()> fn_;
+};
+}  // namespace
+
 void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si, const Target& target) {
     const std::string name = si.name;
     const QString label = language::engine(si.label);
@@ -3377,6 +3400,69 @@ void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si,
             return true;
         }, mergeKey);
     };
+    const Sequence* seqNow = state_->sequence();
+    const Effect* effectNow = seqNow && target.resolve ? target.resolve(const_cast<Sequence&>(*seqNow)) : nullptr;
+    if (si.kind == StringKind::MultilineText && name == "code" && effectNow && effectNow->type == "composite_shader") {
+        // A shader node's program: checked as it is typed, and taken (one undo step) by Apply or on leaving the box, so
+        // its settings' rows change only then.
+        auto* box = new QWidget(content_);
+        auto* v = new QVBoxLayout(box);
+        v->setContentsMargins(0, 0, 0, 0);
+        auto* edit = new QPlainTextEdit(box);
+        edit->setObjectName(QStringLiteral("shaderCode"));
+        edit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        edit->setLineWrapMode(QPlainTextEdit::NoWrap);
+        edit->setTabStopDistance(4 * edit->fontMetrics().horizontalAdvance(QLatin1Char(' ')));
+        edit->setMinimumHeight(220);
+        edit->setPlainText(read());
+        auto* row = new QWidget(box);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        auto* status = new QLabel(row);
+        status->setObjectName(QStringLiteral("shaderStatus"));
+        status->setWordWrap(true);
+        auto* apply = new QPushButton(tr("Apply"), row);
+        apply->setObjectName(QStringLiteral("shaderApply"));
+        apply->setToolTip(tr("Use the program as typed (also done on leaving the box)"));
+        h->addWidget(status, 1);
+        h->addWidget(apply, 0, Qt::AlignTop);
+        v->addWidget(edit);
+        v->addWidget(row);
+        form->addRow(box);
+        auto check = [status, edit] {
+            const auto c = shader::compile(edit->toPlainText().toStdString());
+            if (!c->ok) {
+                status->setText(tr("Does not compile: %1. Until it does, the node passes its first input on.").arg(QString::fromStdString(c->error)));
+                status->setStyleSheet(QString("color: %1;").arg(theme::kMeterRed.name()));
+                return;
+            }
+            QStringList inputs;
+            for (const std::string& n : c->inputs) inputs << QString::fromStdString(n);
+            status->setText(inputs.isEmpty() ? tr("Compiles. It reads no inputs.") : tr("Compiles. Its inputs, in order: %1.").arg(inputs.join(QStringLiteral(", "))));
+            status->setStyleSheet(QString("color: %1;").arg(theme::kTextDim.name()));
+        };
+        check();
+        auto take = [this, edit, read, target, label] {
+            const std::string code = edit->toPlainText().toStdString();
+            if (edit->toPlainText() == read()) return;
+            state_->edit(tr("Change %1").arg(label), [target, code](Project&, Sequence& s) {
+                Effect* e = target.resolve(s);
+                if (!e) return false;
+                e->strings["code"] = code;
+                return true;
+            });
+        };
+        connect(edit, &QPlainTextEdit::textChanged, this, check);
+        connect(apply, &QPushButton::clicked, this, take);
+        edit->installEventFilter(new FocusOutWatch(edit, take));
+        refreshers_.push_back([edit, read, check] {
+            if (edit->hasFocus() || edit->toPlainText() == read()) return;
+            QSignalBlocker b(edit);
+            edit->setPlainText(read());
+            check();
+        });
+        return;
+    }
     switch (si.kind) {
         case StringKind::MultilineText: {
             auto* edit = new QPlainTextEdit(content_);

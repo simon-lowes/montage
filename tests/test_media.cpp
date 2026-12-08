@@ -15462,6 +15462,68 @@ private slots:
         QCOMPARE(gradeNodeSpace(c.effects, 1), std::string("ACEScct"));
     }
 
+    void shaderNodeOverMcp() {
+        // A shader node added, its program set (one that does not compile kept, its line reported) and its settings
+        // set by their names, over MCP.
+        Project q = makeDefaultProject();
+        q.active()->width = 64, q.active()->height = 36;
+        Clip c = makeGeneratorClip(q, "color", 30);
+        c.generator.params["color.r"] = 0.25;
+        edit::overwrite(q, *q.active(), {TrackKind::Video, 0}, c);
+        const double id = double(q.active()->videoTracks[0].clips[0].id);
+        const QString project = QString::fromStdString(path("shader-node.montage"));
+        QVERIFY(saveProject(q, project.toStdString()));
+        McpServer server;
+        auto graph = [&](QJsonObject args) {
+            args["project"] = project;
+            args["clip"] = id;
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_composite_graph"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        auto nodeIn = [](const QJsonObject& r, int key) {
+            for (const QJsonValue v : r.value("structuredContent").toObject().value("nodes").toArray())
+                if (v.toObject().value("key").toInt() == key) return v.toObject();
+            return QJsonObject();
+        };
+        QJsonObject r = graph({{"action", "add"}, {"kind", "shader"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const int sh = r.value("structuredContent").toObject().value("created").toInt();
+        QJsonObject n = nodeIn(r, sh);
+        QCOMPARE(n.value("kind").toString(), QString("shader"));
+        QVERIFY(n.value("code").toString().contains("void main()") && !n.contains("shader_error"));
+        QCOMPARE(n.value("inputs").toArray(), QJsonArray({"source"}));
+        // A program missing a semicolon on line 3: kept, the node passing its first input on, and its line given.
+        const QString broken = "uniform sampler2D picture;\nuniform vec3 tint = vec3(1.0, 0.5, 0.25);\nvoid main() { vec4 c = texture(picture, uv)\n"
+                               "    fragColor = vec4(c.rgb * tint, c.a); }\n";
+        r = graph({{"action", "set"}, {"node", sh}, {"code", broken}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        n = nodeIn(r, sh);
+        QCOMPARE(n.value("shader_error_line").toInt(), 3);
+        QVERIFY(n.value("shader_error").toString().startsWith("Line 3: "));
+        // Fixed: its colour setting by channel; a setting it does not have refused.
+        QString fixed = broken;
+        fixed.replace("texture(picture, uv)\n", "texture(picture, uv);\n");
+        r = graph({{"action", "set"}, {"node", sh}, {"code", fixed}, {"settings", QJsonObject{{"u.tint.g", 0.75}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        n = nodeIn(r, sh);
+        QVERIFY(!n.contains("shader_error"));
+        QCOMPARE(n.value("settings").toObject().value("u.tint.g").toDouble(), 0.75);
+        QVERIFY(graph({{"action", "set"}, {"node", sh}, {"settings", QJsonObject{{"u.nothing", 1}}}}).value("isError").toBool());
+        QVERIFY(graph({{"action", "set"}, {"node", sh}, {"code", fixed}}).value("isError").toBool());  // (nothing to change)
+        // Saved with the project: the program, the setting, and the picture it makes (red 0.25 times 1, green 0 times 0.75).
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const CompositeNode* made = findCompositeNode(back.active()->videoTracks[0].clips[0].composite, sh);
+        QVERIFY(made && made->kind == "shader" && compositeSettings(*made)->s("code") == fixed.toStdString());
+        RenderOptions o;
+        const Image img = renderProgramFrame(back, *back.active(), 3, o);
+        QVERIFY2(std::fabs(img.at(5, 5)[0] - c.generator.p("color.r", 0)) < 1e-5f, qPrintable(QString::number(img.at(5, 5)[0])));
+    }
+
     void compositeGraphOverMcp() {
         Project q = makeDefaultProject();
         q.active()->width = 320, q.active()->height = 180;

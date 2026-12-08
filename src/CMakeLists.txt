@@ -65,6 +65,7 @@ add_library(montage_engine STATIC
   core/GradeVersions.h core/GradeVersions.cpp
   core/GradeGraph.h core/GradeGraph.cpp
   core/CompositeGraph.h core/CompositeGraph.cpp
+  core/ShaderProgram.h core/ShaderProgram.cpp
   core/AudioChannels.h core/AudioChannels.cpp
   core/TranscriptCorrect.h core/TranscriptCorrect.cpp
   core/SpellCheck.h core/SpellCheck.cpp

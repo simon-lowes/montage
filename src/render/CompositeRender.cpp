@@ -20,6 +20,7 @@
 #include "VolumeMask.h"
 #include "core/ColorGroups.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/Effects.h"
 #include "core/Expression.h"
 #include "core/GradeGraph.h"
@@ -384,6 +385,38 @@ struct Renderer {
         return out;
     }
 
+    // A shader node: its program run over its inputs at the frame's size, an input with nothing linked transparent. One
+    // that does not compile passes its first input on (the Inspector shows why).
+    OutPtr shaderNode(const CompositeNode& n, const std::vector<std::pair<int, OutPtr>>& in) {
+        auto out = std::make_shared<Out>();
+        const Out* first = nullptr;
+        int lowest = shader::kMaxShaderInputs;
+        for (const auto& [input, x] : in)
+            if (x && input < lowest) first = x.get(), lowest = input;
+        const Effect* e = compositeSettings(n);
+        const auto code = e ? e->strings.find("code") : std::map<std::string, std::string>::const_iterator();
+        const auto program = shader::compile(e && code != e->strings.end() ? code->second : std::string());
+        if (!program->ok) {
+            const Out* passed = nullptr;
+            for (const auto& [input, x] : in)
+                if (input == 0) passed = x.get();
+            out->img = passed ? passed->img : blank();
+            out->displayReferred = passed && passed->displayReferred;
+            return out;
+        }
+        std::vector<shader::Picture> pictures(program->inputs.size(), shader::Picture{nullptr, W, H});
+        for (const auto& [input, x] : in)
+            if (x && input >= 0 && size_t(input) < pictures.size() && !x->img.empty()) pictures[size_t(input)] = {x->img.px.data(), x->img.width, x->img.height};
+        const std::vector<float> values =
+            shader::valueBlock(*program, compositeShaderValues(*e, *program, lt), W, H, double(lt) / seq.fpsValue(), double(lt));
+        out->img = Image(W, H, Image::Uninitialized{});
+        float* px = out->img.px.data();
+        parallelRows(H, [&](int y0, int y1) { shader::run(*program, pictures, values, W, H, y0, y1, px); });
+        out->displayReferred = first && first->displayReferred;  // (its inputs as they come; the lowest linked one's)
+        runEffects(out->img, n.effects, 1);
+        return out;
+    }
+
     OutPtr mask(const CompositeNode& n, const Out* picture, const Out* matte) {
         auto out = std::make_shared<Out>();
         out->img = picture ? picture->img : blank();
@@ -532,6 +565,8 @@ struct Renderer {
             out = track(*n, inputAt(0));
         } else if (n->kind == "grade") {
             out = grade(*n, inputAt(0));
+        } else if (n->kind == "shader") {
+            out = shaderNode(*n, in);
         } else {
             auto x = std::make_shared<Out>();
             const Out* first = inputAt(0);

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "ShaderProgram.h"
 #include "render/ColorSpace.h"
 
 namespace montage {
@@ -151,6 +152,19 @@ std::vector<EffectInfo> buildCatalog() {
                  {choice("follow", "Follow", {"Position", "Position and Scale", "Position, Scale and Rotation", "Corner Pin", "Surface Track"}, 2),
                   num("reference", "Reference Frame", -1000000, 1000000, 0, 1)},
                  {}});
+    c.back().hidden = true;
+    // A shader node's program (core/ShaderProgram.h); its parameters are listed from it (effectParams).
+    c.push_back({"composite_shader", "Shader", EffectCategory::VideoFilter, "Composite", {},
+                 {str("code", "Program", StringKind::MultilineText,
+                      "// A fragment program: each uniform sampler2D is an input, each other uniform a setting.\n"
+                      "uniform sampler2D source;\n"
+                      "uniform float amount = 1.0; // range 0 1\n"
+                      "\n"
+                      "void main() {\n"
+                      "    vec4 c = texture(source, uv);\n"
+                      "    vec3 inverted = c.a - c.rgb;  // (colours are premultiplied)\n"
+                      "    fragColor = vec4(mix(c.rgb, inverted, amount), c.a);\n"
+                      "}\n")}});
     c.back().hidden = true;
     c.push_back({"color_correct", "Color Correct (Primaries)", EffectCategory::VideoFilter, "Color",
                  {
@@ -2152,6 +2166,40 @@ std::vector<ParamInfo> gridWarpParams(const Effect& e) {
     return out;
 }
 
+// A shader node's parameters, as its program declares them (none while it does not compile): a vec3 as a colour, a
+// vec4 as a colour and its alpha, other vectors a row a component; sliders over the "range" given, else from 0 (or
+// below the default) to 1 (or twice the default).
+static std::vector<ParamInfo> shaderParams(const Effect& e) {
+    std::vector<ParamInfo> out;
+    auto code = e.strings.find("code");
+    const auto compiled = shader::compile(code == e.strings.end() ? std::string() : code->second);
+    if (!compiled->ok) return out;
+    for (const shader::Param& p : compiled->params) {
+        const std::vector<std::string> names = shader::paramSettings(p);
+        const bool isInt = p.type.base == shader::Base::Int;
+        auto range = [&](double def) {
+            if (p.ranged) return std::pair{p.min, p.max};
+            return std::pair{std::min(0.0, def * 2), std::max(1.0, def * 2)};
+        };
+        if (p.type.base == shader::Base::Bool) {
+            out.push_back(boolean(names[0], p.name, p.def[0] > 0.5));
+            continue;
+        }
+        if (p.type.base == shader::Base::Float && p.type.n >= 3) {
+            ParamInfo c = color("u." + p.name, p.name, p.def[0], p.def[1], p.def[2]);
+            out.push_back(c);
+            if (p.type.n == 4) out.push_back(num(names[3], p.name + " alpha", 0, 1, p.def[3]));
+            continue;
+        }
+        static const char* const kAxis[] = {" X", " Y", " Z", " W"};
+        for (size_t k = 0; k < names.size(); ++k) {
+            const auto [lo, hi] = range(p.def[k]);
+            out.push_back(num(names[k], p.name + (names.size() > 1 ? kAxis[k] : ""), lo, hi, p.def[k], isInt ? 1 : 0.001));
+        }
+    }
+    return out;
+}
+
 std::vector<ParamInfo> effectParams(const Effect& e) {
     if (e.type != "plugin" && e.type != "ofx") {
         const EffectInfo* info = findEffectInfo(e.type);
@@ -2171,6 +2219,8 @@ std::vector<ParamInfo> effectParams(const Effect& e) {
             for (ParamInfo& pi : gridWarpParams(e)) out.push_back(std::move(pi));
         if (e.type == "convolution_reverb" && hasConvolutionReverbRight(e))
             for (ParamInfo& pi : convolutionReverbRightParams()) out.push_back(std::move(pi));
+        if (e.type == "composite_shader")
+            for (ParamInfo& pi : shaderParams(e)) out.push_back(std::move(pi));
         if (e.type == "parametric_eq")
             for (const std::string& band : eqBands(e))
                 for (ParamInfo& pi : eqBandParams(band, eqBandType(e, band), e.params.count(band + "_dyn") ? eqBandDynamics(e, band) : -1))

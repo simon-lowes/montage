@@ -32,6 +32,7 @@
 #include "core/SpellCheck.h"
 #include "core/ColorGroups.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/Interpretation.h"
 #include "core/Ambisonics.h"
 #include "core/SpokenSearch.h"
@@ -4836,6 +4837,147 @@ private slots:
         QCOMPARE(best.size(), size_t(3));
         QVERIFY(best[0].text == "b" && best[1].text == "c" && best[2].text == "d");
         QCOMPARE(bestSpokenHits(hits, 1).size(), size_t(1));
+    }
+
+    void shaderProgramLanguage() {
+        // A program that inverts one input and mixes the other over it: its inputs and parameter as declared, and on a
+        // 3 x 2 picture each pixel as worked out here.
+        const std::string mixer = "// Invert a, mix b over it.\n"
+                                  "uniform sampler2D a;\n"
+                                  "uniform sampler2D b;\n"
+                                  "uniform float mixAmount = 0.25; // range 0 1\n"
+                                  "void main() {\n"
+                                  "    vec4 x = texture(a, uv);\n"
+                                  "    vec4 y = texelFetch(b, ivec2(pixel), 0);\n"
+                                  "    vec4 inv = vec4(x.a - x.rgb, x.a);\n"
+                                  "    fragColor = mix(inv, y, mixAmount);\n"
+                                  "}\n";
+        const auto c = shader::compile(mixer);
+        QVERIFY2(c->ok, c->error.c_str());
+        QVERIFY(shader::compile(mixer) == c);  // (kept by its text)
+        QVERIFY(c->inputs == std::vector<std::string>({"a", "b"}));
+        QCOMPARE(int(c->params.size()), 1);
+        QVERIFY(c->params[0].name == "mixAmount" && c->params[0].type == (shader::Type{shader::Base::Float, 1}) && c->params[0].def[0] == 0.25);
+        QVERIFY(c->params[0].ranged && c->params[0].min == 0 && c->params[0].max == 1);
+        QVERIFY(c->glsl.find("uniform sampler2D montageIn1;") != std::string::npos && c->glsl.find("montageValues[16]") != std::string::npos);
+        const int W = 3, H = 2;
+        std::vector<float> pa(W * H * 4), pb(W * H * 4);
+        for (size_t i = 0; i < pa.size(); ++i) pa[i] = float((i * 7) % 11) / 10.0f, pb[i] = float((i * 5) % 13) / 12.0f;
+        auto runOn = [&](const shader::Compiled& prog, const std::vector<shader::Picture>& in, const std::vector<float>& values) {
+            std::vector<float> out(W * H * 4, -1.0f);
+            if (!shader::run(prog, in, values, W, H, 0, H, out.data())) out.clear();
+            return out;
+        };
+        for (double t : {0.25, 0.75}) {
+            const std::vector<float> got = runOn(*c, {{pa.data(), W, H}, {pb.data(), W, H}}, shader::valueBlock(*c, {{t}}, W, H, 0, 0));
+            QCOMPARE(int(got.size()), W * H * 4);
+            for (int i = 0; i < W * H; ++i)
+                for (int k = 0; k < 4; ++k) {
+                    const float x = k < 3 ? pa[i * 4 + 3] - pa[i * 4 + k] : pa[i * 4 + 3];
+                    const float want = x * (1 - float(t)) + pb[i * 4 + k] * float(t);
+                    QVERIFY2(std::fabs(got[i * 4 + k] - want) < 1e-6f, qPrintable(QString("%1 %2: %3 for %4").arg(i).arg(k).arg(got[i * 4 + k]).arg(want)));
+                }
+        }
+        // One value from a small program on a 3 x 2 picture (its first pixel), with `a` and nothing linked as `b`.
+        auto value = [&](const std::string& body, const std::string& head = {}) {
+            const auto prog = shader::compile("uniform sampler2D a;\nuniform sampler2D b;\n" + head + "void main() {\n" + body + "\n}\n");
+            if (!prog->ok) {
+                qWarning("%s", prog->error.c_str());
+                return std::vector<float>{};
+            }
+            std::vector<float> out = runOn(*prog, {{pa.data(), W, H}, {nullptr, W, H}}, shader::valueBlock(*prog, {}, W, H, 1.5, 36));
+            out.resize(4);
+            return out;
+        };
+        auto near = [](const std::vector<float>& got, std::vector<float> want) {
+            if (got.size() != 4) return false;
+            for (int k = 0; k < 4; ++k)
+                if (std::fabs(got[k] - want[k]) > 1e-6f) return false;
+            return true;
+        };
+        // Integer division by zero gives 0 (so a remainder by zero is the number divided); the rest as C's (toward zero).
+        QVERIFY(near(value("int z = 0; fragColor = vec4(float(7 / z), float(7 % z), float(-7 / 2), float(-7 % 2));"), {0, 7, -3, -1}));
+        // A loop stops after 1024 turns, and a pixel's loops after 65536 in all (each turn of either loop counted).
+        QVERIFY(near(value("float n = 0.0; for (int i = 0; ; i++) n += 1.0; fragColor = vec4(n);"), {1024, 1024, 1024, 1024}));
+        QVERIFY(near(value("float n = 0.0; for (int i = 0; i < 2000; i++) for (int j = 0; j < 2000; j++) n += 1.0; fragColor = vec4(n);"),
+                     {65472, 65472, 65472, 65472}));
+        // while, break and continue; ?:; functions, one ending without a return (zero); constants; swizzles and
+        // components assigned to.
+        QVERIFY(near(value("int i = 0, s = 0; while (true) { i++; if (i > 9) break; if (i % 2 == 0) continue; s += i; } fragColor = vec4(float(s), i > 5 ? 1.0 : 2.0, 0.0, 0.0);"),
+                     {25, 1, 0, 0}));
+        QVERIFY(near(value("fragColor = vec4(f(2.0), f(-1.0), k, g(3));", "const float k = 2.0 * 3.0;\nfloat f(float x) { if (x > 0.0) return x * k; }\nint g(int n) { int s = 0; for (int i = 1; i <= n; ++i) s += i; return s; }\n"),
+                     {12, 0, 6, 6}));
+        QVERIFY(near(value("vec4 c = vec4(0.0); c.zx = vec2(1.0, 2.0); c[1] = 3.0; c.w += 0.5; fragColor = c;"), {2, 3, 1, 0.5}));
+        // What is not a number comes out as 0, and an int made from one is 0.
+        QVERIFY(near(value("fragColor = vec4(sqrt(-1.0), 1.0 / 0.0, float(int(sqrt(-1.0))), 0.5);"), {0, 0, 0, 0.5}));
+        // Built-ins: the pixel's place and size, the time and frame; mod, step, smoothstep, clamp, length, dot, cross.
+        QVERIFY(near(value("fragColor = vec4(uv, pixel);"), {1.0f / 6, 0.25f, 0.5f, 0.5f}));
+        QVERIFY(near(value("fragColor = vec4(resolution, time, frame);"), {3, 2, 1.5f, 36}));
+        QVERIFY(near(value("fragColor = vec4(mod(-1.0, 3.0), step(0.5, 0.5), smoothstep(0.0, 2.0, 0.5), clamp(7.0, 0.0, 2.0));"),
+                     {2, 1, 0.15625f, 2}));
+        QVERIFY(near(value("fragColor = vec4(length(vec2(3.0, 4.0)), dot(vec3(1.0, 2.0, 3.0), vec3(4.0, 5.0, 6.0)), cross(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0)).zx);"),
+                     {5, 32, 1, 0}));
+        // Textures: bilinear between pixel centres, edges held; texelFetch held to the picture; nothing linked reads
+        // transparent at the frame's size.
+        {
+            auto px = [&](int x, int y, int k) { return pa[(size_t(y) * W + size_t(x)) * 4 + size_t(k)]; };
+            const float mid = (px(0, 0, 0) + px(1, 0, 0) + px(0, 1, 0) + px(1, 1, 0)) / 4;
+            QVERIFY(near(value("fragColor = vec4(texture(a, vec2(1.0 / 3.0, 0.5)).r, texture(a, vec2(-1.0, -1.0)).r, texelFetch(a, ivec2(9, 9), 0).r, 0.0);"),
+                         {mid, px(0, 0, 0), px(2, 1, 0), 0}));
+            QVERIFY(near(value("fragColor = vec4(vec2(textureSize(a, 0)), texture(b, uv).a + texelFetch(b, ivec2(1, 1), 0).r, 1.0);"), {3, 2, 0, 1}));
+        }
+        // Parameters: each kind's settings and defaults, and the values block as the GPU reads it (a vec4 each, then
+        // the frame's facts).
+        {
+            const auto prog = shader::compile("uniform int n = 3;\nuniform bool on = true;\nuniform vec2 at = vec2(0.5, -0.5);\n"
+                                              "uniform vec3 tint = vec3(0.1, 0.2, 0.3);\nuniform vec4 glow = vec4(1.0);\nuniform ivec2 cells = ivec2(4, 2);\n"
+                                              "void main() { fragColor = on ? vec4(float(n), at, tint.b) : vec4(glow.rg, vec2(cells)); }\n");
+            QVERIFY2(prog->ok, prog->error.c_str());
+            QCOMPARE(int(prog->params.size()), 6);
+            const std::vector<std::vector<std::string>> names = {
+                {"u.n"}, {"u.on"}, {"u.at.x", "u.at.y"}, {"u.tint.r", "u.tint.g", "u.tint.b"}, {"u.glow.r", "u.glow.g", "u.glow.b", "u.glow.a"}, {"u.cells.x", "u.cells.y"}};
+            for (size_t k = 0; k < names.size(); ++k) QVERIFY(shader::paramSettings(prog->params[k]) == names[k]);
+            const std::vector<float> block = shader::valueBlock(*prog, {}, 3, 2, 0.5, 12);
+            QCOMPARE(int(block.size()), 64);
+            QVERIFY(block[0] == 3 && block[4] == 1 && block[8] == 0.5f && block[9] == -0.5f && block[14] == 0.3f && block[20] == 4);
+            QVERIFY(block[24] == 3 && block[25] == 2 && block[26] == 0.5f && block[27] == 12);
+            std::vector<float> out(W * H * 4);
+            QVERIFY(shader::run(*prog, {}, block, W, H, 0, H, out.data()));
+            QVERIFY(near({out[0], out[1], out[2], out[3]}, {3, 0.5f, -0.5f, 0.3f}));
+            QVERIFY(shader::run(*prog, {}, shader::valueBlock(*prog, {{7.6}, {0}}, 3, 2, 0, 0), W, H, 0, H, out.data()));
+            QVERIFY(near({out[0], out[1], out[2], out[3]}, {1, 1, 4, 2}));
+        }
+        // What does not compile says so, with the line it names.
+        const std::vector<std::pair<std::string, int>> broken = {
+            {"void main() {\n    float a = 1.0\n    fragColor = vec4(a);\n}\n", 2},
+            {"void main() {\n    fragColor = vec4(b);\n}\n", 2},
+            {"float f(float x) {\n    return f(x);\n}\nvoid main() {}\n", 2},
+            {"void main() {\n\n    int i = 1.5;\n}\n", 3},
+            {"uniform float a = 0.5;\n", 0},
+            {"uniform float a = uv.x;\nvoid main() {}\n", 1},
+            {"void main() {\n    break;\n}\n", 2},
+            {"void main() {\n    fragColor = vec4(1.0);\n/* not closed\n}\n", 3},
+            {"uniform float a;\nvoid main() {\n    fragColor = texture(a, uv);\n}\n", 3},
+            {"uniform sampler2D s;\nvoid main() {\n    s = s;\n}\n", 3},
+            {"void main() {\n    const float k = 1.0;\n    k = 2.0;\n}\n", 3},
+            {"void main() {\n    fragColor = vec3(1.0);\n}\n", 2},
+            {"void main() {\n    fragColor.xr = vec2(1.0);\n}\n", 2},
+        };
+        for (const auto& [source, line] : broken) {
+            const auto b = shader::compile(source);
+            QVERIFY2(!b->ok && !b->error.empty() && !b->program, source.c_str());
+            QVERIFY2(b->line == line || (line == 0 && b->line >= 0), qPrintable(QString("%1 for %2: %3").arg(b->line).arg(line).arg(QString::fromStdString(b->error))));
+            if (line > 0) QVERIFY(b->error.rfind("Line " + std::to_string(line) + ": ", 0) == 0);
+            std::vector<float> out(4);
+            QVERIFY(!shader::run(*b, {}, std::vector<float>(64), 1, 1, 0, 1, out.data()));
+        }
+        // At most 8 inputs and 15 parameters.
+        std::string many;
+        for (int k = 0; k < 9; ++k) many += "uniform sampler2D s" + std::to_string(k) + ";\n";
+        QCOMPARE(shader::compile(many + "void main() {}\n")->line, 9);
+        many.clear();
+        for (int k = 0; k < 16; ++k) many += "uniform float p" + std::to_string(k) + ";\n";
+        QCOMPARE(shader::compile(many + "void main() {}\n")->line, 16);
     }
 
     void compositeGraphEdits() {

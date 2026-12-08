@@ -10,11 +10,12 @@
 #include "Effects.h"
 #include "GradeGraph.h"
 #include "GradeVersions.h"
+#include "ShaderProgram.h"
 
 namespace montage {
 
 const std::vector<std::string>& compositeNodeKinds() {
-    static const std::vector<std::string> kinds = {"input", "merge", "transform", "mask", "key", "track", "effect", "grade"};
+    static const std::vector<std::string> kinds = {"input", "merge", "transform", "mask", "key", "track", "effect", "grade", "shader"};
     return kinds;
 }
 
@@ -27,6 +28,7 @@ int compositeInputCount(const CompositeNode& n) {
     if (n.kind == "input") return 0;
     if (n.kind == "merge") return kMaxMergeInputs;
     if (n.kind == "mask") return 2;
+    if (n.kind == "shader") return shader::kMaxShaderInputs;  // (its program reads those it declares)
     return 1;
 }
 
@@ -35,6 +37,7 @@ std::string compositeSettingsType(const std::string& kind) {
     if (kind == "transform") return "transform";
     if (kind == "mask") return "composite_mask";
     if (kind == "track") return "composite_track";
+    if (kind == "shader") return "composite_shader";
     return {};
 }
 
@@ -122,6 +125,17 @@ std::vector<int> compositeOrder(const CompositeGraph& g) {
         out.push_back(key);
     };
     if (const CompositeLink* last = compositeLinkInto(g, 0, 0)) visit(last->from);
+    return out;
+}
+
+std::vector<std::vector<double>> compositeShaderValues(const Effect& settings, const shader::Compiled& program, FrameTime t) {
+    std::vector<std::vector<double>> out;
+    for (const shader::Param& param : program.params) {
+        std::vector<double> v;
+        const std::vector<std::string> names = shader::paramSettings(param);
+        for (size_t k = 0; k < names.size(); ++k) v.push_back(settings.p(names[k], t, param.def[k]));
+        out.push_back(std::move(v));
+    }
     return out;
 }
 
@@ -388,12 +402,27 @@ Result setCompositeNodeParams(Sequence& s, Id clip, int key, const std::vector<s
     Effect* e = n->kind == "input" && n->source == "generator" ? &n->generator : compositeSettings(*n);
     if (!e || e->empty()) return Result::fail("The node has no settings of that kind");
     std::vector<std::string> names;
-    for (const ParamInfo& pi : effectParams(*e)) names.push_back(pi.name);
+    for (const ParamInfo& pi : effectParams(*e)) {
+        names.push_back(pi.name);
+        if (pi.kind == ParamKind::Color)  // (a colour's channels)
+            for (const char* ch : {".r", ".g", ".b"}) names.push_back(pi.name + ch);
+    }
     for (const auto& [name, v] : values)
         if (std::find(names.begin(), names.end(), name) == names.end() && !e->params.count(name) &&
             !(name.rfind("mask.", 0) == 0 && supportsMask(e->type)))  // (a mask's shape, as on any picture effect)
             return Result::fail("No setting \"" + name + "\" on " + compositeNodeName(*n));
     for (const auto& [name, v] : values) e->params[name] = Param(v);
+    return {};
+}
+
+Result setCompositeShaderCode(Sequence& s, Id clip, int key, const std::string& code) {
+    Clip* c = pictureClip(s, clip);
+    CompositeNode* n = c ? findCompositeNode(c->composite, key) : nullptr;
+    Effect* e = n ? compositeSettings(*n) : nullptr;
+    if (!n || n->kind != "shader" || !e) return Result::fail("No such shader node");
+    if (code.size() > 1000000) return Result::fail("A program is at most a million characters");
+    if (e->s("code") == code) return Result::fail("");
+    e->strings["code"] = code;
     return {};
 }
 
