@@ -8424,6 +8424,63 @@ private slots:
         QVERIFY(!simple::addToStory(p, fx.s(), nestedItem.id, 0).ok);
     }
 
+    void simpleRowClipsSwap() {
+        // A music, voice or title clip dropped on another of its row: the two change places, each keeping its length;
+        // those between keep their order, the row its span and the gap between clips its length.
+        SimpleFixture fx;
+        Project& p = fx.p;
+        QVERIFY(simple::addToStory(p, fx.s(), fx.a, 0).ok);
+        QVERIFY(simple::addTitle(p, fx.s(), 0, "One").ok);  // (5 s each)
+        QVERIFY(simple::addTitle(p, fx.s(), 150, "Two").ok);
+        QVERIFY(simple::addTitle(p, fx.s(), 275, "Three").ok);
+        auto titles = [&] { return simple::storyOf(p, fx.s()).titles; };
+        const Id one = titles()[0].clip, two = titles()[1].clip, three = titles()[2].clip;
+        QVERIFY(simple::trimClip(p, fx.s(), three, edit::Edge::Out, -50).ok);
+        QVERIFY(edit::addTransition(p, fx.s(), three, edit::Edge::Out, "cross_dissolve", 10).ok);  // (a fade out)
+        auto text = [&](Id id) { return edit::clipById(fx.s(), id)->generator.s("text"); };
+        auto span = [&](const simple::RowClip& r) { return std::pair{r.start, r.start + r.duration}; };
+        // One and Three, with Two between: Three [0, 75), the gap of 25, Two [100, 225), One [225, 350).
+        QVERIFY(simple::swapOnRow(p, fx.s(), one, three).ok);
+        std::vector<simple::RowClip> t = titles();
+        QCOMPARE(int(t.size()), 3);
+        QCOMPARE(t[0].clip, three);
+        QCOMPARE(t[1].clip, two);
+        QCOMPARE(t[2].clip, one);
+        QCOMPARE(span(t[0]), (std::pair<FrameTime, FrameTime>{0, 75}));
+        QCOMPARE(span(t[1]), (std::pair<FrameTime, FrameTime>{100, 225}));
+        QCOMPARE(span(t[2]), (std::pair<FrameTime, FrameTime>{225, 350}));
+        QCOMPARE(text(three), std::string("Three"));
+        // Three's fade out still meets nothing (the gap follows it): kept.
+        const Track& row = fx.s().videoTracks[1];
+        QVERIFY(std::any_of(row.transitions.begin(), row.transitions.end(), [&](const Transition& tr) { return tr.clipA == three && !tr.clipB; }));
+        // Back again (either one named first): as it was.
+        QVERIFY(simple::swapOnRow(p, fx.s(), one, three).ok);
+        t = titles();
+        QCOMPARE(t[0].clip, one);
+        QCOMPARE(t[2].clip, three);
+        QCOMPARE(span(t[0]), (std::pair<FrameTime, FrameTime>{0, 125}));
+        QCOMPARE(span(t[1]), (std::pair<FrameTime, FrameTime>{150, 275}));
+        QCOMPARE(span(t[2]), (std::pair<FrameTime, FrameTime>{275, 350}));
+        // Neighbours on the voice row.
+        QVERIFY(simple::addVoice(p, fx.s(), fx.voice, 0).ok);
+        QVERIFY(simple::trimClip(p, fx.s(), simple::storyOf(p, fx.s()).voice[0].clip, edit::Edge::Out, -400).ok);  // 4 s
+        QVERIFY(simple::addVoice(p, fx.s(), fx.voice, 100).ok);  // 20 s
+        std::vector<simple::RowClip> v = simple::storyOf(p, fx.s()).voice;
+        QCOMPARE(int(v.size()), 2);
+        QVERIFY(simple::swapOnRow(p, fx.s(), v[1].clip, v[0].clip).ok);
+        const std::vector<simple::RowClip> w = simple::storyOf(p, fx.s()).voice;
+        QCOMPARE(w[0].clip, v[1].clip);
+        QCOMPARE(w[1].clip, v[0].clip);
+        QCOMPARE(span(w[0]), (std::pair<FrameTime, FrameTime>{0, 500}));
+        QCOMPARE(span(w[1]), (std::pair<FrameTime, FrameTime>{500, 600}));
+        QCOMPARE(simple::tooComplex(p, fx.s()), std::string());
+        // Not on the story row (moved by place), not across rows, not with itself.
+        const Id story = simple::storyOf(p, fx.s()).story[0].clip;
+        QVERIFY(!simple::swapOnRow(p, fx.s(), story, one).ok);
+        QVERIFY(!simple::swapOnRow(p, fx.s(), one, w[0].clip).ok);
+        QVERIFY(!simple::swapOnRow(p, fx.s(), one, one).ok);
+    }
+
     void simpleStoryFullModeWork() {
         // Work done in Full mode gives a clip the badge; a cut too complex to show as rows says why; a simple copy is
         // a new sequence Simple can edit, and the original is left as it was.

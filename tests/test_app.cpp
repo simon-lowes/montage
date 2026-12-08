@@ -47,6 +47,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
+#include <QSplitter>
 #include <QVBoxLayout>
 #include <QPushButton>
 #include <QTextBrowser>
@@ -19857,10 +19858,12 @@ const auto seq = [this] { return state()->sequence(); };
         EditorState state;
         SimpleAnalysis simple(&state, &window);
         QSignalSpy checked(&simple, &SimpleAnalysis::modelsChecked);
-        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        for (int i = 0; i < 5; ++i) QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
         QVERIFY(checked.wait(300000));
-        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QTest::qWait(600);
         QCOMPARE(checked.size(), 1);
+        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QCOMPARE(modelFileChecks(), checksBefore + 2);
         bool speechMissing = false;
         for (const OptionalModel& m : missingSimpleModels()) speechMissing = speechMissing || m.pack.id == transcriptionModel().id;
         QVERIFY(speechMissing || !modelLicenceAccepted(transcriptionModel().licence));
@@ -24432,6 +24435,23 @@ const auto seq = [this] { return state()->sequence(); };
         win_->setMasterBeside(true);
         win_->setMasterBeside(false);
         QVERIFY(!programPanel->viewer()->comparing());
+        // Side by side: two whole pictures, the master on the left and the target on the right; back to the split.
+        auto* side = win_->findChild<QToolButton*>("trimSideBySide");
+        QVERIFY(side && !side->isChecked());
+        side->click();
+        QVERIFY(win_->masterSideBySide() && !programPanel->viewer()->twoUp());  // (only while the master is beside)
+        win_->setMasterBeside(true);
+        QVERIFY(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        QCOMPARE(programPanel->viewer()->twoUpLabel(false), QString("Master"));
+        QCOMPARE(programPanel->viewer()->twoUpLabel(true), QString::fromStdString(findTrimTarget(*state()->sequence(), "sdr")->name));
+        side->click();
+        QVERIFY(!programPanel->viewer()->twoUp() && programPanel->viewer()->comparing());
+        side->click();
+        QVERIFY(programPanel->viewer()->twoUp());
+        win_->setMasterBeside(false);
+        QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        side->click();
+        QVERIFY(!win_->masterSideBySide());
 
         // Queue Passes: a render of each target, delivering it.
         RenderQueue* queue = win_->renderQueue();

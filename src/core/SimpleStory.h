@@ -97,6 +97,10 @@ edit::Result splitAt(Project& p, Sequence& s, FrameTime frame);
 edit::Result removeClip(Project& p, Sequence& s, Id clip);
 // A music, voice or title clip moved along its row by `delta` frames (edit::moveClips).
 edit::Result moveOnRow(Project& p, Sequence& s, Id clip, FrameTime delta);
+// Two music, voice or title clips of one row change places (a clip dropped on another): each keeps its length, those
+// between keep their order, and the row keeps its span and the gaps between clips their lengths (edit::swapClip, one
+// neighbour at a time); transitions between clips still next to each other stay, as moveInStory keeps them.
+edit::Result swapOnRow(Project& p, Sequence& s, Id clip, Id other);
 
 // ---- Clip settings (each what Full mode's own control writes) ----------------------------------------------------------
 

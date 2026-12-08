@@ -109,6 +109,14 @@ public:
             if (p.y() >= rowTop(r) && p.y() < rowTop(r) + rowHeight(r)) return r;
         return std::nullopt;
     }
+    // The other clip of a music, voice or titles row under `at` while `moving` is dragged there (it is dropped on it:
+    // the two change places), or 0.
+    Id rowClipAt(Row r, const QPoint& at, Id moving) const {
+        if (r == Row::Story) return 0;
+        for (const simple::RowClip& c : clips(r))
+            if (c.clip != moving && rectOf(r, c).contains(at)) return c.clip;
+        return 0;
+    }
     // Where a story clip dropped at x goes: the number of story clips (other than `moving`) whose middle is before x.
     int storyIndexAt(int x, Id moving = 0) const {
         int k = 0;
@@ -199,6 +207,13 @@ protected:
             const int x = k == 0 ? (others.empty() ? kLabelWidth : xOf(others.front().start)) : xOf(others[size_t(k - 1)].start + others[size_t(k - 1)].duration);
             g.fillRect(QRect(x - 1, rowTop(Row::Story) - 2, 3, kStoryRow + 4), theme::kAccent);
         }
+        // A music, voice or title clip dragged onto another of its row: that one is outlined (they change places).
+        if (drag_ && !drag_->trim && drag_->moved)
+            if (const Id on = rowClipAt(drag_->row, drag_->at, drag_->clip)) {
+                g.setPen(QPen(theme::kAccent, 2));
+                g.setBrush(Qt::NoBrush);
+                g.drawRect(clipRect(on).adjusted(1, 1, -1, -1));
+            }
         if (dropAt_ >= 0) g.fillRect(QRect(dropAt_ - 1, 0, 3, height()), theme::kAccent);
         if (s) {
             const int x = xOf(st->playhead());
@@ -262,6 +277,7 @@ protected:
         if (!d.moved) return;
         if (d.trim) row_->trimClip(d.clip, d.edge, framesFor(d.dx));
         else if (d.row == Row::Story) row_->moveClip(d.clip, storyIndexAt(d.at.x(), d.clip));
+        else if (const Id on = rowClipAt(d.row, d.at, d.clip)) row_->swapOnRow(d.clip, on);
         else row_->moveOnRow(d.clip, framesFor(d.dx));
     }
     void keyPressEvent(QKeyEvent* e) override {
@@ -552,6 +568,11 @@ bool StoryRow::trimClip(Id clip, edit::Edge edge, FrameTime delta) {
 bool StoryRow::moveOnRow(Id clip, FrameTime delta) {
     if (readOnly()) return false;
     return state_->apply(tr("Move Clip"), [=](Project& p, Sequence& s) { return simple::moveOnRow(p, s, clip, delta); });
+}
+
+bool StoryRow::swapOnRow(Id clip, Id other) {
+    if (readOnly()) return false;
+    return state_->apply(tr("Swap Clips"), [=](Project& p, Sequence& s) { return simple::swapOnRow(p, s, clip, other); });
 }
 
 bool StoryRow::makeSimpleCopy() {

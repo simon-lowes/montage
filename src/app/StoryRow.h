@@ -2,7 +2,8 @@
 //
 // StoryRow shows the active sequence as rows: titles (V2) above the story (V1's clips as thumbnails in order, each with
 // its own sound), music (A2) and voice (A3) below. Drag a story clip to reorder it, drag an edge to trim it, split at the
-// playhead, delete (the gap closes); media is added by dropping it on the rows or through addMedia (the media area's Add
+// playhead, delete (the gap closes); drag a music, voice or title clip along its row, or onto another of its row to
+// swap the two; media is added by dropping it on the rows or through addMedia (the media area's Add
 // button). There are no buttons between clips. Every change is one undo step through EditorState, made with the same
 // edit operations as Full mode.
 //
@@ -67,6 +68,8 @@ public slots:
     bool moveClip(Id clip, int index);
     bool trimClip(Id clip, edit::Edge edge, FrameTime delta);
     bool moveOnRow(Id clip, FrameTime delta);
+    // Two clips of the music, voice or titles row change places (one dragged onto the other).
+    bool swapOnRow(Id clip, Id other);
     // A new sequence made from this one that Simple can edit, opened; the original is left as it was.
     bool makeSimpleCopy();
 

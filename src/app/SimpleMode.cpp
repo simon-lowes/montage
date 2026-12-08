@@ -290,6 +290,11 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     split->addWidget(bottom);
     split->setStretchFactor(0, 3);
     split->setStretchFactor(1, 2);
+    // The split between the top parts and the story row is kept between runs: where it was last left.
+    if (const QByteArray was = appSettings().value(QStringLiteral("simple/split")).toByteArray(); !was.isEmpty())
+        split->restoreState(was);
+    connect(split, &QSplitter::splitterMoved, this,
+            [split] { appSettings().setValue(QStringLiteral("simple/split"), split->saveState()); });
 
     // Simple's own commands: Play / Pause while the media, the player or the story row has the focus (elsewhere Space
     // presses the focused button), and Add anywhere in the view.
