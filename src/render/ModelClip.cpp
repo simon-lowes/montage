@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "media/CameraSolve.h"
+#include "media/Usd.h"
 #include "core/Expression.h"
 #include "core/LinearSolve.h"
 #include "render/ClipAnalysis.h"
@@ -825,6 +826,56 @@ std::string cardPicturePng(const Project& p, const Sequence& seq, size_t track, 
     return bytes.toStdString();
 }
 
+// A 3D Model clip of a USD file as references to the file's own layers (SolvedSceneMesh::usdFile), placed by the clip
+// at each of the solve's frames it plays over (the clip's place, after the file's Z-up stage is stood up), its time
+// codes the solve's as it plays. False when references cannot show it as it plays (a shape, another kind of file, an
+// animated file held still or looping within the clip, played at a speed that changes or backwards): then its mesh.
+bool usdReference(const Sequence& seq, const Clip& c, const Clip& footage, const Model& model, SolvedSceneMesh& out) {
+    const Effect& g = c.generator;
+    const std::string file = g.s("file");
+    const std::shared_ptr<const CameraSolve> solve = parsedSolve(footage);
+    usd::Stage stage;
+    if (std::lround(g.p("shape", 0, 0)) > 0 || !usd::isUsdPath(file) || !solve || !usd::openStage(file, stage)) return false;
+    std::array<double, 3> lo, hi;
+    if (!modelBounds(posedTriangles(model, poseModel(model, -1, 0)), lo, hi)) return false;
+    const Mat4 up = stage.layer.upAxis == "Z" ? trsMatrix({0, 0, 0}, {-std::sqrt(0.5), 0, 0, std::sqrt(0.5)}, {1, 1, 1}) : identity4();
+    const bool animated = !model.animations.empty();
+    const double fps = seq.fpsValue(), perSecond = stage.layer.timeCodesPerSecondOr24();
+    const double start = stage.layer.hasTimeRange ? stage.layer.startTimeCode : 0;
+    std::vector<std::pair<double, double>> times;  // (the solve's time code, the file's)
+    const FrameTime from = std::max(c.start, footage.start), to = std::min(c.end(), footage.end());
+    for (FrameTime t = from; t < to; ++t) {
+        const int frame = cameraSolveFrame(seq, footage, *solve, t - footage.start);
+        if (frame < 0 || (!out.motion.empty() && out.motion.back().first >= frame)) continue;
+        const FrameTime lt = t - c.start;
+        const Mat4 m = clipPlace(g, lt, 1, clipScale(g, lt, 1, lo, hi), lo, hi) * up;
+        out.motion.push_back({double(frame), m});  // (its columns are USD's rows)
+        if (!animated) continue;
+        if (std::lround(g.p("animation", lt, 1)) != 1) return false;
+        const double sec = lt / fps * g.p("anim_speed", lt, 100) / 100 + g.p("anim_offset", lt, 0);
+        const double d = model.animations[0].duration;
+        if (g.p("loop", lt, 1) > 0.5 && d > 0 && (sec < 0 || sec > d)) return false;
+        times.push_back({double(frame), start + sec * perSecond});
+    }
+    if (out.motion.empty()) return false;
+    if (animated) {
+        // The file's time codes a solve time code (one: as the clip plays them), each frame on that line.
+        double a = perSecond / fps * g.p("anim_speed", from - c.start, 100) / 100;
+        if (times.size() >= 2) a = (times.back().second - times.front().second) / (times.back().first - times.front().first);
+        if (!(a > 0)) return false;
+        for (const auto& [f, tc] : times)
+            if (std::fabs(times.front().second + (f - times.front().first) * a - tc) > 1e-6 * std::max(1.0, std::fabs(tc))) return false;
+        // As USD times a reference: the solve's time code = the file's * scale * (the solve's a second / the file's) + offset.
+        const double solveRate = solve->fps > 0 ? solve->fps : 24;
+        out.usdScale = 1 / a / (solveRate / perSecond);
+        out.usdOffset = times.front().first - times.front().second / a;
+    }
+    for (const usd::Prim& p : stage.layer.root.children)
+        if (p.specifier == usd::Prim::Specifier::Def && p.active) out.usdPrims.push_back("/" + p.name);
+    out.usdFile = file;
+    return !out.usdPrims.empty();
+}
+
 std::atomic<long> gMostSampledCorners{kMostSampledCorners};
 
 }  // namespace
@@ -841,6 +892,11 @@ std::vector<SolvedSceneMesh> solvedSceneModels(const Project& p, const Sequence&
             ModelCamera cam;
             std::shared_ptr<const Model> model;
             if (!modelClipScene(p, seq, c, c.start, seq.width, seq.height, 1, {}, scene, cam, model)) continue;
+            if (SolvedSceneMesh kept; usdReference(seq, c, footage, *model, kept)) {  // (its USD file's own layers, referenced)
+                kept.name = c.name.empty() ? model->path : c.name;
+                out.push_back(std::move(kept));
+                continue;
+            }
             const PosedTriangles& tr = scene.triangles;
             std::map<int, size_t> byMaterial;
             for (size_t t = 0; t < tr.materials.size() && t * 3 + 2 < tr.indices.size(); ++t) {

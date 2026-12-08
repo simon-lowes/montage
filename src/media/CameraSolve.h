@@ -149,6 +149,14 @@ struct SolvedSceneMesh {
     // Whether it is shown, by time code, where that changes over the range (a frame where it shows nothing): written
     // as its visibility's time samples (empty: shown throughout).
     std::vector<std::pair<double, bool>> shownSamples;
+    // A model read from a USD file, written as references to the file's own layers (kept, not flattened: written again
+    // beside the scene, or in its package) instead of as a mesh: the file, its top prims referenced (each under the
+    // model's own prim, which `motion` places: the file's space to the scene's), and its time codes as the scene's
+    // (scene time code = the file's * usdScale * the scene's time codes a second / the file's + usdOffset, as USD
+    // times a reference). Empty: the mesh above.
+    std::string usdFile;
+    std::vector<std::string> usdPrims;
+    double usdOffset = 0, usdScale = 1;
 };
 // The camera, its points and the models placed in its scene as a USD scene (USDA): a camera moving through time codes
 // 0, 1, 2... (one a frame, at the footage's frame rate; a 36 mm wide film back), the points as a point cloud and each
@@ -157,8 +165,10 @@ struct SolvedSceneMesh {
 // its material through a UsdPrimvarReader_float3), a card's or a title's motion as its transform's time samples and a
 // title's changing shape as its points' and normals' time samples (its triangles' and colours' too where they change,
 // and its visibility's where it is not always shown). Turned as writeNukeChan turns a scene
-// with no ground. To a .usdz path, a USDZ package: the layer first, then the pictures (each aligned to 64 bytes;
-// false if that is more than a package holds: 4 GiB); to a .usda path, the pictures beside it as <name>_Card_N.png.
+// with no ground. A model from a USD file (`usdFile`) is an Xform referencing the file's top prims, its layers written
+// again as they are (usd::collectStageLayers) in a folder <name>_Model_N. To a .usdz path, a USDZ package: the layer
+// first, then the pictures and models' layers (each aligned to 64 bytes; false if that is more than a package holds:
+// 4 GiB); to a .usda path, the pictures beside it as <name>_Card_N.png.
 bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::vector<SolvedSceneMesh>& models = {},
                     std::string* error = nullptr);
 

@@ -1,11 +1,13 @@
 #include "CameraSolve.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <random>
 #include <sstream>
 
@@ -1309,11 +1311,52 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
     auto sampleName = [&](size_t m, double at) {
         return (package ? std::string() : stem + "_") + meshName(m) + "_" + formatNumber(at) + ".png";
     };
+    // Models from USD files: their layers written again as they are, a folder for each file (named after its first
+    // model), referenced from there.
+    std::map<std::string, std::string> stageRoots;  // by file: its root layer's name
+    std::vector<usd::LayerFile> stageFiles;
+    for (size_t m = 0; m < models.size(); ++m) {
+        const std::string& file = models[m].usdFile;
+        if (file.empty() || stageRoots.count(file)) continue;
+        const std::string folder = (package ? std::string() : stem + "_") + meshName(m);
+        const std::string root = folder + "/" + QFileInfo(QString::fromStdString(file)).completeBaseName().toStdString() + ".usda";
+        std::vector<usd::LayerFile> files;
+        if (!usd::collectStageLayers(file, root, folder, files, nullptr, error)) return false;
+        stageRoots[file] = root;
+        stageFiles.insert(stageFiles.end(), std::make_move_iterator(files.begin()), std::make_move_iterator(files.end()));
+    }
     if (!models.empty()) {
         o << "\n    def Scope \"Models\"\n    {\n";
         for (size_t m = 0; m < models.size(); ++m) {
             const SolvedSceneMesh& mesh = models[m];
             const std::string name = meshName(m);
+            if (!mesh.usdFile.empty()) {
+                // (placed by its own prim; the file's prims under it, each referenced with the file's timing)
+                o << "        def Xform \"" << name << "\"\n        {\n";
+                if (!mesh.name.empty()) o << "            string montage:name = " << usd::quoted(mesh.name) << "\n";
+                if (!mesh.motion.empty()) {
+                    o << "            matrix4d xformOp:transform.timeSamples = {\n";
+                    for (const auto& [tc, mm] : mesh.motion) {
+                        o << "                " << formatNumber(tc) << ": (";
+                        for (int r = 0; r < 4; ++r) {
+                            o << (r ? ", (" : "(");
+                            for (int c = 0; c < 4; ++c) o << (c ? ", " : "") << formatNumber(mm[size_t(r * 4 + c)] * (c == 1 || c == 2 ? k : 1));
+                            o << ")";
+                        }
+                        o << "),\n";
+                    }
+                    o << "            }\n            uniform token[] xformOpOrder = [\"xformOp:transform\"]\n";
+                }
+                for (const std::string& prim : mesh.usdPrims) {
+                    o << "\n            def " << usd::quoted(prim.substr(prim.rfind('/') + 1)) << " (\n                prepend references = @./"
+                      << stageRoots[mesh.usdFile] << "@<" << prim << ">";
+                    if (mesh.usdOffset != 0 || mesh.usdScale != 1)
+                        o << " (offset = " << formatNumber(mesh.usdOffset) << "; scale = " << formatNumber(mesh.usdScale) << ")";
+                    o << "\n            )\n            {\n            }\n";
+                }
+                o << "        }\n";
+                continue;
+            }
             o << "        def Mesh \"" << name << "\" (\n            prepend apiSchemas = [\"MaterialBindingAPI\"]\n        )\n        {\n";
             if (!mesh.name.empty()) o << "            string montage:name = " << usd::quoted(mesh.name) << "\n";
             o << "            uniform bool doubleSided = " << (mesh.doubleSided ? 1 : 0) << "\n";
@@ -1413,6 +1456,7 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
         for (size_t m = 0; m < models.size(); ++m) {
             const SolvedSceneMesh& mesh = models[m];
             const std::string name = meshName(m);
+            if (!mesh.usdFile.empty()) continue;  // (its own materials, in its layers)
             o << "        def Material \"" << name << "\"\n        {\n            token outputs:surface.connect = </Solve/Looks/" << name
               << "/Surface.outputs:surface>\n\n            def Shader \"Surface\"\n            {\n"
               << "                uniform token info:id = \"UsdPreviewSurface\"\n";
@@ -1499,6 +1543,7 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
             } else if (!models[m].picture.empty()) {
                 zip.add(pictureName(m), models[m].picture, 64);
             }
+        for (const usd::LayerFile& file : stageFiles) zip.add(file.name, file.bytes, 64);
         if (readAll) zip.finish();
         if (!readAll || !zip.ok()) {
             const bool tooLarge = readAll && f.good();
@@ -1516,6 +1561,11 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
             for (const auto& [at, file] : models[m].pictures)
                 if (!read(file, bytes) || !write(dir + sampleName(m, at), bytes)) return false;
         } else if (!models[m].picture.empty() && !write(dir + pictureName(m), models[m].picture)) {
+            return false;
+        }
+    for (const usd::LayerFile& file : stageFiles)
+        if (!QDir().mkpath(QFileInfo(QString::fromStdString(dir + file.name)).absolutePath()) || !write(dir + file.name, file.bytes)) {
+            if (error) *error = "Cannot write " + dir + file.name;
             return false;
         }
     return write(path, o.str());
