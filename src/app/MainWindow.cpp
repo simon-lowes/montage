@@ -852,6 +852,9 @@ void MainWindow::buildPanels() {
     connect(gallery_, &GalleryPanel::compareCleared, this, [this] {
         if (programPanel_ && !(compareRef_ && compareRef_->isChecked())) programPanel_->viewer()->clearCompare();
     });
+    connect(gallery_, &GalleryPanel::dividerRequested, this, [this](double at) {
+        if (programPanel_) programPanel_->viewer()->setSplit(at);
+    });
     // Trim passes (Resolve's Trim Manager): the target the Program monitor and reference output show.
     trims_ = new TrimPanel(state_, this);
     trimsDock_ = makeDock(tr("Trims"), "trims", trims_);

@@ -7619,6 +7619,174 @@ colorspaces:
         }
     }
 
+    // HDR stills kept as half-float EXR beside the PNG and read back within 1e-3 of the PQ frame; shared albums seen
+    // from every project's gallery and stills copied into them; split screens with each still whole in its cell.
+    void galleryHdrStillsSharedAlbumsAndSplitScreen() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string folderA = galleryFolder(dir.path().toStdString() + "/a/film.montage");
+        const std::string folderB = galleryFolder(dir.path().toStdString() + "/b/other.montage");
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 96;
+        s.height = 54;
+        s.colorSpace = "rec2100pq";
+        Clip bars = makeGeneratorClip(p, "bars", 30);
+        bars.name = "Bars";
+        Clip bright = colorClip(p, 0.75f, 0.6f, 0.2f, 30, 30);
+        bright.name = "Bright";
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, bars).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, bright).ok);
+
+        // A PQ still: the EXR's light back as PQ codes matches the PQ program frame within 1e-3 everywhere.
+        GalleryStill pq;
+        std::string err;
+        QVERIFY2(grabStill(p, s, 5, folderA, kDefaultAlbum, pq, &err), err.c_str());
+        QCOMPARE(pq.hdrSpace, std::string("rec2100pq"));
+        QVERIFY(QFileInfo(QString::fromStdString(pq.hdrPicture)).suffix() == "exr" && QFileInfo::exists(QString::fromStdString(pq.hdrPicture)));
+        ExrInfo info;
+        QVERIFY(readExrInfo(pq.hdrPicture, info));
+        QCOMPARE(info.width, 96);
+        QCOMPARE(readExrColorInteropId(pq.hdrPicture), std::string("lin_rec2020_scene"));
+        RenderOptions o;
+        o.highQuality = true;
+        const Image frame = renderProgramFrame(p, s, 5, o);
+        Image back;
+        QVERIFY2(readStillHdr(pq, back, &err), err.c_str());
+        QCOMPARE(back.width, frame.width);
+        QCOMPARE(back.height, frame.height);
+        double worst = 0, brightest = 0;
+        for (size_t i = 0; i < frame.px.size(); ++i) {
+            worst = std::max(worst, std::fabs(double(back.px[i]) - double(frame.px[i])));
+            brightest = std::max(brightest, double(frame.px[i]));
+        }
+        QVERIFY2(worst < 1e-3, qPrintable(QString::number(worst)));
+        QVERIFY(brightest > 0.5);  // (codes well into HDR, not only black)
+        // Read again from its JSON, it still has it; the PNG beside it is the SDR view.
+        GalleryStill found;
+        QVERIFY(findStill(folderA, kDefaultAlbum, pq.id, found));
+        QCOMPARE(found.hdrPicture, pq.hdrPicture);
+        QCOMPARE(found.hdrSpace, std::string("rec2100pq"));
+        // Exported as EXR it is the HDR picture itself.
+        const std::string exported = dir.path().toStdString() + "/still.exr";
+        QVERIFY2(exportStillPicture(found, exported, &err), err.c_str());
+        GalleryStill asExported = found;
+        asExported.hdrPicture = exported;
+        Image again;
+        QVERIFY(readStillHdr(asExported, again) && again.px == back.px);
+
+        // An SDR still has none, and a still written by earlier versions (no HDR fields) reads as one without.
+        Sequence& sdr = p.sequences.emplace_back(s);
+        sdr.id = p.newId();
+        sdr.colorSpace = "rec709";
+        GalleryStill plain;
+        QVERIFY(grabStill(p, sdr, 5, folderA, kDefaultAlbum, plain, &err));
+        QVERIFY(plain.hdrPicture.empty() && plain.hdrSpace.empty());
+        QVERIFY(!readStillHdr(plain, back));
+        {
+            QFile json(QString::fromStdString(folderA) + "/" + kDefaultAlbum + "/" + QString::fromStdString(pq.id) + ".json");
+            QVERIFY(json.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(json.readAll()).object();
+            json.close();
+            QVERIFY(o.contains("hdr_picture"));
+            o.remove("hdr_picture");
+            o.remove("hdr_space");
+            QDir().mkpath(QString::fromStdString(folderA) + "/Old");
+            QFile old(QString::fromStdString(folderA) + "/Old/20200101-000000-000-abcd.json");
+            QVERIFY(old.open(QIODevice::WriteOnly));
+            old.write(QJsonDocument(o).toJson());
+        }
+        std::vector<GalleryStill> olds = galleryStills(folderA, "Old");
+        QCOMPARE(olds.size(), size_t(1));
+        QVERIFY(olds[0].hdrPicture.empty() && olds[0].label == pq.label);
+        // A picture named outside the folder, or not an EXR, is not taken.
+        {
+            QFile json(QString::fromStdString(folderA) + "/Old/20200101-000000-000-abcd.json");
+            QVERIFY(json.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(json.readAll()).object();
+            json.close();
+            o.insert("hdr_picture", "../../secret.png");
+            o.insert("hdr_space", "rec2100pq");
+            QVERIFY(json.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            json.write(QJsonDocument(o).toJson());
+        }
+        QVERIFY(galleryStills(folderA, "Old").at(0).hdrPicture.empty());
+
+        // Shared albums: one made while working on project A is listed from project B, with its stills and grades.
+        setSharedGalleryFolder(dir.path().toStdString() + "/shared");
+        const std::string shared = sharedGalleryFolder();
+        QCOMPARE(shared, dir.path().toStdString() + "/shared");
+        QVERIFY(sharedAlbums().empty());  // (no "Stills" made for it)
+        QVERIFY(addAlbum(shared, "Show Looks"));
+        GalleryStill copied;
+        QVERIFY2(copyStill(folderA, pq, shared, "Show Looks", &copied, &err), err.c_str());
+        QCOMPARE(copied.label, std::string("1"));
+        QVERIFY(copied.id != pq.id);
+        QVERIFY(QFileInfo::exists(QString::fromStdString(copied.picture)) && QFileInfo::exists(QString::fromStdString(copied.hdrPicture)));
+        QVERIFY(!copyStill(folderA, pq, shared, "../out", nullptr, &err));
+        // (project B's own gallery knows nothing of it; the shared albums are the same from there)
+        QCOMPARE(galleryAlbums(folderB), std::vector<std::string>{kDefaultAlbum});
+        QCOMPARE(sharedAlbums(), std::vector<std::string>{"Show Looks"});
+        std::vector<GalleryStill> looks = galleryStills(shared, "Show Looks");
+        QCOMPARE(looks.size(), size_t(1));
+        QCOMPARE(looks[0].clip, std::string("Bars"));
+        QCOMPARE(looks[0].hdrSpace, std::string("rec2100pq"));
+        QVERIFY(readStillHdr(looks[0], again) && again.px == back.px);
+        // Applied in project B (another project's ids could be anything's): its grade goes on.
+        Project q = makeDefaultProject();
+        Sequence& t = *q.active();
+        Clip theirs = colorClip(q, 0.2f, 0.2f, 0.2f, 0, 30);
+        QVERIFY(edit::overwrite(q, t, {TrackKind::Video, 0}, theirs).ok);
+        QVERIFY(edit::applyStillGrade(q, t, looks[0], {theirs.id}).ok);
+        // A copy into project B's own album, the next label there; removing it takes its EXR too.
+        GalleryStill local;
+        QVERIFY(copyStill(shared, looks[0], folderB, kDefaultAlbum, &local, &err));
+        QCOMPARE(local.label, std::string("1"));
+        QVERIFY(removeStill(folderB, local));
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(local.hdrPicture)) && !QFileInfo::exists(QString::fromStdString(local.picture)));
+        setSharedGalleryFolder("");
+        QVERIFY(sharedGalleryFolder() != shared);
+
+        // Split screen: the cells (two side by side, four in quarters, nine in thirds, sixteen at most).
+        auto cells = splitScreenCells(2, 100, 60);
+        QCOMPARE(cells.size(), size_t(2));
+        QVERIFY(cells[0].x == 0 && cells[0].width == 50 && cells[0].height == 60 && cells[1].x == 50);
+        cells = splitScreenCells(9, 90, 60);
+        QVERIFY(cells.size() == 9 && cells[4].x == 30 && cells[4].y == 20 && cells[4].width == 30 && cells[4].height == 20);
+        QCOMPARE(splitScreenCells(40, 90, 60).size(), size_t(kMaxSplitStills));
+        QVERIFY(splitScreenCells(3, 0, 60).empty());
+        // Four stills of four colours: each fills its quarter.
+        const float colours[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}};
+        std::vector<GalleryStill> four;
+        for (int i = 0; i < 4; ++i) {
+            Clip c = colorClip(p, colours[i][0], colours[i][1], colours[i][2], 100 + 10 * i, 10);
+            QVERIFY(edit::overwrite(p, sdr, {TrackKind::Video, 0}, c).ok);
+            GalleryStill g;
+            QVERIFY(grabStill(p, sdr, 105 + 10 * i, folderA, "Four", g, &err));
+            four.push_back(g);
+        }
+        const QImage split = splitScreenPicture(four, 192, 108);
+        QCOMPARE(split.size(), QSize(192, 108));
+        const QPoint centres[4] = {{48, 27}, {144, 27}, {48, 81}, {144, 81}};
+        for (int i = 0; i < 4; ++i) {
+            const QColor c = split.pixelColor(centres[i]);
+            QVERIFY2(std::abs(c.red() - int(colours[i][0] * 255)) < 8 && std::abs(c.green() - int(colours[i][1] * 255)) < 8 &&
+                         std::abs(c.blue() - int(colours[i][2] * 255)) < 8,
+                     qPrintable(QStringLiteral("quarter %1: %2").arg(i).arg(c.name())));
+            // (each still whole in its quarter: its corners are its own colour, not a neighbour's)
+            const QColor corner = split.pixelColor(centres[i] + QPoint(i % 2 ? 44 : -44, i < 2 ? -24 : 24));
+            QVERIFY(std::abs(corner.red() - c.red()) < 8 && std::abs(corner.green() - c.green()) < 8 && std::abs(corner.blue() - c.blue()) < 8);
+        }
+        // A wider frame than the stills: each fitted keeping its shape, black beside it.
+        const QImage wide = splitScreenPicture(four, 400, 108);
+        QCOMPARE(wide.pixelColor(2, 27), QColor(Qt::black));
+        QCOMPARE(wide.pixelColor(100, 27).red(), 255);
+        // A missing picture leaves its cell black.
+        std::vector<GalleryStill> gone = four;
+        gone[1].picture = dir.path().toStdString() + "/nothing.png";
+        QCOMPARE(splitScreenPicture(gone, 192, 108).pixelColor(144, 27), QColor(Qt::black));
+    }
+
     void trimPasses() {
         // A PQ master at 4000 nits: two shots, a title over the first.
         Project p = makeDefaultProject();

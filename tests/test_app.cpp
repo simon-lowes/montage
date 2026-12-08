@@ -24152,6 +24152,150 @@ const auto seq = [this] { return state()->sequence(); };
         QStandardPaths::setTestModeEnabled(false);
     }
 
+    // A shared album made in one project's Gallery seen from another's; a split screen of four stills, each in its
+    // quarter; the clip strip's filters and graded marks; a clip reordered from the lightbox, one undo step.
+    void galleryAlbumsSplitScreenAndStripFilters() {
+        setSharedGalleryFolder((dir_.path() + "/shared-albums").toStdString());
+        struct Restore {
+            ~Restore() { setSharedGalleryFolder(""); }
+        } restore;
+        const QString a = dir_.path() + "/albums-a.montage", b = dir_.path() + "/albums-b.montage";
+        QVERIFY(saveProject(demoProject(), a.toStdString()));
+        QVERIFY(saveProject(demoProject(), b.toStdString()));
+        QVERIFY(win_->openProject(a));
+        auto* gallery = win_->findChild<GalleryPanel*>();
+        auto* stills = win_->findChild<QListWidget*>("galleryStills");
+        auto* albums = win_->findChild<QComboBox*>("galleryAlbum");
+        QVERIFY(gallery && stills && albums);
+
+        // Project A: a shared album made from its Gallery, a still grabbed into it.
+        QVERIFY(gallery->addAlbum("Show Looks", true));
+        QVERIFY(gallery->albumShared());
+        QCOMPARE(gallery->album(), QString("Show Looks"));
+        QCOMPARE(gallery->folder(), dir_.path() + "/shared-albums");
+        QCOMPARE(gallery->projectFolder(), dir_.path() + "/Gallery/albums-a");
+        state()->setPlayhead(5);
+        QVERIFY(gallery->grab());
+        QCOMPARE(stills->count(), 1);
+        QVERIFY(galleryStills(galleryFolder(a.toStdString()), kDefaultAlbum).empty());  // (not in the project's own)
+
+        // Project B: its own albums first, then the shared one, holding A's still; a copy goes into B's own.
+        QVERIFY(win_->openProject(b));
+        QCOMPARE(gallery->projectFolder(), dir_.path() + "/Gallery/albums-b");
+        int sharedAt = -1;
+        for (int i = 0; i < albums->count(); ++i)
+            if (albums->itemText(i) == "Show Looks (shared)") sharedAt = i;
+        QVERIFY(sharedAt > albums->findText("Stills"));
+        albums->setCurrentIndex(sharedAt);
+        QVERIFY(gallery->albumShared());
+        QCOMPARE(stills->count(), 1);
+        QVERIFY(stills->item(0)->text().contains("Red"));
+        gallery->selectStill(stills->item(0)->data(Qt::UserRole).toString());
+        QVERIFY(gallery->copySelected("Stills", false));
+        gallery->setAlbum("Stills");
+        QVERIFY(!gallery->albumShared());
+        QCOMPARE(stills->count(), 1);
+        QCOMPARE(galleryStills(galleryFolder(b.toStdString()), kDefaultAlbum).size(), size_t(1));
+
+        // Split screen: four stills at once, each in its quarter of the Program monitor's comparison, over the whole
+        // picture; one still alone is not a split screen.
+        MonitorPanel* program = nullptr;
+        for (auto* mp : win_->findChildren<MonitorPanel*>())
+            if (mp->mode() == MonitorPanel::Mode::Program) program = mp;
+        QVERIFY(program);
+        for (FrameTime t : {20, 60, 100}) {
+            state()->setPlayhead(t);
+            QVERIFY(gallery->grab());
+        }
+        QCOMPARE(stills->count(), 4);
+        gallery->selectStills({stills->item(0)->data(Qt::UserRole).toString()});
+        QVERIFY(!gallery->splitScreen(true));
+        QVERIFY(!program->viewer()->comparing());
+        QStringList all;
+        for (int i = 0; i < stills->count(); ++i) all << stills->item(i)->data(Qt::UserRole).toString();
+        gallery->selectStills(all);
+        QCOMPARE(gallery->selectedStills(), all);
+        QVERIFY(gallery->splitScreen(true));
+        QVERIFY(win_->findChild<QPushButton*>("splitStills")->isChecked());
+        QVERIFY(program->viewer()->comparing());
+        QCOMPARE(program->viewer()->split(), 1.0);
+        const QImage split = program->viewer()->compareImage();
+        QCOMPARE(split.size(), QSize(320, 180));
+        for (int i = 0; i < 4; ++i) {
+            GalleryStill g;
+            QVERIFY(findStill(galleryFolder(b.toStdString()), kDefaultAlbum, all[i].toStdString(), g));
+            const QImage own(QString::fromStdString(g.picture));
+            const QColor want = own.pixelColor(own.width() / 2, own.height() / 2);
+            const QColor got = split.pixelColor((i % 2) * 160 + 80, (i / 2) * 90 + 45);
+            QVERIFY2(std::abs(want.red() - got.red()) < 10 && std::abs(want.green() - got.green()) < 10 && std::abs(want.blue() - got.blue()) < 10,
+                     qPrintable(QString("still %1: %2, wanted %3").arg(i).arg(got.name(), want.name())));
+        }
+        // Wipe takes over (the divider back in the middle); Split Screen off leaves the monitor as it was.
+        QVERIFY(gallery->wipe(true));
+        QVERIFY(!gallery->splitting() && !win_->findChild<QPushButton*>("splitStills")->isChecked());
+        QCOMPARE(program->viewer()->split(), 0.5);
+        gallery->wipe(false);
+        QVERIFY(gallery->splitScreen(true));
+        gallery->splitScreen(false);
+        QVERIFY(!program->viewer()->comparing());
+        QCOMPARE(program->viewer()->split(), 0.5);
+
+        // The clip strip's filters: graded or not (and marked so), flagged, a label, a colour group.
+        auto* strip = win_->findChild<ClipStripPanel*>();
+        QVERIFY(strip);
+        const Id red = clipNamed(*state()->sequence(), "Red")->id, blue = clipNamed(*state()->sequence(), "Blue")->id;
+        Id title = 0;
+        for (const Clip& c : state()->sequence()->videoTracks[1].clips) title = c.id;
+        QVERIFY(state()->edit("Grade and flag", [&](Project& p, Sequence& s) {
+            edit::clipById(s, red)->effects.push_back(makeEffect(p, "color_correct"));
+            edit::clipById(s, blue)->colorLabel = 2;
+            return edit::makeColorGroup(p, s, {red, title}, "Scene 1").ok;
+        }));
+        strip->rebuild();
+        QCOMPARE(strip->clips(), (std::vector<Id>{red, title, blue}));
+        QVERIFY(strip->markedGraded(red) && !strip->markedGraded(blue));
+        strip->setFilter("graded");
+        QCOMPARE(strip->filter(), QString("graded"));
+        QCOMPARE(strip->clips(), std::vector<Id>{red});
+        strip->setFilter("ungraded");
+        QCOMPARE(strip->clips(), (std::vector<Id>{title, blue}));
+        strip->setFilter("flagged");
+        QCOMPARE(strip->clips(), std::vector<Id>{blue});
+        QVERIFY(strip->filters().contains("label:2"));
+        strip->setFilter("label:2");
+        QCOMPARE(strip->clips(), std::vector<Id>{blue});
+        const Id group = state()->sequence()->colorGroups.at(0).id;
+        strip->setFilter(QString("group:%1").arg(group));
+        QCOMPARE(strip->clips(), (std::vector<Id>{red, title}));
+        // The grade taken off: no longer marked, out of the graded filter's strip.
+        state()->undo();
+        strip->rebuild();
+        QCOMPARE(strip->filter(), QString("all"));  // (the group gone with the undo)
+        QVERIFY(!strip->markedGraded(red));
+        strip->setFilter("graded");
+        QVERIFY(strip->clips().empty());
+        strip->setFilter("all");
+
+        // Reordering in the lightbox: Blue dragged before Red on V1 (one undo step); the title on V2 cannot go there.
+        strip->setLightbox(true);
+        auto* list = win_->findChild<QListWidget*>("clipStrip");
+        QVERIFY(list->dragEnabled() && list->dragDropMode() == QAbstractItemView::InternalMove);
+        QVERIFY(strip->reorder(blue, red));
+        const Track& v1 = state()->sequence()->videoTracks[0];
+        QCOMPARE(v1.clips.at(0).id, blue);
+        QCOMPARE(v1.clips.at(0).start, FrameTime(0));
+        QCOMPARE(v1.clips.at(1).id, red);
+        QVERIFY(!strip->reorder(title, blue));
+        QVERIFY(!strip->reorder(red, 0));  // (already last on its track)
+        state()->undo();
+        QCOMPARE(state()->sequence()->videoTracks[0].clips.at(0).id, red);
+        QVERIFY(strip->reorder(red, 0));  // to the end of its track
+        QCOMPARE(state()->sequence()->videoTracks[0].clips.back().id, red);
+        state()->undo();
+        strip->setLightbox(false);
+        QVERIFY(!list->dragEnabled());
+    }
+
     void ografGraphicInInspector() {
         // Add OGraf Graphic: the graphic at the playhead with its schema's defaults, its fields in the Inspector.
         state()->newProject();
