@@ -234,6 +234,7 @@ add_library(montage_engine STATIC
   control/Hid.h control/Hid.cpp
   control/SpeedEditor.h control/SpeedEditor.cpp
   control/Tangent.h control/Tangent.cpp
+  control/TangentMaps.h control/TangentMaps.cpp
   control/SerialPort.h control/SerialPort.cpp
   control/NinePin.h control/NinePin.cpp
   control/DeckCapture.h control/DeckCapture.cpp

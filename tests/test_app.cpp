@@ -238,6 +238,7 @@
 #include "control/Osc.h"
 #include "control/SpeedEditor.h"
 #include "control/Tangent.h"
+#include "control/TangentMaps.h"
 #include "core/Cdl.h"
 #include "render/Amf.h"
 #include "control/Hui.h"
@@ -5105,6 +5106,321 @@ private slots:
         const size_t markers = state()->sequence()->markers.size();
         toHub(tangent::idCommand(tangent::ActionOn, tc->actionId(addMarker)));
         QTRY_COMPARE(state()->sequence()->markers.size(), markers + 1);
+        tc->setEnabled(false);
+        QVERIFY(!tc->isConnected());
+    }
+
+    // Colour panel maps and modes through a stand-in Tangent Hub: the HDR Palette, Curves and Colour Warper offered
+    // (managed: by id; their menus), modes switched from the Hub and from the panels; every default map's encoders and
+    // buttons, in every mode, driving the control they name on unmanaged panels (and nothing else), the panels'
+    // displays, and a map of the user's own taking the default's place.
+    void tangentPanelMapsAndModes() {
+        state()->newProject();
+        QVERIFY(state()->edit("Shot", [](Project& p, Sequence& s) {
+            Clip c = makeGeneratorClip(p, "color", 50);
+            c.name = "Shot B";
+            return edit::overwrite(p, s, V1, c).ok;
+        }));
+        const Id shot = clipNamed(*state()->sequence(), "Shot B")->id;
+        state()->setPlayhead(10);
+        TangentControl* tc = win_->tangent();
+        QVERIFY(tc);
+        tc->setEnabled(false);
+        QTemporaryDir dir;
+        tc->setFolder(dir.path());
+        // A map of the user's own for the button panel (which has no encoders in Montage's), and a file that is not one.
+        QVERIFY(QDir().mkpath(dir.path() + "/maps"));
+        {
+            tangent::PanelMap mine;
+            mine.panel = "Element-Bt";
+            mine.encoders["primaries"] = {"color_correct.saturation"};
+            mine.buttons["primaries"] = {"action:tangent:mode:curves"};
+            QFile f(dir.path() + "/maps/my-buttons.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray::fromStdString(tangent::panelMapJson(mine)));
+            QFile bad(dir.path() + "/maps/broken.json");
+            QVERIFY(bad.open(QIODevice::WriteOnly));
+            bad.write("{\"format\": \"something else\"}");
+        }
+        QTcpServer hub;
+        QVERIFY(hub.listen(QHostAddress::LocalHost));
+        tc->setPort(hub.serverPort());
+        tc->setEnabled(true);
+        QTRY_VERIFY(hub.hasPendingConnections());
+        QTcpSocket* peer = hub.nextPendingConnection();
+        std::string pending;
+        std::vector<tangent::AppMessage> heard;
+        size_t seen = 0;
+        auto toHub = [&](const std::string& b) {
+            peer->write(b.data(), qint64(b.size()));
+            peer->flush();
+        };
+        auto hear = [&](uint32_t command, uint32_t id = ~0u) -> std::optional<tangent::AppMessage> {
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 5000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                const QByteArray b = peer->readAll();
+                pending.append(b.constData(), size_t(b.size()));
+                size_t used = 0;
+                std::string err;
+                if (!tangent::decodeApp(pending, heard, &used, &err)) return std::nullopt;
+                pending.erase(0, used);
+                for (; seen < heard.size(); ++seen)
+                    if (heard[seen].command == command && (id == ~0u || heard[seen].id == id)) return heard[seen++];
+            }
+            return std::nullopt;
+        };
+        auto effectOf = [&](const char* type) -> const Effect* {
+            for (const Effect& e : edit::clipById(*state()->sequence(), shot)->effects)
+                if (e.type == type) return &e;
+            return nullptr;
+        };
+        // Panels: an Element Kb (1), Tk (2), Bt (3), a Wave (4), a Ripple (5), an Element Mf (6).
+        const std::map<std::string, uint32_t> panelIds{{"Element-Kb", 1}, {"Element-Tk", 2}, {"Element-Bt", 3},
+                                                       {"Wave", 4},       {"Ripple", 5},     {"Element-Mf", 6}};
+        toHub(tangent::initiateComms(5, {{0x0E, 1}, {0x0C, 2}, {0x0F, 3}, {0x0A, 4}, {0x11, 5}, {0x0D, 6}}));
+        QVERIFY(hear(tangent::ApplicationDefinition));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::kMode));
+        QTRY_VERIFY(tc->isConnected());
+        QCOMPARE(tc->mode(), QString("primaries"));
+
+        // controls.xml: four modes; the HDR Palette (with its zone group and menu), Curves and Colour Warper.
+        QFile xml(dir.path() + "/controls.xml");
+        QVERIFY(xml.open(QIODevice::ReadOnly));
+        const QString controls = QString::fromUtf8(xml.readAll());
+        for (const tangent::PanelMode& m : tangent::panelModes())
+            QVERIFY(controls.contains(QString::asprintf("<Mode id=\"%#010x\">\n      <Name>%s</Name>", TangentControl::modeId(m.key), m.name)));
+        for (const char* group : {"<Group name=\"HDR Palette\">", "<Group name=\"Zone\">", "<Group name=\"Curves\">", "<Group name=\"Colour Warper\">"})
+            QVERIFY2(controls.contains(group), group);
+        for (uint32_t menu : {TangentControl::kZoneMenu, TangentControl::kChannelMenu, TangentControl::kSpokeMenu, TangentControl::kRingMenu})
+            QVERIFY(controls.contains(QString::asprintf("<Menu id=\"%#010x\">", menu)));
+        QVERIFY(controls.contains(QString::asprintf("<Parameter id=\"%#010x\">", TangentControl::parameterId("hdr_palette.dark_exposure"))));
+        // Every control's id its own (and Color Correct's as before).
+        std::set<uint32_t> ids;
+        for (const std::string& name : tc->parameterNames()) QVERIFY2(ids.insert(TangentControl::parameterId(name)).second, name.c_str());
+        QVERIFY(ids.count(TangentControl::parameterId("lift_r")) && tc->parameterNames().size() > 90);
+        // The default maps written out to start from, one a panel type.
+        for (const tangent::PanelMap& m : tangent::defaultPanelMaps())
+            QVERIFY(QFile::exists(dir.path() + "/maps/defaults/" + QString::fromStdString(m.panel) + ".json"));
+        QCOMPARE(tc->mapProblems(), QStringList{"broken.json: Not a Montage panel map"});
+        QVERIFY(tc->panelMap("Element-Bt") && tc->panelMap("Element-Bt")->encoder("primaries", 0) == "color_correct.saturation");
+        QCOMPARE(tc->panelMap("Element-Kb")->encoders.at("primaries"), tangent::defaultPanelMap("Element-Kb")->encoders.at("primaries"));
+
+        // Managed: the HDR Palette by id (the effect added), a zone picked on the menu and its controls following it.
+        const uint32_t darkR = TangentControl::parameterId("hdr_palette.dark_r");
+        toHub(tangent::parameterChange(darkR, 0.1f));
+        auto v = hear(tangent::ParameterValue, darkR);
+        QVERIFY(v && std::fabs(v->value - 0.1f) < 1e-6f && !v->atDefault);
+        QVERIFY(effectOf("hdr_palette") && std::fabs(effectOf("hdr_palette")->p("dark_r", 10) - 0.1) < 1e-6);
+        const auto& zones = hdrZones();
+        const uint32_t zoneR = TangentControl::parameterId("hdr_palette.zone.r");
+        QCOMPARE(tc->zone(), 0);
+        toHub(tangent::menuChange(TangentControl::kZoneMenu, 1));
+        auto menu = hear(tangent::MenuString, TangentControl::kZoneMenu);
+        QVERIFY(menu && menu->strings.at(0) == std::string(zones[1].label));
+        QVERIFY(hear(tangent::AllChange));
+        QCOMPARE(std::string(zones[1].name), std::string("dark"));
+        toHub(tangent::idCommand(tangent::ParameterValueRequest, zoneR));
+        QVERIFY((v = hear(tangent::ParameterValue, zoneR)) && std::fabs(v->value - 0.1f) < 1e-6f);
+        toHub(tangent::parameterChange(zoneR, 0.05f));
+        QVERIFY((v = hear(tangent::ParameterValue, zoneR)) && std::fabs(v->value - 0.15f) < 1e-6f);
+        QVERIFY(std::fabs(effectOf("hdr_palette")->p("dark_r", 10) - 0.15) < 1e-6);
+        toHub(tangent::idCommand(tangent::ParameterReset, zoneR));
+        QVERIFY((v = hear(tangent::ParameterValue, zoneR)) && v->value == 0.0f && v->atDefault);
+        toHub(tangent::idCommand(tangent::MenuReset, TangentControl::kZoneMenu));
+        QTRY_COMPARE(tc->zone(), 0);
+        // Curves: the point at 1/2 on the master, then on red once the channel menu picks it.
+        const uint32_t mid = TangentControl::parameterId("curves.point.2");
+        toHub(tangent::parameterChange(mid, 0.1f));
+        QVERIFY((v = hear(tangent::ParameterValue, mid)) && std::fabs(v->value - 0.6f) < 1e-6f);
+        QCOMPARE(effectOf("curves")->s("master"), std::string("0,0 0.5,0.6 1,1"));
+        toHub(tangent::menuChange(TangentControl::kChannelMenu, 1));
+        QVERIFY((menu = hear(tangent::MenuString, TangentControl::kChannelMenu)) && menu->strings.at(0) == "Red");
+        toHub(tangent::parameterChange(mid, -0.2f));
+        QVERIFY((v = hear(tangent::ParameterValue, mid)) && std::fabs(v->value - 0.3f) < 1e-6f);
+        QCOMPARE(effectOf("curves")->s("red"), std::string("0,0 0.5,0.3 1,1"));
+        QCOMPARE(effectOf("curves")->s("master"), std::string("0,0 0.5,0.6 1,1"));
+        // A curve made in the Inspector: its own points kept, the panel's at 1/4 read off the curve and set there.
+        QVERIFY(state()->edit("Curve", [&](Project&, Sequence& s) {
+            for (Effect& e : edit::clipById(s, shot)->effects)
+                if (e.type == "curves") e.strings["green"] = "0,0.1 0.3,0.2 1,0.9";
+            return true;
+        }));
+        toHub(tangent::menuChange(TangentControl::kChannelMenu, 1));
+        QVERIFY((menu = hear(tangent::MenuString, TangentControl::kChannelMenu)) && menu->strings.at(0) == "Green");
+        const uint32_t quarter = TangentControl::parameterId("curves.point.1");
+        toHub(tangent::idCommand(tangent::ParameterValueRequest, quarter));
+        QVERIFY((v = hear(tangent::ParameterValue, quarter)) && v->value > 0.1f && v->value < 0.2f);
+        const float onCurve = v->value;
+        toHub(tangent::parameterChange(quarter, 0.1f));
+        QVERIFY((v = hear(tangent::ParameterValue, quarter)) && std::fabs(v->value - (onCurve + 0.1f)) < 1e-5f);
+        QVERIFY(QString::fromStdString(effectOf("curves")->s("green")).startsWith("0,0.1 0.25,"));
+        QVERIFY(QString::fromStdString(effectOf("curves")->s("green")).endsWith(" 0.3,0.2 1,0.9"));
+        // Colour Warper: the spoke menu wraps round the hues; the point's moves land in the mesh.
+        toHub(tangent::menuChange(TangentControl::kSpokeMenu, -1));
+        QVERIFY((menu = hear(tangent::MenuString, TangentControl::kSpokeMenu)) && menu->strings.at(0) == "330 deg");
+        QCOMPARE(tc->warpSpoke(), 11);
+        QCOMPARE(tc->warpRing(), 4);
+        const uint32_t warpHue = TangentControl::parameterId("color_warper.hue");
+        toHub(tangent::parameterChange(warpHue, 10.0f));
+        QVERIFY((v = hear(tangent::ParameterValue, warpHue)) && std::fabs(v->value - 10.0f) < 1e-5f);
+        ColorWarp mesh;
+        QVERIFY(parseColorWarp(effectOf("color_warper")->s("mesh"), mesh));
+        QVERIFY(mesh.points.size() == 1 && mesh.at(11, 4).dh == 10.0);
+        // Undone (the panel's runs of turns and the curve made between them), the effects go with them.
+        for (int i = 0; i < 10 && (effectOf("hdr_palette") || effectOf("curves") || effectOf("color_warper")); ++i) state()->undo();
+        QVERIFY(!effectOf("hdr_palette") && !effectOf("curves") && !effectOf("color_warper"));
+        toHub(tangent::idCommand(tangent::MenuReset, TangentControl::kChannelMenu));
+        toHub(tangent::idCommand(tangent::MenuReset, TangentControl::kSpokeMenu));
+        QTRY_VERIFY(tc->curveChannel() == 0 && tc->warpSpoke() == 0);
+
+        // Modes from the Hub: one of Montage's taken (and said back), any other answered with the one it is in; the
+        // panels' status display says the mode and its pick.
+        toHub(tangent::idCommand(tangent::ModeChange, TangentControl::modeId("hdr")));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::modeId("hdr")));
+        QCOMPARE(tc->mode(), QString("hdr"));
+        auto shown = hear(tangent::DisplayText);
+        QVERIFY(shown && shown->strings.size() == 3 && shown->strings[2] == "HDR: " + std::string(zones[0].label));
+        toHub(tangent::idCommand(tangent::ModeChange, 0x00ABCDEF));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::modeId("hdr")));
+        // And from a command: Next Mode, and a mode by name.
+        toHub(tangent::idCommand(tangent::ActionOn, tc->actionId("tangent:next_mode")));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::modeId("curves")));
+        toHub(tangent::idCommand(tangent::ActionOn, tc->actionId("tangent:mode:primaries")));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::kMode));
+
+        // Unmanaged panels: the Element Kb's capabilities asked for once it is connected; its displays then show the
+        // mode, the clip and each encoder's control.
+        toHub(tangent::panelConnectionState(1, true));
+        QVERIFY(hear(tangent::UnmanagedPanelCapabilitiesRequest, 1));
+        toHub(tangent::unmanagedPanelCapabilities(1, 8, 12, 13, 2, 20));
+        auto line = hear(tangent::UnmanagedDisplayWrite, 1);
+        QVERIFY(line && line->display == 0 && line->line == 0 && line->strings.at(0) == "Montage Primaries   ");
+        QVERIFY((line = hear(tangent::UnmanagedDisplayWrite, 1)) && line->display == 0 && line->line == 1 &&
+                QString::fromStdString(line->strings.at(0)).trimmed() == "Shot B");
+        QVERIFY((line = hear(tangent::UnmanagedDisplayWrite, 1)) && line->display == 1 && line->line == 0 &&
+                QString::fromStdString(line->strings.at(0)).trimmed() == "Lift M");
+        // Switching mode changes what the first encoder drives: Lift in Primaries, the zone's exposure in HDR Palette.
+        const std::string blackExposure = std::string(zones[0].name) + "_exposure";
+        toHub(tangent::unmanagedEncoderChange(1, 0, 2));
+        QTRY_VERIFY(effectOf("color_correct") && std::fabs(effectOf("color_correct")->p("lift", 10) - 0.01) < 1e-9);
+        toHub(tangent::unmanagedButton(1, 1, true));  // (Kb button 1: HDR Palette mode)
+        toHub(tangent::unmanagedButton(1, 1, false));
+        QVERIFY(hear(tangent::ModeValue, TangentControl::modeId("hdr")));
+        toHub(tangent::unmanagedEncoderChange(1, 0, 2));
+        QTRY_VERIFY(effectOf("hdr_palette") && effectOf("hdr_palette")->p(blackExposure, 10) > 0);
+        QVERIFY(std::fabs(effectOf("color_correct")->p("lift", 10) - 0.01) < 1e-9);
+        state()->undo();
+
+        // Every default map (the user's for the button panel), every mode: each encoder turned and each button
+        // pressed drives the control it names, and nothing else; a menu moves its pick; a command runs.
+        const std::vector<std::string> names = tc->parameterNames();
+        auto snapshot = [&] {
+            std::map<std::string, double> values;
+            for (const std::string& n : names) values[n] = tc->value(n);
+            return values;
+        };
+        // (Color Correct's controls go by their own names; a zone's controls are the picked zone's)
+        auto same = [&](std::string a, std::string b) {
+            for (std::string* x : {&a, &b})
+                if (x->rfind("color_correct.", 0) == 0) *x = x->substr(14);
+            if (a == b) return true;
+            for (auto [z, d] : {std::pair{a, b}, std::pair{b, a}})
+                if (z.rfind("hdr_palette.zone.", 0) == 0 && d == "hdr_palette." + std::string(zones[size_t(tc->zone())].name) + "_" + z.substr(17))
+                    return true;
+            return false;
+        };
+        auto pick = [&](const std::string& menu) {
+            return menu == "menu:hdr_zone" ? tc->zone() : menu == "menu:curve_channel" ? tc->curveChannel()
+                 : menu == "menu:warper_spoke" ? tc->warpSpoke() : tc->warpRing();
+        };
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        int driven = 0;
+        for (const auto& entry : panelIds) {
+            const std::string panelName = entry.first;
+            const uint32_t panelId = entry.second;
+            const tangent::PanelMap* map = tc->panelMap(panelName);
+            QVERIFY2(map, panelName.c_str());
+            for (const tangent::PanelMode& mode : tangent::panelModes()) {
+                const QString key = QString::fromLatin1(mode.key);
+                for (int kind = 0; kind < 2; ++kind) {
+                    const auto& list = kind == 0 ? map->encoders : map->buttons;
+                    const auto found = list.find(mode.key);
+                    if (found == list.end()) continue;
+                    for (uint32_t i = 0; i < found->second.size(); ++i) {
+                        const std::string target = found->second[i];
+                        if (target.empty()) continue;
+                        tc->setMode(key);
+                        const QString where = QString("%1 %2 %3 %4: %5").arg(QString::fromStdString(panelName), key, kind ? "button" : "encoder").arg(i).arg(QString::fromStdString(target));
+                        auto act = [&](float increment) {
+                            if (kind == 0) {
+                                toHub(tangent::unmanagedEncoderChange(panelId, i, increment));
+                            } else {
+                                toHub(tangent::unmanagedButton(panelId, i, true));
+                                toHub(tangent::unmanagedButton(panelId, i, false));
+                            }
+                        };
+                        if (target.rfind("menu:", 0) == 0) {
+                            const int before = pick(target);
+                            act(1);
+                            QElapsedTimer t;
+                            t.start();
+                            while (pick(target) == before && t.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                            if (pick(target) == before && kind == 0) act(-1);  // (at the end of its list)
+                            QTRY_VERIFY2(pick(target) != before, qPrintable(where));
+                        } else if (target.rfind("action:", 0) == 0) {
+                            const QString command = QString::fromStdString(target.substr(7));
+                            if (command.startsWith("tangent:mode:")) {
+                                act(1);
+                                QTRY_COMPARE_WITH_TIMEOUT(tc->mode(), command.mid(13), 2000);
+                            } else if (command == "tangent:next_mode") {
+                                act(1);
+                                QTRY_VERIFY2(tc->mode() != key, qPrintable(where));
+                            } else if (command == "tangent:play") {
+                                act(1);
+                                QTRY_VERIFY2(program->isPlaying(), qPrintable(where));
+                                program->pause();
+                                state()->setPlayhead(10);
+                            } else {
+                                // (Previous and Next Node: the clip's correctors stepped through; the clip has none)
+                                QVERIFY2(command.endsWith("_node"), qPrintable(where));
+                                act(1);
+                                QTest::qWait(20);
+                            }
+                        } else {
+                            QVERIFY2(kind == 0, qPrintable(where));  // (the defaults press no controls)
+                            const std::map<std::string, double> before = snapshot();
+                            const double was = tc->value(target);
+                            act(1);
+                            QElapsedTimer t;
+                            t.start();
+                            while (tc->value(target) == was && t.elapsed() < 2000) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                            if (tc->value(target) == was) act(-1);  // (at the top of its range)
+                            QTRY_VERIFY2(tc->value(target) != was, qPrintable(where));
+                            const std::map<std::string, double> after = snapshot();
+                            for (const auto& [n, value] : after)
+                                if (value != before.at(n)) QVERIFY2(same(n, target), qPrintable(where + " also moved " + QString::fromStdString(n)));
+                            ++driven;
+                        }
+                    }
+                }
+            }
+        }
+        QVERIFY(driven > 40);
+        // The user's map for the button panel: its one encoder drives Saturation; its button picks Curves.
+        tc->setMode("primaries");
+        const double saturation = tc->value("saturation");
+        toHub(tangent::unmanagedEncoderChange(3, 0, 1));
+        QTRY_VERIFY(tc->value("saturation") > saturation);
+        toHub(tangent::unmanagedButton(3, 0, true));
+        QTRY_COMPARE(tc->mode(), QString("curves"));
+        // A panel the Hub did not name is not listened to.
+        const double before = tc->value("saturation");
+        toHub(tangent::unmanagedEncoderChange(99, 0, 1));
+        QTest::qWait(100);
+        QCOMPARE(tc->value("saturation"), before);
+        tc->setMode("primaries");
         tc->setEnabled(false);
         QVERIFY(!tc->isConnected());
     }
