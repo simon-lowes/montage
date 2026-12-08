@@ -246,6 +246,7 @@
 #include "render/Restoration.h"
 #include "render/ClipAnalysis.h"
 #include "render/MarkMapping.h"
+#include "media/LipSync.h"
 #include "render/FilmScan.h"
 #include "render/LensBlur.h"
 #include "render/TransferTables.h"
@@ -25934,6 +25935,46 @@ colorspaces:
         // Turned on, its water changes the picture's lower part.
         e.params["water"] = 1.0;
         QVERIFY(renderProgramFrame(old, s, 2, o).px != then.px);
+    }
+
+    void lipSyncEveryFace() {
+        // A Lip Sync saved before it could dub every face (its sound from A2, track id 6) opens drawing the largest
+        // face alone, unsmoothed, from that track.
+        Project old;
+        std::string err;
+        QVERIFY2(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/lip-sync-before-8-dec.montage", old, &err), err.c_str());
+        Sequence& s = *old.active();
+        Effect& e = s.videoTracks[0].clips.at(0).effects.at(0);
+        QCOMPARE(e.type, std::string("lip_sync"));
+        QVERIFY(!e.params.count("faces") && !e.params.count("smooth") && !e.strings.count("track_2"));
+        QCOMPARE(e.p("faces", 0, 0), 0.0);
+        QCOMPARE(e.p("amount", 0, 100), 80.0);
+        for (int k = 0; k < 5; ++k) QCOMPARE(lipSyncTrackId(e, k), std::string("6"));
+        QCOMPARE(lipSyncTrack(s, lipSyncTrackId(e, 0)), 2);
+        // Made now: the largest face, unsmoothed, each other face's sound as the first's.
+        const Effect made = makeEffect("lip_sync", 1);
+        QCOMPARE(made.p("faces", 0), 0.0);
+        QCOMPARE(made.p("smooth", 0), 0.0);
+        for (const char* name : {"track_2", "track_3", "track_4"}) QVERIFY(made.s(name).empty());
+        // Two faces in one shot (and one too small to draw): the largest alone, or both from the left, each with its
+        // own track; a fifth face and on speak with the first's.
+        const std::vector<LipSyncBox> boxes = {{220, 40, 330, 150}, {30, 50, 110, 130}, {150, 60, 155, 64}};
+        QCOMPARE(lipSyncFaces(boxes, false), std::vector<int>{0});
+        QCOMPARE(lipSyncFaces(boxes, true), (std::vector<int>{1, 0}));
+        QVERIFY(lipSyncFaces({}, true).empty() && lipSyncFaces({boxes[2]}, false).empty());
+        e.params["faces"] = Param(1.0);
+        e.strings["track_2"] = "7";
+        QCOMPARE(lipSyncTrackId(e, 0), std::string("6"));
+        QCOMPARE(lipSyncTrackId(e, 1), std::string("7"));
+        QCOMPARE(lipSyncTrack(s, lipSyncTrackId(e, 1)), 3);
+        QCOMPARE(lipSyncTrackId(e, 2), std::string("6"));
+        QCOMPARE(lipSyncTrackId(e, 4), std::string("6"));
+        // (without its models it leaves the picture as it is, every face or not)
+        RenderOptions o;
+        o.highQuality = true;
+        const Image dubbed = renderProgramFrame(old, s, 2, o);
+        e.params["faces"] = Param(0.0);
+        QVERIFY(renderProgramFrame(old, s, 2, o).px == dubbed.px);
     }
 
     void monitorCalibration() {

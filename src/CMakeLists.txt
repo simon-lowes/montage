@@ -114,6 +114,7 @@ add_library(montage_engine STATIC
   media/LearnedEffect.h media/LearnedEffect.cpp
   media/Faces.h media/Faces.cpp
   media/FaceMesh.h media/FaceMesh.cpp
+  media/FaceMotion.h media/FaceMotion.cpp
   media/FaceTracks.h media/FaceTracks.cpp
   media/DepthMap.h media/DepthMap.cpp
   media/Matting.h media/Matting.cpp

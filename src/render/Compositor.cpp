@@ -95,6 +95,7 @@
 #include "media/Matting.h"
 #include "media/Faces.h"
 #include "media/FaceMesh.h"
+#include "media/FaceMotion.h"
 #include "media/LipSync.h"
 #include "media/MotionDeblur.h"
 #include "media/Rife.h"
@@ -427,35 +428,52 @@ std::shared_ptr<const std::vector<float>> lipSyncFeatures(const std::vector<floa
     return features;
 }
 
-// Lip Sync on a clip's source picture (media/LipSync.h): the largest face's mouth drawn again to speak the chosen
-// track's sound. Like Motion Deblur it takes seconds a frame, so it runs in deliveries and previews rendered
-// ahead, and other views take a result already made (by the picture, the sound its window draws on, the frame and the
-// amount) or go without.
-void applyLipSync(const Project& p, const Sequence& seq, const Clip& c, const Effect& e, FrameTime lt, const RenderOptions& o, Image& src) {
+// Lip Sync on a clip's source picture (media/LipSync.h): the largest face's mouth (or every face's, each from its own
+// track) drawn again to speak the chosen track's sound. Like Motion Deblur it takes seconds a frame, so it runs in
+// deliveries and previews rendered ahead, and other views take a result already made (by the picture, the sound its
+// window draws on, the frame and the settings) or go without. Smoothed, each face's mesh is steadied by its meshes on
+// the source frames either side (`around(d)`: the source picture d frames on, empty where there is none).
+void applyLipSync(const Project& p, const Sequence& seq, const Clip& c, const Effect& e, FrameTime lt, const RenderOptions& o, Image& src,
+                  const std::function<Image(int)>& around = {}) {
     const double amount = std::clamp(e.p("amount", lt, 100) / 100, 0.0, 1.0);
     if (src.empty() || amount <= 0) return;
-    const int track = lipSyncTrack(seq, e.s("track"));
-    if (track < 0) return;  // (its track deleted: nothing to speak)
+    const bool every = std::lround(e.p("faces", lt, 0)) == 1;
+    // (each frame's window and those of the frames either side, the nearer weighing more)
+    const int smooth = std::clamp(int(std::lround(e.p("smooth", lt, 0))), 0, 4);
+    // Each face's track, by its order from the left (the first's for the rest).
+    std::vector<int> tracks;
+    for (int k = 0; k < (every ? 4 : 1); ++k) tracks.push_back(lipSyncTrack(seq, lipSyncTrackId(e, k)));
+    if (tracks[0] < 0) return;  // (its track deleted: nothing to speak)
     if (!lipSyncAvailable() || !lipSyncModel().installed() || !faceModel().installed() || !faceMeshModel().installed()) {
         if (o.issues && o.highQuality) o.issues->note("Lip Sync needs its models: add the effect once in the app or run scripts/fetch-models.sh --lipsync");
         return;
     }
     const double fps = std::max(1.0, seq.fpsValue());
     const bool run = o.highQuality || o.slowEffects;
-    // The stretches of sound the frame's window draws on (whisper hears each whole).
-    int64_t first = 0, last = 0;
-    lipSyncSegments(lt, fps, first, last);
-    std::map<int64_t, std::pair<std::vector<float>, uint64_t>> sounds;
+    // The stretches of sound the frames' windows draw on (whisper hears each whole), for each track spoken.
+    int64_t first = 0, last = 0, from = 0, to = 0;
+    lipSyncSegments(smooth > 0 ? std::max<int64_t>(0, lt - smooth) : lt, fps, first, to);
+    lipSyncSegments(lt + smooth, fps, from, last);
+    std::vector<int> heard(tracks);
+    std::sort(heard.begin(), heard.end());
+    heard.erase(std::unique(heard.begin(), heard.end()), heard.end());
+    std::erase_if(heard, [](int t) { return t < 0; });
+    std::map<std::pair<int, int64_t>, std::pair<std::vector<float>, uint64_t>> sounds;
     uint64_t key = std::hash<std::string_view>{}(std::string_view(reinterpret_cast<const char*>(src.px.data()), src.px.size() * sizeof(float)));
-    for (int64_t s = first; s <= last; ++s) {
-        std::vector<float> sound = lipSyncSound(p, seq, c, track, s);
-        const uint64_t h = soundHash(sound);
-        key = key * 1000003u ^ h;
-        sounds.emplace(s, std::make_pair(std::move(sound), h));
-    }
+    for (int t : heard)
+        for (int64_t s = first; s <= last; ++s) {
+            std::vector<float> sound = lipSyncSound(p, seq, c, t, s);
+            const uint64_t h = soundHash(sound);
+            key = key * 1000003u ^ h;
+            sounds.emplace(std::make_pair(t, s), std::make_pair(std::move(sound), h));
+        }
     key = key * 1000003u ^ std::hash<int64_t>{}(lt);
     key = key * 1000003u ^ std::hash<double>{}(fps);
     key = key * 1000003u ^ std::hash<double>{}(amount) ^ (uint64_t(src.width) << 32 | uint64_t(src.height));
+    if (every || smooth > 0) {
+        key = key * 1000003u ^ uint64_t(smooth * 2 + int(every));
+        for (int t : tracks) key = key * 1000003u ^ uint64_t(t + 1);
+    }
     static std::mutex m;
     static std::deque<std::pair<uint64_t, std::shared_ptr<const Image>>> cache;
     auto find = [&] {
@@ -476,36 +494,69 @@ void applyLipSync(const Project& p, const Sequence& seq, const Clip& c, const Ef
     std::lock_guard one(running);
     if (find()) return;
     std::string why;
-    std::map<int64_t, std::shared_ptr<const std::vector<float>>> segments;
-    for (const auto& [s, sound] : sounds) {
+    std::map<std::pair<int, int64_t>, std::shared_ptr<const std::vector<float>>> segments;
+    for (const auto& [at, sound] : sounds) {
         std::shared_ptr<const std::vector<float>> f = lipSyncFeatures(sound.first, sound.second, &why);
         if (!f) {
             if (o.issues) o.issues->note(why.empty() ? std::string("Lip Sync could not hear the sound") : why);
             return;
         }
-        segments.emplace(s, std::move(f));
+        segments.emplace(at, std::move(f));
     }
     const int64_t perSegment = int64_t(kLipSyncSegment) / kLipSyncRate * kLipSyncFeatureRate;
-    const std::vector<float> window = lipSyncWindow(lt, fps, [&](int64_t j) -> const float* {
-        const auto it = segments.find(j / perSegment);
-        return it == segments.end() ? nullptr : it->second->data() + size_t(j % perSegment) * kLipSyncLayers * kLipSyncWidth;
-    });
+    std::map<int, std::vector<float>> windows;
+    for (int t : heard) {
+        auto feature = [&](int64_t j) -> const float* {
+            const auto it = segments.find({t, j / perSegment});
+            return it == segments.end() ? nullptr : it->second->data() + size_t(j % perSegment) * kLipSyncLayers * kLipSyncWidth;
+        };
+        std::vector<float> window = lipSyncWindow(lt, fps, feature);
+        if (smooth > 0) {
+            double total = smooth + 1;
+            for (float& v : window) v *= float(smooth + 1);
+            for (int d = -smooth; d <= smooth; ++d) {
+                if (d == 0 || lt + d < 0) continue;
+                const std::vector<float> beside = lipSyncWindow(lt + d, fps, feature);
+                const float w = float(smooth + 1 - std::abs(d));
+                for (size_t i = 0; i < window.size() && i < beside.size(); ++i) window[i] += w * beside[i];
+                total += w;
+            }
+            for (float& v : window) v = float(v / total);
+        }
+        windows.emplace(t, std::move(window));
+    }
     if (o.cancel && o.cancel->load()) return;
     Image out = src;
     std::shared_ptr<const std::vector<FaceBox>> faces = cachedFaces(src);
     if (faces && !faces->empty())
         if (std::shared_ptr<const std::vector<FaceMesh>> meshes = cachedFaceMeshes(src, *faces)) {
-            // The largest face (the one speaking, as a rule); one too small to draw counts as none.
-            const FaceMesh* best = nullptr;
-            int64_t bestArea = 0;
-            for (const FaceMesh& f : *meshes) {
-                const LipSyncBox b = lipSyncBox(f, src.width, src.height);
-                const int64_t area = int64_t(b.x1 - b.x0) * (b.y1 - b.y0);
-                if (b.x1 - b.x0 >= 8 && b.y1 - b.y0 >= 8 && area > bestArea) best = &f, bestArea = area;
+            if (smooth > 0 && around) {
+                std::vector<std::vector<FaceMesh>> frames;
+                for (int d = -smooth; d <= smooth; ++d) {
+                    if (d == 0) {
+                        frames.push_back(*meshes);
+                        continue;
+                    }
+                    const Image beside = around(d);
+                    std::shared_ptr<const std::vector<FaceBox>> nf = beside.width == src.width && beside.height == src.height ? cachedFaces(beside) : nullptr;
+                    std::shared_ptr<const std::vector<FaceMesh>> nm = nf && !nf->empty() ? cachedFaceMeshes(beside, *nf) : nullptr;
+                    frames.push_back(nm ? *nm : std::vector<FaceMesh>{});
+                }
+                MeshSteadying steady;
+                steady.radius = smooth;
+                meshes = std::make_shared<const std::vector<FaceMesh>>(steadyFacesAt(frames, size_t(smooth), steady));
             }
-            if (best && !lipSyncFace(out, *best, window, amount, &why, o.cancel)) {
-                if (o.issues && !(o.cancel && o.cancel->load())) o.issues->note(why);
-                return;
+            // The largest face (the one speaking, as a rule), or each from the left; one too small to draw counts as none.
+            std::vector<LipSyncBox> boxes;
+            for (const FaceMesh& f : *meshes) boxes.push_back(lipSyncBox(f, src.width, src.height));
+            const std::vector<int> drawn = lipSyncFaces(boxes, every);
+            for (size_t k = 0; k < drawn.size(); ++k) {
+                const int t = tracks[k < tracks.size() ? k : 0];
+                if (t < 0) continue;  // (that face's track deleted)
+                if (!lipSyncFace(out, (*meshes)[size_t(drawn[k])], windows[t], amount, &why, o.cancel)) {
+                    if (o.issues && !(o.cancel && o.cancel->load())) o.issues->note(why);
+                    return;
+                }
             }
         }
     if (o.cancel && o.cancel->load()) return;
@@ -1692,7 +1743,14 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             // Motion Deblur, on the source frame as decoded (the size it is shown at); not on proxies, which are for speed.
             if (const Effect* db = enabledEffect(seq, c, "motion_deblur"); db && original) applyMotionDeblur(*db, lt, o, src);
             // Lip Sync, likewise (after the picture is cleaned up, before it is coloured).
-            if (const Effect* ls = enabledEffect(seq, c, "lip_sync"); ls && original) applyLipSync(p, seq, c, *ls, lt, o, src);
+            if (const Effect* ls = enabledEffect(seq, c, "lip_sync"); ls && original)
+                applyLipSync(p, seq, c, *ls, lt, o, src, [&](int d) {
+                    if (m->kind != MediaKind::Video || !m->fps.valid()) return Image();
+                    const double mf = m->fps.toDouble(), at = (std::floor(sec * mf + 1e-6) + d + 0.25) / mf;
+                    if (at < 0 || at >= m->duration) return Image();
+                    Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, w, h, o.highQuality);
+                    return nf ? toImage(*nf) : Image();
+                });
             // Motion Blur and Deflicker, from the source frames either side.
             const Effect* blur = enabledEffect(seq, c, "motion_blur");
             const Effect* flicker = enabledEffect(seq, c, "deflicker");

@@ -524,11 +524,25 @@ std::vector<EffectInfo> buildCatalog() {
                  {pct("amount", "Amount", 0, 100, 100), num("limit", "Largest Gaze Corrected (degrees)", 5, 40, 20, 1),
                   boolean("show", "Show Irises Found")},
                  {}});
-    // The largest face's mouth and jaw drawn again to speak an audio track's sound (a dub), with MuseTalk (media/LipSync.h).
+    // The largest face's mouth and jaw drawn again to speak an audio track's sound (a dub), with MuseTalk (media/LipSync.h);
+    // or every face's, counted from the left, each from its own track (the first's when none is chosen). Smoothing
+    // draws each frame's mouth from the sound of the frames either side as well. (Projects from before have neither:
+    // the largest face, unsmoothed.)
     {
         StringParamInfo sound = str("track", "Sound From", StringKind::Track);
         sound.choices = {"Every Track"};  // (shown for "": every audio track)
-        c.push_back({"lip_sync", "Lip Sync", EffectCategory::VideoFilter, "Refine", {pct("amount", "Amount", 0, 100, 100)}, {sound}});
+        std::vector<StringParamInfo> sounds{sound};
+        const char* names[] = {"Second Face's Sound", "Third Face's Sound", "Fourth Face's Sound"};
+        for (int k = 0; k < 3; ++k) {
+            StringParamInfo more = str("track_" + std::to_string(k + 2), names[k], StringKind::Track);
+            more.choices = {"As the First Face"};  // (shown for "")
+            sounds.push_back(more);
+        }
+        c.push_back({"lip_sync", "Lip Sync", EffectCategory::VideoFilter, "Refine",
+                     {pct("amount", "Amount", 0, 100, 100), choice("faces", "Faces", {"The Largest Face", "Every Face, From the Left"}, 0),
+                      num("smooth", "Smoothing (frames either side)", 0, 4, 0, 1)},
+                     sounds});
+        for (auto& pi : c.back().params) pi.keyframeable = pi.name == "amount";
     }
     // Spots, pimples and small marks on faces found and healed from the skin round them.
     c.push_back({"blemish_remover", "Blemish Remover", EffectCategory::VideoFilter, "Refine",

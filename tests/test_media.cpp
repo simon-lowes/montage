@@ -217,6 +217,7 @@
 #include "render/TrimPasses.h"
 #include "media/Faces.h"
 #include "media/FaceMesh.h"
+#include "media/FaceMotion.h"
 #include "media/LipSync.h"
 #include "render/FaceShape.h"
 #include "media/FaceTracks.h"
@@ -58533,6 +58534,139 @@ private slots:
         qInfo("static shot: the matte changes %.5f a pixel frame by frame, %.5f held steady (%.3f px of edge)", jumpy, steady, steady * H);
         QVERIFY2(steady < 0.002, qPrintable(QString::number(steady)));
         QVERIFY2(steady <= 0.5 * jumpy, qPrintable(QString("%1 vs %2").arg(steady).arg(jumpy)));
+    }
+
+    void faceMotionOverTime() {
+        // A made-up mesh: points spread over a face, the eyes 30 px wide and 10 px open, each iris in its eye's middle
+        // (radius 3), over 60 frames. It blinks over frames 20 to 22 (shut on 21) and looks 30° to the right from frame 40.
+        auto face = [](int f, bool blink, bool glance, double move) {
+            FaceMesh m;
+            m.points.assign(size_t(kFaceMeshAllPoints) * 3, 0);
+            auto set = [&](int i, double x, double y) { m.points[size_t(i) * 3] = float(x), m.points[size_t(i) * 3 + 1] = float(y); };
+            for (int i = 0; i < kFaceMeshPoints; ++i) {
+                const double r = std::sqrt((i + 0.5) / kFaceMeshPoints);
+                set(i, 200 + 60 * r * std::cos(i * 2.4), 150 + 80 * r * std::sin(i * 2.4));
+                m.points[size_t(i) * 3 + 2] = float(-20 * (1 - r));
+            }
+            const double gap = !blink ? 5 : f == 21 ? 0.2 : f == 20 || f == 22 ? 1.5 : 5;
+            const double look = glance && f >= 40 ? 6 : 0;
+            for (const auto& [outer, inner, upper, lower, iris, cx] : {std::array<int, 6>{33, 133, 159, 145, 468, 175}, {263, 362, 386, 374, 473, 225}}) {
+                set(outer, cx + (cx < 200 ? -15 : 15), 130), set(inner, cx + (cx < 200 ? 15 : -15), 130);
+                set(upper, cx, 130 - gap), set(lower, cx, 130 + gap);
+                set(iris, cx + look, 130);
+                for (int k = 0; k < 4; ++k) set(iris + 1 + k, cx + look + 3 * std::cos(k * M_PI / 2), 130 + 3 * std::sin(k * M_PI / 2));
+            }
+            // (the head moving: across and down, and turning a little)
+            const double a = move * 0.004 * f, c = std::cos(a), s = std::sin(a);
+            for (int i = 0; i < kFaceMeshAllPoints; ++i) {
+                const double x = m.points[size_t(i) * 3] - 200, y = m.points[size_t(i) * 3 + 1] - 150;
+                set(i, 200 + c * x - s * y + move * 1.5 * f, 150 + s * x + c * y + move * 0.5 * f);
+            }
+            faceMeshPose(m);
+            return m;
+        };
+        const int N = 60;
+        auto track = [&](bool blink, bool glance, double move, double noise) {
+            std::vector<FaceMesh> out;
+            std::mt19937 rng(7);
+            std::normal_distribution<float> jitter(0, float(noise));
+            for (int f = 0; f < N; ++f) {
+                out.push_back(face(f, blink, glance, move));
+                if (noise > 0)
+                    for (int i = 0; i < kFaceMeshAllPoints; ++i) out.back().points[size_t(i) * 3] += jitter(rng), out.back().points[size_t(i) * 3 + 1] += jitter(rng);
+            }
+            return out;
+        };
+        auto found = [&](const std::vector<FaceMesh>& t, std::vector<Blink>& blinks, std::vector<int>& turns) {
+            std::vector<double> open, right, up;
+            for (const FaceMesh& m : t) {
+                open.push_back((eyeOpenness(m, false) + eyeOpenness(m, true)) / 2);
+                double r, u;
+                eyeGaze(m, r, u);
+                right.push_back(r), up.push_back(u);
+            }
+            blinks = findBlinks(open);
+            turns = findGazeTurns(right, up);
+        };
+        // Clean: open a third, looking ahead; the blink and the turn found at their frames.
+        const FaceMesh still = face(0, false, false, 0);
+        double r, u;
+        eyeGaze(still, r, u);
+        QVERIFY(std::fabs(eyeOpenness(still, false) - 1.0 / 3) < 1e-6 && std::fabs(eyeOpenness(still, true) - 1.0 / 3) < 1e-6);
+        QVERIFY(std::fabs(r) < 1e-6 && std::fabs(u) < 1e-6);
+        eyeGaze(face(45, false, true, 0), r, u);
+        QVERIFY2(std::fabs(r - 30) < 1e-4 && std::fabs(u) < 1e-6, qPrintable(QString::number(r)));
+        std::vector<Blink> blinks;
+        std::vector<int> turns;
+        found(track(true, true, 1, 0), blinks, turns);
+        QCOMPARE(int(blinks.size()), 1);
+        QVERIFY(blinks[0].first == 20 && blinks[0].last == 22 && blinks[0].deepest == 21);
+        QCOMPARE(turns, std::vector<int>{40});
+        // Eyes shut for a second is not a blink.
+        std::vector<double> shut(60, 0.3);
+        std::fill(shut.begin() + 10, shut.begin() + 40, 0.02);
+        QVERIFY(findBlinks(shut).empty());
+
+        // A still face, each point fitted with 0.5 px of noise each way: steadied, the points are within 0.2 px of
+        // where they are (root mean square, the frames with a whole window either side).
+        auto error = [&](const std::vector<FaceMesh>& got, const std::vector<FaceMesh>& truth, int from, int to, double* drift = nullptr) {
+            double sum = 0, dx = 0, dy = 0;
+            long n = 0;
+            for (int f = from; f < to; ++f)
+                for (int i = 0; i < kFaceMeshAllPoints; ++i) {
+                    const double ex = got[size_t(f)].x(i) - truth[size_t(f)].x(i), ey = got[size_t(f)].y(i) - truth[size_t(f)].y(i);
+                    sum += ex * ex + ey * ey, dx += ex, dy += ey, ++n;
+                }
+            if (drift) *drift = std::hypot(dx / n, dy / n);
+            return std::sqrt(sum / n);
+        };
+        const MeshSteadying settings;
+        const int from = settings.radius, to = N - settings.radius;
+        std::vector<FaceMesh> noisy = track(false, false, 0, 0.5);
+        const std::vector<FaceMesh> truth = track(false, false, 0, 0);
+        const double before = error(noisy, truth, from, to);
+        steadyMeshes(noisy);
+        const double after = error(noisy, truth, from, to), ends = error(noisy, truth, 0, N);
+        qInfo("still face: %.3f px off fitted frame by frame, %.3f px steadied (%.3f px with the ends)", before, after, ends);
+        QVERIFY2(after < 0.2, qPrintable(QString::number(after)));
+        QVERIFY2(ends < 0.3, qPrintable(QString::number(ends)));
+        // Moving (1.6 px a frame and turning), blinking and glancing: followed with no lag (the mean offset of the
+        // points under a twentieth of a pixel), its noise as much reduced, and the blink and the turn still found at
+        // their frames, the eyes still shut at the blink's deepest (under a third of open).
+        std::vector<FaceMesh> moving = track(true, true, 1, 0.5);
+        const std::vector<FaceMesh> movingTruth = track(true, true, 1, 0);
+        steadyMeshes(moving);
+        double drift = 0;
+        const double movingError = error(moving, movingTruth, from, to, &drift);
+        qInfo("moving face: %.3f px steadied, the points %.4f px behind on average", movingError, drift);
+        QVERIFY2(drift < 0.05 && movingError < 0.25, qPrintable(QString("%1 %2").arg(drift).arg(movingError)));
+        found(moving, blinks, turns);
+        QCOMPARE(int(blinks.size()), 1);
+        QVERIFY(blinks[0].first == 20 && blinks[0].last == 22 && blinks[0].deepest == 21);
+        QCOMPARE(turns, std::vector<int>{40});
+        QVERIFY2((eyeOpenness(moving[21], false) + eyeOpenness(moving[21], true)) / 2 < 0.1,
+                 qPrintable(QString::number(eyeOpenness(moving[21], false))));
+
+        // Two faces in a shot (the second 240 px to the right, listed first on even frames), as Lip Sync steadies them
+        // from four frames either side: each face's middle frame comes back steadied by its own frames, not the other's.
+        std::vector<std::vector<FaceMesh>> shot;
+        std::vector<FaceMesh> plain = track(false, false, 0, 0);
+        std::vector<FaceMesh> jittered = track(false, false, 0, 0.5);
+        for (int f = 20; f <= 28; ++f) {
+            FaceMesh other = jittered[size_t(f + 20)];
+            for (int i = 0; i < kFaceMeshAllPoints; ++i) other.points[size_t(i) * 3] += 240;
+            shot.push_back(f % 2 ? std::vector<FaceMesh>{jittered[size_t(f)], other} : std::vector<FaceMesh>{other, jittered[size_t(f)]});
+        }
+        MeshSteadying four;
+        four.radius = 4;
+        const std::vector<FaceMesh> steadied = steadyFacesAt(shot, 4, four);
+        QCOMPARE(int(steadied.size()), 2);
+        FaceMesh right = plain[24];
+        for (int i = 0; i < kFaceMeshAllPoints; ++i) right.points[size_t(i) * 3] += 240;
+        const double leftBefore = error({shot[4][1]}, {plain[24]}, 0, 1), leftAfter = error({steadied[1]}, {plain[24]}, 0, 1);
+        const double rightBefore = error({shot[4][0]}, {right}, 0, 1), rightAfter = error({steadied[0]}, {right}, 0, 1);
+        qInfo("two faces: %.3f and %.3f px fitted, %.3f and %.3f px steadied", leftBefore, rightBefore, leftAfter, rightAfter);
+        QVERIFY(leftAfter < 0.6 * leftBefore && rightAfter < 0.6 * rightBefore);
     }
 
     void bandwidthExtension() {
