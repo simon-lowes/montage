@@ -57,6 +57,7 @@
 #include "render/Crosstalk.h"
 #include "core/LensProfile.h"
 #include "render/ColorSpace.h"
+#include "render/GradeGraph.h"
 #include "render/ColorSlice.h"
 #include "render/Clf.h"
 #include "render/Amf.h"
@@ -20151,6 +20152,463 @@ colorspaces:
         none.colorGroups.clear();
         const float plain = px(none, 2)[1];
         QVERIFY2(std::fabs(plain - 0.25f) < 0.02f, qPrintable(QString::number(plain)));
+    }
+
+    // The largest difference between two pictures in channel `ch` (-1: every channel).
+    static float gradeWorst(const Image& a, const Image& b, int ch = -1) {
+        if (a.width != b.width || a.height != b.height) return 1e9f;
+        float w = 0;
+        for (size_t i = 0; i < a.px.size(); ++i)
+            if (ch < 0 || int(i % 4) == ch) w = std::max(w, std::fabs(a.px[i] - b.px[i]));
+        return w;
+    }
+
+    void gradeSplitterCombiner() {
+        // A gradient split into R, G and B, each graded on its own (gain on R, gamma on G, offset on B) and combined: the
+        // same as each grade on the whole picture with only its channel kept.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "gradient", 10)).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        RenderOptions o;
+        auto frame = [&](const Sequence& seq) { return renderProgramFrame(p, seq, 2, o); };
+        auto alone = [&](std::vector<Effect> fx) {
+            Sequence a = s;
+            Clip& c = a.videoTracks[0].clips[0];
+            c.effects = std::move(fx);
+            c.grade = {};
+            return frame(a);
+        };
+        Effect grade[3] = {makeEffect(p, "color_correct"), makeEffect(p, "color_correct"), makeEffect(p, "color_correct")};
+        grade[0].params["gain"] = 1.5;
+        grade[1].params["gamma"] = 0.2;
+        grade[2].params["offset"] = 0.05;
+        const Image plain = alone({});
+        Image ref[3];
+        for (int k = 0; k < 3; ++k) {
+            ref[k] = alone({grade[k]});
+            QVERIFY(gradeWorst(ref[k], plain, k) > 0.01f);
+        }
+        int split = 0;
+        QVERIFY(edit::addSplitterCombiner(p, s, id, "rgb", 0, &split).ok);
+        QVERIFY(validGrade(clip().grade));
+        QCOMPARE(findGradeNode(clip().grade, split)->kind, std::string("splitter"));
+        QCOMPARE(findGradeNode(clip().grade, split + 4)->kind, std::string("combiner"));
+        // With nothing in its branches it changes nothing.
+        QVERIFY2(gradeWorst(frame(s), plain) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(s), plain))));
+        for (int k = 0; k < 3; ++k) {
+            Effect e = grade[k];
+            e.node = split + 1 + k;
+            clip().effects.push_back(e);
+        }
+        const Image graded = frame(s);
+        for (int k = 0; k < 3; ++k) QVERIFY2(gradeWorst(graded, ref[k], k) < 1e-5f, qPrintable(QString::number(gradeWorst(graded, ref[k], k))));
+        QVERIFY(gradeWorst(graded, plain, 3) < 1e-6f);
+        // Drawn on the CPU (the GPU draws correctors and mixers only).
+        QVERIFY(!gpuDrawnGrade(clip().grade, clip().effects));
+
+        // Y′CbCr: split and combined with nothing between, the picture as it came; a gain on the luma branch scales Y′ and
+        // leaves Cb and Cr as they were.
+        Sequence y = s;
+        Clip& yc = y.videoTracks[0].clips[0];
+        yc.effects.clear();
+        yc.grade = {};
+        int ys = 0;
+        QVERIFY(edit::addSplitterCombiner(p, y, id, "ycbcr", 0, &ys).ok);
+        QCOMPARE(gradeChannels(*findGradeNode(yc.grade, ys)), std::string("ycbcr"));
+        QVERIFY2(gradeWorst(frame(y), plain) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(y), plain))));
+        Effect luma = makeEffect(p, "color_correct");
+        luma.params["gain"] = 1.3;
+        luma.node = ys + 1;
+        yc.effects.push_back(luma);
+        const Image lumaGained = frame(y);
+        constexpr float kr = 0.2126f, kb = 0.0722f, kg = 1 - kr - kb;
+        float worstY = 0, worstC = 0;
+        for (size_t i = 0; i < plain.px.size(); i += 4) {
+            const float* a = &plain.px[i];
+            const float* b = &lumaGained.px[i];
+            const float ya = kr * a[0] + kg * a[1] + kb * a[2], yb = kr * b[0] + kg * b[1] + kb * b[2];
+            worstY = std::max(worstY, std::fabs(yb - 1.3f * ya));
+            worstC = std::max({worstC, std::fabs((b[2] - yb) - (a[2] - ya)), std::fabs((b[0] - yb) - (a[0] - ya))});
+        }
+        QVERIFY2(worstY < 1e-4f && worstC < 1e-4f, qPrintable(QString("%1 %2").arg(worstY).arg(worstC)));
+    }
+
+    void gradeCompoundNodes() {
+        // Two nodes in series (gain, then saturation) made one compound node render as the two did: beside a parallel
+        // branch too, after saving and loading the project, copied into another sequence and expanded again; saved as a
+        // file of its own and put into another clip, the same there.
+        Project p = makeDefaultProject();
+        p.sequences.push_back(makeSequence(p, "Copy", 64, 36, p.active()->fps));
+        Sequence& s = *p.active();
+        Sequence& copy = p.sequences.back();
+        s.width = 64, s.height = 36;
+        Clip later = makeGeneratorClip(p, "gradient", 10);
+        later.start = 10;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "gradient", 10)).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, later).ok);
+        const Id id = s.videoTracks[0].clips[0].id, other = s.videoTracks[0].clips[1].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 1.6;
+        Effect sat = makeEffect(p, "hue_sat");
+        sat.params["saturation"] = 40.0;
+        Effect invert = makeEffect(p, "invert");
+        RenderOptions o;
+        auto frame = [&](const Project& pr, const Sequence& seq, FrameTime t) { return renderProgramFrame(pr, seq, t, o); };
+        auto alone = [&](std::vector<Effect> fx) {
+            Sequence a = s;
+            Clip& c = a.videoTracks[0].clips[0];
+            c.effects = std::move(fx);
+            c.grade = {};
+            return frame(p, a, 2);
+        };
+        const Image plain = alone({}), stacked = alone({gain, sat}), inverted = alone({invert});
+        QVERIFY(gradeWorst(stacked, plain) > 0.05f);
+        clip().effects = {gain, sat};
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, id, {1, 2}, &comp).ok);
+        {
+            const GradeNode* n = findGradeNode(clip().grade, comp);
+            QVERIFY(n && n->kind == "compound" && n->inner.nodes.size() == 2);
+            QCOMPARE(clip().grade.nodes.size(), size_t(1));
+            QCOMPARE(gradeScopeOf(clip().grade, 2), comp);
+        }
+        QVERIFY2(gradeWorst(frame(p, s, 2), stacked) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(p, s, 2), stacked))));
+
+        // Beside an invert through a parallel mixer: the two branches' average.
+        int right = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Parallel, comp, &right).ok);
+        Effect inv = invert;
+        inv.node = right;
+        clip().effects.push_back(inv);
+        Image average = stacked;
+        for (size_t i = 0; i < average.px.size(); ++i) average.px[i] = (stacked.px[i] + inverted.px[i]) / 2;
+        const Image mixed = frame(p, s, 2);
+        QVERIFY2(gradeWorst(mixed, average) < 1e-5f, qPrintable(QString::number(gradeWorst(mixed, average))));
+
+        // Saved and loaded.
+        Project back;
+        std::string err;
+        QVERIFY2(projectFromJson(projectToJson(p), back, &err), err.c_str());
+        const Clip* loaded = edit::clipById(*back.active(), id);
+        QVERIFY(loaded && findGradeNode(loaded->grade, comp) && findGradeNode(loaded->grade, comp)->inner.nodes.size() == 2);
+        QVERIFY(gradeWorst(frame(back, *back.active(), 2), mixed) < 1e-6f);
+
+        // Copied into another sequence.
+        QVERIFY(edit::pasteClips(p, copy, edit::copyClips(s, {id}), 0, false).ok);
+        QCOMPARE(copy.videoTracks[0].clips.size(), size_t(1));
+        QVERIFY(gradeWorst(frame(p, copy, 2), mixed) < 1e-6f);
+
+        // Saved as a file of its own and put into the other clip (with no grade of its own): the gain and saturation
+        // there, under fresh keys and effect ids.
+        const std::string saved = compoundToJson(s, clip().grade, clip().effects, comp, "Punch");
+        QVERIFY(!saved.empty());
+        SavedCompound sc;
+        QVERIFY2(compoundFromJson(saved, sc, &err), err.c_str());
+        QCOMPARE(sc.name, std::string("Punch"));
+        int inserted = 0;
+        QVERIFY(edit::insertCompound(p, s, other, sc, 0, &inserted).ok);
+        const Clip& o2 = *edit::clipById(s, other);
+        QVERIFY(validGrade(o2.grade));
+        QCOMPARE(findGradeNode(o2.grade, inserted)->kind, std::string("compound"));
+        for (const Effect& e : o2.effects)
+            for (const Effect& f : clip().effects) QVERIFY(e.id != f.id);
+        Sequence firstAt12 = s;
+        firstAt12.videoTracks[0].clips[1].effects = {gain, sat};
+        firstAt12.videoTracks[0].clips[1].grade = {};
+        QVERIFY2(gradeWorst(frame(p, s, 12), frame(p, firstAt12, 12)) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(p, s, 12), frame(p, firstAt12, 12)))));
+
+        // Expanded again: the same picture, its two nodes back in the clip's own graph.
+        QVERIFY(edit::expandCompound(s, id, comp).ok);
+        QVERIFY(!findGradeNode(clip().grade, comp));
+        QCOMPARE(gradeScopeOf(clip().grade, 2), 0);
+        QVERIFY2(gradeWorst(frame(p, s, 2), mixed) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(p, s, 2), mixed))));
+    }
+
+    void gradeExternalMatteAndAlpha() {
+        // V2 a grey shot graded by a gain node, V1 red under it. A matte image in the bin (white on the left half, black on
+        // the right) keying the node grades the left half only; the node's key (its window, or the matte) as the clip's
+        // alpha shows V1 where the key is not.
+        QTemporaryDir dir;
+        QImage q(64, 36, QImage::Format_RGB32);
+        for (int y = 0; y < 36; ++y)
+            for (int x = 0; x < 64; ++x) q.setPixel(x, y, x < 32 ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+        const QString png = dir.filePath("matte.png");
+        QVERIFY(q.save(png));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        MediaItem m;
+        QVERIFY(probeMedia(png.toStdString(), m));
+        m.id = p.newId();
+        p.media.push_back(m);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, colorClip(p, 0.8f, 0.1f, 0.1f, 0, 10)).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 1}, colorClip(p, 0.25f, 0.25f, 0.25f, 0, 10)).ok);
+        const Id id = s.videoTracks[1].clips[0].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 2.0;
+        RenderOptions o;
+        auto px = [&](int x) {
+            const Image img = renderProgramFrame(p, s, 2, o);
+            const float* v = img.at(x, 18);
+            return std::array<float, 3>{v[0], v[1], v[2]};
+        };
+        const float plain = px(8)[1];
+        clip().effects = {gain};
+        const float gained = px(8)[1];
+        QVERIFY(gained > plain + 0.1f);
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int matte = 0;
+        QVERIFY(edit::addMatteNode(p, s, id, 1, m.id, "luma", 0, &matte).ok);
+        QCOMPARE(findGradeNode(clip().grade, matte)->kind, std::string("matte"));
+        // (the key where the matte is white: as the file decodes, 8-bit white a shade under 1)
+        const Frame16Ptr decoded = MediaPool::instance().videoFrame(png.toStdString(), 0, 64, 36);
+        QVERIFY(decoded);
+        const float* white = toImage(*decoded).at(8, 18);
+        const float k = 0.2126f * white[0] + 0.7152f * white[1] + 0.0722f * white[2];
+        QVERIFY(k > 0.99f);
+        const float keyed = plain + (gained - plain) * k;
+        QVERIFY2(std::fabs(px(8)[1] - keyed) < 1e-4f, qPrintable(QString::number(px(8)[1])));
+        QVERIFY2(std::fabs(px(56)[1] - plain) < 1e-4f, qPrintable(QString::number(px(56)[1])));
+        // A matte is about where a colour is: a LUT leaves the node out, naming it.
+        std::vector<std::string> skipped;
+        bakeClipLut(s, clip(), 2, 9, &skipped);
+        QCOMPARE(skipped.size(), size_t(1));
+
+        // The matte as the clip's alpha: V1's red on the right (and a shade of it on the left, where the key is under 1).
+        QVERIFY(edit::setGradeAlpha(s, id, matte).ok);
+        QVERIFY2(std::fabs(px(8)[1] - (keyed * k + 0.1f * (1 - k))) < 1e-4f, qPrintable(QString::number(px(8)[1])));
+        auto red = px(56);
+        QVERIFY2(std::fabs(red[0] - 0.8f) < 0.02f && std::fabs(red[1] - 0.1f) < 0.02f, qPrintable(QString("%1 %2").arg(red[0]).arg(red[1])));
+        QVERIFY(edit::setGradeAlpha(s, id, 0).ok);
+        QVERIFY2(std::fabs(px(56)[1] - plain) < 1e-4f, qPrintable(QString::number(px(56)[1])));
+
+        // A window as the key instead (the matte node gone): graded inside it, and with the node's key as the alpha, V1
+        // outside it.
+        QVERIFY(edit::removeGradeNode(p, s, id, matte).ok);
+        Effect window = makeEffect(p, "grade_node");
+        window.node = 1;
+        window.params["mask.shape"] = 2.0;
+        window.params["mask.x"] = 0.25;
+        window.params["mask.w"] = 0.5;
+        window.params["mask.h"] = 2.0;
+        window.params["mask.feather"] = 0.0;
+        clip().effects.push_back(window);
+        QVERIFY2(std::fabs(px(56)[1] - plain) < 1e-4f, qPrintable(QString::number(px(56)[1])));
+        QVERIFY(edit::setGradeAlpha(s, id, 1).ok);
+        QVERIFY(!gpuDrawnGrade(clip().grade, clip().effects));
+        QVERIFY2(std::fabs(px(8)[1] - gained) < 1e-4f, qPrintable(QString::number(px(8)[1])));
+        red = px(56);
+        QVERIFY2(std::fabs(red[0] - 0.8f) < 0.02f && std::fabs(red[1] - 0.1f) < 0.02f, qPrintable(QString("%1 %2").arg(red[0]).arg(red[1])));
+        // Saved and loaded, the same.
+        Project back;
+        QVERIFY(projectFromJson(projectToJson(p), back));
+        const Image a = renderProgramFrame(p, s, 2, o), b = renderProgramFrame(back, *back.active(), 2, o);
+        QVERIFY(gradeWorst(a, b) < 1e-6f);
+
+        // A node working in ACEScct: the same as converting into ACEScct exactly (Colour Space Transform, Rendering None),
+        // the grade, and back.
+        Project lp = makeDefaultProject();
+        Sequence& ls = *lp.active();
+        ls.width = 64, ls.height = 36;
+        QVERIFY(edit::overwrite(lp, ls, {TrackKind::Video, 0}, makeGeneratorClip(lp, "gradient", 10)).ok);
+        const Id lid = ls.videoTracks[0].clips[0].id;
+        const std::string working = sequenceColorSpace(ls).label;
+        Effect into = makeEffect(lp, "color_space_transform");
+        into.strings["from"] = working;
+        into.strings["to"] = "ACEScct";
+        into.strings["rendering"] = "None";
+        Effect out = into;
+        out.strings["from"] = "ACEScct";
+        out.strings["to"] = working;
+        Effect lift = makeEffect(lp, "color_correct");
+        lift.params["offset"] = 0.06;
+        lift.params["contrast"] = 1.2;
+        auto stack = [&](std::vector<Effect> fx) {
+            Sequence a = ls;
+            a.videoTracks[0].clips[0].effects = std::move(fx);
+            return renderProgramFrame(lp, a, 2, o);
+        };
+        const Image inLog = stack({into, lift, out}), inWorking = stack({lift});
+        QVERIFY(gradeWorst(inLog, inWorking) > 0.01f);
+        edit::clipById(ls, lid)->effects = {lift};
+        QVERIFY(edit::convertToNodes(ls, lid).ok);
+        QVERIFY(edit::setGradeNodeSpace(lp, ls, lid, 1, "ACEScct").ok);
+        QCOMPARE(gradeNodeSpace(edit::clipById(ls, lid)->effects, 1), std::string("ACEScct"));
+        const Image node = renderProgramFrame(lp, ls, 2, o);
+        QVERIFY2(gradeWorst(node, inLog) < 1e-5f, qPrintable(QString::number(gradeWorst(node, inLog))));
+        // Back in the working space: as the grade alone.
+        QVERIFY(edit::setGradeNodeSpace(lp, ls, lid, 1, "Working space").ok);
+        QVERIFY(gradeWorst(renderProgramFrame(lp, ls, 2, o), inWorking) < 1e-5f);
+    }
+
+    void gradeNodeThumbnails() {
+        // A gain node, an invert beside it through a parallel mixer and, after the mixer, a compound holding a saturation
+        // node: each node's thumbnail is that node's output, worked out from the same grades run as stacks.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "gradient", 10)).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 1.6;
+        Effect invert = makeEffect(p, "invert");
+        Effect sat = makeEffect(p, "hue_sat");
+        sat.params["saturation"] = 40.0;
+        RenderOptions o;
+        auto alone = [&](std::vector<Effect> fx) {
+            Sequence a = s;
+            Clip& c = a.videoTracks[0].clips[0];
+            c.effects = std::move(fx);
+            c.grade = {};
+            return renderSequenceFrame(p, a, 2, o);
+        };
+        auto shown = [&](Image img) {
+            convertColor(img, sequenceColorSpace(s), rec709Space());
+            return img;
+        };
+        const Image gained = alone({gain}), inverted = alone({invert});
+        Image average = gained;
+        for (size_t i = 0; i < average.px.size(); ++i) average.px[i] = (gained.px[i] + inverted.px[i]) / 2;
+        clip().effects = {gain};
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int right = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Parallel, 1, &right).ok);
+        Effect inv = invert;
+        inv.node = right;
+        clip().effects.push_back(inv);
+        int mixer = 0;
+        for (const GradeNode& n : clip().grade.nodes)
+            if (n.kind == "parallel") mixer = n.key;
+        QVERIFY(mixer);
+        int satNode = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Serial, mixer, &satNode).ok);
+        Effect st = sat;
+        st.node = satNode;
+        clip().effects.push_back(st);
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, id, {satNode}, &comp).ok);
+        const Image whole = renderSequenceFrame(p, s, 2, o);
+        const std::map<int, Image> thumbs = montage::gradeNodeThumbnails(p, s, id, id, 2, 64);
+        QCOMPARE(thumbs.size(), size_t(5));
+        const std::map<int, Image> expected{{1, shown(gained)}, {right, shown(inverted)}, {mixer, shown(average)}, {satNode, shown(whole)},
+                                            {comp, shown(whole)}};
+        for (const auto& [key, img] : expected) {
+            QVERIFY2(thumbs.count(key), qPrintable(QString::number(key)));
+            QVERIFY2(gradeWorst(thumbs.at(key), img) < 1e-5f, qPrintable(QString("%1: %2").arg(key).arg(gradeWorst(thumbs.at(key), img))));
+        }
+        // Smaller, at about the width asked for; for a colour group the clip is not in, none.
+        QCOMPARE(montage::gradeNodeThumbnails(p, s, id, id, 2, 32).at(1).width, 32);
+        QVERIFY(montage::gradeNodeThumbnails(p, s, id, id + 1000, 2, 64).empty());
+    }
+
+    void colorGroupGradeGraphs() {
+        // A colour group's pre-clip list (gain, saturation) made nodes renders as the list did, and its post-clip list
+        // (warmth) likewise; a parallel branch in its pre-clip graph renders as the same graph on the clip itself; saved
+        // and loaded the same; and its nodes' thumbnails are drawn for the group.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        for (int i = 0; i < 2; ++i) {
+            Clip c = makeGeneratorClip(p, "gradient", 10);
+            c.start = i * 10;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        }
+        const Id a = s.videoTracks[0].clips[0].id, b = s.videoTracks[0].clips[1].id;
+        edit::clipById(s, b)->effects.push_back(makeEffect(p, "invert"));
+        Id group = 0;
+        QVERIFY(edit::makeColorGroup(p, s, {a, b}, "Interview", &group).ok);
+        Effect gain = makeEffect(p, "color_correct");
+        gain.params["gain"] = 1.6;
+        Effect sat = makeEffect(p, "hue_sat");
+        sat.params["saturation"] = 40.0;
+        Effect warm = makeEffect(p, "color_correct");
+        warm.params["temperature"] = 40.0;
+        findColorGroup(s, group)->pre = {gain, sat};
+        findColorGroup(s, group)->post = {warm};
+        RenderOptions o;
+        auto frame = [&](const Project& pr, const Sequence& seq, FrameTime t) { return renderProgramFrame(pr, seq, t, o); };
+        const Image listA = frame(p, s, 2), listB = frame(p, s, 12);
+        QVERIFY(edit::convertToNodes(s, group).ok);
+        QCOMPARE(findColorGroup(s, group)->preGrade.nodes.size(), size_t(2));
+        QVERIFY2(gradeWorst(frame(p, s, 2), listA) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(p, s, 2), listA))));
+        QVERIFY(gradeWorst(frame(p, s, 12), listB) < 1e-5f);
+        QVERIFY(edit::convertToNodes(s, findColorGroup(s, group)->postId).ok);
+        QCOMPARE(findColorGroup(s, group)->postGrade.nodes.size(), size_t(1));
+        QVERIFY(gradeWorst(frame(p, s, 2), listA) < 1e-5f);
+        QVERIFY(gradeWorst(frame(p, s, 12), listB) < 1e-5f);
+
+        // A parallel branch (invert) in the pre-clip graph: as the same graph on the first clip itself, the group's
+        // post-clip grade aside.
+        int right = 0;
+        QVERIFY(edit::addGradeNode(p, s, group, edit::NodeHow::Parallel, 1, &right).ok);
+        Effect inv = makeEffect(p, "invert");
+        inv.node = right;
+        findColorGroup(s, group)->pre.push_back(inv);
+        Sequence noPost = s;
+        findColorGroup(noPost, group)->post.clear();
+        findColorGroup(noPost, group)->postGrade = {};
+        Sequence onClip = noPost;
+        onClip.colorGroups.clear();
+        Clip& own = *edit::clipById(onClip, a);
+        own.colorGroup = 0;
+        own.grade = findColorGroup(s, group)->preGrade;
+        own.effects = findColorGroup(s, group)->pre;
+        const Image grouped = frame(p, noPost, 2);
+        QVERIFY(gradeWorst(grouped, listA) > 0.01f);
+        QVERIFY2(gradeWorst(grouped, frame(p, onClip, 2)) < 1e-5f, qPrintable(QString::number(gradeWorst(grouped, frame(p, onClip, 2)))));
+
+        // Saved and loaded.
+        Project back;
+        std::string err;
+        QVERIFY2(projectFromJson(projectToJson(p), back, &err), err.c_str());
+        const ColorGroup* g = findColorGroup(*back.active(), group);
+        QVERIFY(g && g->preGrade == findColorGroup(s, group)->preGrade && g->postGrade == findColorGroup(s, group)->postGrade);
+        QVERIFY(gradeWorst(frame(back, *back.active(), 2), frame(p, s, 2)) < 1e-6f);
+        QVERIFY(gradeWorst(frame(back, *back.active(), 12), frame(p, s, 12)) < 1e-6f);
+        // Its nodes' thumbnails, for the group's pre- and post-clip graphs.
+        const std::map<int, Image> thumbs = montage::gradeNodeThumbnails(p, s, a, group, 2, 64);
+        QCOMPARE(thumbs.size(), findColorGroup(s, group)->preGrade.nodes.size());
+        QCOMPARE(montage::gradeNodeThumbnails(p, s, a, findColorGroup(s, group)->postId, 2, 64).size(), size_t(1));
+    }
+
+    void colorGroupFromBeforeGraphs() {
+        // A project saved before groups' grades could be graphs (a group with a pre-clip gain and a post-clip warmth as
+        // lists; a clip graded in two nodes): it opens with no graphs on the group and renders as the same project made
+        // now.
+        Project old;
+        std::string err;
+        QVERIFY2(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/grade-groups-before-8-dec.montage", old, &err), err.c_str());
+        const Sequence& s = *old.active();
+        QCOMPARE(s.colorGroups.size(), size_t(1));
+        const ColorGroup& g = s.colorGroups[0];
+        QVERIFY(g.preGrade.empty() && g.postGrade.empty());
+        QCOMPARE(g.pre.size(), size_t(1));
+        QCOMPARE(g.post.size(), size_t(1));
+        const Clip& c = s.videoTracks[0].clips[0];
+        QCOMPARE(c.grade.nodes.size(), size_t(2));
+        for (const GradeNode& n : c.grade.nodes) QVERIFY(n.kind == "corrector" && n.inner.empty() && !n.media);
+        for (const GradeLink& l : c.grade.links) QCOMPARE(l.output, 0);
+        // The same grades made now, as lists: gain, the clip's two nodes in turn, warmth.
+        Project now = old;
+        Sequence& ns = *now.active();
+        Clip& nc = ns.videoTracks[0].clips[0];
+        std::vector<Effect> chain = ns.colorGroups[0].pre;
+        for (const Effect& e : flattenedEffects(ns, nc)) chain.push_back(e);
+        chain.insert(chain.end(), ns.colorGroups[0].post.begin(), ns.colorGroups[0].post.end());
+        nc.effects = chain;
+        nc.grade = {};
+        nc.colorGroup = 0;
+        ns.colorGroups.clear();
+        RenderOptions o;
+        const Image then = renderProgramFrame(old, s, 2, o), made = renderProgramFrame(now, ns, 2, o);
+        QVERIFY2(gradeWorst(then, made) < 1e-5f, qPrintable(QString::number(gradeWorst(then, made))));
     }
 
     void qualityCheckSpelling() {

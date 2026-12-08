@@ -1857,8 +1857,9 @@ Result pasteAttributes(Project& p, Sequence& s, const Clip& from, TrackKind from
             c.effects.insert(c.effects.begin() + std::ptrdiff_t(at), copied.begin(), copied.end());
             c.grade = from.grade;
             remapSharedNodes(c.grade, sharedIds);
-            for (GradeNode& n : c.grade.nodes)
+            forEachGradeNode(c.grade, [&](GradeNode& n) {
                 if (n.shared && !findSharedNode(s, n.shared)) n.shared = 0;  // (a shared node not to be had: empty)
+            });
             changed = true;
         }
         if (video && (what & AttrTrims) && fromKind == TrackKind::Video && !from.trims.empty()) {
@@ -2224,9 +2225,14 @@ Id duplicateSequence(Project& p, Id id, const std::string& name, std::map<Id, Id
         for (Effect& e : n.effects) renew(e);
     }
     auto remapShared = [&](GradeGraph& g) {
-        for (GradeNode& n : g.nodes)
+        forEachGradeNode(g, [&](GradeNode& n) {
             if (n.shared) n.shared = sharedNodes.count(n.shared) ? sharedNodes[n.shared] : 0;
+        });
     };
+    for (ColorGroup& g : s.colorGroups) {
+        remapShared(g.preGrade);
+        remapShared(g.postGrade);
+    }
     for (auto* tracks : {&s.videoTracks, &s.audioTracks})
         for (Track& t : *tracks) {
             {

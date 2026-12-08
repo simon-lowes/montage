@@ -26,6 +26,9 @@ std::string effectToJsonString(const Effect& e);
 // A clip's compositing graph (core/CompositeGraph.h) as JSON text, as a project keeps it (a preset), and back; false
 // when the text is not one.
 std::string compositeGraphToJsonString(const CompositeGraph& g);
+// A colour node graph (core/GradeGraph.h) as JSON, compounds' insides with it.
+std::string gradeGraphToJsonString(const GradeGraph& g);
+bool gradeGraphFromJsonString(const std::string& json, GradeGraph& out);
 bool compositeGraphFromJsonString(const std::string& json, CompositeGraph& out);
 bool effectFromJsonString(const std::string& json, Effect& out);
 bool projectFromJson(const std::string& json, Project& out, std::string* error = nullptr,

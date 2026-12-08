@@ -287,9 +287,11 @@ bool grabStill(const Project& p, const Sequence& s, FrameTime t, const std::stri
     gradeOf(*clip, still.effects, still.anchors);
     still.graph = clip->grade;
     // (The shared nodes its grade shows, not its versions'.)
-    for (const SharedNode& n : sharedNodesUsed(s, *clip))
-        if (std::any_of(clip->grade.nodes.begin(), clip->grade.nodes.end(), [&](const GradeNode& g) { return g.shared == n.id; }))
-            still.sharedNodes.push_back(n);
+    for (const SharedNode& n : sharedNodesUsed(s, *clip)) {
+        bool shows = false;
+        forEachGradeNode(clip->grade, [&](const GradeNode& g) { shows = shows || g.shared == n.id; });
+        if (shows) still.sharedNodes.push_back(n);
+    }
     // An HDR sequence's picture as it is too, before the view's tone mapping: linear light in its primaries (1.0 at
     // SDR white), half float.
     const ColorSpace* space = findColorSpace(s.colorSpace);

@@ -1633,6 +1633,7 @@ const char* const kTexts[] = {
     QT_TRANSLATE_NOOP("Engine", "Word"),
     QT_TRANSLATE_NOOP("Engine", "Word by Word"),
     QT_TRANSLATE_NOOP("Engine", "Working space"),
+    QT_TRANSLATE_NOOP("Engine", "Works In"),
     QT_TRANSLATE_NOOP("Engine", "Wow (under 4 Hz)"),
     QT_TRANSLATE_NOOP("Engine", "Wow and Flutter"),
     QT_TRANSLATE_NOOP("Engine", "Wrap"),

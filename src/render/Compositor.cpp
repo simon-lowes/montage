@@ -1927,32 +1927,28 @@ Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o
                &e == sourceRgc ||
                std::find(sourceLooks.begin(), sourceLooks.end(), &e) != sourceLooks.end();  // those ran already (Stereo 3D is placed below)
     };
-    // A node graph (core/GradeGraph.h) runs where its first node's effect is in the stack (or after the clip's own
-    // effects); the effects in its nodes, and its shared nodes', run in it.
-    const bool graph = !c.grade.empty();
-    bool graphRan = false;
-    auto in = [](const Effect* e, const std::vector<Effect>& v) { return !v.empty() && e >= v.data() && e < v.data() + v.size(); };
-    const std::vector<const ColorGroup*> groups = colorGroupsOf(seq, c);
-    auto inGroups = [&](const Effect* e, bool post) {
-        return std::any_of(groups.begin(), groups.end(), [&](const ColorGroup* g) { return in(e, post ? g->post : g->pre); });
-    };
-    auto runGraph = [&] {
-        if (graph && !graphRan) applyGradeGraph(seq, c, lt, src, pixelScale, sourceSeconds, ranAlready);
-        graphRan = true;
-    };
-    for (const Effect* e : chain) {
-        const bool pre = inGroups(e, false), post = inGroups(e, true), mine = in(e, c.effects);
-        if (graph) {
-            if (post) runGraph();  // (before the group's post-clip grade)
-            if (!pre && !post && !mine) continue;  // a shared node's: in the graph
-            if (mine && e->node != 0) {
+    // A node graph (core/GradeGraph.h) runs where its first node's effect is in its list (or after the list): the
+    // clip's in its stack, between its groups' pre-clip grades (the outer group's first) and post-clip grades (the
+    // inner group's first), each of which may be a graph too; the effects in its nodes, and its shared nodes', run in it.
+    auto runList = [&](const std::vector<Effect>& list, const GradeGraph& graph, Id owner) {
+        bool ran = false;
+        auto runGraph = [&] {
+            if (!graph.empty() && !ran) applyGradeGraph(seq, graph, list, owner, lt, src, pixelScale, sourceSeconds, ranAlready);
+            ran = true;
+        };
+        for (const Effect& e : list) {
+            if (!graph.empty() && e.node != 0) {
                 runGraph();
                 continue;
             }
+            if (!ranAlready(e)) applyVideoEffect(e, lt, src, pixelScale, sourceSeconds);
         }
-        if (!ranAlready(*e)) applyVideoEffect(*e, lt, src, pixelScale, sourceSeconds);
-    }
-    runGraph();
+        runGraph();
+    };
+    const std::vector<const ColorGroup*> groups = colorGroupsOf(seq, c);
+    for (const ColorGroup* g : groups) runList(g->pre, g->preGrade, g->id);
+    runList(c.effects, c.grade, c.id);
+    for (auto g = groups.rbegin(); g != groups.rend(); ++g) runList((*g)->post, (*g)->postGrade, (*g)->postId);
     // Stereo 3D: in a stereoscopic sequence the eyes are moved apart by the clip's depth (into the screen when
     // positive, out of it when negative); half the separation each way.
     if (seq.stereo3d && !(c.isGenerator() && c.generator.type == "adjustment"))
@@ -2011,6 +2007,7 @@ Image clipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                 const Image* below, bool* displayReferred) {
     if (compositeShown(c)) return compositeLayer(p, seq, c, t, o, displayReferred);  // (its graph's output)
     ExpressionScope expressions(&p, &seq, &c, o.cancel);  // (core/Expression.h)
+    GradeProjectScope gradeProject(&p);  // (matte nodes read their media from it)
     ClipSource cs;
     if (!clipSource(p, seq, c, t, o, below, false, cs)) return {};
     CleanPlateScope plateScope(cleanPlateFor(p, seq, c, t, o));
@@ -2857,6 +2854,7 @@ DeepLayers deepLayers(const Project& p, const Sequence& seq, FrameTime t, const 
 // A clip's compositing graph drawn (render/CompositeRender.h), the compositor drawing its inputs.
 Image compositeLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, bool* displayReferred) {
     ExpressionScope expressions(&p, &seq, &c, o.cancel);  // (core/Expression.h)
+    GradeProjectScope gradeProject(&p);  // (matte nodes read their media from it)
     struct Inside {
         explicit Inside(Id id) { tCompositing.push_back(id); }
         ~Inside() { tCompositing.pop_back(); }
@@ -3211,6 +3209,7 @@ bool gpuGradeOps(const Sequence& seq, const Clip& c, FrameTime lt, const std::fu
                  std::vector<gpu::ColorOp>& ops, int w, int h, double pixelScale) {
     const GradeGraph& g = c.grade;
     if (!validGrade(g)) return true;  // (the CPU leaves the picture as it is)
+    if (!gpuDrawnGrade(g, c.effects)) return false;  // (splitters, compounds, mattes, an alpha output, a node's own space)
     bool chain = serialGrade(g);
     for (const GradeNode& n : g.nodes) {
         const Effect* st = gradeNodeSettings(c, n.key);
@@ -3250,6 +3249,9 @@ bool gpuChainOps(const Sequence& seq, const Clip& c, FrameTime lt, const std::fu
     bool graphRan = false, ok = true;
     auto in = [](const Effect* e, const std::vector<Effect>& v) { return !v.empty() && e >= v.data() && e < v.data() + v.size(); };
     const std::vector<const ColorGroup*> groups = colorGroupsOf(seq, c);
+    // (a group's pre- or post-clip graph is drawn on the CPU)
+    for (const ColorGroup* g : groups)
+        if (!g->preGrade.empty() || !g->postGrade.empty()) return false;
     auto inGroups = [&](const Effect* e, bool post) {
         return std::any_of(groups.begin(), groups.end(), [&](const ColorGroup* g) { return in(e, post ? g->post : g->pre); });
     };

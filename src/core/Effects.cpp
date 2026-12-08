@@ -127,13 +127,19 @@ std::vector<EffectInfo> buildCatalog() {
                   num("offset_b", "Blue Offset", -1, 1, 0, 0.00001)},
                  {}});
     // A grade node's own settings (core/GradeGraph.h): how much of the node shows, its key input's part in its matte,
-    // and (as every video filter) its window, qualifier and depth qualifier, which limit the node as a whole.
-    c.push_back({"grade_node", "Node", EffectCategory::VideoFilter, "Color",
-                 {pct("mix", "Key Output Gain (Mix)", 0, 100, 100), pct("key_gain", "Key Input Gain", 0, 100, 100),
-                  boolean("key_invert", "Invert Key Input"),
-                  choice("key_mode", "Key Input", {"Multiply with the node's matte", "Add to it", "Subtract from it", "Replace it"}, 0)},
-                 {}});
-    c.back().hidden = true;
+    // the colour space it works in, and (as every video filter) its window, qualifier and depth qualifier, which limit
+    // the node as a whole.
+    {
+        std::vector<std::string> spaces{"Working space"};
+        for (const auto& cs : colorSpaces()) spaces.push_back(cs.label);
+        c.push_back({"grade_node", "Node", EffectCategory::VideoFilter, "Color",
+                     {pct("mix", "Key Output Gain (Mix)", 0, 100, 100), pct("key_gain", "Key Input Gain", 0, 100, 100),
+                      boolean("key_invert", "Invert Key Input"),
+                      choice("key_mode", "Key Input", {"Multiply with the node's matte", "Add to it", "Subtract from it", "Replace it"}, 0)},
+                     {str("space", "Works In", StringKind::Choice, "Working space")}});
+        c.back().strings[0].choices = spaces;
+        c.back().hidden = true;
+    }
     // A compositing graph's nodes' own settings (core/CompositeGraph.h): a merge's opacity; a mask node's shape (as
     // every video filter's mask) and how its mask input's picture is read; a track node's following.
     c.push_back({"composite_merge", "Merge", EffectCategory::VideoFilter, "Composite", {pct("opacity", "Opacity", 0, 100, 100)}, {}});

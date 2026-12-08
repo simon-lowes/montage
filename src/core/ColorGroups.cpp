@@ -4,6 +4,8 @@
 #include <map>
 #include <set>
 
+#include "GradeGraph.h"
+
 namespace montage {
 
 const ColorGroup* findColorGroup(const Sequence& s, Id group) {
@@ -32,12 +34,20 @@ std::vector<const Effect*> gradeChain(const Sequence& s, const Clip& c) {
     for (const ColorGroup* g : groups)
         for (const Effect& e : g->pre) out.push_back(&e);
     for (const Effect& e : c.effects) out.push_back(&e);
-    // The shared grade nodes its graph uses (core/GradeGraph.h).
-    for (const GradeNode& n : c.grade.nodes)
-        if (n.shared)
-            for (const SharedNode& sn : s.sharedNodes)
-                if (sn.id == n.shared)
-                    for (const Effect& e : sn.effects) out.push_back(&e);
+    // The shared grade nodes its graphs use (core/GradeGraph.h): its own (compounds' insides too) and its groups'.
+    auto shared = [&](const GradeGraph& graph) {
+        forEachGradeNode(graph, [&](const GradeNode& n) {
+            if (n.shared)
+                for (const SharedNode& sn : s.sharedNodes)
+                    if (sn.id == n.shared)
+                        for (const Effect& e : sn.effects) out.push_back(&e);
+        });
+    };
+    shared(c.grade);
+    for (const ColorGroup* g : groups) {
+        shared(g->preGrade);
+        shared(g->postGrade);
+    }
     for (auto g = groups.rbegin(); g != groups.rend(); ++g)
         for (const Effect& e : (*g)->post) out.push_back(&e);
     return out;
@@ -162,6 +172,8 @@ Result splitColorGroup(Project& p, Sequence& s, const std::vector<Id>& clips, Id
     g.name = freeGroupName(s, from->name);
     g.pre = copiedEffects(p, from->pre);
     g.post = copiedEffects(p, from->post);
+    g.preGrade = from->preGrade;
+    g.postGrade = from->postGrade;
     g.parent = from->parent;
     g.kind = from->kind;
     for (Clip* c : members) c->colorGroup = g.id;
@@ -281,7 +293,7 @@ Result applyShotGrouping(Project& p, Sequence& s, const ShotGrouping& found) {
     // half, its grade copied to the other)
     std::map<Id, ColorGroup> gone;
     for (const ColorGroup& g : s.colorGroups)
-        if (remade.count(g.id) && (!g.pre.empty() || !g.post.empty())) gone[g.id] = g;
+        if (remade.count(g.id) && (!g.pre.empty() || !g.post.empty() || !g.preGrade.empty() || !g.postGrade.empty())) gone[g.id] = g;
     std::erase_if(s.colorGroups, [&](const ColorGroup& g) { return remade.count(g.id) && !reused.count(g.id); });
     for (ColorGroup& g : s.colorGroups)
         if (g.parent && !findColorGroup(s, g.parent)) g.parent = 0;
@@ -303,6 +315,7 @@ Result applyShotGrouping(Project& p, Sequence& s, const ShotGrouping& found) {
         }
         if (from) {
             g.pre = from->pre, g.post = from->post;
+            g.preGrade = from->preGrade, g.postGrade = from->postGrade;
             for (auto* list : {&g.pre, &g.post})
                 for (Effect& e : *list) e.id = p.newId();
         }

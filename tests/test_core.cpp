@@ -5150,6 +5150,225 @@ private slots:
         QCOMPARE(clip().effects.size(), size_t(2));  // the blur and the curves
     }
 
+    void gradeGraphCompounds() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        for (int i = 0; i < 2; ++i) {
+            Clip c = makeGeneratorClip(p, "color", 30);
+            c.start = i * 30;
+            c.effects = i ? std::vector<Effect>{makeEffect(p, "invert")}
+                          : std::vector<Effect>{makeEffect(p, "color_correct"), makeEffect(p, "curves"), makeEffect(p, "hue_sat")};
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        }
+        const Id id = s.videoTracks[0].clips[0].id, other = s.videoTracks[0].clips[1].id;
+        auto clip = [&]() -> Clip& { return *edit::clipById(s, id); };
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        // Refused: a key crossing the compound's edge (node 1's key into node 3), and nodes that are not joined (1 and 3,
+        // with 2 between, take two pictures in).
+        QVERIFY(edit::connectGradeNodes(s, id, {1, 3, 1, true}).ok);
+        QVERIFY(!edit::makeCompound(s, id, {2, 3}).ok);
+        QVERIFY(edit::disconnectGradeNodes(s, id, 3, 1).ok);
+        QVERIFY(!edit::makeCompound(s, id, {1, 3}).ok);
+        QVERIFY(!edit::makeCompound(s, id, {}).ok);
+        // Nodes 2 and 3 as one: the graph holds the compound, its inside the two, keys unique through it.
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, id, {2, 3}, &comp).ok);
+        QCOMPARE(comp, 4);
+        QCOMPARE(gradeOrder(clip().grade), (std::vector<int>{1, 4}));
+        QCOMPARE(gradeScopeOf(clip().grade, 3), comp);
+        QCOMPARE(gradeScopeOf(clip().grade, 1), 0);
+        QCOMPARE(gradeScopeOf(clip().grade, 9), -1);
+        QCOMPARE(gradeOrder(*gradeScope(clip().grade, comp)), (std::vector<int>{2, 3}));
+        QCOMPARE(nextGradeNodeKey(clip().grade), 5);
+        QVERIFY(validGrade(clip().grade));
+        QVERIFY(!serialGrade(clip().grade));
+        // Edits inside it: a node after node 2 (inside), removed again.
+        int inside = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Serial, 2, &inside).ok);
+        QCOMPARE(inside, 5);
+        QCOMPARE(gradeScopeOf(clip().grade, inside), comp);
+        QCOMPARE(gradeOrder(*gradeScope(clip().grade, comp)), (std::vector<int>{2, 5, 3}));
+        QVERIFY(edit::removeGradeNode(p, s, id, inside).ok);
+        QCOMPARE(gradeOrder(*gradeScope(clip().grade, comp)), (std::vector<int>{2, 3}));
+        // A node at the end of its inside, by the compound's scope.
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Serial, 0, &inside, comp).ok);
+        QCOMPARE(gradeOrder(*gradeScope(clip().grade, comp)), (std::vector<int>{2, 3, inside}));
+        QVERIFY(edit::removeGradeNode(p, s, id, inside).ok);
+        // Checked inside too: an inside not feeding its output, or a key used twice, does not hold together.
+        {
+            GradeGraph g = clip().grade;
+            std::erase_if(gradeScope(g, comp)->links, [](const GradeLink& l) { return l.to == 0; });
+            QVERIFY(!validGrade(g));
+            g = clip().grade;
+            gradeScope(g, comp)->nodes[0].key = 1;
+            QVERIFY(!validGrade(g));
+            g = clip().grade;
+            g.links.push_back({comp, 0, 1, true});  // the alpha from a compound's key: allowed at the top only
+            QVERIFY(validGrade(g));
+            gradeScope(g, comp)->links.push_back({2, 0, 1, true});
+            QVERIFY(!validGrade(g));
+        }
+        // Flattened, its inside's effects in their order.
+        {
+            const std::vector<Effect> flat = flattenedEffects(s, clip());
+            QCOMPARE(flat.size(), size_t(3));
+            QCOMPARE(flat[0].type, std::string("color_correct"));
+            QCOMPARE(flat[1].type, std::string("curves"));
+            QCOMPARE(flat[2].type, std::string("hue_sat"));
+        }
+        // Saved and put into the other clip after its own node: fresh keys, fresh effect ids.
+        const std::string saved = compoundToJson(s, clip().grade, clip().effects, comp, "Look");
+        QVERIFY(compoundToJson(s, clip().grade, clip().effects, 1, "Look").empty());
+        SavedCompound sc;
+        QVERIFY(compoundFromJson(saved, sc));
+        QVERIFY(!compoundFromJson("{\"montage\":\"something-else\"}", sc) && !compoundFromJson("not json", sc));
+        QVERIFY(compoundFromJson(saved, sc));
+        QCOMPARE(sc.effects.size(), size_t(2));
+        int put = 0;
+        QVERIFY(edit::insertCompound(p, s, other, sc, 0, &put).ok);
+        const Clip& o = *edit::clipById(s, other);
+        QVERIFY(validGrade(o.grade));
+        QCOMPARE(put, 2);
+        QCOMPARE(gradeOrder(o.grade), (std::vector<int>{1, put}));
+        QCOMPARE(gradeOrder(*gradeScope(o.grade, put)), (std::vector<int>{3, 4}));
+        QCOMPARE(gradeNodeEffects(s, o.grade, o.effects, 3).at(0)->type, std::string("curves"));
+        QCOMPARE(gradeNodeEffects(s, o.grade, o.effects, 4).at(0)->type, std::string("hue_sat"));
+        for (const Effect& e : o.effects)
+            for (const Effect& f : clip().effects) QVERIFY(e.id != f.id);
+        // Expanded: nodes 2 and 3 back in series where the compound was.
+        QVERIFY(edit::expandCompound(s, id, comp).ok);
+        QVERIFY(!edit::expandCompound(s, id, 1).ok);
+        QCOMPARE(gradeOrder(clip().grade), (std::vector<int>{1, 2, 3}));
+        QVERIFY(serialGrade(clip().grade));
+
+        // A splitter and combiner after node 3: three correctors between, each taking its channel; a link from a fourth
+        // channel, a mode not known, or a node added after the splitter itself are refused.
+        int split = 0;
+        QVERIFY(!edit::addSplitterCombiner(p, s, id, "hsv", 3).ok);
+        QVERIFY(edit::addSplitterCombiner(p, s, id, "ycbcr", 3, &split).ok);
+        QCOMPARE(split, 4);
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(gradeLinkInto(clip().grade, split + 1 + i, 0)->from, split);
+            QCOMPARE(gradeLinkInto(clip().grade, split + 1 + i, 0)->output, i);
+            QCOMPARE(gradeLinkInto(clip().grade, split + 4, i)->from, split + 1 + i);
+        }
+        QCOMPARE(gradeLinkInto(clip().grade, 0, 0)->from, split + 4);
+        QCOMPARE(gradeNodeOutputs(*findGradeNode(clip().grade, split)), 3);
+        QVERIFY(!edit::connectGradeNodes(s, id, {split, split + 1, 0, false, 3}).ok);
+        QVERIFY(!edit::addGradeNode(p, s, id, edit::NodeHow::Serial, split).ok);
+        GradeNode wrong = *findGradeNode(clip().grade, split);
+        wrong.mode = "hsv";
+        QVERIFY(!edit::setGradeNode(s, id, wrong).ok);
+        QVERIFY(!gpuDrawnGrade(clip().grade, clip().effects));
+        // Removing the combiner leaves a graph that holds together.
+        QVERIFY(edit::removeGradeNode(p, s, id, split + 4).ok);
+        QVERIFY(validGrade(clip().grade));
+
+        // A matte (a bin item's picture): its key only into a corrector's key input, refused as a picture or for
+        // anything not a picture; the clip's alpha from it, and not from a node inside a compound.
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Image;
+        m.path = "/nowhere/matte.png";
+        m.width = 64, m.height = 36;
+        m.hasVideo = true;
+        p.media.push_back(m);
+        MediaItem sound;
+        sound.id = p.newId();
+        sound.kind = MediaKind::Audio;
+        sound.path = "/nowhere/sound.wav";
+        sound.hasAudio = true;
+        p.media.push_back(sound);
+        QVERIFY(edit::flattenGrade(p, s, id).ok);
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int matte = 0;
+        QVERIFY(!edit::addMatteNode(p, s, id, 1, sound.id).ok);
+        QVERIFY(!edit::addMatteNode(p, s, id, 1, m.id, "red").ok);
+        QVERIFY(edit::addMatteNode(p, s, id, 1, m.id, "alpha", 12, &matte).ok);
+        QVERIFY(givesKeyOnly(*findGradeNode(clip().grade, matte)));
+        QVERIFY(!edit::connectGradeNodes(s, id, {matte, 2, 0, false}).ok);
+        QVERIFY(!edit::connectGradeNodes(s, id, {1, matte, 0, false}).ok);
+        QVERIFY(!edit::addGradeNode(p, s, id, edit::NodeHow::Serial, matte).ok);
+        QVERIFY(edit::setGradeAlpha(s, id, matte).ok);
+        QCOMPARE(gradeLinkInto(clip().grade, 0, 1)->from, matte);
+        QVERIFY(edit::makeCompound(s, id, {2, 3}, &comp).ok);
+        QVERIFY(!edit::setGradeAlpha(s, id, 2).ok);
+        // The colour space a corrector works in: a known one, back to the working space.
+        QVERIFY(!edit::setGradeNodeSpace(p, s, id, 1, "Nowhere").ok);
+        QVERIFY(!edit::setGradeNodeSpace(p, s, id, matte, "ACEScct").ok);
+        QVERIFY(edit::setGradeNodeSpace(p, s, id, 1, "ACEScct").ok);
+        QCOMPARE(gradeNodeSpace(clip().effects, 1), std::string("ACEScct"));
+        QVERIFY(!gpuDrawnGrade(clip().grade, clip().effects));
+        // Saved and loaded: the matte, the alpha link, the compound and the space.
+        Project back;
+        QVERIFY(projectFromJson(projectToJson(p), back));
+        const Clip* loaded = edit::clipById(*back.active(), id);
+        QVERIFY(loaded && loaded->grade == clip().grade);
+        const GradeNode* lm = findGradeNode(loaded->grade, matte);
+        QVERIFY(lm && lm->media == m.id && lm->channel == "alpha" && lm->offset == 12);
+        QCOMPARE(gradeNodeSpace(loaded->effects, 1), std::string("ACEScct"));
+        QCOMPARE(edit::clipById(*back.active(), other)->grade, edit::clipById(s, other)->grade);
+
+        // A graph as earlier versions wrote it (no link outputs, no insides, no mattes) reads as it was.
+        GradeGraph old;
+        QVERIFY(gradeGraphFromJsonString(
+            "{\"nodes\":[{\"key\":1,\"kind\":\"corrector\",\"x\":0,\"y\":0},{\"key\":2,\"kind\":\"corrector\",\"x\":160,\"y\":0}],"
+            "\"links\":[{\"from\":0,\"to\":1,\"input\":0},{\"from\":1,\"to\":2,\"input\":0},{\"from\":2,\"to\":0,\"input\":0},"
+            "{\"from\":1,\"to\":2,\"input\":1,\"key\":true}]}",
+            old));
+        QCOMPARE(old.nodes.size(), size_t(2));
+        QCOMPARE(old.links.size(), size_t(4));
+        for (const GradeNode& n : old.nodes) QVERIFY(n.inner.empty() && n.mode.empty() && !n.media && n.offset == 0 && n.channel.empty());
+        for (const GradeLink& l : old.links) QCOMPARE(l.output, 0);
+        QVERIFY(validGrade(old) && gpuDrawnGrade(old, {}));
+        QCOMPARE(gradeOrder(old), (std::vector<int>{1, 2}));
+        // Written again: as it was read (nothing new written for what it does not use).
+        QVERIFY(!QString::fromStdString(gradeGraphToJsonString(old)).contains("output"));
+        QVERIFY(!QString::fromStdString(gradeGraphToJsonString(old)).contains("inner"));
+    }
+
+    void gradeGraphOfColorGroups() {
+        // A colour group's pre- and post-clip grades as graphs, edited by the group's id and its post-clip id; a clip's id
+        // edits the clip's own.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        Clip c = makeGeneratorClip(p, "color", 30);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        Id group = 0;
+        QVERIFY(edit::makeColorGroup(p, s, {id}, "Day", &group).ok);
+        findColorGroup(s, group)->pre = {makeEffect(p, "color_correct"), makeEffect(p, "curves")};
+        findColorGroup(s, group)->post = {makeEffect(p, "hue_sat")};
+        const Id post = findColorGroup(s, group)->postId;
+        QVERIFY(post && post != group);
+        QVERIFY(edit::convertToNodes(s, group).ok);
+        QVERIFY(edit::convertToNodes(s, post).ok);
+        const ColorGroup& g = *findColorGroup(s, group);
+        QCOMPARE(gradeOrder(g.preGrade), (std::vector<int>{1, 2}));
+        QCOMPARE(gradeOrder(g.postGrade), (std::vector<int>{1}));
+        QCOMPARE(g.pre[1].node, 2);
+        QVERIFY(edit::clipById(s, id)->grade.empty());
+        int n3 = 0;
+        QVERIFY(edit::addGradeNode(p, s, group, edit::NodeHow::Parallel, 2, &n3).ok);
+        QVERIFY(validGrade(g.preGrade) && !serialGrade(g.preGrade));
+        QVERIFY(g.postGrade.nodes.size() == 1);
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, group, {1}, &comp).ok);
+        QCOMPARE(findGradeNode(findColorGroup(s, group)->preGrade, comp)->kind, std::string("compound"));
+        QVERIFY(edit::removeGradeNode(p, s, post, 1).ok);
+        QVERIFY(findColorGroup(s, group)->postGrade.empty());
+        // A group's graph is drawn on the CPU; flattening gives its list back in the order it runs.
+        QVERIFY(edit::flattenGrade(p, s, group).ok);
+        QVERIFY(findColorGroup(s, group)->preGrade.empty());
+        for (const Effect& e : findColorGroup(s, group)->pre) QCOMPARE(e.node, 0);
+        // Saved and loaded with its graphs; split groups keep theirs.
+        QVERIFY(edit::convertToNodes(s, group).ok);
+        Project back;
+        QVERIFY(projectFromJson(projectToJson(p), back));
+        QCOMPARE(findColorGroup(*back.active(), group)->preGrade, findColorGroup(s, group)->preGrade);
+        QVERIFY(!edit::convertToNodes(s, 999999).ok);
+    }
+
     void gradeGraphKeptWithTheClip() {
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
