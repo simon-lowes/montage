@@ -193,6 +193,7 @@
 #include "media/SoundSearch.h"
 #include "media/LtcTimecode.h"
 #include "media/StemSeparation.h"
+#include "media/BanditSeparation.h"
 #include "media/Transcriber.h"
 #include "media/VisualSearch.h"
 #include "render/ClipAnalysis.h"
@@ -11354,22 +11355,34 @@ void McpServer::Impl::addTools() {
     add("montage_separate_stems", "Separate stems",
         "Split the sound of audio clips into stems, on this computer. Music with Spleeter (Deezer Research): 4 (vocals, "
         "drums, bass, other), 5 (vocals, piano, drums, bass, other) or 2 (vocals, accompaniment), as 44.1 kHz WAVs. A "
-        "film's finished mix with Bandit v2 (Watcharasupat, Wu and Lerch; CC BY-SA 4.0): 3 (dialogue, music, effects), as "
+        "film's finished mix with Bandit v2 (Watcharasupat, Wu and Orife; CC BY-SA 4.0): 3 (dialogue, music, effects), as "
         "48 kHz WAVs whose clips get the Dialogue, Music and Effects roles, so montage_export audio_streams dme puts the "
-        "dialogue and an M&E in a master; dialogue is the cleanest, music and effects less exact on real film mixes. Each stem is in "
+        "dialogue and an M&E in a master; dialogue is the cleanest, music and effects less exact on real film mixes. Its "
+        "language picks the model: eng (English), multi (many languages; for any language not listed), deu, fra, "
+        "spa, cmn or fao. Two voices talking over each other with Conv-TasNet (trained on LibriSpeech's read speech; CC "
+        "BY-SA 4.0): \"speakers\", as 16 kHz WAVs heard as mono, one voice each, whose clips get the Dialogue role. Each stem is in "
         "the Stems folder beside the project, separated from the source the clip plays plus handles seconds either side, "
         "and played by a copy of the clip (timing, speed, volume, pan) on an audio track named for the stem (Vocals, "
         "Dialogue...; reused where free, else added), linked with the clip. The clip itself is disabled unless "
         "mute_original is false. Needs the model (montage-cli models lists it; the app downloads it on first use).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clips":{"type":"array","items":{"type":"number"}},
-            "stems":{"type":"integer","enum":[2,3,4,5],"default":4},"mute_original":{"type":"boolean","default":true},
+            "stems":{"oneOf":[{"type":"integer","enum":[2,3,4,5]},{"type":"string","enum":["speakers"]}],"default":4},
+            "language":{"type":"string","enum":["eng","multi","deu","fra","spa","cmn","fao"],"default":"eng"},
+            "mute_original":{"type":"boolean","default":true},
             "handles":{"type":"number","default":2}},"required":["project","clips"]})json",
         false, [this](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
-            const int stems = a.value("stems").toInt(4);
+            int stems = a.value("stems").isString() && a.value("stems").toString() == QLatin1String("speakers") ? kSpeakerStems
+                                                                                                                : a.value("stems").toInt(4);
+            if (stems == 3) {
+                stems = dmeStems(a.value("language").toString(QStringLiteral("eng")).toStdString());
+                if (!stems) throw ArgError{"\"language\" is eng, multi, deu, fra, spa, cmn or fao"};
+            } else if (stems > 5 && !a.value("stems").isString()) {
+                stems = 0;  // (the speakers only by name)
+            }
             const std::vector<std::string>& names = stemNames(stems);
-            if (names.empty()) throw ArgError{"\"stems\" is 2, 3, 4 or 5"};
+            if (names.empty()) throw ArgError{"\"stems\" is 2, 3, 4, 5 or \"speakers\""};
             if (!stemSeparationAvailable()) return fail("This build of Montage has no ONNX Runtime");
             if (!stemModel(stems).installed()) return fail(QString::fromStdString("The " + stemModel(stems).title + " is not downloaded"));
             std::vector<Id> ids;
@@ -11423,7 +11436,11 @@ void McpServer::Impl::addTools() {
                     if (MediaItem* mi = l.project.findMedia(media.back())) {
                         mi->metadata["comment"] = titles[k] + " separated from " + clipName + " (" +
                                                   QFileInfo(QString::fromStdString(uninterpretedPath(source))).fileName().toStdString() +
-                                                  ") with " + (stems == 3 ? "Bandit v2" : "Spleeter") + " in Montage";
+                                                  ") with " +
+                                                  (!dmeLanguageOf(stems).empty() ? "Bandit v2 (" + dmeLanguageName(dmeLanguageOf(stems)) + ")"
+                                                   : stems == kSpeakerStems     ? std::string("Conv-TasNet")
+                                                                                : std::string("Spleeter")) +
+                                                  " in Montage";
                         if (std::find(mi->keywords.begin(), mi->keywords.end(), "Stem") == mi->keywords.end()) mi->keywords.push_back("Stem");
                     }
                 }
@@ -11435,7 +11452,9 @@ void McpServer::Impl::addTools() {
             }
             written.keep = true;
             save(l);
-            return ok(QStringLiteral("Separated %1 clip(s) into %2 stems each").arg(ids.size()).arg(stems), QJsonObject{{"stems", placed}});
+            return ok(QStringLiteral("Separated %1 clip(s) into %2 %3 each").arg(ids.size()).arg(names.size())
+                          .arg(stems == kSpeakerStems ? QStringLiteral("speakers") : QStringLiteral("stems")),
+                      QJsonObject{{"stems", placed}});
         });
 
     add("montage_clone_speech", "Speak in a cloned voice",

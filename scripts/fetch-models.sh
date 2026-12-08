@@ -17,8 +17,9 @@
 #   <dir>/minilm-qa      Find What's Said   (MONTAGE_SENTENCE_MODEL)
 #   <dir>/ocr            Reading text       (MONTAGE_OCR_MODEL)
 #   <dir>/sound          What's Heard       (MONTAGE_SOUND_MODEL)
-#   <dir>/stems          Separate Stems     (MONTAGE_STEM_MODELS; 4 stems, and 2 and 5 with --stems; dialogue,
-#                                           music and effects with --dme: 447 MB, CC BY-SA 4.0)
+#   <dir>/stems          Separate Stems     (MONTAGE_STEM_MODELS; 4 stems, and 2 and 5 with --stems; two speakers,
+#                                           20 MB, CC BY-SA 4.0; dialogue, music and effects with --dme: English's,
+#                                           447 MB, CC BY-SA 4.0, and with --dme-all the other six languages' too)
 #   <dir>/voice-clone    Cloned voices      (MONTAGE_VOICE_CLONE_MODEL; 1.6 GB, only with --voice-clone)
 #   <dir>/lipsync        Lip Sync           (MONTAGE_LIPSYNC_MODEL; 3.9 GB, only with --lipsync)
 #   <dir>/lensfun-db     Lens Correction    (MONTAGE_LENS_DB; lensfun's lens profiles, CC BY-SA 3.0)
@@ -26,7 +27,7 @@
 #                                           --bwe; --bwe-test fetches the 8-to-16 and 8-to-48 kHz ones the tests use)
 #   <dir>/sadie-ku100    binaural ambisonics (MONTAGE_HRTF_DIR; SADIE II's KU100 HRIRs, Apache-2.0; only with --hrtf)
 #
-#   scripts/fetch-models.sh [dir] [--voice-clone] [--stems] [--dme] [--hrtf] [--lipsync] [--bwe|--bwe-test]   (default: ./models)
+#   scripts/fetch-models.sh [dir] [--voice-clone] [--stems] [--dme|--dme-all] [--hrtf] [--lipsync] [--bwe|--bwe-test]   (default: ./models)
 set -euo pipefail
 VOICE_CLONE=0
 ALL_STEMS=0
@@ -36,7 +37,7 @@ LIPSYNC=0
 BWE=0
 ARGS=()
 for a in "$@"; do
-  if [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; else ARGS+=("$a"); fi
+  if [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; else ARGS+=("$a"); fi
 done
 DIR=${ARGS[0]:-models}
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -141,10 +142,26 @@ if [ "$ALL_STEMS" = 1 ]; then
   fetch stems/spleeter-2stems 2stems.tar.gz "$SPLEETER/2stems.tar.gz" f3a90b39dd2874269e8b05a48a86745df897b848c61f3958efc80a39152bd692
   fetch stems/spleeter-5stems 5stems.tar.gz "$SPLEETER/5stems.tar.gz" 25a1e87eb5f75cc72a4d2d5467a0a50ac75f05611f877c278793742513cc7218
 fi
-if [ "$DME" = 1 ]; then
-  # Bandit v2's English model (Watcharasupat, Wu and Lerch; CC BY-SA 4.0), from the authors' Zenodo record.
+# Conv-TasNet for two speakers (Asteroid, trained by Joris Cosentino on Libri2Mix; CC BY-SA 4.0), the author's upload.
+fetch stems/convtasnet-libri2mix-16k pytorch_model.bin \
+  https://huggingface.co/JorisCos/ConvTasNet_Libri2Mix_sepclean_16k/resolve/e1ef95ab7a037950f3a606b9a56760cf94701d3d/pytorch_model.bin \
+  8d97f012f7b2f22bb79cb0d0983a7ba27a52c1796ee3f63cbf25b4d28630adce
+if [ "$DME" != 0 ]; then
+  # Bandit v2's models (Watcharasupat, Wu and Orife; CC BY-SA 4.0), from the authors' Zenodo record: English's, and with
+  # --dme-all the many-language one and those for German, French, Spanish, Mandarin and Faroese.
   fetch stems/bandit-v2-eng checkpoint-eng.ckpt https://zenodo.org/records/12701995/files/checkpoint-eng.ckpt \
     3d14c48399ddb42be6fca6c316adc1b7d67d0e648e4e937359811aa6fa8b8cd2 1800
+fi
+if [ "$DME" = 2 ]; then
+  for pair in multi:abcfccf65446752a057f4a302c941479a54b7560ebf8d7bca039d2ea98e64cfc \
+              deu:87ab6c9ec9677ddb7d344a8e3f62f9741837407a679dc8a7c8c0c359dfd05a13 \
+              fra:bd4f998a0ab53f0b2d9fefe020479d31f44acd4ff0ce9a8f5685322add2a09f6 \
+              spa:d45be34bde0a822249a048386b9e4fa6ca3b5b6097c076b4f13afb0e07f777e8 \
+              cmn:76487231b14b56f072f16f5e9c4f7d0a3e353f89b8bd86e0bc808ec870a6b6ea \
+              fao:46d460eb86b925354e0c5794fdfdc56bc6ec04c1bba20d23715987eb0aff3d63; do
+    fetch "stems/bandit-v2-${pair%%:*}" "checkpoint-${pair%%:*}.ckpt" "https://zenodo.org/records/12701995/files/checkpoint-${pair%%:*}.ckpt" \
+      "${pair#*:}" 1800
+  done
 fi
 if [ "$VOICE_CLONE" = 1 ]; then
   CHATTERBOX=https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX/resolve/452d3f434aa592098f1eedac9099f33642ab2da5

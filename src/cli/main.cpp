@@ -73,6 +73,7 @@
 #include "media/DescribePicture.h"
 #include "media/LanguageModel.h"
 #include "media/StemSeparation.h"
+#include "media/BanditSeparation.h"
 #include "media/FaceMesh.h"
 #include "media/Faces.h"
 #include "media/DepthMap.h"
@@ -184,7 +185,8 @@ int usage() {
                  "              index, rebuilt from a good clip from the same camera; an MXF without its footer; a WAV with wrong sizes)\n"
                  "  montage-cli ltc <file> [--seconds 30]   (the LTC timecode recorded on a sound channel)\n"
                  "  montage-cli ltc -o ltc.wav --start 01:00:00:00 --duration S [--fps 25] [--non-drop] [--rate 48000]   (write LTC)\n"
-                 "  montage-cli stems <file> [--stems 2|3|4|5] [--from S] [--to S] [-o folder]   (vocals, drums... or dialogue, music, effects as WAVs)\n"
+                 "  montage-cli stems <file> [--stems 2|3|4|5|speakers] [--language eng|multi|deu|fra|spa|cmn|fao] [--from S] [--to S] [-o folder]\n"
+                 "                     (vocals, drums..., dialogue, music and effects, or two voices, as WAVs)\n"
                  "  montage-cli speak \"text\" -o voice.wav [--voice af_heart] [--speed 1]   (a voiceover from text; --phonemes prints them)\n"
                  "  montage-cli clone-speech \"text\" --voice sample.wav -o out.wav --consent [--language en] [--from S] [--to S]\n"
                  "              [--speed 1] [--exaggeration 0.5]   (in the voice of the sample, with its owner's consent; 23 languages)\n"
@@ -1557,14 +1559,18 @@ int cmdModels() {
     else
         std::printf("  %-22s %6.1f MB  %s\n", videoDepthModel().id.c_str(), double(videoDepthModel().bytes()) / 1e6,
                     videoDepthModel().installed() ? "downloaded" : "");
-    std::printf("\nStem separation models (Spleeter for music and Bandit v2 for dialogue, music and effects, the authors' "
-                "releases, for Separate Stems; folder: %s)\n",
+    std::printf("\nStem separation models (Spleeter for music, Bandit v2 for dialogue, music and effects in each language and "
+                "Conv-TasNet for two speakers, the authors' releases, for Separate Stems; folder: %s)\n",
                 utf8Of(utf8Path(stemModel(4).directory()).parent_path()).c_str());
     if (!stemSeparationAvailable()) std::printf("  unavailable: this build has no ONNX Runtime\n");
-    else
-        for (const int n : {2, 4, 5, 3})
-            std::printf("  %-22s %6.1f MB  %s\n", stemModel(n).id.c_str(), double(stemModel(n).bytes()) / 1e6,
-                        stemModel(n).installed() ? "downloaded" : "");
+    else {
+        std::vector<int> separations = {2, 4, 5};
+        for (const std::string& language : dmeLanguages()) separations.push_back(dmeStems(language));
+        separations.push_back(kSpeakerStems);
+        for (const int n : separations)
+            std::printf("  %-26s %6.1f MB  %-10s  %s\n", stemModel(n).id.c_str(), double(stemModel(n).bytes()) / 1e6,
+                        stemModel(n).installed() ? "downloaded" : "", modelLicenceName(stemModel(n).licence).c_str());
+    }
     std::printf("\nRIFE 4.26 (the authors' release, for AI slow-motion frames; folder: %s)\n", rifeModel().directory().c_str());
     if (!rifeAvailable()) std::printf("  unavailable: this build has no ONNX Runtime\n");
     else
@@ -2006,15 +2012,23 @@ int cmdStems(const std::vector<std::string>& args) {
     if (args.empty()) return usage();
     int stems = 4;
     double from = 0, to = 0;
-    std::string folder;
+    std::string folder, language = "eng";
     for (size_t i = 1; i < args.size(); ++i)
-        if (args[i] == "--stems" && i + 1 < args.size()) stems = std::atoi(args[++i].c_str());
+        if (args[i] == "--stems" && i + 1 < args.size()) {
+            const std::string v = args[++i];
+            stems = v == "speakers" ? kSpeakerStems : std::atoi(v.c_str());
+            if (stems > 5 && v != "speakers") stems = 0;
+        } else if (args[i] == "--language" && i + 1 < args.size()) language = args[++i];
         else if (args[i] == "--from" && i + 1 < args.size()) from = std::atof(args[++i].c_str());
         else if (args[i] == "--to" && i + 1 < args.size()) to = std::atof(args[++i].c_str());
         else if (args[i] == "-o" && i + 1 < args.size()) folder = args[++i];
         else return usage();
+    if (stems == 3 && !(stems = dmeStems(language))) {
+        std::fprintf(stderr, "error: --language is eng, multi, deu, fra, spa, cmn or fao\n");
+        return 1;
+    }
     if (stemNames(stems).empty()) {
-        std::fprintf(stderr, "error: --stems is 2, 3 (dialogue, music, effects), 4 or 5\n");
+        std::fprintf(stderr, "error: --stems is 2, 3 (dialogue, music, effects), 4, 5 or speakers\n");
         return 1;
     }
     if (!stemModel(stems).installed()) {

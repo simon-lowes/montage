@@ -5,8 +5,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QStandardPaths>
 #include <cstdlib>
+#include <map>
+#include <mutex>
 
 namespace montage {
 
@@ -60,6 +63,8 @@ constexpr Licence kAccepted[] = {{"MIT", "MIT License"},
                                  {"BSD-3-Clause", "BSD 3-Clause License"},
                                  {"CC0-1.0", "CC0 1.0 (public domain dedication)"},
                                  {"CC-BY-4.0", "Creative Commons Attribution 4.0"}};
+// (and for use only: a share-alike licence, not offered in Simple mode's one download prompt)
+constexpr Licence kUsable[] = {{"CC-BY-SA-4.0", "Creative Commons Attribution-ShareAlike 4.0"}};
 }  // namespace
 
 bool modelLicenceAccepted(const std::string& spdx) {
@@ -71,7 +76,52 @@ bool modelLicenceAccepted(const std::string& spdx) {
 std::string modelLicenceName(const std::string& spdx) {
     for (const Licence& l : kAccepted)
         if (spdx == l.spdx) return l.name;
+    for (const Licence& l : kUsable)
+        if (spdx == l.spdx) return l.name;
     return spdx;
+}
+
+bool modelLicenceUsable(const std::string& spdx) {
+    if (modelLicenceAccepted(spdx)) return true;
+    for (const Licence& l : kUsable)
+        if (spdx == l.spdx) return true;
+    return false;
+}
+
+bool modelPackChecked(const ModelPack& pack, std::string* error) {
+    if (!modelLicenceUsable(pack.licence)) {
+        if (error)
+            *error = "The " + pack.title + "'s licence (" + (pack.licence.empty() ? std::string("not stated") : pack.licence) +
+                     ") is not one Montage uses models under";
+        return false;
+    }
+    // (never destroyed: checks may run on other threads as Montage quits)
+    static auto& lock = *new std::mutex;
+    static auto& checked = *new std::map<std::string, std::pair<QString, bool>>;  // path -> (size:written, matched)
+    for (const ModelFile& f : pack.files) {
+        const std::string path = pack.path(f);
+        const QFileInfo fi(QString::fromStdString(path));
+        if (!fi.exists()) {
+            if (error) *error = "The " + pack.title + " is not downloaded";
+            return false;
+        }
+        const QString stamp = QString::number(fi.size()) + QLatin1Char(':') + QString::number(fi.lastModified().toMSecsSinceEpoch());
+        bool ok = false, known = false;
+        {
+            std::lock_guard l(lock);
+            if (const auto it = checked.find(path); it != checked.end() && it->second.first == stamp) ok = it->second.second, known = true;
+        }
+        if (!known) {
+            ok = f.sha256.size() == 64 && modelFileVerified(path, f);
+            std::lock_guard l(lock);
+            checked[path] = {stamp, ok};
+        }
+        if (!ok) {
+            if (error) *error = "The " + pack.title + "'s " + f.name + " is not the file expected (its checksum does not match): download it again";
+            return false;
+        }
+    }
+    return !pack.files.empty();
 }
 
 bool modelFileVerified(const std::string& path, const ModelFile& f) {

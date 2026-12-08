@@ -7,6 +7,7 @@
 #include <chrono>
 #include <complex>
 #include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <thread>
 
@@ -29,24 +30,166 @@ namespace montage {
 
 namespace {
 
-constexpr const char* kCheckpoint = "checkpoint-eng.ckpt";
-constexpr const char* kGraphFile = "bandit-v2-eng.onnx";
+constexpr const char* kGraphFile = "bandit-v2-eng.onnx";  // (English's; another language's graph is bandit-v2-<code>.onnx)
+
+struct Language {
+    const char* code;
+    const char* name;
+    const char* sha256;
+};
+// The authors' models (Zenodo record 12701995, version 1), each checkpoint-<code>.ckpt of 446680129 bytes. The record
+// gives each file's MD5, which matched these files as downloaded.
+constexpr Language kLanguages[] = {
+    {"eng", "English", "3d14c48399ddb42be6fca6c316adc1b7d67d0e648e4e937359811aa6fa8b8cd2"},
+    {"multi", "Many languages", "abcfccf65446752a057f4a302c941479a54b7560ebf8d7bca039d2ea98e64cfc"},
+    {"deu", "German", "87ab6c9ec9677ddb7d344a8e3f62f9741837407a679dc8a7c8c0c359dfd05a13"},
+    {"fra", "French", "bd4f998a0ab53f0b2d9fefe020479d31f44acd4ff0ce9a8f5685322add2a09f6"},
+    {"spa", "Spanish", "d45be34bde0a822249a048386b9e4fa6ca3b5b6097c076b4f13afb0e07f777e8"},
+    {"cmn", "Mandarin Chinese", "76487231b14b56f072f16f5e9c4f7d0a3e353f89b8bd86e0bc808ec870a6b6ea"},
+    {"fao", "Faroese", "46d460eb86b925354e0c5794fdfdc56bc6ec04c1bba20d23715987eb0aff3d63"},
+};
+constexpr int64_t kCheckpointBytes = 446680129;
+
+const Language& languageOf(const std::string& code) {
+    for (const Language& l : kLanguages)
+        if (code == l.code) return l;
+    return kLanguages[0];
+}
+
+std::string checkpointName(const std::string& code) { return "checkpoint-" + code + ".ckpt"; }
+
+// ---- Protobuf, as far as an ONNX model's external data goes ----
+
+bool readVarint(const std::string& s, size_t& i, uint64_t& v) {
+    v = 0;
+    for (int shift = 0; shift < 64 && i < s.size(); shift += 7) {
+        const auto b = static_cast<unsigned char>(s[i++]);
+        v |= uint64_t(b & 0x7F) << shift;
+        if (!(b & 0x80)) return true;
+    }
+    return false;
+}
+
+void putVarint(std::string& out, uint64_t v) {
+    while (v >= 0x80) {
+        out += char((v & 0x7F) | 0x80);
+        v >>= 7;
+    }
+    out += char(v);
+}
+
+// A message's fields copied as they are, except that each length-delimited field `number` is passed through `change`
+// (which may rewrite it). False if the bytes are not a message.
+bool rewriteFields(const std::string& in, std::string& out, uint64_t number, const std::function<bool(std::string&)>& change) {
+    out.clear();
+    size_t i = 0;
+    while (i < in.size()) {
+        const size_t begin = i;
+        uint64_t key = 0;
+        if (!readVarint(in, i, key)) return false;
+        const uint64_t field = key >> 3;
+        uint64_t n = 0;
+        switch (key & 7) {
+        case 0:
+            if (!readVarint(in, i, n)) return false;
+            break;
+        case 1:
+            i += 8;
+            break;
+        case 5:
+            i += 4;
+            break;
+        case 2: {
+            if (!readVarint(in, i, n) || n > in.size() - std::min(i, in.size())) return false;
+            if (field == number) {
+                std::string value = in.substr(i, size_t(n));
+                if (!change(value)) return false;
+                putVarint(out, key);
+                putVarint(out, value.size());
+                out += value;
+                i += size_t(n);
+                continue;
+            }
+            i += size_t(n);
+            break;
+        }
+        default:
+            return false;  // (groups, which ONNX does not use)
+        }
+        if (i > in.size()) return false;
+        out.append(in, begin, i - begin);
+    }
+    return true;
+}
 
 }  // namespace
 
-const ModelPack& dmeModel() {
-    static const ModelPack pack = [] {
-        ModelPack p;
-        p.id = "bandit-v2-eng";
-        p.title = "dialogue, music and effects model";
-        p.parentEnv = "MONTAGE_STEM_MODELS";
-        p.urlEnv = "MONTAGE_DME_MODEL_URL";
-        // The authors' English model (Zenodo record 12701995, version 1).
-        p.files = {{kCheckpoint, std::string("https://zenodo.org/records/12701995/files/") + kCheckpoint,
-                    "3d14c48399ddb42be6fca6c316adc1b7d67d0e648e4e937359811aa6fa8b8cd2", 446680129}};
-        return p;
+const std::vector<std::string>& dmeLanguages() {
+    static const std::vector<std::string> codes = [] {
+        std::vector<std::string> c;
+        for (const Language& l : kLanguages) c.push_back(l.code);
+        return c;
     }();
-    return pack;
+    return codes;
+}
+
+std::string dmeLanguageName(const std::string& language) {
+    for (const Language& l : kLanguages)
+        if (language == l.code) return l.name;
+    return {};
+}
+
+const ModelPack& dmeModel(const std::string& language) {
+    static const std::vector<ModelPack> packs = [] {
+        std::vector<ModelPack> all;
+        for (const Language& l : kLanguages) {
+            ModelPack p;
+            const std::string code = l.code;
+            p.id = "bandit-v2-" + code;
+            p.title = code == "eng" ? std::string("dialogue, music and effects model")
+                                    : "dialogue, music and effects model (" + std::string(code == "multi" ? "many languages" : l.name) + ")";
+            p.parentEnv = "MONTAGE_STEM_MODELS";
+            p.urlEnv = "MONTAGE_DME_MODEL_URL";
+            p.licence = "CC-BY-SA-4.0";
+            p.files = {{checkpointName(code), "https://zenodo.org/records/12701995/files/" + checkpointName(code), l.sha256, kCheckpointBytes}};
+            all.push_back(std::move(p));
+        }
+        return all;
+    }();
+    const Language& l = languageOf(language);
+    return packs[size_t(&l - kLanguages)];
+}
+
+std::string onnxWithExternalData(const std::string& model, const std::string& location, int* changed) {
+    int count = 0;
+    // ModelProto.graph (7) > GraphProto.initializer (5) > TensorProto.external_data (13) > {key (1), value (2)}.
+    auto entry = [&](std::string& e) {
+        std::string keyName;
+        std::string scratch;
+        if (!rewriteFields(e, scratch, 1, [&](std::string& k) { keyName = k; return true; })) return false;
+        if (keyName != "location") return true;
+        ++count;
+        std::string out;
+        if (!rewriteFields(e, out, 2, [&](std::string& v) { v = location; return true; })) return false;
+        e = out;
+        return true;
+    };
+    auto tensor = [&](std::string& t) {
+        std::string out;
+        if (!rewriteFields(t, out, 13, entry)) return false;
+        t = out;
+        return true;
+    };
+    auto graph = [&](std::string& g) {
+        std::string out;
+        if (!rewriteFields(g, out, 5, tensor)) return false;
+        g = out;
+        return true;
+    };
+    std::string out;
+    if (!rewriteFields(model, out, 7, graph)) out.clear();
+    if (changed) *changed = out.empty() ? 0 : count;
+    return out;
 }
 
 #ifndef MONTAGE_WITH_ONNXRUNTIME
@@ -54,7 +197,7 @@ const ModelPack& dmeModel() {
 struct BanditSplitter::Impl {};
 BanditSplitter::BanditSplitter() = default;
 BanditSplitter::~BanditSplitter() = default;
-std::unique_ptr<BanditSplitter> BanditSplitter::create(StemSplitter::Output, std::string* error) {
+std::unique_ptr<BanditSplitter> BanditSplitter::create(StemSplitter::Output, std::string* error, const std::string&) {
     if (error) *error = "This build of Montage has no ONNX Runtime";
     return nullptr;
 }
@@ -80,10 +223,22 @@ struct Model {
 };
 
 // The graph beside the checkpoint it names (rewritten when this Montage brings a different one).
-bool writeGraph(std::string& graphPath, std::string* error) {
-    const QString dir = QString::fromStdString(dmeModel().directory());
-    graphPath = (dir + '/' + kGraphFile).toStdString();
-    const QByteArray want = QByteArray::fromRawData(reinterpret_cast<const char*>(kBanditEngGraph), qsizetype(kBanditEngGraphSize));
+bool writeGraph(const std::string& language, std::string& graphPath, std::string* error) {
+    const ModelPack& pack = dmeModel(language);
+    const QString dir = QString::fromStdString(pack.directory());
+    const QByteArray english = QByteArray::fromRawData(reinterpret_cast<const char*>(kBanditEngGraph), qsizetype(kBanditEngGraphSize));
+    QByteArray want = english;
+    QString name = kGraphFile;
+    if (pack.files[0].name != checkpointName("eng")) {
+        const std::string renamed = onnxWithExternalData(english.toStdString(), pack.files[0].name);
+        if (renamed.empty()) {
+            if (error) *error = "The separation model's graph cannot be read";
+            return false;
+        }
+        want = QByteArray::fromStdString(renamed);
+        name = QString::fromStdString(pack.id) + QStringLiteral(".onnx");
+    }
+    graphPath = (dir + '/' + name).toStdString();
     QFile graph(QString::fromStdString(graphPath));
     if (graph.open(QIODevice::ReadOnly) && graph.readAll() == want) return true;
     graph.close();
@@ -92,19 +247,23 @@ bool writeGraph(std::string& graphPath, std::string* error) {
     return false;
 }
 
-std::shared_ptr<Model> loadModel(std::string* error) {
+std::shared_ptr<Model> loadModel(const std::string& language, std::string* error) {
     static std::mutex m;
-    static auto* cached = new std::shared_ptr<Model>;  // kept for the session, never torn down
+    // The last language's model, kept for the session (never torn down); a separation holds its own.
+    static auto* cached = new std::pair<std::string, std::shared_ptr<Model>>;
     std::lock_guard lock(m);
-    if (*cached) return *cached;
+    const ModelPack& pack = dmeModel(language);
+    if (cached->second && cached->first == pack.id) return cached->second;
     if (!ortUsable(error)) return nullptr;
-    if (!dmeModel().installed()) {
-        if (error) *error = "The " + dmeModel().title + " is not downloaded";
+    if (!pack.installed()) {
+        if (error) *error = "The " + pack.title + " is not downloaded";
         return nullptr;
     }
+    if (!modelPackChecked(pack, error)) return nullptr;
     std::string graph;
-    if (!writeGraph(graph, error)) return nullptr;
+    if (!writeGraph(language, graph, error)) return nullptr;
     try {
+        cached->second.reset();  // (the one before is let go first: each holds its weights)
         auto model = std::make_shared<Model>();
         Ort::SessionOptions so;
         so.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
@@ -115,7 +274,7 @@ std::shared_ptr<Model> loadModel(std::string* error) {
         const std::string& path = graph;
 #endif
         model->session = openModel(model->env, path.c_str(), so);
-        *cached = model;
+        *cached = {pack.id, model};
         return model;
     } catch (const Ort::Exception& e) {
         if (error) *error = std::string("The separation model could not be loaded: ") + e.what();
@@ -149,8 +308,8 @@ struct BanditSplitter::Impl {
 BanditSplitter::BanditSplitter() : d_(std::make_unique<Impl>()) {}
 BanditSplitter::~BanditSplitter() = default;
 
-std::unique_ptr<BanditSplitter> BanditSplitter::create(StemSplitter::Output write, std::string* error) {
-    auto model = loadModel(error);
+std::unique_ptr<BanditSplitter> BanditSplitter::create(StemSplitter::Output write, std::string* error, const std::string& language) {
+    auto model = loadModel(language, error);
     if (!model) return nullptr;
     auto s = createWithMasks(std::move(write), {});
     s->d_->model = model;

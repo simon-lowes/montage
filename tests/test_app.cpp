@@ -29794,15 +29794,29 @@ print("added " + ui["name"])
         {
             StemsDialog dlg(win_.get());
             auto* stems = dlg.findChild<QComboBox*>("stems");
-            QVERIFY(stems && stems->count() == 4);
+            QVERIFY(stems && stems->count() == 5);
             QCOMPARE(dlg.options().stems, 4);
             QVERIFY(dlg.options().muteOriginal);
+            // The dialogue's language is chosen only for a film's mix.
+            auto* language = dlg.findChild<QComboBox*>("dmeLanguage");
+            QVERIFY(language && language->count() == 7 && !language->isEnabled());
             // A film's mix into dialogue, music and effects: the note says which model and how big.
             auto* note = dlg.findChild<QLabel*>("stemsNote");
             QVERIFY(note && note->text().contains("Spleeter"));
             stems->setCurrentIndex(stems->findData(3));
             QCOMPARE(dlg.options().stems, 3);
             QVERIFY(note->text().contains("Bandit") && note->text().contains("447 MB"));
+            QVERIFY(language->isEnabled() && language->currentData().toString() == "eng");
+            language->setCurrentIndex(language->findData(QStringLiteral("deu")));
+            QCOMPARE(dlg.options().stems, dmeStems("deu"));
+            QCOMPARE(stemModel(dlg.options().stems).id, std::string("bandit-v2-deu"));
+            language->setCurrentIndex(language->findData(QStringLiteral("multi")));
+            QCOMPARE(dlg.options().stems, dmeStems("multi"));
+            // Two voices talking over each other: one track each, with the speaker model.
+            stems->setCurrentIndex(stems->findData(kSpeakerStems));
+            QCOMPARE(dlg.options().stems, kSpeakerStems);
+            QVERIFY(!language->isEnabled());
+            QVERIFY(note->text().contains("Conv-TasNet") && note->text().contains("20 MB"));
             stems->setCurrentIndex(stems->findData(2));
             dlg.findChild<QCheckBox*>("muteOriginal")->setChecked(false);
             QCOMPARE(dlg.options().stems, 2);

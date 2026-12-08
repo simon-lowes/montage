@@ -11,6 +11,7 @@
 
 #include "BanditSeparation.h"
 #include "Decoder.h"
+#include "SpeakerSeparation.h"
 #include "core/Zip.h"
 
 extern "C" {
@@ -65,6 +66,7 @@ ModelPack makePack(int stems) {
     p.title = std::to_string(stems) + "-stem separation model";
     p.parentEnv = "MONTAGE_STEM_MODELS";
     p.urlEnv = "MONTAGE_STEM_MODEL_URL";
+    p.licence = "MIT";
     const std::string file = std::to_string(stems) + "stems.tar.gz";
     p.files = {{file, "https://github.com/deezer/spleeter/releases/download/v1.4.0/" + file, info->sha256, info->bytes}};
     return p;
@@ -76,18 +78,36 @@ constexpr double kWindowCompensation = 2.0 / 3.0;  // the Hann windows of analys
 
 }  // namespace
 
-int stemRate(int stems) { return stems == 3 ? kDmeRate : kStemRate; }
+int dmeStems(const std::string& language) {
+    const std::vector<std::string>& codes = dmeLanguages();
+    const auto it = std::find(codes.begin(), codes.end(), language);
+    if (it == codes.end()) return 0;
+    return it == codes.begin() ? 3 : 30 + int(it - codes.begin());
+}
+
+std::string dmeLanguageOf(int stems) {
+    const std::vector<std::string>& codes = dmeLanguages();
+    if (stems == 3) return codes[0];
+    if (stems > 30 && stems < 30 + int(codes.size())) return codes[size_t(stems - 30)];
+    return {};
+}
+
+int stemRate(int stems) { return !dmeLanguageOf(stems).empty() ? kDmeRate : stems == kSpeakerStems ? kSpeakerRate : kStemRate; }
 
 const ModelPack& stemModel(int stems) {
     static const ModelPack two = makePack(2), four = makePack(4), five = makePack(5);
-    return stems == 3 ? dmeModel() : stems == 2 ? two : stems == 5 ? five : four;
+    if (const std::string language = dmeLanguageOf(stems); !language.empty()) return dmeModel(language);
+    if (stems == kSpeakerStems) return speakerSeparationModel();
+    return stems == 2 ? two : stems == 5 ? five : four;
 }
 
 const std::vector<std::string>& stemNames(int stems) {
     static const std::vector<std::string> two = {"vocals", "accompaniment"}, three = {"dialogue", "music", "effects"},
                                           four = {"vocals", "drums", "bass", "other"},
-                                          five = {"vocals", "piano", "drums", "bass", "other"}, none;
-    return stems == 2 ? two : stems == 3 ? three : stems == 4 ? four : stems == 5 ? five : none;
+                                          five = {"vocals", "piano", "drums", "bass", "other"},
+                                          speakers = {"speaker 1", "speaker 2"}, none;
+    if (!dmeLanguageOf(stems).empty()) return three;
+    return stems == 2 ? two : stems == 4 ? four : stems == 5 ? five : stems == kSpeakerStems ? speakers : none;
 }
 
 std::string stemTitle(const std::string& stem) {
@@ -124,6 +144,7 @@ bool unpack(int stems, std::string& graphPath, std::string* error) {
         if (error) *error = "Cannot unpack the separation model into " + dir.toStdString();
         return false;
     }
+    if (!modelPackChecked(pack, error)) return false;  // (its licence, and the archive's checksum, before it is unpacked)
     QFile archive(QString::fromStdString(pack.path(pack.files[0])));
     std::string tar;
     if (!archive.open(QIODevice::ReadOnly) || !gunzip(archive.readAll().toStdString(), tar, error)) {
@@ -246,7 +267,8 @@ std::shared_ptr<Model> loadModel(int stems, std::string* error) {
 // The signal Spleeter separates is the input after a frame of silence (kN zeros), framed from 0 every kHop to the end
 // (the last frame padded with zeros); positions below are in that padded signal.
 struct StemSplitter::Impl {
-    std::unique_ptr<BanditSplitter> bandit;  // (dialogue, music and effects: all of the work is its)
+    std::unique_ptr<BanditSplitter> bandit;      // (dialogue, music and effects: all of the work is its)
+    std::unique_ptr<SpeakerSplitter> speakers;   // (speakers: all of the work is its)
     std::shared_ptr<Model> model;
     Output write;
     int stems = 0;
@@ -270,12 +292,20 @@ StemSplitter::StemSplitter() : d_(std::make_unique<Impl>()) {}
 StemSplitter::~StemSplitter() = default;
 
 std::unique_ptr<StemSplitter> StemSplitter::create(int stems, Output write, std::string* error) {
-    if (stems == 3) {
-        auto bandit = BanditSplitter::create(std::move(write), error);
+    if (const std::string language = dmeLanguageOf(stems); !language.empty()) {
+        auto bandit = BanditSplitter::create(std::move(write), error, language);
         if (!bandit) return nullptr;
         std::unique_ptr<StemSplitter> s(new StemSplitter());
         s->d_->bandit = std::move(bandit);
-        s->d_->stems = 3;
+        s->d_->stems = stems;
+        return s;
+    }
+    if (stems == kSpeakerStems) {
+        auto speakers = SpeakerSplitter::create(std::move(write), error);
+        if (!speakers) return nullptr;
+        std::unique_ptr<StemSplitter> s(new StemSplitter());
+        s->d_->speakers = std::move(speakers);
+        s->d_->stems = stems;
         return s;
     }
     auto model = loadModel(stems, error);
@@ -296,8 +326,11 @@ std::unique_ptr<StemSplitter> StemSplitter::create(int stems, Output write, std:
 int StemSplitter::stems() const { return d_->stems; }
 void StemSplitter::setCancel(const std::atomic<bool>* cancel) {
     if (d_->bandit) d_->bandit->setCancel(cancel);  // (Spleeter's segments take a moment each: between them is enough)
+    if (d_->speakers) d_->speakers->setCancel(cancel);
 }
-int64_t StemSplitter::done() const { return d_->bandit ? d_->bandit->done() : std::max<int64_t>(0, d_->emitted - kN); }
+int64_t StemSplitter::done() const {
+    return d_->bandit ? d_->bandit->done() : d_->speakers ? d_->speakers->done() : std::max<int64_t>(0, d_->emitted - kN);
+}
 
 bool StemSplitter::Impl::handOut(int64_t upTo) {
     if (upTo <= emitted) return true;
@@ -396,6 +429,7 @@ bool StemSplitter::Impl::separateSegment(int64_t frames, std::string* error) {
 bool StemSplitter::push(const float* stereo, size_t frames, std::string* error) {
     Impl& d = *d_;
     if (d.bandit) return d.bandit->push(stereo, frames, error);
+    if (d.speakers) return d.speakers->push(stereo, frames, error);
     if (d.stopped) return false;
     d.in.insert(d.in.end(), stereo, stereo + frames * 2);
     d.received += int64_t(frames);
@@ -410,6 +444,7 @@ bool StemSplitter::push(const float* stereo, size_t frames, std::string* error) 
 bool StemSplitter::finish(std::string* error) {
     Impl& d = *d_;
     if (d.bandit) return d.bandit->finish(error);
+    if (d.speakers) return d.speakers->finish(error);
     if (d.stopped) return false;
     const int64_t length = kN + d.received;
     const int64_t frames = (length + kHop - 1) / kHop;  // TensorFlow's stft with pad_end
@@ -465,7 +500,7 @@ bool separateStemsToFiles(const std::string& path, double from, double to, const
                           const std::vector<std::string>& outPaths, const std::function<void(double)>& progress,
                           const std::atomic<bool>* cancel, std::string* error) {
     if (stemNames(stems).empty() || outPaths.size() != stemNames(stems).size()) {
-        if (error) *error = "Separation is into 2, 3, 4 or 5 stems, one file each";
+        if (error) *error = "Separation is into 2, 3, 4 or 5 stems or two speakers, one file each";
         return false;
     }
     if (to > 0 && to <= from) {
@@ -613,6 +648,7 @@ edit::Result placeStems(Project& p, Sequence& s, Id clip, const std::vector<Id>&
         stem.unrendered.clear();
         stem.audioAngle = -1;
         if (titles[i] == "Dialogue" || titles[i] == "Music" || titles[i] == "Effects") stem.role = titles[i];
+        else if (titles[i].rfind("Speaker ", 0) == 0) stem.role = "Dialogue";
         const edit::Result r = edit::overwrite(p, s, {TrackKind::Audio, index}, stem);
         if (!r.ok) return r;
         all.created.insert(all.created.end(), r.created.begin(), r.created.end());

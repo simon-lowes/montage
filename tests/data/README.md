@@ -1,6 +1,7 @@
 # Test data
 
 - `jfk.wav`: 11 seconds of President Kennedy's 1961 inaugural address ("ask not what your country can do for you"), 16 kHz mono. A US government work in the public domain; the same clip whisper.cpp ships in its `samples/` folder. Used by the transcription tests.
+- `librispeech-6930-75918-0001.flac`: the first 11 seconds of LibriSpeech test-clean utterance 6930-75918-0001 (a reader of a LibriVox recording), 16 kHz mono FLAC, from the [openslr/librispeech_asr](https://huggingface.co/datasets/openslr/librispeech_asr) dataset. CC BY 4.0, Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur (LibriSpeech, ICASSP 2015). Mixed with `jfk.wav` in the speaker separation test.
 - `faces/`: three public-domain portraits, shrunk to 320 pixels wide, for the people-search tests (two of John F. Kennedy, one of Neil Armstrong), and one cut from a larger copy for the eye tests:
   - `jfk-color.jpg`: [John F. Kennedy, White House color photo portrait](https://commons.wikimedia.org/wiki/File:John_F._Kennedy,_White_House_color_photo_portrait.jpg), Cecil W. Stoughton, 1963 (US National Archives, NAID 194255). A work of the US federal government, in the public domain.
   - `jfk-looking-up.jpg`: [JFK White House portrait, looking up](https://commons.wikimedia.org/wiki/File:JFK_White_House_portrait_looking_up_lighting_corrected.jpg), White House Press Office. A work of the US federal government, in the public domain.

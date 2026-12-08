@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # The network's structure and its musical band layout (musical_bands) are transcribed from Bandit v2,
 # src/models/bandit/{bandit,bandsplit,tfmodel,maskestim,utils}.py at kwatcharasupat/bandit-v2 d5563d9,
-# Copyright Karn N. Watcharasupat, Chih-Wei Wu and Alexander Lerch, licensed under the Apache License,
+# Copyright Karn N. Watcharasupat, Chih-Wei Wu and Iroro Orife, licensed under the Apache License,
 # Version 2.0 (LICENSES/Apache-2.0.txt); modified: rewritten as ONNX graph construction for Montage.
-"""Generates src/media/bandit-v2-eng.onnx (one graph per language's checkpoint): the Bandit v2 cinematic source separation network
-(Watcharasupat, Wu and Lerch; code Apache-2.0, checkpoints CC BY-SA 4.0) as an ONNX graph without
+"""Generates src/media/bandit-v2-eng.onnx from the English checkpoint: the Bandit v2 cinematic source separation network
+(Watcharasupat, Wu and Orife; code Apache-2.0, checkpoints CC BY-SA 4.0) as an ONNX graph without
 its weights. Each weight is external data naming its bytes inside the authors' own checkpoint
 (checkpoint-<language>.ckpt from https://zenodo.org/records/12701995, a PyTorch zip whose tensors
 are stored uncompressed), which Montage downloads, so the weights come only from their authors.
-Each checkpoint's tensors sit at their own offsets, so each language has its own graph:
+The seven checkpoints hold the same tensors at the same offsets (their zip directories and state_dict
+layouts are identical), so Montage serves every language with this graph, its external data's file
+renamed (onnxWithExternalData in src/media/BanditSeparation.cpp). Made with:
 
   python3 scripts/gen-bandit-graph.py <checkpoint-eng.ckpt> src/media/bandit-v2-eng.onnx
 

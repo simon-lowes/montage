@@ -252,6 +252,7 @@
 #include "media/VoiceClone.h"
 #include "media/SoundSearch.h"
 #include "media/BanditSeparation.h"
+#include "media/SpeakerSeparation.h"
 #include "media/StemSeparation.h"
 #include "media/Inpaint.h"
 #include "media/VisualSearch.h"
@@ -336,6 +337,9 @@ bool makeOlder(const QString& path, int hours);
 // The 4-stem graph compiled into the engine (media/StemSeparation.cpp).
 extern const unsigned char kSpleeter4Graph[];
 extern const size_t kSpleeter4GraphSize;
+// Bandit v2's graph, as compiled in (media/BanditSeparation.cpp).
+extern const unsigned char kBanditEngGraph[];
+extern const size_t kBanditEngGraphSize;
 
 // Unbuffered output, so that if the process dies the log shows how far it got.
 static const int kUnbufferedStdout = [] { return std::setvbuf(stdout, nullptr, _IONBF, 0); }();
@@ -50406,6 +50410,326 @@ private slots:
         QVERIFY2(r.ok && r.created.size() == 3, r.error.c_str());
         for (int k = 0; k < 3; ++k) QCOMPARE(edit::clipById(s, r.created[size_t(k)])->role, titles[size_t(k)]);
         QCOMPARE(titles, (std::vector<std::string>{"Dialogue", "Music", "Effects"}));
+    }
+
+    void separationModelsChecked() {
+        // Every separation model's pack: a licence Montage uses models under, a pinned https address and a SHA-256.
+        std::vector<int> all = {2, 4, 5, kSpeakerStems};
+        for (const std::string& language : dmeLanguages()) all.push_back(dmeStems(language));
+        QCOMPARE(dmeLanguages(), (std::vector<std::string>{"eng", "multi", "deu", "fra", "spa", "cmn", "fao"}));
+        std::set<std::string> ids;
+        for (const int n : all) {
+            const ModelPack& pack = stemModel(n);
+            QVERIFY2(ids.insert(pack.id).second, pack.id.c_str());
+            QVERIFY2(modelLicenceUsable(pack.licence), pack.id.c_str());
+            QVERIFY(!pack.files.empty());
+            for (const ModelFile& f : pack.files) {
+                QVERIFY2(f.sha256.size() == 64 && f.sha256.find_first_not_of("0123456789abcdef") == std::string::npos, pack.id.c_str());
+                QVERIFY2(f.url.rfind("https://", 0) == 0 && f.bytes > 0, pack.id.c_str());
+            }
+            QVERIFY(!stemNames(n).empty());
+        }
+        QCOMPARE(stemModel(2).licence, std::string("MIT"));
+        QCOMPARE(stemModel(3).licence, std::string("CC-BY-SA-4.0"));
+        QCOMPARE(stemModel(kSpeakerStems).licence, std::string("CC-BY-SA-4.0"));
+        QCOMPARE(modelLicenceName("CC-BY-SA-4.0"), std::string("Creative Commons Attribution-ShareAlike 4.0"));
+        QVERIFY(!modelLicenceUsable("CC-BY-NC-4.0") && !modelLicenceUsable("") && !modelLicenceAccepted("CC-BY-SA-4.0"));
+        // Each language's model: the authors' checkpoint of the same size from the same record, 48 kHz, three stems.
+        for (const std::string& language : dmeLanguages()) {
+            const int n = dmeStems(language);
+            QCOMPARE(dmeLanguageOf(n), language);
+            QCOMPARE(stemRate(n), 48000);
+            QCOMPARE(stemNames(n), (std::vector<std::string>{"dialogue", "music", "effects"}));
+            QCOMPARE(stemModel(n).id, "bandit-v2-" + language);
+            QCOMPARE(stemModel(n).files[0].name, "checkpoint-" + language + ".ckpt");
+            QCOMPARE(stemModel(n).files[0].url, "https://zenodo.org/records/12701995/files/checkpoint-" + language + ".ckpt");
+            QCOMPARE(stemModel(n).files[0].bytes, int64_t(446680129));
+            QVERIFY(!dmeLanguageName(language).empty());
+        }
+        QCOMPARE(dmeStems("eng"), 3);
+        QCOMPARE(dmeStems("xyz"), 0);
+        QVERIFY(dmeLanguageOf(4).empty() && dmeLanguageOf(kSpeakerStems).empty() && dmeLanguageOf(30).empty() && dmeLanguageOf(37).empty());
+        QCOMPARE(stemModel(3).id, std::string("bandit-v2-eng"));  // (as before: English's for 3)
+        QCOMPARE(stemNames(kSpeakerStems), (std::vector<std::string>{"speaker 1", "speaker 2"}));
+        QCOMPARE(stemTitle("speaker 2"), std::string("Speaker 2"));
+        QCOMPARE(stemRate(kSpeakerStems), 16000);
+        QCOMPARE(stemModel(kSpeakerStems).files[0].url,
+                 std::string("https://huggingface.co/JorisCos/ConvTasNet_Libri2Mix_sepclean_16k/resolve/e1ef95ab7a037950f3a606b9a56760cf94701d3d/"
+                             "pytorch_model.bin"));
+        // Checked before use: a file matching its SHA-256 passes; one byte changed (the same size) does not, nor does a
+        // licence Montage does not use models under, nor a file that is missing.
+        const QString folder = dir_.path() + "/checked-pack";
+        QVERIFY(QDir().mkpath(folder));
+        const QByteArray bytes = "weights of a test model";
+        {
+            QFile f(folder + "/w.bin");
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+        }
+        ModelPack pack;
+        pack.id = "checked";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_CHECKED_PACK";
+        qputenv("MONTAGE_TEST_CHECKED_PACK", folder.toUtf8());
+        pack.licence = "CC-BY-SA-4.0";
+        pack.files = {{"w.bin", "https://example.org/w.bin", QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex().toStdString(),
+                       int64_t(bytes.size())}};
+        std::string why;
+        QVERIFY2(modelPackChecked(pack, &why), why.c_str());
+        pack.licence = "CC-BY-NC-4.0";
+        QVERIFY(!modelPackChecked(pack, &why) && why.find("licence") != std::string::npos);
+        pack.licence = "";
+        QVERIFY(!modelPackChecked(pack, &why) && why.find("not stated") != std::string::npos);
+        pack.licence = "MIT";
+        QByteArray changed = bytes;
+        changed[3] = 'X';
+        {
+            QFile f(folder + "/w.bin");
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(changed) == changed.size());
+            f.close();
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(!modelPackChecked(pack, &why) && why.find("checksum") != std::string::npos);
+        QVERIFY(QFile::remove(folder + "/w.bin"));
+        QVERIFY(!modelPackChecked(pack, &why) && why.find("not downloaded") != std::string::npos);
+        qunsetenv("MONTAGE_TEST_CHECKED_PACK");
+        // One graph for every language: English's with its weights' file renamed, every external tensor's, and back.
+        const std::string english(reinterpret_cast<const char*>(kBanditEngGraph), kBanditEngGraphSize);
+        int tensors = 0;
+        for (size_t at = english.find("\x0a\x08location"); at != std::string::npos; at = english.find("\x0a\x08location", at + 1)) ++tensors;
+        QVERIFY2(tensors > 100, qPrintable(QString::number(tensors)));
+        int changedCount = 0;
+        const std::string many = onnxWithExternalData(english, "checkpoint-multi.ckpt", &changedCount);
+        QCOMPARE(changedCount, tensors);
+        QVERIFY(many.find("checkpoint-eng.ckpt") == std::string::npos);
+        QVERIFY(many.size() >= english.size() + size_t(2 * tensors));  // (two characters longer each time, and the lengths around them)
+        QVERIFY(onnxWithExternalData(many, "checkpoint-eng.ckpt") == english);
+        QVERIFY(onnxWithExternalData(std::string("\xff\xff\xff", 3), "x").empty());
+        QVERIFY(onnxWithExternalData(english.substr(0, english.size() / 2), "x").empty());
+        // The speakers' graph names the author's file as its weights.
+        QFile graph(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src/media/convtasnet-libri2mix-16k.onnx"));
+        QVERIFY(graph.open(QIODevice::ReadOnly));
+        int speakerTensors = 0;
+        QCOMPARE(onnxWithExternalData(graph.readAll().toStdString(), "pytorch_model.bin", &speakerTensors).size(), size_t(graph.size()));
+        QCOMPARE(speakerTensors, 345);  // (every tensor of the checkpoint)
+    }
+
+    void speakerSeparationChunks() {
+        // The chunks on their own, the two voices known in place of the network, given the other way round in every
+        // other chunk: each comes out as itself, to the sample, at lengths about the chunks' edges (10 s every 8 s),
+        // pushed in uneven blocks. In the first stretch the chunks share, the second voice is silent, so the first
+        // alone says which is which.
+        constexpr int64_t sec = kSpeakerRate;
+        for (const int64_t length : {int64_t(1), int64_t(31), int64_t(33), 10 * sec - 1, 10 * sec, 10 * sec + 1, 18 * sec, 18 * sec + 1,
+                                     25 * sec + sec / 2, 40 * sec})
+        {
+            std::vector<float> a(static_cast<size_t>(length)), b(static_cast<size_t>(length));
+            uint64_t lcg = uint64_t(length);
+            auto noise = [&] {
+                lcg = (1103515245 * lcg + 12345) % 2147483648ULL;
+                return float(0.3 * (double(lcg) / 1073741824.0 - 1.0));
+            };
+            for (int64_t i = 0; i < length; ++i) {
+                a[size_t(i)] = noise();
+                b[size_t(i)] = i >= 8 * sec && i < 10 * sec ? 0.0f : noise();
+            }
+            std::vector<float> x(size_t(length) * 2);
+            for (int64_t i = 0; i < length; ++i) {  // (heard as mono: the channels' mean)
+                x[size_t(i) * 2] = a[size_t(i)] + 0.5f * b[size_t(i)];
+                x[size_t(i) * 2 + 1] = a[size_t(i)] + 1.5f * b[size_t(i)];
+            }
+            int calls = 0;
+            bool lengthsFit = true;
+            const SpeakerSplitter::Separator separate = [&](const float* mono, int64_t n, int64_t start, float* voices) {
+                lengthsFit = lengthsFit && n >= 32 && (n - 32) % 16 == 0 && n <= std::max<int64_t>(10 * sec, 48);
+                const bool swap = calls++ % 2 == 1;
+                for (int64_t i = 0; i < n; ++i) {
+                    const int64_t p = start + i;
+                    const float va = p < length ? a[size_t(p)] : 0.0f, vb = p < length ? b[size_t(p)] : 0.0f;
+                    if (p < length && std::fabs(mono[i] - (va + vb)) > 1e-5f) return false;  // (the mix it was given)
+                    voices[i] = swap ? vb : va;
+                    voices[n + i] = swap ? va : vb;
+                }
+                return true;
+            };
+            std::vector<std::vector<float>> got(2);
+            auto s = SpeakerSplitter::createWithSeparator([&](const std::vector<std::vector<float>>& blocks) {
+                for (size_t k = 0; k < 2; ++k) got[k].insert(got[k].end(), blocks[k].begin(), blocks[k].end());
+                return true;
+            }, separate);
+            std::string err;
+            for (int64_t at = 0; at < length; at += 7919) QVERIFY2(s->push(x.data() + at * 2, size_t(std::min<int64_t>(7919, length - at)), &err), err.c_str());
+            QVERIFY2(s->finish(&err), err.c_str());
+            QCOMPARE(s->done(), length);
+            QVERIFY(lengthsFit);
+            QCOMPARE(calls, length <= 10 * sec ? 1 : int((length - 10 * sec + 8 * sec - 1) / (8 * sec)) + 1);
+            for (size_t k = 0; k < 2; ++k) {
+                const std::vector<float>& want = k == 0 ? a : b;
+                QCOMPARE(got[k].size(), size_t(length) * 2);
+                float worst = 0;
+                for (size_t i = 0; i < size_t(length); ++i)
+                    worst = std::max({worst, std::fabs(got[k][i * 2] - want[i]), std::fabs(got[k][i * 2 + 1] - want[i])});
+                QVERIFY2(worst < 1e-5f, qPrintable(QStringLiteral("%1 s, voice %2: %3").arg(double(length) / sec).arg(k).arg(worst)));
+            }
+        }
+        // A cancel stops it before the next chunk; a failing network stops it with its reason.
+        std::atomic<bool> stop{true};
+        const SpeakerSplitter::Separator silent = [](const float*, int64_t n, int64_t, float* voices) {
+            std::fill(voices, voices + 2 * n, 0.0f);
+            return true;
+        };
+        auto s = SpeakerSplitter::createWithSeparator([](const std::vector<std::vector<float>>&) { return true; }, silent);
+        s->setCancel(&stop);
+        std::vector<float> x(size_t(30 * sec) * 2, 0.1f);
+        std::string err;
+        QVERIFY(!s->push(x.data(), size_t(30 * sec), &err));
+        QCOMPARE(err, std::string("Cancelled"));
+        const SpeakerSplitter::Separator broken = [](const float*, int64_t, int64_t, float*) { return false; };
+        auto none = SpeakerSplitter::createWithSeparator([](const std::vector<std::vector<float>>&) { return true; }, broken);
+        err.clear();
+        QVERIFY(none->finish(&err) && err.empty());  // (nothing pushed: nothing to separate)
+        auto failing = SpeakerSplitter::createWithSeparator([](const std::vector<std::vector<float>>&) { return true; }, broken);
+        QVERIFY(failing->push(x.data(), size_t(sec)));  // (less than a chunk: nothing separated yet)
+        QVERIFY(!failing->finish(&err));
+        QCOMPARE(err, std::string("The speaker separation failed"));
+    }
+
+    void speakerSeparation() {
+        if (!stemSeparationAvailable() || !stemModel(kSpeakerStems).installed())
+            QSKIP("Set MONTAGE_STEM_MODELS to a folder holding convtasnet-libri2mix-16k (pytorch_model.bin) to run this");
+        // Two people talking over each other: President Kennedy (jfk.wav) and a reader from LibriSpeech's test set, at
+        // the same level, 22 s at 16 kHz (each heard twice, the second time 5 s later, so the voices cross the chunks'
+        // edges at 8 and 16 s). Each comes out of its own stem far cleaner than it is in the mix, measured as
+        // scale-invariant signal-to-distortion ratio over the whole file, the voices kept apart in every 4 s stretch.
+        std::string why;
+        QVERIFY2(modelPackChecked(stemModel(kSpeakerStems), &why), why.c_str());  // (its licence and checksum)
+        constexpr int sr = 16000, n = sr * 22;
+        std::string err;
+        AudioBufferPtr jfk = decodeAudio(MONTAGE_TEST_DATA_DIR "/jfk.wav", sr, &err);
+        QVERIFY2(jfk, err.c_str());
+        AudioBufferPtr reader = decodeAudio(MONTAGE_TEST_DATA_DIR "/librispeech-6930-75918-0001.flac", sr, &err);
+        QVERIFY2(reader, err.c_str());
+        std::vector<double> voice[2];
+        for (auto& v : voice) v.assign(size_t(n), 0.0);
+        auto add = [&](std::vector<double>& to, const AudioBufferPtr& from, int at) {
+            for (int i = 0; i < from->frames() && at + i < n; ++i) to[size_t(at + i)] += from->samples[size_t(i) * 2];
+        };
+        add(voice[0], jfk, 0);
+        add(voice[0], jfk, 11 * sr);
+        add(voice[1], reader, sr / 2);
+        add(voice[1], reader, 16 * sr);  // (the reader starts again at 16 s, so 11.5 to 16 s has JFK alone)
+        double energy[2] = {};
+        for (int k = 0; k < 2; ++k)
+            for (double v : voice[k]) energy[k] += v * v;
+        for (double& v : voice[1]) v *= std::sqrt(energy[0] / energy[1]);
+        std::vector<float> mix(static_cast<size_t>(n));
+        double peak = 0;
+        for (int i = 0; i < n; ++i) peak = std::max(peak, std::fabs(voice[0][size_t(i)] + voice[1][size_t(i)]));
+        for (auto& v : voice)
+            for (double& x : v) x *= 0.9 / peak;
+        for (int i = 0; i < n; ++i) mix[size_t(i)] = float(voice[0][size_t(i)] + voice[1][size_t(i)]);
+        QVERIFY(writeMonoWav(path("two-voices.wav"), mix, sr));
+        std::vector<std::string> outs;
+        for (const std::string& name : stemNames(kSpeakerStems)) outs.push_back(path(("two-voices-" + name + ".wav").c_str()));
+        double progressed = 0;
+        QVERIFY2(separateStemsToFiles(path("two-voices.wav"), 0, 0, {}, kSpeakerStems, outs, [&](double f) { progressed = f; }, nullptr, &err),
+                 err.c_str());
+        QCOMPARE(progressed, 1.0);
+        std::vector<double> got[2];
+        for (int k = 0; k < 2; ++k) {
+            AudioBufferPtr b = decodeAudio(outs[size_t(k)], sr, &err);
+            QVERIFY2(b, err.c_str());
+            QCOMPARE(b->frames(), n);
+            for (int i = 0; i < n; ++i) {
+                QCOMPARE(b->samples[size_t(i) * 2], b->samples[size_t(i) * 2 + 1]);  // (heard as mono)
+                got[k].push_back(b->samples[size_t(i) * 2]);
+            }
+        }
+        auto sisdr = [](const std::vector<double>& ref, const std::vector<double>& est, size_t from, size_t to) {
+            double dot = 0, rr = 0;
+            for (size_t i = from; i < to; ++i) dot += est[i] * ref[i], rr += ref[i] * ref[i];
+            const double g = dot / std::max(rr, 1e-30);
+            double signal = 0, noise = 0;
+            for (size_t i = from; i < to; ++i) {
+                const double t = g * ref[i];
+                signal += t * t, noise += (est[i] - t) * (est[i] - t);
+            }
+            return 10 * std::log10(std::max(signal, 1e-30) / std::max(noise, 1e-30));
+        };
+        std::vector<double> mixed(mix.begin(), mix.end());
+        // Which stem is which voice (the model gives them in either order), from the whole file.
+        const bool swapped = sisdr(voice[0], got[1], 0, size_t(n)) + sisdr(voice[1], got[0], 0, size_t(n)) >
+                             sisdr(voice[0], got[0], 0, size_t(n)) + sisdr(voice[1], got[1], 0, size_t(n));
+        for (int k = 0; k < 2; ++k) {
+            const std::vector<double>& est = got[swapped ? 1 - k : k];
+            const double before = sisdr(voice[k], mixed, 0, size_t(n)), after = sisdr(voice[k], est, 0, size_t(n));
+            qInfo("voice %d: %.1f dB in its stem, %.1f dB in the mix: %.1f dB better", k + 1, after, before, after - before);
+            QVERIFY2(after - before > 10, qPrintable(QStringLiteral("voice %1: %2 dB from %3 dB").arg(k + 1).arg(after).arg(before)));
+            // Each 4 s stretch where both talk has the voice in the same stem (no swap at a chunk's edge).
+            for (const int from : {1, 5, 7, 16, 18})
+                QVERIFY2(sisdr(voice[k], est, size_t(from * sr), size_t((from + 4) * sr)) > 5,
+                         qPrintable(QStringLiteral("voice %1 at %2 s").arg(k + 1).arg(from)));
+        }
+        // On the timeline: each voice on its own track, named for it, with the Dialogue role.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        MediaItem both = probeOrFail(p, path("two-voices.wav"));
+        p.media.push_back(both);
+        edit::Result placed = edit::placeMedia(p, s, both.id, 0, 0, 5 * s.fpsValue(), {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false);
+        QVERIFY(placed.ok);
+        std::vector<Id> media;
+        std::vector<std::string> titles;
+        for (int k = 0; k < 2; ++k) {
+            MediaItem m = probeOrFail(p, outs[size_t(k)]);
+            p.media.push_back(m);
+            media.push_back(m.id);
+            titles.push_back(stemTitle(stemNames(kSpeakerStems)[size_t(k)]));
+        }
+        const edit::Result r = placeStems(p, s, placed.created[0], media, titles, 0, true);
+        QVERIFY2(r.ok && r.created.size() == 2, r.error.c_str());
+        for (int k = 0; k < 2; ++k) {
+            QCOMPARE(edit::clipById(s, r.created[size_t(k)])->role, std::string("Dialogue"));
+            QCOMPARE(s.audioTracks[size_t(edit::locate(s, r.created[size_t(k)])->track.index)].name, titles[size_t(k)]);
+        }
+    }
+
+    void dialogueMusicEffectsInOtherLanguages() {
+        // The many-language model, where it is downloaded (447 MB; CI fetches English's only): the graph renamed for
+        // its checkpoint runs, and separates the film mix of dialogueMusicEffects' kind with the dialogue far cleaner
+        // than it is in the mix.
+        const int stems = dmeStems("multi");
+        if (!stemSeparationAvailable() || !stemModel(stems).installed())
+            QSKIP("Set MONTAGE_STEM_MODELS to a folder holding bandit-v2-multi (checkpoint-multi.ckpt) to run this");
+        std::string why;
+        QVERIFY2(modelPackChecked(stemModel(stems), &why), why.c_str());
+        constexpr int sr = 48000, n = sr * 10;
+        std::string err;
+        AudioBufferPtr jfk = decodeAudio(MONTAGE_TEST_DATA_DIR "/jfk.wav", sr, &err);
+        QVERIFY2(jfk, err.c_str());
+        std::vector<double> speech(static_cast<size_t>(n), 0.0), rest(static_cast<size_t>(n), 0.0);
+        for (int i = 0; i < n && i < jfk->frames(); ++i) speech[size_t(i)] = jfk->samples[size_t(i) * 2];
+        for (int i = 0; i < n; ++i) {
+            const double t = i / double(sr);
+            for (double hz : {220.0, 277.2, 329.6}) rest[size_t(i)] += 0.05 * std::sin(2 * M_PI * hz * t) * (0.5 + 0.5 * std::sin(M_PI * t));
+        }
+        std::vector<float> mono(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) mono[size_t(i)] = float(speech[size_t(i)] + rest[size_t(i)]);
+        QVERIFY(writeMonoWav(path("film-multi.wav"), mono, sr));
+        std::vector<std::string> outs;
+        for (const std::string& name : stemNames(stems)) outs.push_back(path(("film-multi-" + name + ".wav").c_str()));
+        QVERIFY2(separateStemsToFiles(path("film-multi.wav"), 0, 0, {}, stems, outs, {}, nullptr, &err), err.c_str());
+        AudioBufferPtr dialogue = decodeAudio(outs[0], sr, &err);
+        QVERIFY2(dialogue && dialogue->frames() == n, err.c_str());
+        // (a mono file decodes to both channels 3 dB down)
+        double signal = 0, inMix = 0, inStem = 0;
+        for (int i = 0; i < n; ++i) {
+            const double ref = speech[size_t(i)] * std::sqrt(0.5);
+            signal += ref * ref;
+            inMix += (mono[size_t(i)] * std::sqrt(0.5) - ref) * (mono[size_t(i)] * std::sqrt(0.5) - ref);
+            inStem += (dialogue->samples[size_t(i) * 2] - ref) * (dialogue->samples[size_t(i) * 2] - ref);
+        }
+        const double before = 10 * std::log10(signal / inMix), after = 10 * std::log10(signal / std::max(inStem, 1e-30));
+        qInfo("dialogue with the many-language model: %.1f dB (the mix %.1f)", after, before);
+        QVERIFY2(after > before + 10, qPrintable(QStringLiteral("%1 dB from %2 dB").arg(after).arg(before)));
     }
 
     void graphicsTemplatesOverMcp() {

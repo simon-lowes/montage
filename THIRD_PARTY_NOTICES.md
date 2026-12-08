@@ -33,7 +33,8 @@ licence Adobe offers with its Gain Map specification; its terms are Adobe's, as 
 | [Oswald](https://github.com/googlefonts/OswaldFont): the variable font (weight axis 200 to 700, with named instances) from Google Fonts, used in a test fixture | `tests/data/fonts/Oswald-wght.ttf` | SIL OFL 1.1 | Copyright 2016 The Oswald Project Authors. [LICENSES/OFL-1.1-Oswald.txt](LICENSES/OFL-1.1-Oswald.txt). Not part of the packages |
 | [Practical-RIFE](https://github.com/hzwer/Practical-RIFE) 4.26: the network graph (without weights) | `src/media/rife-4.26.onnx` | MIT | [LICENSES/MIT-Practical-RIFE.txt](LICENSES/MIT-Practical-RIFE.txt) |
 | [Spleeter](https://github.com/deezer/spleeter): the separation network graphs (without weights) | `src/media/spleeter-*stems.onnx` | MIT | [LICENSES/MIT-spleeter.txt](LICENSES/MIT-spleeter.txt) |
-| [Bandit v2](https://github.com/kwatcharasupat/bandit-v2): the dialogue, music and effects network graph (without weights), and the script that builds it, transcribed from the authors' code | `scripts/gen-bandit-graph.py`, `src/media/bandit-v2-eng.onnx` | Apache-2.0 | Copyright Karn N. Watcharasupat, Chih-Wei Wu and Alexander Lerch. [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) |
+| [Bandit v2](https://github.com/kwatcharasupat/bandit-v2): the dialogue, music and effects network graph (without weights), and the script that builds it, transcribed from the authors' code | `scripts/gen-bandit-graph.py`, `src/media/bandit-v2-eng.onnx` | Apache-2.0 | Copyright Karn N. Watcharasupat, Chih-Wei Wu and Iroro Orife. [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) |
+| [Asteroid](https://github.com/asteroid-team/asteroid) 0.4.0: Conv-TasNet (the speaker separation network graph, without weights), and the script that builds it, transcribed from its code | `scripts/gen-convtasnet-graph.py`, `src/media/convtasnet-libri2mix-16k.onnx` | MIT | Copyright (c) 2019 Pariente Manuel. [LICENSES/MIT-asteroid.txt](LICENSES/MIT-asteroid.txt) |
 | [AP-BWE](https://github.com/yxlu-0102/AP-BWE): the speech bandwidth extension network graph (without weights), and the script that builds it, transcribed from the authors' code | `scripts/gen-apbwe-graph.py`, `src/media/apbwe.onnx` | MIT | Copyright (c) 2023 Ye-Xin Lu. Modified (rewritten as ONNX graph construction). [LICENSES/MIT-AP-BWE.txt](LICENSES/MIT-AP-BWE.txt) |
 | [Video Depth Anything](https://github.com/DepthAnything/Video-Depth-Anything) Small, with its [DINOv2](https://github.com/facebookresearch/dinov2) encoder and the temporal attention of [AnimateDiff](https://github.com/guoyww/AnimateDiff): the steady video depth network graphs (without weights), and the script that builds them, transcribed from the authors' code; and its windowed inference (overlap, key frames, scale and shift alignment) | `scripts/gen-vda-graph.py`, `src/media/vda-small-*.onnx`, `src/media/VideoDepth.cpp` | Apache-2.0 | Copyright 2025 ByteDance; Meta Platforms, Inc. and affiliates; the AnimateDiff authors. Modified (rewritten as ONNX graph construction and C++). [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) |
 | [MuseTalk](https://github.com/TMElyralab/MuseTalk) 1.5, with the autoencoder of [sd-vae-ft-mse](https://huggingface.co/stabilityai/sd-vae-ft-mse) and the encoder of [Whisper](https://github.com/openai/whisper): the lip sync network graphs (without weights), and the script that builds them, transcribed from the authors' code, the [diffusers](https://github.com/huggingface/diffusers) and [transformers](https://github.com/huggingface/transformers) model classes they use and [librosa](https://librosa.org)'s mel filter bank; and MuseTalk's sound window, face crop and blending | `scripts/gen-lipsync-graphs.py`, `src/media/lipsync-*.onnx`, `src/media/LipSync.cpp` | MIT; diffusers and transformers Apache-2.0; librosa ISC | Copyright 2024 Tencent Music Entertainment Group; 2022 OpenAI; The HuggingFace Team; 2013–2026 librosa development team. Modified (rewritten as ONNX graph construction and C++). [LICENSES/MIT-MuseTalk.txt](LICENSES/MIT-MuseTalk.txt), [LICENSES/MIT-whisper.txt](LICENSES/MIT-whisper.txt), [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/ISC-librosa.txt](LICENSES/ISC-librosa.txt) |
@@ -118,8 +119,25 @@ the Alliance for Open Media Patent License 1.0 in its PATENTS file). Both licenc
 packages are built without AV2; only the Linux CI job builds it, to run its tests.
 
 AI models are not included either: Montage downloads each one when a feature first needs it, and names the model and
-its licence when it asks to download it. One is not under a software licence: Bandit v2's weights (dialogue, music and
-effects) are CC BY-SA 4.0, so they are downloaded from the authors' Zenodo record as they are and never repackaged.
+its licence when it asks to download it, and checks the licence and every file's SHA-256 before using it. Two are not
+under a software licence, so they are downloaded from their authors' pages as they are and never repackaged:
+
+- Bandit v2's weights (dialogue, music and effects; Watcharasupat, Wu and Orife), CC BY-SA 4.0, from the authors'
+  Zenodo record 12701995 (https://zenodo.org/records/12701995): one checkpoint for each of English (`checkpoint-eng.ckpt`,
+  SHA-256 `3d14c48399ddb42be6fca6c316adc1b7d67d0e648e4e937359811aa6fa8b8cd2`), many languages (`checkpoint-multi.ckpt`,
+  `abcfccf65446752a057f4a302c941479a54b7560ebf8d7bca039d2ea98e64cfc`), German (`checkpoint-deu.ckpt`,
+  `87ab6c9ec9677ddb7d344a8e3f62f9741837407a679dc8a7c8c0c359dfd05a13`), French (`checkpoint-fra.ckpt`,
+  `bd4f998a0ab53f0b2d9fefe020479d31f44acd4ff0ce9a8f5685322add2a09f6`), Spanish (`checkpoint-spa.ckpt`,
+  `d45be34bde0a822249a048386b9e4fa6ca3b5b6097c076b4f13afb0e07f777e8`), Mandarin Chinese (`checkpoint-cmn.ckpt`,
+  `76487231b14b56f072f16f5e9c4f7d0a3e353f89b8bd86e0bc808ec870a6b6ea`) and Faroese (`checkpoint-fao.ckpt`,
+  `46d460eb86b925354e0c5794fdfdc56bc6ec04c1bba20d23715987eb0aff3d63`). Trained on the authors' DnR v3, made from openly
+  licensed sources.
+- Conv-TasNet's weights for two voices talking over each other (speaker separation), by Joris Cosentino, CC BY-SA 4.0 as
+  the repository declares (its model card's notice text says Attribution-ShareAlike 3.0 Unported; both allow use and
+  redistribution), from https://huggingface.co/JorisCos/ConvTasNet_Libri2Mix_sepclean_16k at commit
+  `e1ef95ab7a037950f3a606b9a56760cf94701d3d` (`pytorch_model.bin`, SHA-256
+  `8d97f012f7b2f22bb79cb0d0983a7ba27a52c1796ee3f63cbf25b4d28630adce`). Trained on Libri2Mix's clean two-speaker mixtures,
+  whose speech is LibriSpeech's (CC BY 4.0).
 
 The streaming package test plays packages with [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0) and
 [dash.js](https://github.com/Dash-Industry-Forum/dash.js) (BSD-3-Clause), fetched from npm when the build is configured
