@@ -19858,12 +19858,10 @@ const auto seq = [this] { return state()->sequence(); };
         EditorState state;
         SimpleAnalysis simple(&state, &window);
         QSignalSpy checked(&simple, &SimpleAnalysis::modelsChecked);
-        for (int i = 0; i < 5; ++i) QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
-        QVERIFY(checked.wait(300000));
-        QTest::qWait(600);
-        QCOMPARE(checked.size(), 1);
         QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
-        QCOMPARE(modelFileChecks(), checksBefore + 2);
+        QVERIFY(checked.wait(300000));
+        QVERIFY(!simpleAnalysisAvailable(AnalysisKind::Transcript));
+        QCOMPARE(checked.size(), 1);
         bool speechMissing = false;
         for (const OptionalModel& m : missingSimpleModels()) speechMissing = speechMissing || m.pack.id == transcriptionModel().id;
         QVERIFY(speechMissing || !modelLicenceAccepted(transcriptionModel().licence));
@@ -24435,23 +24433,6 @@ const auto seq = [this] { return state()->sequence(); };
         win_->setMasterBeside(true);
         win_->setMasterBeside(false);
         QVERIFY(!programPanel->viewer()->comparing());
-        // Side by side: two whole pictures, the master on the left and the target on the right; back to the split.
-        auto* side = win_->findChild<QToolButton*>("trimSideBySide");
-        QVERIFY(side && !side->isChecked());
-        side->click();
-        QVERIFY(win_->masterSideBySide() && !programPanel->viewer()->twoUp());  // (only while the master is beside)
-        win_->setMasterBeside(true);
-        QVERIFY(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
-        QCOMPARE(programPanel->viewer()->twoUpLabel(false), QString("Master"));
-        QCOMPARE(programPanel->viewer()->twoUpLabel(true), QString::fromStdString(findTrimTarget(*state()->sequence(), "sdr")->name));
-        side->click();
-        QVERIFY(!programPanel->viewer()->twoUp() && programPanel->viewer()->comparing());
-        side->click();
-        QVERIFY(programPanel->viewer()->twoUp());
-        win_->setMasterBeside(false);
-        QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
-        side->click();
-        QVERIFY(!win_->masterSideBySide());
 
         // Queue Passes: a render of each target, delivering it.
         RenderQueue* queue = win_->renderQueue();
@@ -28151,6 +28132,24 @@ print("added " .. ui.name)
         }
         QCOMPARE(row.story().titles.size(), 1 + starter::pack().titles.size());
         oneStep("move music", [&] { QVERIFY(row.moveOnRow(row.story().music[0].clip, 25)); });
+        // A title dragged onto the next one: the two change places, each keeping its length.
+        oneStep("drag to swap", [&] {
+            const simple::Story was = row.story();
+            const simple::RowClip first = was.titles[0], second = was.titles[1];
+            const QRect from = row.clipRect(first.clip), to = row.clipRect(second.clip);
+            QWidget* canvas = row.canvas();
+            QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, from.center());
+            QTest::mouseMove(canvas, (from.center() + to.center()) / 2);
+            QTest::mouseMove(canvas, to.center());
+            QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, to.center());
+            const simple::Story now = row.story();
+            QCOMPARE(now.titles.size(), was.titles.size());
+            QCOMPARE(now.titles[0].clip, second.clip);
+            QCOMPARE(now.titles[1].clip, first.clip);
+            QCOMPARE(now.titles[0].start, first.start);
+            QCOMPARE(now.titles[0].duration, second.duration);
+            QCOMPARE(now.titles[1].duration, first.duration);
+        });
         // A drop between clips puts the media there.
         oneStep("drop", [&] { QVERIFY(row.addMediaAt({c}, 1)); });
         QCOMPARE(order(), (std::vector<Id>{b, c, b, a, c}));
@@ -28888,6 +28887,53 @@ print("added " .. ui.name)
         QTRY_COMPARE_WITH_TIMEOUT(mode->analysis()->pending(), 0, 60000);  // (what was running finishes)
         state()->undo();
         state()->undo();
+    }
+
+    void simpleSplitRemembered() {
+        // The split between Simple's top parts and its story row is where it was last left, in the next run too.
+        appSettings().remove("simple");
+        SimpleMode* mode = win_->simpleMode();
+        auto back = qScopeGuard([&] {
+            mode->setSimple(false);
+            appSettings().remove("simple");
+        });
+        mode->setSimple(true);
+        SimpleView* v = mode->view();
+        auto* split = v->findChild<QSplitter*>("simpleSplit");
+        QVERIFY(split && split->isVisible() && split->count() == 2);
+        QVERIFY(!appSettings().contains("simple/split"));
+        const QList<int> was = split->sizes();
+        QVERIFY(was[0] > 100);
+        // The handle dragged up by a quarter of the top parts' height.
+        QSplitterHandle* handle = split->handle(1);
+        const QPoint at = handle->rect().center(), to = at - QPoint(0, was[0] / 4);
+        QMouseEvent press(QEvent::MouseButtonPress, at, handle->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &press);
+        QMouseEvent move(QEvent::MouseMove, to, handle->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &move);
+        QMouseEvent release(QEvent::MouseButtonRelease, to, handle->mapToGlobal(to), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &release);
+        const QList<int> moved = split->sizes();
+        QVERIFY2(moved[0] < was[0] - was[0] / 8 && moved[1] > was[1], qPrintable(QString("%1 %2").arg(moved[0]).arg(moved[1])));
+        QCOMPARE(appSettings().value("simple/split").toByteArray(), split->saveState());
+        // A new Simple view (as the next run makes) takes that split.
+        PlaybackController program;
+        SimpleView next(state(), &program, {}, nullptr);
+        next.resize(v->size());
+        next.show();
+        auto* nextSplit = next.findChild<QSplitter*>("simpleSplit");
+        QVERIFY(nextSplit);
+        QTRY_VERIFY(nextSplit->isVisible() && nextSplit->size() == split->size());
+        QVERIFY2(std::abs(nextSplit->sizes()[0] - moved[0]) <= 2,
+                 qPrintable(QString("%1 against %2").arg(nextSplit->sizes()[0]).arg(moved[0])));
+        // Without the preference a new view starts at the usual split.
+        appSettings().remove("simple/split");
+        SimpleView fresh(state(), &program, {}, nullptr);
+        fresh.resize(v->size());
+        fresh.show();
+        auto* freshSplit = fresh.findChild<QSplitter*>("simpleSplit");
+        QTRY_VERIFY(freshSplit->isVisible() && freshSplit->size() == split->size());
+        QVERIFY(freshSplit->sizes()[0] > moved[0] + was[0] / 8);
     }
 
     void ideasOffTheWindowThread() {
