@@ -3774,21 +3774,33 @@ void InspectorWidget::addOGrafFields(QFormLayout* form, const Clip& clip, const 
         about->setText(g.description.empty() ? QString::fromStdString(g.name) : QString::fromStdString(g.name + ": " + g.description));
     // The data: one row per field of its schema, each writing its key into the data's JSON.
     const QJsonObject defaults = QJsonDocument::fromJson(QByteArray::fromStdString(ografDefaultData(g))).object();
+    // (Keyed data: its value at the playhead; render/OGraf.h.)
     auto read = [this, target, defaults](const QString& key) -> QJsonValue {
         const Sequence* s = state_->sequence();
         const Effect* e = s ? target.resolve(const_cast<Sequence&>(*s)) : nullptr;
         if (!e) return {};
-        const QJsonObject data = QJsonDocument::fromJson(QByteArray::fromStdString(e->s("data"))).object();
+        const QJsonObject data = QJsonDocument::fromJson(QByteArray::fromStdString(ografDataAt(*e, target.time ? target.time() : 0))).object();
         return data.contains(key) ? data.value(key) : defaults.value(key);
+    };
+    auto keyed = [this, target](const QString& key) {
+        const Sequence* s = state_->sequence();
+        const Effect* e = s ? target.resolve(const_cast<Sequence&>(*s)) : nullptr;
+        return e && ografDataKeys(*e).count(key.toStdString()) > 0;
     };
     for (const OGrafField& f : g.fields) {
         const QString key = QString::fromStdString(f.key);
         const QString label = f.title.empty() ? key : QString::fromStdString(f.title);
         const QString mergeKey = target.key + ":ograf:" + key;
         auto write = [this, target, key, label, mergeKey](const QJsonValue& v) {
-            state_->edit(tr("Change %1").arg(label), [target, key, v](Project&, Sequence& s) {
+            const FrameTime t = target.time ? target.time() : 0;
+            state_->edit(tr("Change %1").arg(label), [target, key, v, t](Project&, Sequence& s) {
                 Effect* e = target.resolve(s);
                 if (!e) return false;
+                // A keyed field is keyed at the playhead.
+                if (ografDataKeys(*e).count(key.toStdString())) {
+                    const QByteArray json = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
+                    return setOGrafDataKey(*e, key.toStdString(), t, json.mid(1, json.size() - 2).toStdString());
+                }
                 QJsonObject data = QJsonDocument::fromJson(QByteArray::fromStdString(e->s("data"))).object();
                 if (data.value(key) == v) return false;
                 data[key] = v;
@@ -3888,7 +3900,45 @@ void InspectorWidget::addOGrafFields(QFormLayout* form, const Clip& clip, const 
         }
         w->setObjectName("ograf_" + key);
         if (!f.description.empty()) w->setToolTip(QString::fromStdString(f.description));
-        form->addRow(label, w);
+        // Keyed over the clip: a key at the playhead added or taken away (the graphic is sent each change).
+        auto* row = new QWidget(content_);
+        auto* rl = new QHBoxLayout(row);
+        rl->setContentsMargins(0, 0, 0, 0);
+        rl->addWidget(w, 1);
+        auto* keyButton = new QToolButton(row);
+        keyButton->setObjectName("ografKey_" + key);
+        keyButton->setCheckable(true);
+        keyButton->setAutoRaise(true);
+        keyButton->setAccessibleName(tr("Key %1").arg(label));
+        rl->addWidget(keyButton);
+        connect(keyButton, &QToolButton::clicked, this, [this, target, key, label, read] {
+            const FrameTime t = target.time ? target.time() : 0;
+            const QByteArray json = QJsonDocument(QJsonArray{read(key)}).toJson(QJsonDocument::Compact);
+            const std::string value = json.mid(1, json.size() - 2).toStdString();
+            state_->edit(tr("Key %1").arg(label), [target, key, t, value](Project&, Sequence& s) {
+                Effect* e = target.resolve(s);
+                if (!e) return false;
+                const OGrafDataKeys keys = ografDataKeys(*e);
+                const auto f = keys.find(key.toStdString());
+                const bool there = f != keys.end() && std::any_of(f->second.begin(), f->second.end(), [t](const OGrafDataKey& k) { return k.frame == t; });
+                return there ? removeOGrafDataKey(*e, key.toStdString(), t) : setOGrafDataKey(*e, key.toStdString(), t, value);
+            });
+        });
+        refreshers_.push_back([this, keyButton, target, key, keyed] {
+            const Sequence* s = state_->sequence();
+            const Effect* e = s ? target.resolve(const_cast<Sequence&>(*s)) : nullptr;
+            const FrameTime t = target.time ? target.time() : 0;
+            bool on = false;
+            if (e)
+                for (const auto& [field, list] : ografDataKeys(*e))
+                    if (field == key.toStdString())
+                        on = std::any_of(list.begin(), list.end(), [t](const OGrafDataKey& k) { return k.frame == t; });
+            QSignalBlocker b(keyButton);
+            keyButton->setChecked(on);
+            keyButton->setText(on ? QStringLiteral("◆") : QStringLiteral("◇"));
+            keyButton->setToolTip(on ? tr("Remove the key at the playhead") : keyed(key) ? tr("Key at the playhead") : tr("Key over the clip, starting at the playhead"));
+        });
+        form->addRow(label, row);
     }
     // Rendering ahead: otherwise its frames render the first time they are shown.
     auto* row = new QWidget(content_);

@@ -130,6 +130,8 @@
 #include "media/CameraSolve.h"
 #include "render/BroadcastMxf.h"
 #include "render/OGraf.h"
+#include "render/ReferenceOutput.h"
+#include "audio/PluginHost.h"
 #include "render/Restoration.h"
 #include "render/FilmScan.h"
 #include "render/AvidMedia.h"
@@ -41480,7 +41482,10 @@ private slots:
         QVERIFY(!ografCached(clipJob));
         RenderOptions o;
         const Image at10 = renderSequenceFrame(p, sq, 10, o);
-        QVERIFY(ografCached(clipJob));
+        // (Not cached: why the render failed, or which renders the cache holds when it did not.)
+        QVERIFY2(ografCached(clipJob), qPrintable(QStringLiteral("%1 in %2; the cache holds %3")
+                                                      .arg(QString::fromStdString(ografFailure(clipJob)), QString::fromStdString(ografCacheFolder(clipJob)),
+                                                           QDir(QString::fromStdString(path("ograf-cache"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot).join(", "))));
         auto red = [](const Image& img, int x, int y) { const float* px = img.at(x, y); return px[0] > 0.8f && px[1] < 0.2f && px[3] > 0.9f; };
         QVERIFY(red(at10, 100, 120) && !red(at10, 130, 120));  // 0.4 s: the wipe 80 px across from 32
         clock.restart();
@@ -41568,6 +41573,305 @@ private slots:
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
         r = call({{"project", project}, {"action", "render"}, {"clip", double(added)}});
         QVERIFY2(r.value("isError").toBool() && text(r).contains("No data feed"), qPrintable(text(r)));
+    }
+
+    // A graphic whose whole frame shows its data: red the level, green 255 when the label is "on", blue the count.
+    static QString keyedDataGraphic(const QString& dir) {
+        writeText(dir + "/keyed/keyed.ograf.json",
+                  R"~({"name": "Keyed", "main": "keyed.mjs", "supportsRealTime": true,
+                       "schema": {"type": "object", "properties": {"level": {"type": "number", "default": 50},
+                                  "label": {"type": "string", "default": "x"}, "count": {"type": "integer", "default": 7}}}})~");
+        writeText(dir + "/keyed/keyed.mjs",
+                  "export default class K extends HTMLElement {\n"
+                  "  async load({ data }) { this.box = document.createElement('div');\n"
+                  "    this.box.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%'; this.appendChild(this.box); this.show(data); }\n"
+                  "  show(d) { this.box.style.background = `rgb(${d.level}, ${d.label === 'on' ? 255 : 0}, ${d.count})`; }\n"
+                  "  async playAction() { return {}; }\n"
+                  "  async stopAction() { return {}; }\n"
+                  "  async updateAction({ data }) { this.show(data); return {}; }\n"
+                  "}\n");
+        return dir + "/keyed/keyed.ograf.json";
+    }
+
+    void ografKeyedData() {
+        const QString dir = QString::fromStdString(path("ograf-keys"));
+        const QString manifest = keyedDataGraphic(dir);
+        OGrafGraphic graphic;
+        std::string err;
+        QVERIFY2(readOGraf(manifest.toStdString(), graphic, &err), err.c_str());
+        Effect g;
+        g.type = "ograf";
+        g.strings["manifest"] = manifest.toStdString();
+        g.strings["data"] = R"~({"level": 50, "label": "x", "count": 7})~";
+        // Without keys the job is as before: the data as written, played in and out.
+        const OGrafJob plain = ografClipJob(g, 320, 180, 25, 30);
+        QCOMPARE(plain.data, g.s("data"));
+        QCOMPARE(plain.actions.size(), size_t(2));
+        QCOMPARE(ografDataAt(g, 12), g.s("data"));
+
+        // The level keyed 0 at frame 10 and 200 at 20 (a straight line), the label "off" then "on" at 15, the count
+        // (an integer field) 0 at frame 0 and 3 at frame 4.
+        QVERIFY(setOGrafDataKey(g, "level", 20, "200"));
+        QVERIFY(setOGrafDataKey(g, "level", 10, "0"));
+        QVERIFY(!setOGrafDataKey(g, "level", 10, "0"));  // (nothing to change)
+        QVERIFY(setOGrafDataKey(g, "label", 0, "\"off\""));
+        QVERIFY(setOGrafDataKey(g, "label", 15, "on"));  // (not JSON: taken as text)
+        QVERIFY(setOGrafDataKey(g, "count", 0, "0") && setOGrafDataKey(g, "count", 4, "3"));
+        const OGrafDataKeys keys = ografDataKeys(g);
+        QCOMPARE(keys.size(), size_t(3));
+        QCOMPARE(keys.at("level").front().frame, FrameTime(10));
+        QCOMPARE(keys.at("label").back().value, std::string("\"on\""));
+        auto at = [&](FrameTime t, bool rounded = true) {
+            return QJsonDocument::fromJson(QByteArray::fromStdString(ografDataAt(g, t, rounded ? &graphic : nullptr))).object();
+        };
+        QCOMPARE(at(0).value("level").toDouble(), 0.0);  // before its first key: the first key's value
+        QCOMPARE(at(0).value("label").toString(), QString("off"));
+        QCOMPARE(at(15).value("level").toDouble(), 100.0);
+        QCOMPARE(at(14).value("label").toString(), QString("off"));
+        QCOMPARE(at(15).value("label").toString(), QString("on"));
+        QCOMPARE(at(25).value("level").toDouble(), 200.0);  // after its last key: the last key's value
+        QCOMPARE(at(1).value("count").toDouble(), 1.0);  // 0.75 rounded
+        QCOMPARE(at(3).value("count").toDouble(), 2.0);  // 2.25 rounded
+        QCOMPARE(at(1, false).value("count").toDouble(), 0.75);
+        QCOMPARE(at(12).value("level").toDouble(), 40.0);
+
+        // The job: loaded with the first frame's data, then the whole data sent at each frame it changes (the count at
+        // 1, 2 and 4; the level each frame from 11 to 20, the label with it at 15).
+        OGrafJob job = ografClipJob(g, 320, 180, 25, 30);
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(job.data)).object(), at(0));
+        std::vector<int> updates;
+        for (const OGrafAction& a : job.actions)
+            if (a.type == "updateAction") {
+                const int f = int(std::lround(a.at * 25));
+                updates.push_back(f);
+                QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(a.params)).object().value("data").toObject(), at(f));
+            }
+        QCOMPARE(updates, (std::vector<int>{1, 2, 4, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}));
+        QCOMPARE(job.actions.front().type, std::string("playAction"));
+        QVERIFY(ografCacheFolder(job) != ografCacheFolder(plain));
+        // Held at 10, the level jumps to 200 at 20 instead.
+        Effect held = g;
+        QVERIFY(setOGrafDataKey(held, "level", 10, "0", true));
+        updates.clear();
+        for (const OGrafAction& a : ografClipJob(held, 320, 180, 25, 30).actions)
+            if (a.type == "updateAction") updates.push_back(int(std::lround(a.at * 25)));
+        QCOMPARE(updates, (std::vector<int>{1, 2, 4, 15, 20}));
+        QVERIFY(removeOGrafDataKey(held, "level", 10) && !removeOGrafDataKey(held, "level", 10));
+        QCOMPARE(ografDataKeys(held).at("level").size(), size_t(1));
+
+        // On the timeline, split at frame 5: the second part's keys stay on their pictures (the label's at its frame 10).
+        Project p = makeDefaultProject();
+        Sequence& sq = *p.active();
+        sq.width = 160;
+        sq.height = 90;
+        sq.fps = {25, 1};
+        Clip c = makeGeneratorClip(p, "ograf", 30);
+        c.generator.strings = g.strings;
+        QVERIFY(edit::overwrite(p, sq, {TrackKind::Video, 0}, c).ok);
+        QVERIFY(edit::razor(p, sq, {TrackKind::Video, 0}, 5).ok);
+        QCOMPARE(sq.videoTracks[0].clips.size(), size_t(2));
+        const OGrafDataKeys moved = ografDataKeys(sq.videoTracks[0].clips[1].generator);
+        QCOMPARE(moved.at("label").back().frame, FrameTime(10));
+        QCOMPARE(moved.at("level").front().frame, FrameTime(5));
+        QCOMPARE(moved.at("count").front().frame, FrameTime(-5));
+
+        // Through MCP: keys set, replacing a field's; refused when they are not keys.
+        const QString project = QString::fromStdString(path("ograf-keys.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_ograf"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        const double first = double(sq.videoTracks[0].clips[0].id);
+        QJsonObject r = call({{"project", project}, {"action", "set"}, {"clip", first},
+                              {"keys", QJsonObject{{"level", QJsonArray{QJsonObject{{"frame", 0}, {"value", 9}, {"hold", true}},
+                                                                        QJsonObject{{"frame", 3}, {"value", 90}}}},
+                                                   {"count", QJsonArray{}}}}});
+        QVERIFY(!r.value("isError").toBool());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const OGrafDataKeys viaMcp = ografDataKeys(back.active()->videoTracks[0].clips[0].generator);
+        QVERIFY(!viaMcp.count("count") && viaMcp.at("level").size() == 2 && viaMcp.at("level")[0].hold);
+        QCOMPARE(viaMcp.at("label").size(), size_t(2));  // (left as it was)
+        r = call({{"project", project}, {"action", "set"}, {"clip", first}, {"keys", QJsonObject{{"level", QJsonArray{QJsonObject{{"value", 1}}}}}}});
+        QVERIFY(r.value("isError").toBool());
+        r = call({{"project", project}, {"action", "set"}, {"clip", first}, {"keys", QJsonArray{}}});
+        QVERIFY(r.value("isError").toBool());
+
+        if (ografBrowser().empty()) QSKIP("No Chrome, Chromium or Edge to render OGraf graphics in (set MONTAGE_CHROMIUM)");
+        // Rendered: each key's value reaches the graphic at its frame.
+        job = ografClipJob(g, 160, 90, 25, 30);
+        const std::string frames = path("ograf-keyed-frames");
+        QVERIFY2(renderOGraf(job, frames, {}, nullptr, &err), err.c_str());
+        auto colour = [&](int i) {
+            return QImage(QString::fromStdString(frames) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0'))).pixelColor(80, 45);
+        };
+        QCOMPARE(colour(0), QColor(0, 0, 0));
+        QCOMPARE(colour(1).blue(), 1);
+        QCOMPARE(colour(4).blue(), 3);
+        QCOMPARE(colour(10).red(), 0);
+        QCOMPARE(colour(11).red(), 20);
+        QCOMPARE(colour(14), QColor(80, 0, 3));
+        QCOMPARE(colour(15), QColor(100, 255, 3));
+        QCOMPARE(colour(29), QColor(200, 255, 3));
+    }
+
+    void ografLiveOutput() {
+        // A graphic drawing its own clock: the left half grey at 5 code values a frame (its frame from
+        // performance.now()), the right half grey at its data's level.
+        const QString dir = QString::fromStdString(path("ograf-live"));
+        writeText(dir + "/clock/clock.ograf.json",
+                  R"~({"name": "Clock", "main": "clock.mjs", "supportsRealTime": true,
+                       "schema": {"type": "object", "properties": {"level": {"type": "number", "default": 0}}}})~");
+        writeText(dir + "/clock/clock.mjs",
+                  "export default class C extends HTMLElement {\n"
+                  "  async load({ data }) { this.innerHTML = '<div id=t></div><div id=d></div>';\n"
+                  "    this.t = this.querySelector('#t'); this.d = this.querySelector('#d');\n"
+                  "    this.t.style.cssText = 'position:absolute;left:0;top:0;width:50%;height:100%;background:#000';\n"
+                  "    this.d.style.cssText = 'position:absolute;left:50%;top:0;width:50%;height:100%'; this.level(data); }\n"
+                  "  level(d) { this.d.style.background = `rgb(${d.level}, ${d.level}, ${d.level})`; }\n"
+                  "  async playAction() { const tick = t => { const g = 5 * Math.round(t / 40);\n"
+                  "      this.t.style.background = `rgb(${g}, ${g}, ${g})`; requestAnimationFrame(tick); }; requestAnimationFrame(tick); return {}; }\n"
+                  "  async stopAction() { return {}; }\n"
+                  "  async updateAction({ data }) { this.level(data); return {}; }\n"
+                  "}\n");
+        if (ografBrowser().empty()) QSKIP("No Chrome, Chromium or Edge to render OGraf graphics in (set MONTAGE_CHROMIUM)");
+        qputenv("MONTAGE_OGRAF_CACHE", path("ograf-live-cache").c_str());
+        struct Unset {
+            ~Unset() {
+                ografStopLive();
+                qunsetenv("MONTAGE_OGRAF_CACHE");
+            }
+        } unset;
+        // A 2 s clip whose level is keyed from 0 to 255 at frame 30 (held), at 160 x 90 and 25 fps.
+        Project p = makeDefaultProject();
+        Sequence& sq = *p.active();
+        sq.width = 160;
+        sq.height = 90;
+        sq.fps = {25, 1};
+        Clip c = makeGeneratorClip(p, "ograf", 50);
+        c.generator.strings["manifest"] = (dir + "/clock/clock.ograf.json").toStdString();
+        c.generator.strings["data"] = R"~({"level": 0})~";
+        c.generator.params["out"] = Param(0.0);
+        QVERIFY(setOGrafDataKey(c.generator, "level", 0, "0", true) && setOGrafDataKey(c.generator, "level", 30, "255"));
+        QVERIFY(edit::overwrite(p, sq, {TrackKind::Video, 0}, c).ok);
+        const Effect& g = sq.videoTracks[0].clips[0].generator;
+        const OGrafJob job = ografClipJob(g, 160, 90, 25, 50);
+        std::string err;
+        const std::string whole = path("ograf-live-whole");
+        QVERIFY2(renderOGraf(job, whole, {}, nullptr, &err), err.c_str());
+        auto cached = [&](int i) {
+            return QImage(QString::fromStdString(whole) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')))
+                .convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        };
+        auto asImage = [](const Image& img) {
+            QImage q(img.width, img.height, QImage::Format_RGBA8888_Premultiplied);
+            for (int y = 0; y < img.height; ++y)
+                for (int x = 0; x < img.width * 4; ++x) q.scanLine(y)[x] = uchar(std::lround(img.row(y)[x] * 255));
+            return q;
+        };
+        // Played (a thread playback marks live), frames are drawn as they are asked for, with the cache left empty;
+        // each is exactly the frame the whole render draws, forwards, jumping ahead and back.
+        QVERIFY(!ografCached(job));
+        QElapsedTimer clock;
+        clock.start();
+        {
+            plugins::RenderModeScope live(true);
+            for (int i : {0, 1, 2, 3, 12, 31, 5, 6}) {
+                const QImage q = asImage(ografFrame(g, i, 160, 90, 160, 90, 50, 25));
+                QVERIFY2(q == cached(i), qPrintable(QString::number(i)));
+            }
+        }
+        qInfo("eight live frames (one browser start, one reload) in %lld ms", qint64(clock.elapsed()));
+        QVERIFY(!ografCached(job));
+        QCOMPARE(ografLivePlayers(), 1);
+
+        // To the reference output (a virtual device at the frame rate) from playback rendering in real time: each frame
+        // sent shows the graphic's own frame, within a frame of the one due when it went out, and the keyed level
+        // reaches it at frame 30.
+        auto dev = std::make_shared<output::VirtualBackend>();
+        output::Device d = dev->devices()[0];
+        d.modes = {output::Mode{"small", 160, 90, {25, 1}, false, 0}};
+        output::Config cfg;
+        cfg.audioChannels = 0;
+        output::Scheduler sched(dev);
+        std::string why;
+        QVERIFY2(sched.start(d, d.modes[0], sq, cfg, &why), why.c_str());
+        const output::PixelFormat format = sched.signal().format;
+        QVERIFY(format == output::PixelFormat::V210 || format == output::PixelFormat::Uyvy8);
+        auto lumaAt = [&](const output::VirtualBackend::Sent& x, int px) {
+            if (format == output::PixelFormat::Uyvy8) return int(std::lround(x.data[size_t(px) * 2 + 1] * 1023.0 / 255));
+            const uint8_t* w = x.data.data() + size_t(px / 6) * 16;
+            auto word = [&](int k) { return uint32_t(w[k * 4]) | uint32_t(w[k * 4 + 1]) << 8 | uint32_t(w[k * 4 + 2]) << 16 | uint32_t(w[k * 4 + 3]) << 24; };
+            static const int at[6][2] = {{0, 10}, {1, 0}, {1, 20}, {2, 10}, {3, 0}, {3, 20}};
+            return int(word(at[px % 6][0]) >> at[px % 6][1] & 1023);
+        };
+        auto grey = [](int luma) { return (luma - 64) / 876.0 * 255; };
+        std::atomic<bool> playing{true};
+        QElapsedTimer wall;
+        sched.setPosition(0, 0);
+        std::atomic<FrameTime> playhead{0};
+        std::thread feeder([&] {
+            // As playback does: frames rendered a few ahead of the playhead (which the clock moves), on a thread marked
+            // live.
+            plugins::RenderModeScope live(true);
+            RenderOptions o;
+            while (playing) {
+                const FrameTime due = playhead;
+                for (FrameTime f = due; f < std::min<FrameTime>(50, due + 4); ++f)
+                    if (sched.wants(f)) sched.submit(f, std::make_shared<const Image>(renderProgramFrame(p, sq, f, o)));
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        });
+        // (Parked on the first frame until the first few are ready, as playback starts, then played.)
+        auto preRolled = [&] { return sched.ready(0) && sched.ready(1) && sched.ready(2) && sched.ready(3); };
+        for (int i = 0; i < 2000 && !preRolled(); ++i) QThread::msleep(2);
+        QVERIFY(preRolled());
+        wall.start();
+        sched.setPosition(0, 1);
+        struct Seen {
+            FrameTime sent, due;
+            int shown, level;
+        };
+        std::vector<Seen> seen;
+        size_t count = dev->sent().size();
+        while (wall.elapsed() < 1900) {
+            const auto sent = dev->sent();
+            const FrameTime due = FrameTime(wall.elapsed() / 40);
+            if (due != playhead) {
+                playhead = std::min<FrameTime>(49, due);
+                sched.setPosition(playhead, 1);
+            }
+            if (sent.size() > count) {
+                const auto& x = sent.back();
+                if (!x.data.empty()) seen.push_back({x.frame, due, int(std::lround(grey(lumaAt(x, 40)) / 5)), int(std::lround(grey(lumaAt(x, 120))))});
+                count = sent.size();
+            }
+            QThread::msleep(1);
+        }
+        playing = false;
+        feeder.join();
+        const output::Scheduler::Stats stats = sched.stats();
+        sched.stop();
+        QVERIFY2(seen.size() >= 40, qPrintable(QString::number(seen.size())));
+        int worst = 0;
+        bool before = false, after = false;
+        for (const Seen& x : seen) {
+            QVERIFY2(x.shown == x.sent, qPrintable(QString("sent %1 shows %2").arg(x.sent).arg(x.shown)));
+            worst = std::max(worst, int(std::abs(x.due - x.sent)));
+            QVERIFY2(std::abs(x.due - x.sent) <= 1, qPrintable(QString("frame %1 sent when %2 was due").arg(x.sent).arg(x.due)));
+            QCOMPARE(x.level, x.sent >= 30 ? 255 : 0);
+            before = before || x.sent == 29;
+            after = after || x.sent == 30;
+        }
+        QVERIFY(before && after);
+        qInfo("%d frames sent while playing, %lld late, at most %d frame from due", int(seen.size()), qint64(stats.late), worst);
+        QVERIFY(!ografCached(job));
     }
 
     void multicamSpeakerSwitchAndAudioAngles() {

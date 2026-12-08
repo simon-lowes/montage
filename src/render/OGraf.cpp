@@ -1,6 +1,7 @@
 #include "OGraf.h"
 
 #include "HeadlessBrowser.h"
+#include "audio/PluginHost.h"
 #include "core/Preferences.h"
 
 #include <QByteArray>
@@ -30,6 +31,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <thread>
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -226,57 +229,181 @@ std::string ografBrowser() {
     return {};
 }
 
-bool renderOGraf(const OGrafJob& job, const std::string& folder, const OGrafProgress& progress, const std::atomic<bool>* cancel,
-                 std::string* error) {
-    auto fail = [&](const std::string& message) {
-        if (error) *error = message;
-        return false;
-    };
-    OGrafGraphic g;
-    if (!readOGraf(job.manifest, g, error)) return false;
-    if (job.frames <= 0 || job.width < 1 || job.height < 1 || !(job.fps > 0)) return fail("Nothing to render");
-    const std::string exe = ografBrowser();
-    if (exe.empty()) return fail("OGraf graphics need Chrome, Chromium or Edge installed (or MONTAGE_CHROMIUM set to one)");
-    if (!QDir().mkpath(qs(folder))) return fail("Cannot write " + folder);
-    const QDir root = QFileInfo(qs(g.manifest)).absoluteDir();
-    const QString rootPath = QFileInfo(root.absolutePath()).canonicalFilePath();
+namespace {
 
-    // Sandboxed, as browsing is, unless it cannot be: Chrome refuses root (containers), and some systems forbid the
-    // namespaces its sandbox needs. The page is offline either way.
-    bool sandbox = true;
+// A graphic loaded in a browser of its own and played frame by frame: on a clock the player steps (its timers,
+// animation frames, transitions and animations) or, when it can go to any time, told each frame's. renderOGraf takes
+// every frame in turn; the live player (ografFrame for playback) the ones it is asked for, stepping through those
+// between so each is the same picture.
+class Player {
+public:
+    // Starts the browser and loads the graphic with the job's data. False with why.
+    bool open(const OGrafJob& job, const std::atomic<bool>* cancel, std::string* error) {
+        job_ = job;
+        cancel_ = cancel;
+        error_ = error;
+        frame_ = -1;
+        nextAction_ = 0;
+        if (!readOGraf(job.manifest, g_, error)) return false;
+        if (job.frames <= 0 || job.width < 1 || job.height < 1 || !(job.fps > 0)) return fail("Nothing to render");
+        const std::string exe = ografBrowser();
+        if (exe.empty()) return fail("OGraf graphics need Chrome, Chromium or Edge installed (or MONTAGE_CHROMIUM set to one)");
+        root_ = QFileInfo(qs(g_.manifest)).absoluteDir();
+        rootPath_ = QFileInfo(root_.absolutePath()).canonicalFilePath();
+
+        // Sandboxed, as browsing is, unless it cannot be: Chrome refuses root (containers), and some systems forbid the
+        // namespaces its sandbox needs. The page is offline either way.
+        bool sandbox = true;
 #ifndef _WIN32
-    sandbox = geteuid() != 0;
+        sandbox = geteuid() != 0;
 #endif
-    auto browser = std::make_unique<Browser>();
-    browser->cancel = cancel;
-    if (!browser->start(exe, job.width, job.height, sandbox, error)) {
-        if (!sandbox || !browser->log().toLower().contains("sandbox")) return false;
-        browser = std::make_unique<Browser>();
-        browser->cancel = cancel;
-        if (!browser->start(exe, job.width, job.height, false, error)) return false;
+        browser_ = std::make_unique<Browser>();
+        browser_->cancel = cancel;
+        if (!browser_->start(exe, job.width, job.height, sandbox, error)) {
+            if (!sandbox || !browser_->log().toLower().contains("sandbox")) return false;
+            browser_ = std::make_unique<Browser>();
+            browser_->cancel = cancel;
+            if (!browser_->start(exe, job.width, job.height, false, error)) return false;
+        }
+        Browser& b = *browser_;
+        harness_ =
+            QStringLiteral(
+                "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;padding:0;width:100%;height:100%;"
+                "overflow:hidden;background:transparent}</style></head><body><script type=\"module\">\n"
+                "window.__ograf = (async () => {\n"
+                "  const mod = await import(%1);\n"
+                "  const G = mod.default;\n"
+                "  if (typeof G !== 'function') throw new Error('The graphic\\'s module has no default export (its element class)');\n"
+                "  customElements.define('montage-ograf-graphic', G);\n"
+                "  const el = document.createElement('montage-ograf-graphic');\n"
+                "  el.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block';\n"
+                "  document.body.appendChild(el);\n"
+                "  window.__graphic = el;\n"
+                "  return true;\n"
+                "})();\n"
+                "</script></body></html>")
+                .arg(compact(QJsonValue("/" + QString::fromStdString(g_.main).remove(QRegularExpression("^(\\./|/)+")))))
+                .toUtf8();
+        b.onEvent = [this](const QString& method, const QJsonObject& p) { event(method, p); };
+        if (!call("Page.enable", {}) || !call("Runtime.enable", {}) ||
+            !call("Page.addScriptToEvaluateOnNewDocument", {{"source", QString::fromUtf8(kClock)}}) ||
+            !call("Fetch.enable", {{"patterns", QJsonArray{QJsonObject{{"urlPattern", "*"}}}}}) ||
+            !call("Emulation.setDeviceMetricsOverride", {{"width", job.width}, {"height", job.height}, {"deviceScaleFactor", 1}, {"mobile", false}}) ||
+            !call("Emulation.setDefaultBackgroundColorOverride", {{"color", QJsonObject{{"r", 0}, {"g", 0}, {"b", 0}, {"a", 0}}}}))
+            return false;
+        return load();
     }
-    Browser& b = *browser;
-    std::string pageError;  // the graphic's own: an uncaught exception
-    const QByteArray harness =
-        QStringLiteral(
-            "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;padding:0;width:100%;height:100%;"
-            "overflow:hidden;background:transparent}</style></head><body><script type=\"module\">\n"
-            "window.__ograf = (async () => {\n"
-            "  const mod = await import(%1);\n"
-            "  const G = mod.default;\n"
-            "  if (typeof G !== 'function') throw new Error('The graphic\\'s module has no default export (its element class)');\n"
-            "  customElements.define('montage-ograf-graphic', G);\n"
-            "  const el = document.createElement('montage-ograf-graphic');\n"
-            "  el.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block';\n"
-            "  document.body.appendChild(el);\n"
-            "  window.__graphic = el;\n"
-            "  return true;\n"
-            "})();\n"
-            "</script></body></html>")
-            .arg(compact(QJsonValue("/" + QString::fromStdString(g.main).remove(QRegularExpression("^(\\./|/)+")))))
-            .toUtf8();
-    b.onEvent = [&](const QString& method, const QJsonObject& p) {
-        if (method == "Fetch.requestPaused") {
+
+    // Loads the graphic afresh in the page (again from its first frame).
+    bool load() {
+        frame_ = -1;
+        nextAction_ = 0;
+        pageError_.clear();
+        loaded_ = false;
+        if (!call("Page.navigate", {{"url", QStringLiteral("http://%1/__montage/harness.html").arg(kHost)}}) ||
+            !browser_->until([&] { return loaded_; }, 60000, error_))
+            return false;
+        if (!eval("window.__ograf")) return false;
+
+        QJsonValue canSeek;
+        if (!eval("typeof __graphic.goToTime === 'function' && typeof __graphic.setActionsSchedule === 'function'", &canSeek)) return false;
+        seek_ = g_.nonRealTime && canSeek.toBool();
+        const QString data = compact(QJsonDocument::fromJson(QByteArray::fromStdString(job_.data)).isObject()
+                                         ? QJsonValue(parseObject(job_.data))
+                                         : QJsonValue(QJsonObject{}));
+        // (In one go: the data may hold "%1".)
+        if (!eval(QStringLiteral("__graphic.load({data: %1, renderType: '%2', renderCharacteristics: {resolution: {width: %3, height: %4}, "
+                                 "frameRate: %5}}).then(() => document.fonts.ready).then(() => true)")
+                      .arg(data, seek_ ? QStringLiteral("non-realtime") : QStringLiteral("realtime"), QString::number(job_.width),
+                           QString::number(job_.height), number(job_.fps))))
+            return false;
+        actions_ = job_.actions;
+        std::stable_sort(actions_.begin(), actions_.end(), [](const OGrafAction& a, const OGrafAction& c) { return a.at < c.at; });
+        if (seek_) {
+            QStringList schedule;
+            for (const OGrafAction& a : actions_)
+                schedule << QStringLiteral("{timestamp: %1, action: {type: %2, params: %3}}")
+                                .arg(number(a.at * 1000), compact(QJsonValue(qs(a.type))), paramsOf(a));
+            if (!eval("__graphic.setActionsSchedule({schedule: [" + schedule.join(',') + "]}).then(() => true)")) return false;
+        } else if (!eval("__ografStart(), true")) {
+            return false;
+        }
+        return true;
+    }
+
+    int frame() const { return frame_; }
+    bool seekable() const { return seek_; }
+
+    // Puts the graphic at frame i: the clock stepped through every frame up to it, or (when it can go to any time)
+    // told the time.
+    bool step(int i) {
+        if (seek_) {
+            if (!eval(QStringLiteral("__graphic.goToTime({timestamp: %1}).then(() => true)").arg(number(i * 1000.0 / job_.fps)))) return false;
+            frame_ = i;
+            return pageError_.empty() || fail("The graphic failed: " + pageError_);
+        }
+        if (i < frame_ + 1) return fail("The graphic's clock cannot go back");
+        while (frame_ < i) {
+            if (cancel_ && cancel_->load()) return fail("Cancelled");
+            const int f = frame_ + 1;
+            const double ms = f * 1000.0 / job_.fps;
+            // The actions due by now, each at its own time (not awaited: they finish as the clock runs on).
+            for (; nextAction_ < actions_.size() && actions_[nextAction_].at * 1000 <= ms + 1e-6; ++nextAction_) {
+                const OGrafAction& a = actions_[nextAction_];
+                const QString type = qs(a.type);
+                if (type != "playAction" && type != "stopAction" && type != "updateAction" && type != "customAction") continue;
+                // (One that fails says so when the frame is taken.)
+                if (!eval(QStringLiteral("__ografAdvance(%1).then(() => { Promise.resolve(__graphic.%2(%3)).catch(e => { "
+                                         "window.__ografFailed = window.__ografFailed || '%2: ' + ((e && e.message) || e); }); "
+                                         "return true; })")
+                              .arg(number(a.at * 1000), type, paramsOf(a))))
+                    return false;
+            }
+            QJsonValue failed;
+            if (!eval(QStringLiteral("__ografAdvance(%1).then(() => window.__ografFailed || true)").arg(number(ms)), &failed)) return false;
+            if (failed.isString()) return fail("The graphic failed: " + failed.toString().toStdString());
+            frame_ = f;
+            if (!pageError_.empty()) return fail("The graphic failed: " + pageError_);
+        }
+        return true;
+    }
+
+    // The page as it is now: PNG, RGBA with straight alpha.
+    bool capture(QByteArray& png) {
+        QJsonObject shot;
+        if (!call("Page.captureScreenshot", {{"format", "png"}, {"captureBeyondViewport", false}}, &shot)) return false;
+        png = QByteArray::fromBase64(shot.value("data").toString().toLatin1());
+        return !png.isEmpty() || fail("The browser gave no picture of the graphic");
+    }
+
+private:
+    bool fail(const std::string& message) {
+        if (error_) *error_ = message;
+        return false;
+    }
+    bool call(const char* method, const QJsonObject& params, QJsonObject* r = nullptr) { return browser_->call(method, params, r, error_); }
+    // Runs `js` in the page (awaiting what it returns); false with the graphic's error when it throws.
+    bool eval(const QString& js, QJsonValue* value = nullptr) {
+        QJsonObject r;
+        if (!call("Runtime.evaluate", {{"expression", js}, {"awaitPromise", true}, {"returnByValue", true}}, &r)) return false;
+        if (r.contains("exceptionDetails")) {
+            const QJsonObject d = r.value("exceptionDetails").toObject();
+            const QString text = d.value("exception").toObject().value("description").toString(d.value("text").toString());
+            return fail("The graphic failed: " + text.section('\n', 0, 0).toStdString());
+        }
+        if (value) *value = r.value("result").toObject().value("value");
+        return true;
+    }
+    static QString paramsOf(const OGrafAction& a) {
+        const QJsonDocument d = QJsonDocument::fromJson(QByteArray::fromStdString(a.params));
+        return d.isObject() ? compact(d.object()) : QStringLiteral("{}");
+    }
+
+    void event(const QString& method, const QJsonObject& p) {
+        Browser& b = *browser_;
+        if (method == "Page.loadEventFired") {
+            loaded_ = true;
+        } else if (method == "Fetch.requestPaused") {
             const QUrl url(p.value("request").toObject().value("url").toString());
             const QString urlPath = url.path(QUrl::FullyDecoded);
             const QString id = p.value("requestId").toString();
@@ -289,14 +416,14 @@ bool renderOGraf(const OGrafJob& job, const std::string& folder, const OGrafProg
             int code = 404;
             const QString path = QDir::cleanPath(urlPath);
             if (path == "/__montage/harness.html") {
-                body = harness;
+                body = harness_;
                 type = "text/html";
                 code = 200;
             } else {
                 // Only files really inside its folder (a link out of it is not followed).
-                const QString file = QFileInfo(QDir::cleanPath(root.absoluteFilePath(path.mid(1)))).canonicalFilePath();
+                const QString file = QFileInfo(QDir::cleanPath(root_.absoluteFilePath(path.mid(1)))).canonicalFilePath();
                 QFile f(file);
-                if (!file.isEmpty() && file.startsWith(rootPath + "/") && QFileInfo(file).isFile() && f.open(QIODevice::ReadOnly)) {
+                if (!file.isEmpty() && file.startsWith(rootPath_ + "/") && QFileInfo(file).isFile() && f.open(QIODevice::ReadOnly)) {
                     body = f.readAll();
                     type = mimeType(file);
                     code = 200;
@@ -310,102 +437,195 @@ bool renderOGraf(const OGrafJob& job, const std::string& folder, const OGrafProg
         } else if (method == "Runtime.exceptionThrown") {
             const QJsonObject d = p.value("exceptionDetails").toObject();
             const QString text = d.value("exception").toObject().value("description").toString(d.value("text").toString());
-            if (pageError.empty()) pageError = text.section('\n', 0, 0).toStdString();
+            if (pageError_.empty()) pageError_ = text.section('\n', 0, 0).toStdString();
         }
-    };
-    auto call = [&](const char* method, const QJsonObject& params, QJsonObject* r = nullptr) { return b.call(method, params, r, error); };
-    // Runs `js` in the page (awaiting what it returns); false with the graphic's error when it throws.
-    auto eval = [&](const QString& js, QJsonValue* value = nullptr) {
-        QJsonObject r;
-        if (!call("Runtime.evaluate", {{"expression", js}, {"awaitPromise", true}, {"returnByValue", true}}, &r)) return false;
-        if (r.contains("exceptionDetails")) {
-            const QJsonObject d = r.value("exceptionDetails").toObject();
-            const QString text = d.value("exception").toObject().value("description").toString(d.value("text").toString());
-            if (error) *error = "The graphic failed: " + text.section('\n', 0, 0).toStdString();
-            return false;
-        }
-        if (value) *value = r.value("result").toObject().value("value");
-        return true;
-    };
-    if (!call("Page.enable", {}) || !call("Runtime.enable", {}) ||
-        !call("Page.addScriptToEvaluateOnNewDocument", {{"source", QString::fromUtf8(kClock)}}) ||
-        !call("Fetch.enable", {{"patterns", QJsonArray{QJsonObject{{"urlPattern", "*"}}}}}) ||
-        !call("Emulation.setDeviceMetricsOverride", {{"width", job.width}, {"height", job.height}, {"deviceScaleFactor", 1}, {"mobile", false}}) ||
-        !call("Emulation.setDefaultBackgroundColorOverride", {{"color", QJsonObject{{"r", 0}, {"g", 0}, {"b", 0}, {"a", 0}}}}))
-        return false;
-    bool loaded = false;
-    auto previous = b.onEvent;
-    b.onEvent = [&](const QString& method, const QJsonObject& p) {
-        if (method == "Page.loadEventFired") loaded = true;
-        previous(method, p);
-    };
-    if (!call("Page.navigate", {{"url", QStringLiteral("http://%1/__montage/harness.html").arg(kHost)}}) ||
-        !b.until([&] { return loaded; }, 60000, error))
-        return false;
-    if (!eval("window.__ograf")) return false;
+    }
 
-    QJsonValue canSeek;
-    if (!eval("typeof __graphic.goToTime === 'function' && typeof __graphic.setActionsSchedule === 'function'", &canSeek)) return false;
-    const bool seek = g.nonRealTime && canSeek.toBool();
-    const QString data = compact(QJsonDocument::fromJson(QByteArray::fromStdString(job.data)).isObject()
-                                     ? QJsonValue(parseObject(job.data))
-                                     : QJsonValue(QJsonObject{}));
-    // (In one go: the data may hold "%1".)
-    if (!eval(QStringLiteral("__graphic.load({data: %1, renderType: '%2', renderCharacteristics: {resolution: {width: %3, height: %4}, "
-                             "frameRate: %5}}).then(() => document.fonts.ready).then(() => true)")
-                  .arg(data, seek ? QStringLiteral("non-realtime") : QStringLiteral("realtime"), QString::number(job.width),
-                       QString::number(job.height), number(job.fps))))
-        return false;
-    std::vector<OGrafAction> actions = job.actions;
-    std::stable_sort(actions.begin(), actions.end(), [](const OGrafAction& a, const OGrafAction& c) { return a.at < c.at; });
-    auto paramsOf = [](const OGrafAction& a) {
-        const QJsonDocument d = QJsonDocument::fromJson(QByteArray::fromStdString(a.params));
-        return d.isObject() ? compact(d.object()) : QStringLiteral("{}");
-    };
-    if (seek) {
-        QStringList schedule;
-        for (const OGrafAction& a : actions)
-            schedule << QStringLiteral("{timestamp: %1, action: {type: %2, params: %3}}")
-                            .arg(number(a.at * 1000), compact(QJsonValue(qs(a.type))), paramsOf(a));
-        if (!eval("__graphic.setActionsSchedule({schedule: [" + schedule.join(',') + "]}).then(() => true)")) return false;
-    } else if (!eval("__ografStart(), true")) {
+    OGrafJob job_;
+    OGrafGraphic g_;
+    const std::atomic<bool>* cancel_ = nullptr;
+    std::string* error_ = nullptr;
+    std::unique_ptr<Browser> browser_;
+    QDir root_;
+    QString rootPath_;
+    QByteArray harness_;
+    std::string pageError_;  // the graphic's own: an uncaught exception
+    bool loaded_ = false, seek_ = false;
+    std::vector<OGrafAction> actions_;
+    size_t nextAction_ = 0;
+    int frame_ = -1;
+};
+
+}  // namespace
+
+bool renderOGraf(const OGrafJob& job, const std::string& folder, const OGrafProgress& progress, const std::atomic<bool>* cancel,
+                 std::string* error) {
+    {
+        OGrafGraphic g;
+        if (!readOGraf(job.manifest, g, error)) return false;
+    }
+    if (job.frames <= 0 || job.width < 1 || job.height < 1 || !(job.fps > 0)) {
+        if (error) *error = "Nothing to render";
         return false;
     }
-    size_t nextAction = 0;
+    if (ografBrowser().empty()) {
+        if (error) *error = "OGraf graphics need Chrome, Chromium or Edge installed (or MONTAGE_CHROMIUM set to one)";
+        return false;
+    }
+    if (!QDir().mkpath(qs(folder))) {
+        if (error) *error = "Cannot write " + folder;
+        return false;
+    }
+    Player player;
+    if (!player.open(job, cancel, error)) return false;
     for (int i = 0; i < job.frames; ++i) {
-        if (cancel && cancel->load()) return fail("Cancelled");
-        const double ms = i * 1000.0 / job.fps;
-        if (seek) {
-            if (!eval(QStringLiteral("__graphic.goToTime({timestamp: %1}).then(() => true)").arg(number(ms)))) return false;
-        } else {
-            // The actions due by now, each at its own time (not awaited: they finish as the clock runs on).
-            for (; nextAction < actions.size() && actions[nextAction].at * 1000 <= ms + 1e-6; ++nextAction) {
-                const OGrafAction& a = actions[nextAction];
-                const QString type = qs(a.type);
-                if (type != "playAction" && type != "stopAction" && type != "updateAction" && type != "customAction") continue;
-                // (One that fails says so when the frame is taken.)
-                if (!eval(QStringLiteral("__ografAdvance(%1).then(() => { Promise.resolve(__graphic.%2(%3)).catch(e => { "
-                                         "window.__ografFailed = window.__ografFailed || '%2: ' + ((e && e.message) || e); }); "
-                                         "return true; })")
-                              .arg(number(a.at * 1000), type, paramsOf(a))))
-                    return false;
-            }
-            QJsonValue failed;
-            if (!eval(QStringLiteral("__ografAdvance(%1).then(() => window.__ografFailed || true)").arg(number(ms)), &failed)) return false;
-            if (failed.isString()) return fail("The graphic failed: " + failed.toString().toStdString());
+        if (cancel && cancel->load()) {
+            if (error) *error = "Cancelled";
+            return false;
         }
-        if (!pageError.empty()) return fail("The graphic failed: " + pageError);
-        QJsonObject shot;
-        if (!call("Page.captureScreenshot", {{"format", "png"}, {"captureBeyondViewport", false}}, &shot)) return false;
+        QByteArray png;
+        if (!player.step(i) || !player.capture(png)) return false;
         QFile out(qs(folder) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')));
-        if (!out.open(QIODevice::WriteOnly) || out.write(QByteArray::fromBase64(shot.value("data").toString().toLatin1())) <= 0)
-            return fail("Cannot write the graphic's frames to " + folder);
+        if (!out.open(QIODevice::WriteOnly) || out.write(png) <= 0) {
+            if (error) *error = "Cannot write the graphic's frames to " + folder;
+            return false;
+        }
         if (progress) progress(double(i + 1) / job.frames);
     }
     return true;
 }
 
 // ---- On the timeline ------------------------------------------------------------------------------------------
+
+// ---- Keyed data ---------------------------------------------------------------------------------------------------
+
+OGrafDataKeys ografDataKeys(const Effect& g) {
+    OGrafDataKeys out;
+    const QJsonObject o = parseObject(g.s("dataKeys"));
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        std::vector<OGrafDataKey> keys;
+        for (const QJsonValue& v : it.value().toArray()) {
+            const QJsonObject k = v.toObject();
+            if (!k.contains("frame")) continue;
+            OGrafDataKey key;
+            key.frame = FrameTime(std::llround(k.value("frame").toDouble()));
+            key.value = compact(k.value("value")).toStdString();
+            key.hold = k.value("hold").toBool(false);
+            keys.push_back(key);
+        }
+        std::stable_sort(keys.begin(), keys.end(), [](const OGrafDataKey& a, const OGrafDataKey& b) { return a.frame < b.frame; });
+        // (One key a frame: the last written.)
+        std::vector<OGrafDataKey> unique;
+        for (const OGrafDataKey& k : keys) {
+            if (!unique.empty() && unique.back().frame == k.frame) unique.back() = k;
+            else unique.push_back(k);
+        }
+        if (!unique.empty()) out[it.key().toStdString()] = std::move(unique);
+    }
+    return out;
+}
+
+void setOGrafDataKeys(Effect& g, const OGrafDataKeys& keys) {
+    QJsonObject o;
+    for (const auto& [field, list] : keys) {
+        if (list.empty()) continue;
+        QJsonArray a;
+        for (const OGrafDataKey& k : list) {
+            QJsonObject key{{"frame", double(k.frame)}};
+            const QJsonDocument v = QJsonDocument::fromJson(QByteArray("[" + QByteArray::fromStdString(k.value) + "]"));
+            key["value"] = v.isArray() && v.array().size() == 1 ? v.array().at(0) : QJsonValue();
+            if (k.hold) key["hold"] = true;
+            a.append(key);
+        }
+        o[qs(field)] = a;
+    }
+    if (o.isEmpty()) g.strings.erase("dataKeys");
+    else g.strings["dataKeys"] = compact(o).toStdString();
+}
+
+bool setOGrafDataKey(Effect& g, const std::string& field, FrameTime t, const std::string& valueJson, bool hold) {
+    OGrafDataKeys keys = ografDataKeys(g);
+    std::vector<OGrafDataKey>& list = keys[field];
+    // (Written as JSON is: a value that is not JSON is taken as text.)
+    const QJsonDocument v = QJsonDocument::fromJson(QByteArray("[" + QByteArray::fromStdString(valueJson) + "]"));
+    const std::string value = v.isArray() && v.array().size() == 1 ? compact(v.array().at(0)).toStdString() : compact(QJsonValue(qs(valueJson))).toStdString();
+    auto at = std::find_if(list.begin(), list.end(), [t](const OGrafDataKey& k) { return k.frame >= t; });
+    if (at != list.end() && at->frame == t) {
+        if (at->value == value && at->hold == hold) return false;
+        at->value = value;
+        at->hold = hold;
+    } else {
+        list.insert(at, OGrafDataKey{t, value, hold});
+    }
+    setOGrafDataKeys(g, keys);
+    return true;
+}
+
+bool removeOGrafDataKey(Effect& g, const std::string& field, FrameTime t) {
+    OGrafDataKeys keys = ografDataKeys(g);
+    const auto f = keys.find(field);
+    if (f == keys.end()) return false;
+    const auto at = std::find_if(f->second.begin(), f->second.end(), [t](const OGrafDataKey& k) { return k.frame == t; });
+    if (at == f->second.end()) return false;
+    f->second.erase(at);
+    setOGrafDataKeys(g, keys);
+    return true;
+}
+
+namespace {
+
+// The keyed data parsed once, for asking it frame after frame.
+struct KeyedData {
+    QJsonObject base;
+    std::map<QString, std::vector<std::pair<FrameTime, std::pair<QJsonValue, bool>>>> keys;  // field -> (frame, (value, hold))
+    std::set<QString> integers;
+
+    KeyedData(const Effect& g, const OGrafGraphic* graphic) {
+        base = parseObject(g.s("data"));
+        for (const auto& [field, list] : ografDataKeys(g)) {
+            auto& out = keys[qs(field)];
+            for (const OGrafDataKey& k : list) {
+                const QJsonDocument v = QJsonDocument::fromJson(QByteArray("[" + QByteArray::fromStdString(k.value) + "]"));
+                out.push_back({k.frame, {v.isArray() && v.array().size() == 1 ? v.array().at(0) : QJsonValue(), k.hold}});
+            }
+        }
+        if (graphic)
+            for (const OGrafField& f : graphic->fields)
+                if (f.type == "integer") integers.insert(qs(f.key));
+    }
+    bool empty() const { return keys.empty(); }
+
+    QJsonObject at(FrameTime t) const {
+        QJsonObject d = base;
+        for (const auto& [field, list] : keys) {
+            if (list.empty()) continue;
+            // The last key at or before t (the first before them all).
+            size_t i = 0;
+            while (i + 1 < list.size() && list[i + 1].first <= t) ++i;
+            QJsonValue v = list[i].second.first;
+            if (t > list[i].first && i + 1 < list.size() && !list[i].second.second && v.isDouble() && list[i + 1].second.first.isDouble()) {
+                const double a = v.toDouble(), b = list[i + 1].second.first.toDouble();
+                const double u = double(t - list[i].first) / double(list[i + 1].first - list[i].first);
+                double x = a + (b - a) * u;
+                if (integers.count(field)) x = std::round(x);
+                v = x;
+            }
+            d[field] = v;
+        }
+        return d;
+    }
+};
+
+}  // namespace
+
+std::string ografDataAt(const Effect& g, FrameTime t, const OGrafGraphic* graphic) {
+    const KeyedData k(g, graphic);
+    if (k.empty()) {
+        const std::string d = g.s("data");
+        return d.empty() ? "{}" : d;
+    }
+    return compact(k.at(t)).toStdString();
+}
 
 OGrafJob ografClipJob(const Effect& g, int width, int height, double fps, FrameTime duration) {
     OGrafJob job;
@@ -419,6 +639,12 @@ OGrafJob ografClipJob(const Effect& g, int width, int height, double fps, FrameT
     job.fps = fps;
     job.frames = int(std::max<FrameTime>(0, duration));
     const double length = fps > 0 ? double(job.frames) / fps : 0;
+    OGrafGraphic graphic;
+    bool read = false, readOk = false;
+    auto graphicRead = [&]() -> const OGrafGraphic* {
+        if (!read) readOk = readOGraf(job.manifest, graphic), read = true;
+        return readOk ? &graphic : nullptr;
+    };
     const auto a = g.strings.find("actions");
     const QJsonDocument given = QJsonDocument::fromJson(QByteArray::fromStdString(a != g.strings.end() ? a->second : std::string()));
     if (given.isArray()) {
@@ -430,19 +656,32 @@ OGrafJob ografClipJob(const Effect& g, int width, int height, double fps, FrameT
             act.params = compact(o.value("params").toObject()).toStdString();
             job.actions.push_back(act);
         }
-        return job;
+    } else {
+        // Played in at the start, on a step every `advance` seconds (when it has steps), out `out` seconds before the end.
+        job.actions.push_back({0, "playAction", "{\"delta\":1}"});
+        const double advance = g.p("advance", 0, 0), out = g.p("out", 0, 1);
+        const double stopAt = std::max(0.0, length - out);
+        if (advance > 0 && graphicRead() && graphic.stepCount != 1) {
+            // (Its steps but the first; -1: as many as it likes; 0: none.)
+            int steps = graphic.stepCount > 1 ? graphic.stepCount - 1 : graphic.stepCount < 0 ? 1000 : 0;
+            for (double t = advance; t < stopAt && steps-- > 0; t += advance) job.actions.push_back({t, "playAction", "{\"delta\":1}"});
+        }
+        if (out > 0) job.actions.push_back({stopAt, "stopAction", "{}"});
     }
-    // Played in at the start, on a step every `advance` seconds (when it has steps), out `out` seconds before the end.
-    job.actions.push_back({0, "playAction", "{\"delta\":1}"});
-    OGrafGraphic graphic;
-    const double advance = g.p("advance", 0, 0), out = g.p("out", 0, 1);
-    const double stopAt = std::max(0.0, length - out);
-    if (advance > 0 && readOGraf(job.manifest, graphic) && graphic.stepCount != 1) {
-        // (Its steps but the first; -1: as many as it likes; 0: none.)
-        int steps = graphic.stepCount > 1 ? graphic.stepCount - 1 : graphic.stepCount < 0 ? 1000 : 0;
-        for (double t = advance; t < stopAt && steps-- > 0; t += advance) job.actions.push_back({t, "playAction", "{\"delta\":1}"});
+    // Keyed data: loaded as it is on the first frame, then sent whole at each frame it changes.
+    if (g.strings.count("dataKeys") && fps > 0) {
+        const KeyedData keyed(g, graphicRead());
+        if (!keyed.empty()) {
+            QJsonObject last = keyed.at(0);
+            job.data = compact(last).toStdString();
+            for (int f = 1; f < job.frames; ++f) {
+                QJsonObject now = keyed.at(f);
+                if (now == last) continue;
+                job.actions.push_back({f / fps, "updateAction", compact(QJsonObject{{"data", now}}).toStdString()});
+                last = std::move(now);
+            }
+        }
     }
-    if (out > 0) job.actions.push_back({stopAt, "stopAction", "{}"});
     return job;
 }
 
@@ -635,14 +874,211 @@ std::string ografFailure(const OGrafJob& job) {
     return f != gFailed.end() ? f->second.error : std::string();
 }
 
-Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, int sequenceHeight, FrameTime duration, double fps) {
+// ---- Live: frames drawn as they are asked for ----------------------------------------------------------------
+
+namespace {
+
+// A graphic played in a browser of its own on a thread of its own, its frames drawn as playback asks for them and a
+// few ahead, each the picture the whole render would give for it. Let go after half a minute unasked; three at most
+// (the one asked for longest ago goes first).
+struct Live {
+    OGrafJob job;
+    std::string key;  // (its cache folder)
+    std::mutex m;
+    std::condition_variable cv;
+    std::multiset<int> asked;     // frames waited for now
+    int want = -1;                // the frame asked for last (and those after it rendered ahead)
+    std::map<int, QImage> frames; // drawn, premultiplied
+    std::string error;
+    bool failed = false, done = false;
+    std::atomic<bool> stop{false};
+    std::chrono::steady_clock::time_point lastAsked = std::chrono::steady_clock::now();
+    std::thread worker;
+
+    static constexpr int kAhead = 12;
+    static constexpr int kIdleSeconds = 30;
+
+    // The frame to draw next: the first one waited for that is not drawn, else the first not drawn of those after the
+    // last asked. -1 for none. (Caller holds m.)
+    int next() const {
+        for (int f : asked)
+            if (!frames.count(f)) return f;
+        if (want < 0) return -1;
+        for (int f = want; f < std::min(job.frames, want + kAhead); ++f)
+            if (!frames.count(f)) return f;
+        return -1;
+    }
+
+    void run() {
+        Player player;
+        bool opened = false;
+        std::string err;
+        for (;;) {
+            int target = -1;
+            {
+                std::unique_lock lock(m);
+                cv.wait_for(lock, std::chrono::milliseconds(250), [&] { return stop.load() || next() >= 0; });
+                if (stop) break;
+                target = next();
+                if (target < 0) {
+                    if (std::chrono::steady_clock::now() - lastAsked > std::chrono::seconds(kIdleSeconds)) break;
+                    continue;
+                }
+            }
+            bool ok = true;
+            if (!opened) ok = opened = player.open(job, &stop, &err);
+            // (Back from where its clock is: played again from its first frame.)
+            else if (!player.seekable() && target <= player.frame()) ok = player.load();
+            QByteArray png;
+            ok = ok && player.step(target) && player.capture(png);
+            QImage img;
+            if (ok) {
+                img = QImage::fromData(png, "PNG").convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+                if (img.isNull()) ok = false, err = "The browser's picture of the graphic could not be read";
+            }
+            std::lock_guard lock(m);
+            if (!ok) {
+                if (!stop) {
+                    failed = true;
+                    error = err.empty() ? std::string("The graphic could not be drawn") : err;
+                }
+                break;
+            }
+            frames[target] = std::move(img);
+            // Kept: a few before the last asked (frames asked again while playing back), those ahead, and those waited for.
+            for (auto it = frames.begin(); it != frames.end();) {
+                if ((it->first < want - 8 || it->first >= want + kAhead + 8) && !asked.count(it->first)) it = frames.erase(it);
+                else ++it;
+            }
+            cv.notify_all();
+        }
+        std::lock_guard lock(m);
+        done = true;
+        cv.notify_all();
+    }
+};
+
+std::mutex gLiveMutex;
+struct LiveRegistry {
+    std::map<std::string, std::shared_ptr<Live>> lives;
+    ~LiveRegistry() { stopAll(); }
+    void stopAll() {
+        std::map<std::string, std::shared_ptr<Live>> all;
+        {
+            std::lock_guard lock(gLiveMutex);
+            all.swap(lives);
+        }
+        for (auto& [key, live] : all) {
+            live->stop = true;
+            live->cv.notify_all();
+        }
+        for (auto& [key, live] : all)
+            if (live->worker.joinable()) live->worker.join();
+    }
+};
+LiveRegistry& liveRegistry() {
+    static LiveRegistry r;
+    return r;
+}
+
+// Frame i of the job, drawn live; a null image (and why in gFailed) when it cannot be.
+QImage liveFrame(const OGrafJob& job, int i, bool again = true) {
+    const std::string key = ografCacheFolder(job);
+    std::shared_ptr<Live> live;
+    std::vector<std::shared_ptr<Live>> finished;
+    {
+        std::lock_guard lock(gLiveMutex);
+        {
+            std::lock_guard fail(gMutex);
+            const auto f = gFailed.find(key);
+            if (f != gFailed.end() && QDateTime::currentMSecsSinceEpoch() - f->second.at < kRetryAfterMs) return {};
+        }
+        auto& lives = liveRegistry().lives;
+        // (Those that ended: let go.)
+        for (auto it = lives.begin(); it != lives.end();) {
+            bool over;
+            {
+                std::lock_guard l(it->second->m);
+                over = it->second->done;
+            }
+            if (over) finished.push_back(it->second), it = lives.erase(it);
+            else ++it;
+        }
+        auto& slot = lives[key];
+        if (!slot) {
+            while (lives.size() > 3) {
+                auto oldest = lives.end();
+                for (auto it = lives.begin(); it != lives.end(); ++it)
+                    if (it->first != key && (oldest == lives.end() || it->second->lastAsked < oldest->second->lastAsked)) oldest = it;
+                if (oldest == lives.end()) break;
+                oldest->second->stop = true;
+                oldest->second->cv.notify_all();
+                finished.push_back(oldest->second);
+                lives.erase(oldest);
+            }
+            slot = std::make_shared<Live>();
+            slot->job = job;
+            slot->key = key;
+            Live* l = slot.get();
+            slot->worker = std::thread([l] { l->run(); });
+        }
+        live = slot;
+    }
+    for (auto& f : finished)
+        if (f->worker.joinable()) f->worker.join();
+    std::unique_lock lock(live->m);
+    live->asked.insert(i);
+    live->want = i;
+    live->lastAsked = std::chrono::steady_clock::now();
+    live->cv.notify_all();
+    // (The first frame waits for the browser to start and the graphic to load.)
+    live->cv.wait_for(lock, std::chrono::seconds(90), [&] { return live->frames.count(i) || live->failed || live->done; });
+    live->asked.erase(live->asked.find(i));
+    if (live->frames.count(i)) return live->frames.at(i);
+    if (live->failed) {
+        std::lock_guard fail(gMutex);
+        gFailed[key] = {live->error, QDateTime::currentMSecsSinceEpoch()};
+        return {};
+    }
+    // (It had just been let go for want of asking: a new one.)
+    const bool ended = live->done;
+    lock.unlock();
+    return ended && again ? liveFrame(job, i, false) : QImage();
+}
+
+}  // namespace
+
+int ografLivePlayers() {
+    std::lock_guard lock(gLiveMutex);
+    int n = 0;
+    for (const auto& [key, live] : liveRegistry().lives) {
+        std::lock_guard l(live->m);
+        n += live->done ? 0 : 1;
+    }
+    return n;
+}
+
+void ografStopLive() { liveRegistry().stopAll(); }
+
+Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, int sequenceHeight, FrameTime duration, double fps, bool live) {
     Image img(w, h);
     if (w <= 0 || h <= 0 || sequenceWidth <= 0 || sequenceHeight <= 0) return img;
     // Always rendered at the sequence's size (one render for every preview size and transform), then scaled.
     const OGrafJob job = ografClipJob(g, sequenceWidth, sequenceHeight, fps, duration);
-    if (job.manifest.empty() || job.frames <= 0 || !prepare(job, false, {}, nullptr, nullptr)) return img;
+    if (job.manifest.empty() || job.frames <= 0) return img;
     const int i = int(std::clamp<FrameTime>(t, 0, job.frames - 1));
-    QImage q(qs(ografCacheFolder(job)) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')));
+    // (Playback marks its thread live: audio/PluginHost.h.)
+    live = live || plugins::renderingRealtime();
+    QImage q;
+    if (ografCached(job)) {
+        q = QImage(qs(ografCacheFolder(job)) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')));
+    } else if (live) {
+        // Playing: drawn now, as it is shown (rather than the whole clip first).
+        q = liveFrame(job, i);
+    } else {
+        if (!prepare(job, false, {}, nullptr, nullptr)) return img;
+        q = QImage(qs(ografCacheFolder(job)) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')));
+    }
     if (q.isNull()) return img;
     q = q.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     if (q.width() != w || q.height() != h) q = q.scaled(w, h, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);

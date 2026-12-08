@@ -15237,8 +15237,11 @@ void McpServer::Impl::addTools() {
         "of its data with their defaults. add puts one on a video track at `at` for `duration` (default 5 s), its data the "
         "defaults with `data` over them; it plays in at its start, steps on every `advance` seconds when it has steps, and "
         "plays out `out` seconds before its end (default 1, 0 never), or follows `actions` instead ([{\"at\": seconds, "
-        "\"type\": \"playAction\" | \"stopAction\" | \"updateAction\" | \"customAction\", \"params\": {...}}]). set changes a "
-        "clip's data (merged), graphic or actions. render renders a clip's frames now (they are otherwise rendered the "
+        "\"type\": \"playAction\" | \"stopAction\" | \"updateAction\" | \"customAction\", \"params\": {...}}]). `keys` keys "
+        "fields of the data over the clip ({\"field\": [{\"frame\": clip frame, \"value\": ..., \"hold\": true}]}, replacing "
+        "that field's keys; [] removes them): numbers go in a straight line between keys unless held, anything else holds, "
+        "and the graphic is sent the data (updateAction) at each frame it changes. set changes a "
+        "clip's data (merged), graphic, actions or keys. render renders a clip's frames now (they are otherwise rendered the "
         "first time they are shown) and says why when the graphic fails. Graphics render offline in an installed Chrome, "
         "Chromium or Edge (or MONTAGE_CHROMIUM).",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -15248,6 +15251,7 @@ void McpServer::Impl::addTools() {
             "at":{"type":["number","string"]},"duration":{"type":["number","string"],"default":5},"track":{"type":"string"},
             "data":{"type":"object","description":"Values for the graphic's fields (see info)"},
             "actions":{"type":"array","items":{"type":"object"}},
+            "keys":{"type":"object","description":"Keyed fields: {field: [{frame, value, hold}]}"},
             "out":{"type":"number","default":1},"advance":{"type":"number","default":0}},
             "required":[]})json",
         false, [](const QJsonObject& a) {
@@ -15297,6 +15301,16 @@ void McpServer::Impl::addTools() {
             }
             for (const char* key : {"out", "advance"})
                 if (a.contains(key) && !a.value(key).isDouble()) throw ArgError{QStringLiteral("\"%1\" is a number").arg(key)};
+            if (a.contains("keys")) {
+                if (!a.value("keys").isObject()) throw ArgError{"\"keys\" is an object: {field: [{frame, value, hold}]}"};
+                const QJsonObject keys = a.value("keys").toObject();
+                for (auto it = keys.begin(); it != keys.end(); ++it) {
+                    if (!it.value().isArray()) throw ArgError{QStringLiteral("The keys of %1 are a list").arg(it.key())};
+                    for (const QJsonValue& v : it.value().toArray())
+                        if (!v.toObject().value("frame").isDouble() || !v.toObject().contains("value"))
+                            throw ArgError{QStringLiteral("Each key of %1 has \"frame\" (a clip frame) and \"value\"").arg(it.key())};
+                }
+            }
             // The data, the actions and the timing onto a generator.
             auto apply = [&](Effect& e, const QJsonObject& base) {
                 QJsonObject data = base;
@@ -15309,6 +15323,21 @@ void McpServer::Impl::addTools() {
                 }
                 if (a.contains("out")) e.params["out"] = Param(std::clamp(a.value("out").toDouble(), 0.0, 30.0));
                 if (a.contains("advance")) e.params["advance"] = Param(std::clamp(a.value("advance").toDouble(), 0.0, 60.0));
+                if (a.contains("keys")) {
+                    OGrafDataKeys keys = ografDataKeys(e);
+                    const QJsonObject given = a.value("keys").toObject();
+                    for (auto it = given.begin(); it != given.end(); ++it) {
+                        std::vector<OGrafDataKey>& list = keys[it.key().toStdString()];
+                        list.clear();
+                        for (const QJsonValue& v : it.value().toArray()) {
+                            const QJsonObject k = v.toObject();
+                            const QByteArray value = QJsonDocument(QJsonArray{k.value("value")}).toJson(QJsonDocument::Compact);
+                            list.push_back({FrameTime(std::llround(k.value("frame").toDouble())), value.mid(1, value.size() - 2).toStdString(),
+                                            k.value("hold").toBool(false)});
+                        }
+                    }
+                    setOGrafDataKeys(e, keys);
+                }
             };
             Loaded l = open(a);
             Sequence& s = l.seq();
