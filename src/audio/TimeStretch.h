@@ -28,6 +28,37 @@ int stretchHop(int sampleRate);
 void wsolaStretch(const AudioBuffer& in, const std::vector<double>& positions, int hop, int64_t outFrames, AudioBuffer& out,
                   const std::atomic<bool>* cancel = nullptr);
 
+// wsolaStretch at one speed (output sample k * hop plays around source sample k * hop * speed, and the source's
+// frames / speed frames are made), as the sound comes: handed the source a block at a time, it hands `sink` the
+// stretched sound as soon as no later grain changes it, the same as wsolaStretch makes of the whole sound, without
+// holding it (a conformed file's sound read in blocks, media/Decoder.h decodeAudioStereoBlocks).
+class SteadyStretch {
+public:
+    using Sink = std::function<bool(const float* samples, size_t frames)>;  // interleaved; false: no more is wanted
+    SteadyStretch(int channels, int hop, double speed, Sink sink);
+    // More of the source (interleaved). False once `sink` wants no more.
+    bool push(const float* samples, size_t frames);
+    // The source has ended: the rest is made and handed out.
+    bool finish();
+
+private:
+    float mono(int64_t at) const;
+    float coarse(int64_t at) const;
+    bool grains(bool all);  // the grains the source read so far allows (`all`: the source has ended)
+    bool give(int64_t until);
+    int nch_, hop_;
+    double speed_;
+    Sink sink_;
+    std::vector<float> window_;
+    std::vector<float> src_, mono_;  // the source from base_ on
+    int64_t base_ = 0, total_ = 0;   // (total_: frames read)
+    bool ended_ = false, stopped_ = false;
+    int64_t next_ = 0;  // the next grain
+    int64_t prev_;      // where the last one started
+    std::vector<float> acc_, weight_;  // overlapped, from given_ on
+    int64_t given_ = 0;
+};
+
 // WSOLA in two steps, for sounds cut together at the same places (the microphones of one take warped as a group):
 // where each grain is taken from, lined up on `guide` (mono; output sample k * hop plays around guide sample
 // `positions[k]`; the grains numbered in `locked`, in order, are taken from exactly there, so a transient keeps its

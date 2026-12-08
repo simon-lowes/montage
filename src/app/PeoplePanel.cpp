@@ -20,6 +20,7 @@
 #include <cmath>
 #include <memory>
 
+#include "AnalysisTasks.h"
 #include "EditorState.h"
 #include "ModelPacks.h"
 #include "ThumbnailCache.h"
@@ -54,49 +55,13 @@ bool indexFacesIn(EditorState* state, const std::vector<Id>& media, QWidget* par
                          QObject::tr("Finding people uses YuNet (MIT licence) to find faces and SFace (Apache 2.0) to tell "
                                      "them apart. Both run on this computer; no picture leaves it.")))
         return false;
-    QProgressDialog progress(QObject::tr("Looking for faces…"), QObject::tr("Cancel"), 0, 1000, parent);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(300);
-    auto done = std::make_shared<std::atomic<double>>(0.0);
-    auto cancel = std::make_shared<std::atomic<bool>>(false);
-    QObject::connect(&progress, &QProgressDialog::canceled, &progress, [cancel] { *cancel = true; });
-    QTimer tick;
-    QObject::connect(&tick, &QTimer::timeout, &progress, [&progress, done] { progress.setValue(int(*done * 1000)); });
-    tick.start(100);
-    using Out = std::pair<std::vector<std::pair<Id, std::shared_ptr<const FaceIndex>>>, std::string>;
-    QFutureWatcher<Out> watcher;
-    QEventLoop wait;
-    QObject::connect(&watcher, &QFutureWatcher<Out>::finished, &wait, &QEventLoop::quit);
-    watcher.setFuture(QtConcurrent::run([jobs, done, cancel] {
-        Out out;
-        for (size_t i = 0; i < jobs.size() && !*cancel; ++i) {
-            FaceIndex f;
-            std::string err;
-            const double n = double(jobs.size());
-            if (indexFaces(jobs[i].path, jobs[i].duration, f, 0, 8, 32, [&](double x) { *done = (double(i) + x) / n; }, cancel.get(), &err))
-                out.first.emplace_back(jobs[i].id, std::make_shared<const FaceIndex>(std::move(f)));
-            else if (!*cancel && out.second.empty())
-                out.second = err;
-        }
-        return out;
-    }));
-    if (!watcher.isFinished()) wait.exec();
-    tick.stop();
-    QObject::disconnect(&progress, &QProgressDialog::canceled, nullptr, nullptr);  // closing a progress dialog emits canceled()
-    progress.close();
-    const Out r = watcher.result();
-    if (!r.first.empty()) {
-        // Saved with the project, but not an edit to undo.
-        const auto indexes = r.first;
-        state->amend([indexes](Project& p, Sequence&) {
-            for (const auto& [id, f] : indexes)
-                if (MediaItem* m = p.findMedia(id)) m->faces = f;
-            groupPeople(p);
-            return true;
-        });
-    }
-    if (!r.second.empty()) state->message(QString::fromStdString(r.second), 6000);
-    return !*cancel && r.second.empty();
+    // A background job (app/AnalysisTasks.h): each file's faces kept as they are found, taken up where it stopped.
+    std::vector<Id> ids;
+    for (const Job& j : jobs) ids.push_back(j.id);
+    const TaskOutcome r = runMediaAnalysis(state, mediaAnalysisInput(QStringLiteral("faces"), ids), QObject::tr("Looking for faces…"), parent);
+    if (r.how == TaskOutcome::Failed && !r.error.isEmpty()) state->message(r.error, 6000);
+    if (r.done() && r.applied.contains("errors")) state->message(r.applied.value("errors").toArray().first().toString(), 6000);
+    return r.done() && !r.applied.contains("errors");
 }
 
 PeoplePanel::PeoplePanel(EditorState* state, QWidget* parent)

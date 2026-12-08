@@ -1,6 +1,7 @@
 #include "GpuCompositor.h"
 
 #include <QImage>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include "Processing.h"
 #include "ShapeRaster.h"
 #include "media/HwAccel.h"
+#include "core/Preferences.h"
 
 namespace montage::gpu {
 
@@ -50,6 +52,14 @@ void countFallback(const std::string& why) {
     if (logFallbacks()) std::fprintf(stderr, "montage gpu: frame on the CPU: %s\n", why.c_str());
 }
 
+void countSplatsOnCpu(const std::string& why) {
+    {
+        std::lock_guard lock(gStatsMutex);
+        gStats.lastSplatFallback = why;
+    }
+    if (logFallbacks()) std::fprintf(stderr, "montage gpu: splats drawn on the CPU: %s\n", why.c_str());
+}
+
 void countLayer(bool onGpu, const std::string& how) {
     {
         std::lock_guard lock(gStatsMutex);
@@ -77,12 +87,20 @@ int maxTextureSize() { return 0; }
 bool takesPlanes() { return false; }
 bool takesShaders(const std::string&) { return false; }
 bool sharesOpenGl() { return false; }
+bool takesSplats(std::string* why) {
+    if (why) *why = kNoGpu;
+    return false;
+}
+void setSplatsForTesting(bool) {}
+size_t textureBudget() { return 0; }
 void shutdown() {}
-bool execute(const Frame&, Image*, QImage*) { return false; }
+bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
 void loseDeviceForTesting() {}
 void refuseHardwareFramesForTesting(bool) {}
 void setTextureBudgetForTesting(size_t) {}
+void setTextureLimitForTesting(size_t) {}
+void setIdleReleaseForTesting(int) {}
 
 }  // namespace montage::gpu
 
@@ -98,9 +116,11 @@ void setTextureBudgetForTesting(size_t) {}
 // Qt on macOS has Vulkan but no headers.)
 #if QT_CONFIG(vulkan) && __has_include(<vulkan/vulkan.h>)
 #define MONTAGE_GPU_VULKAN 1
+#include <QVulkanFunctions>
 #include <QVulkanInstance>
 #endif
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -123,6 +143,7 @@ namespace {
 #include "shaders/GpuShaders.inc"
 
 std::atomic<bool> gRefuseHw{false};  // (tests: refuseHardwareFramesForTesting)
+std::atomic<bool> gRefuseSplats{false};  // (tests: setSplatsForTesting)
 
 // Set while this thread runs a texture step for the GPU's thread (Device::callBack), which waits for it: the thread
 // holds the device (execute()'s lock) and must not ask the GPU for another frame meanwhile.
@@ -133,6 +154,70 @@ QShader shader(const unsigned char* data, size_t size) {
 }
 
 constexpr int kUniformBytes = 16 * 16;  // vec4 p[16]
+
+// What a texture takes, by the compositor's count (its texels; the device may pad them).
+size_t texelBytes(QRhiTexture::Format format) {
+    using T = QRhiTexture;
+    switch (format) {
+        case T::RGBA32F: return 16;
+        case T::RGBA16F: return 8;
+        case T::R8: return 1;
+        case T::RG8:
+        case T::R16:
+        case T::R16F: return 2;
+        default: return 4;  // (RGBA8, RG16 and R32F)
+    }
+}
+size_t bytesOf(const QRhiTexture* t) {
+    const QSize size = t->pixelSize();
+    return size_t(size.width()) * size_t(size.height()) * size_t(std::max(1, t->depth())) * texelBytes(t->format());
+}
+
+// A frame's shape, as far as the textures it needs go: the sizes of its pictures and of what its steps make.
+size_t frameShape(const Frame& frame, bool eightBit) {
+    size_t h = 1469598103934665603ull;
+    auto mix = [&h](long long v) {
+        for (int i = 0; i < 8; ++i) h = (h ^ size_t((v >> (8 * i)) & 0xff)) * 1099511628211ull;
+    };
+    auto ops = [&](const std::vector<ColorOp>& list) {
+        mix(static_cast<long long>(list.size()));
+        for (const ColorOp& op : list) {
+            mix(op.kind), mix(op.slot), mix(op.out), mix(static_cast<long long>(op.table.size())), mix(static_cast<long long>(op.mask.size()));
+            mix(static_cast<long long>(op.plate.size())), mix(op.params[10] != 0 || op.params[11] != 0), mix(op.prepare != nullptr);
+            for (const ColorOp::FilterPass& fp : op.passes) {
+                mix(fp.width), mix(fp.height), mix(fp.save), mix(fp.when), mix(fp.tableWidth);
+                mix(static_cast<long long>(fp.sharedTable ? fp.sharedTable->size() : fp.table.size()));
+            }
+        }
+    };
+    std::function<void(const std::vector<Item>&)> items;
+    auto layer = [&](const Layer* l) {
+        mix(l != nullptr);
+        if (!l) return;
+        mix(l->items != nullptr);
+        if (l->items) items(*l->items);
+        mix(l->canvas), mix(l->frame ? l->frame->width : 0), mix(l->frame ? l->frame->height : 0);
+        if (const YcbcrPlanes* yc = l->frame ? l->frame->planes.get() : nullptr) mix(yc->width), mix(yc->height), mix(yc->wide), mix(yc->hw != nullptr);
+        mix(l->image.width), mix(l->image.height), mix(l->shapes ? l->shapes->width : 0), mix(l->shapes ? l->shapes->height : 0);
+        mix(l->shapes ? static_cast<long long>(l->shapes->table.size()) : 0);
+        mix(l->splats ? l->splats->width : 0), mix(l->splats ? l->splats->height : 0);
+        mix(l->splats ? static_cast<long long>(l->splats->depths.size()) : 0), mix(l->splats && l->splats->points);
+        mix(!l->through.empty());
+        ops(l->ops);
+    };
+    items = [&](const std::vector<Item>& list) {
+        mix(static_cast<long long>(list.size()));
+        for (const Item& it : list) {
+            layer(&it.a), layer(it.b ? &*it.b : nullptr), layer(it.matte ? &*it.matte : nullptr), layer(it.displaceMap ? &*it.displaceMap : nullptr);
+            mix(it.transition), mix(it.transitionStep != nullptr), mix(static_cast<long long>(it.transitionTable.size())), mix(it.displace), mix(it.displaceSelf);
+            mix(static_cast<long long>(it.displaceMask.size()));
+            ops(it.displaceBlur);
+        }
+    };
+    mix(frame.width), mix(frame.height), mix(eightBit);
+    items(frame.items);
+    return h ? h : 1;
+}
 
 // The GPU: one thread owns the RHI and does all its work, one frame at a time (the RHI is not thread safe, and
 // frames are asked for from several render threads).
@@ -178,14 +263,37 @@ public:
     bool draw(const Frame& frame, Image* out, QImage* out8);
     long filterPasses = 0, mixPasses = 0;  // (the last frame's)
     long textureSteps = 0;                 // (texture steps run, the last frame)
+    long pictureReadBacks = 0;             // (pictures read back for steps finished from them, the last frame)
     long texturesMade = 0;                 // (textures made, the last frame)
     long shaderBuilds = 0;                 // (shader steps built, the last frame)
     long shapeLayers = 0;                  // (Shape layers drawn, the last frame)
+    long blurredLayers = 0, blurPlacements = 0;  // (layers drawn through their transform's shutter, the last frame)
+    long splatLayers = 0, splatsDrawn = 0, splatBatches = 0;  // (splat layers sorted and blended, the last frame)
+    // Whether it sorts and blends splats (it has compute, and their shaders were built), and why not.
+    bool takesSplats(std::string* why) const {
+        std::lock_guard lock(brokenMutex_);
+        if (gRefuseSplats) {
+            if (why) *why = "compute turned off for a test";
+            return false;
+        }
+        if (!splats_ && why) *why = noSplats_;
+        return splats_;
+    }
     long hwMapped = 0, hwGpuCopies = 0;    // (its hardware frames: mapped, and copied on the GPU)
     long hwImports = 0;                    // (and imported or copied for this frame, not kept from an earlier draw)
     std::string hwFallback;                // (why the last of them that could not be mapped was copied back)
     std::atomic<bool> lose{false};         // (tests: the next frame finds the device lost)
     std::atomic<size_t> budget{0};         // (tests: the bytes of textures kept that the last frame did not use; 0 for kBudget)
+    // Texture memory, in bytes: what is held now, the most the last frame held at once, the filters' tables kept among
+    // what is held, and why the last frame was not drawn where that was the budget.
+    size_t heldBytes = 0, peakBytes = 0, tableBytes = 0;
+    std::string overBudget;
+    std::atomic<size_t> limit{0};          // (tests: the budget; 0 for the device's own)
+    // How long no frame is drawn before the textures kept for later frames are let go (tests set it shorter).
+    std::atomic<int> idleMs{kIdleReleaseMs};
+    static constexpr int kIdleReleaseMs = 10000;
+    // The budget: the most texture memory a frame may hold (0: none known).
+    size_t textureBudget() const { return limit.load() ? limit.load() : ownBudget_.load(); }
     std::string mapped() const {
         std::lock_guard lock(brokenMutex_);
         return mappedNames_;
@@ -193,6 +301,7 @@ public:
 
 private:
     void loop();
+    void letGoIdle();  // (on the GPU's thread, between jobs: the pool let go once nothing has been drawn for idleMs)
     bool launch();  // the instance or surface backend_ needs, the GPU's thread and its device
     bool create();  // on the GPU's thread
     void announceMapped();
@@ -202,8 +311,15 @@ private:
         QRhiTexture* tex = nullptr;
         QRhiTextureRenderTarget* rt = nullptr;
         QRhiRenderPassDescriptor* rp = nullptr;
+        // (drawn into again, what is there kept: the splats' later batches)
+        QRhiTextureRenderTarget* keepRt = nullptr;
+        QRhiRenderPassDescriptor* keepRp = nullptr;
     };
     QRhiTexture* texture(QRhiTexture::Format format, int w, int h, bool target);
+    void dropPooled(size_t i);  // (pool_[i] let go, with its target)
+    size_t held() const;        // the bytes of every texture the compositor holds
+    size_t cardMemory() const;  // the card's memory, where the device says (0 otherwise)
+    void countHeld();           // (heldBytes and tableBytes brought up to date, peakBytes raised)
     void release(QRhiTexture* tex);  // back to the pool, for later passes of the frame
     Target* target(QRhiTexture* tex);  // (null, and the frame failed, when the device cannot draw into it)
     QRhiTexture* lutTexture(const std::shared_ptr<const Lut3D>& lut, QRhiResourceUpdateBatch* u, QRhiTexture** table1d);
@@ -223,10 +339,38 @@ private:
     Program* program(const ShaderStep& step, QRhiResourceUpdateBatch* u);
     void dropProgram(Program& prog, bool later = false);
     QRhiTexture* layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiTexture* canvas = nullptr);
+    // Splats (Layer::splats): their pipelines, made where the device has compute; the buffers a layer's batches are
+    // sorted and drawn from (kept between frames as textures are, counted against the budget); a layer drawn.
+    bool makeSplatPipelines();
+    struct SplatBuffers {
+        size_t splats = 0, entries = 0;  // a batch's: its splats, and the keys sorted (a splat a tile it reaches)
+        int width = 0, height = 0;       // (Gaussians: the picture, blended in its tiles; points 0)
+        QRhiBuffer *keysA = nullptr, *keysB = nullptr, *hist = nullptr, *sums = nullptr, *rec = nullptr, *inst = nullptr;
+        QRhiBuffer *ents = nullptr, *starts = nullptr, *state = nullptr;
+        QRhiTexture* picture = nullptr;
+        bool used = false;
+        long lastFrame = 0;
+        size_t bytes = 0;
+        void free() {
+            delete keysA, delete keysB, delete hist, delete sums, delete rec, delete inst, delete ents, delete starts, delete state, delete picture;
+        }
+    };
+    static size_t splatSetBytes(size_t splats, size_t entries, int width, int height);
+    void dropSplatSet(size_t i);
+    // (making room for `bytes` more: textures and splat sets no pass of this frame uses let go; false where it would
+    // still be past the budget)
+    bool roomFor(size_t bytes);
+    SplatBuffers* splatBuffers(size_t splats, size_t entries, int width, int height);
+    QRhiTexture* splatLayer(const SplatLayer& s, QRhiResourceUpdateBatch*& u);
+    QRhiTextureRenderTarget* keepTarget(QRhiTexture* tex);
     // A texture step run from `from` into `into` (false, the frame failed, when it could not be).
     bool external(const TextureStep* step, const std::vector<QRhiTexture*>& from, QRhiTexture* into, QRhiResourceUpdateBatch*& u);
+    bool readPicture(QRhiTexture* from, QRhiResourceUpdateBatch*& u, Image& picture);
     void callBack(const std::function<void()>& fn);  // (on the GPU's thread: fn run by the thread waiting in serve())
     void endFrame(bool drawn);
+    // The work recorded so far submitted and waited for, mid-frame (on FFmpeg's Vulkan device, holding its queues'
+    // lock, as FFmpeg's decoders submit to the same queues).
+    void finishWork();
     bool recover();  // (the device lost: everything made again, on FFmpeg's device again when shared, else on a new one)
 
     std::thread thread_;
@@ -283,6 +427,17 @@ private:
     QRhiShaderResourceBindings* layout_ = nullptr;
     QRhiGraphicsPipeline *colorPs_ = nullptr, *compositePs_ = nullptr, *outputPs_ = nullptr, *output8Ps_ = nullptr;
     QRhiGraphicsPipeline *filterPs_ = nullptr, *mixPs_ = nullptr;
+    QRhiGraphicsPipeline* effectsPs_ = nullptr;  // (gpueffects.frag: the filter modes from 73)
+    // (while a frame is drawn: a layer's own items drawn into a picture of their own, Layer::items)
+    std::function<QRhiTexture*(const std::vector<Item>&)> nested_;
+    bool splats_ = false;  // (brokenMutex_)
+    std::string noSplats_;  // (why not; brokenMutex_)
+    QRhiBuffer* splatDummy_ = nullptr;
+    QRhiTexture* splatDummyPicture_ = nullptr;
+    QRhiShaderResourceBindings *sortLayout_ = nullptr, *splatLayout_ = nullptr;
+    QRhiComputePipeline* sortPs_ = nullptr;
+    QRhiGraphicsPipeline* splatPointPs_ = nullptr;
+    std::vector<SplatBuffers> splatSets_;
     QRhiRenderPassDescriptor *rpFloat_ = nullptr, *rp8_ = nullptr;
     QRhiTexture *rpFloatTex_ = nullptr, *rp8Tex_ = nullptr;  // (the small targets they were made from)
     // Textures kept between frames (by format and size), lent out within one. Only let go between frames: a pass
@@ -295,7 +450,13 @@ private:
     };
     std::vector<Pooled> pool_;
     long frameNo_ = 0;
+    std::chrono::steady_clock::time_point lastDrawn_{};  // (when the last frame ended)
+    bool idleLetGo_ = true;                               // (nothing kept since, or let go already)
     bool failed_ = false;  // a pass of this frame could not be drawn
+    std::atomic<size_t> ownBudget_{0};  // (half the card's memory, or MONTAGE_GPU_MEMORY's; 0: not known)
+    // The frame last refused for the budget, and the budget it was refused under: one like it is not tried again.
+    size_t refused_ = 0, refusedUnder_ = 0;
+    long refusedAt_ = 0;
     std::map<QRhiTexture*, Target> targets_;
     std::vector<QRhiBuffer*> ubufs_;
     size_t ubufUsed_ = 0;
@@ -305,15 +466,17 @@ private:
         std::weak_ptr<const Lut3D> lut;
         QRhiTexture* tex;
         bool is1D;
+        long lastFrame = 0;
     };
     std::map<const Lut3D*, LutTex> luts_;
     // Those first uploaded in this frame: forgotten if it fails, as their uploads may not have been submitted.
     std::vector<const Lut3D*> lutsNew_;
-    // Filters' shared tables uploaded (Aperture Glare's spectra and twiddles), by the table, kept while it lives; and
-    // those uploaded in this frame.
+    // Filters' shared tables uploaded (Aperture Glare's spectra and twiddles), by the table, kept while it lives and
+    // frames are drawn with it (the CPU keeps a kernel long after its effect has gone); and those uploaded in this frame.
     struct SharedTex {
         std::weak_ptr<const std::vector<float>> rows;
         QRhiTexture* tex;
+        long lastFrame = 0;
     };
     std::map<const std::vector<float>*, SharedTex> sharedTables_;
     std::vector<const std::vector<float>*> sharedTablesNew_;
@@ -408,8 +571,12 @@ bool Device::launch() {
     }
     if (backend_ == QRhi::OpenGLES2) {
         QSurfaceFormat format = QSurfaceFormat::defaultFormat();
-        format.setVersion(3, 3);
         format.setProfile(QSurfaceFormat::CoreProfile);
+        // OpenGL 4.3 where the driver has it (compute shaders: splats are sorted there), else 3.3. (Qt's OpenGL
+        // backend goes by the version the context was made for, not the driver's own.)
+        format.setVersion(4, 3);
+        if (QOpenGLContext probe; probe.setFormat(format), !probe.create() || probe.format().version() < qMakePair(4, 3))
+            format.setVersion(3, 3);
         glFormat_ = format;
         fallback_ = QRhiGles2InitParams::newFallbackSurface(format);
     }
@@ -457,13 +624,56 @@ void Device::loop() {
         std::function<void()> job;
         {
             std::unique_lock lock(queueMutex_);
-            queueCv_.wait(lock, [this] { return quit_ || !queue_.empty(); });
+            // (woken now and then while idle, to let go of what the last frames kept)
+            const auto every = std::chrono::milliseconds(std::clamp(idleMs.load() / 2, 10, 1000));
+            if (!queueCv_.wait_for(lock, every, [this] { return quit_ || !queue_.empty(); })) {
+                lock.unlock();
+                letGoIdle();
+                continue;
+            }
             if (queue_.empty()) return;
             job = std::move(queue_.front());
             queue_.pop_front();
         }
         job();
     }
+}
+
+void Device::letGoIdle() {
+    // While frames are drawn, a frame keeps the textures the last one used however much they are (a 4K layer through
+    // Lens Blur (Depth) uses over a gigabyte). When nothing has been drawn for a while (playback stopped, the window
+    // left alone), they are let go: the next frame makes them again, once.
+    if (idleLetGo_ || !rhi_ || std::chrono::steady_clock::now() - lastDrawn_ < std::chrono::milliseconds(idleMs.load())) return;
+    idleLetGo_ = true;
+    // On FFmpeg's own device its decoders submit to the same queues (Vulkan) or use the same context (D3D11) from their
+    // own threads: the empty frame below submits, and the textures go, holding the lock a drawn frame holds.
+    std::unique_lock<std::recursive_mutex> queues;
+    if (shared_ && backend_ == QRhi::Vulkan) queues = std::unique_lock(vulkanQueueMutex());
+    struct D3D11Turn {
+        bool on;
+        explicit D3D11Turn(bool on) : on(on) {
+            if (on) hw::lockSharedD3D11(true);
+        }
+        ~D3D11Turn() {
+            if (on) hw::lockSharedD3D11(false);
+        }
+    } turn(shared_ && backend_ == QRhi::D3D11);
+    while (!pool_.empty()) dropPooled(pool_.size() - 1);
+    while (!splatSets_.empty()) dropSplatSet(splatSets_.size() - 1);
+    // So too the LUTs and the filters' shared tables (Aperture Glare's spectra), uploaded again from what the CPU holds
+    // when next used; the shader programs stay (building them again takes longer than the frame).
+    for (auto& [key, lut] : luts_) delete lut.tex;
+    luts_.clear();
+    for (auto& [key, table] : sharedTables_) delete table.tex;
+    sharedTables_.clear();
+    // (an empty frame, after which the API frees what was let go: it holds a texture until a frame has ended past it)
+    QRhiCommandBuffer* cb = nullptr;
+    if (rhi_->beginOffscreenFrame(&cb) == QRhi::FrameOpSuccess) rhi_->endOffscreenFrame();
+    countHeld();
+    if (queues.owns_lock()) queues.unlock();
+    std::lock_guard statsLock(gStatsMutex);
+    gStats.textureBytes = heldBytes, gStats.tableBytes = tableBytes;
+    if (logFallbacks()) std::fprintf(stderr, "montage gpu: textures kept for later frames let go, none drawn for %d s\n", idleMs.load() / 1000);
 }
 
 bool Device::serve(const std::function<bool()>& fn) {
@@ -528,7 +738,7 @@ bool Device::create() {
             params.format = glFormat_;
             // Its textures shared with the OpenFX plug-ins' context (render/OfxGl.h): made sharing with that one where
             // it exists already (on its own, as before, where the two cannot share), and offered to it otherwise.
-            const bool share = qgetenv("MONTAGE_GPU_SHARE").toLower() != "off";
+            const bool share = prefs::toggle(QStringLiteral("playback/gpuShare"));
             params.shareContext = share ? ofx::gl::context() : nullptr;
             rhi_ = QRhi::create(QRhi::OpenGLES2, &params, flags);
             if (!rhi_ && params.shareContext) {
@@ -651,10 +861,36 @@ bool Device::create() {
     outputPs_ = pipeline(kOutputFragQsb, sizeof kOutputFragQsb, rpFloat_);
     output8Ps_ = pipeline(kOutputFragQsb, sizeof kOutputFragQsb, rp8_);
     filterPs_ = pipeline(kFilterFragQsb, sizeof kFilterFragQsb, rpFloat_);
+    effectsPs_ = pipeline(kEffectsFragQsb, sizeof kEffectsFragQsb, rpFloat_);
     mixPs_ = pipeline(kMixFragQsb, sizeof kMixFragQsb, rpFloat_);
-    if (!colorPs_ || !compositePs_ || !outputPs_ || !output8Ps_ || !filterPs_ || !mixPs_) {
+    if (!colorPs_ || !compositePs_ || !outputPs_ || !output8Ps_ || !filterPs_ || !effectsPs_ || !mixPs_) {
         problem_ = "the graphics device cannot build the compositor's shaders";
         return false;
+    }
+    // Splats are sorted in compute passes and drawn as instances; without those the CPU draws them.
+    {
+        std::string noSplats;
+        if (!rhi_->isFeatureSupported(QRhi::Compute)) noSplats = "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
+        else if (!rhi_->isFeatureSupported(QRhi::Instancing)) noSplats = "the graphics device cannot draw instances";
+        else if (!rhi_->isTextureFormatSupported(T::RGBA32F, T::RenderTarget)) noSplats = "the graphics device cannot blend into float textures";
+        else if (!makeSplatPipelines()) noSplats = "the graphics device cannot build the splats' shaders";
+        std::lock_guard lock(brokenMutex_);
+        splats_ = noSplats.empty();
+        noSplats_ = noSplats;
+    }
+    // The texture budget: the Texture budget setting's megabytes (MONTAGE_GPU_MEMORY's when set), or half the card's
+    // memory where the device tells it (the rest is the decoders', the display's and other programs'), never under 256 MB.
+    {
+        const int megabytes = prefs::whole(QStringLiteral("playback/gpuMemoryMb"));
+        const bool set = megabytes > 0;
+        const size_t card = set && megabytes > 0 ? 0 : cardMemory();
+        ownBudget_ = set && megabytes > 0 ? size_t(megabytes) << 20 : card > 0 ? std::max(size_t(256) << 20, card / 2) : 0;
+        if (logFallbacks()) {
+            if (ownBudget_ == 0) std::fprintf(stderr, "montage gpu: no texture budget (the device does not say how much memory it has)\n");
+            else if (card > 0)
+                std::fprintf(stderr, "montage gpu: texture budget %zu MB (half the device's %zu MB)\n", size_t(ownBudget_ >> 20), card >> 20);
+            else std::fprintf(stderr, "montage gpu: texture budget %zu MB (set)\n", size_t(ownBudget_ >> 20));
+        }
     }
     // Hardware frames: the decoders of the devices whose frames map into this one keep them in the device's memory.
     mapper_ = planes_ ? hw::Mapper::make(rhi_, shared_) : nullptr;
@@ -703,14 +939,23 @@ void Device::destroy() {
     for (auto& [rows, t] : sharedTables_) delete t.tex;
     sharedTables_.clear();
     sharedTablesNew_.clear();
-    for (auto& [tex, t] : targets_) delete t.rt, delete t.rp;
+    for (auto& [tex, t] : targets_) delete t.rt, delete t.rp, delete t.keepRt, delete t.keepRp;
     targets_.clear();
     for (Pooled& p : pool_) delete p.tex;
     pool_.clear();
+    heldBytes = peakBytes = tableBytes = 0;
+    refused_ = 0;
     for (QRhiBuffer* b : ubufs_) delete b;
     ubufs_.clear();
-    delete colorPs_, delete compositePs_, delete outputPs_, delete output8Ps_, delete filterPs_, delete mixPs_;
-    colorPs_ = compositePs_ = outputPs_ = output8Ps_ = filterPs_ = mixPs_ = nullptr;
+    while (!splatSets_.empty()) dropSplatSet(splatSets_.size() - 1);
+    delete sortPs_, delete splatPointPs_, delete sortLayout_, delete splatLayout_, delete splatDummy_, delete splatDummyPicture_;
+    sortPs_ = nullptr, splatPointPs_ = nullptr, sortLayout_ = splatLayout_ = nullptr, splatDummy_ = nullptr, splatDummyPicture_ = nullptr;
+    {
+        std::lock_guard lock(brokenMutex_);
+        splats_ = false;
+    }
+    delete colorPs_, delete compositePs_, delete outputPs_, delete output8Ps_, delete filterPs_, delete effectsPs_, delete mixPs_;
+    colorPs_ = compositePs_ = outputPs_ = output8Ps_ = filterPs_ = effectsPs_ = mixPs_ = nullptr;
     rpFloat_ = rp8_ = nullptr;  // (the targets' own)
     delete layout_, layout_ = nullptr;
     delete dummy2d_, delete dummy3d_, delete dummy16_, delete dummyR_, delete rpFloatTex_, delete rp8Tex_;
@@ -742,16 +987,99 @@ QRhiTexture* Device::texture(QRhiTexture::Format format, int w, int h, bool isTa
             p.lastFrame = frameNo_;
             return p.tex;
         }
+    const size_t bytes = size_t(w) * size_t(h) * texelBytes(format);
+    if (const size_t most = textureBudget(); most > 0) {
+        // Past the budget: the splats' buffers and textures kept from earlier frames that this one has not used go first
+        // (no pass of this frame reads them), then the frame is given up, for the CPU.
+        size_t now = held();
+        for (size_t i = 0; now + bytes > most && i < splatSets_.size();)
+            if (splatSets_[i].used) ++i;
+            else now -= splatSets_[i].bytes, dropSplatSet(i);
+        for (size_t i = 0; now + bytes > most && i < pool_.size();) {
+            if (pool_[i].used || pool_[i].lastFrame >= frameNo_) {
+                ++i;
+                continue;
+            }
+            now -= pool_[i].bytes;
+            dropPooled(i);
+        }
+        if (now + bytes > most) {
+            overBudget = "it would hold " + std::to_string((now + bytes + (size_t(1) << 20) - 1) >> 20) + " MB of textures, over the budget of " +
+                         std::to_string(most >> 20) + " MB";
+            failed_ = true;
+            return nullptr;
+        }
+    }
     QRhiTexture* t = rhi_->newTexture(format, QSize(w, h), 1, isTarget ? QRhiTexture::RenderTarget : QRhiTexture::Flags());
     if (!t->create()) {
         delete t;
         failed_ = true;
         return nullptr;
     }
-    const size_t texel = format == QRhiTexture::RGBA32F ? 16 : 4;  // (RGBA8, RG16 and R32F alike)
     ++texturesMade;
-    pool_.push_back({t, isTarget, true, frameNo_, size_t(w) * size_t(h) * texel});
+    pool_.push_back({t, isTarget, true, frameNo_, bytes});
+    countHeld();
     return t;
+}
+
+void Device::dropPooled(size_t i) {
+    if (auto tg = targets_.find(pool_[i].tex); tg != targets_.end()) {
+        delete tg->second.rt, delete tg->second.rp, delete tg->second.keepRt, delete tg->second.keepRp;
+        targets_.erase(tg);
+    }
+    delete pool_[i].tex;
+    pool_.erase(pool_.begin() + std::ptrdiff_t(i));
+}
+
+size_t Device::held() const {
+    size_t bytes = 0;
+    for (const Pooled& p : pool_) bytes += p.bytes;
+    for (const auto& [lut, t] : luts_) bytes += bytesOf(t.tex);
+    for (const auto& [rows, t] : sharedTables_) bytes += bytesOf(t.tex);
+    for (const auto& [key, prog] : programs_)
+        for (const auto& [tex, linear] : prog.textures) bytes += bytesOf(tex);
+    for (const SplatBuffers& b : splatSets_) bytes += b.bytes;
+    return bytes;  // (the one-texel stand-ins aside)
+}
+
+void Device::countHeld() {
+    heldBytes = held();
+    peakBytes = std::max(peakBytes, heldBytes);
+    tableBytes = 0;
+    for (const auto& [rows, t] : sharedTables_) tableBytes += bytesOf(t.tex);
+}
+
+size_t Device::cardMemory() const {
+#ifdef MONTAGE_GPU_VULKAN
+    if (backend_ == QRhi::Vulkan) {
+        // (the heaps on the device itself; an integrated GPU's is its share of the computer's memory)
+        const auto* native = static_cast<const QRhiVulkanNativeHandles*>(rhi_->nativeHandles());
+        if (!native || !native->physDev || !vulkan_ || !vulkan_->functions()) return 0;
+        VkPhysicalDeviceMemoryProperties props{};
+        vulkan_->functions()->vkGetPhysicalDeviceMemoryProperties(native->physDev, &props);
+        size_t local = 0;
+        for (uint32_t i = 0; i < props.memoryHeapCount && i < VK_MAX_MEMORY_HEAPS; ++i)
+            if (props.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) local += size_t(props.memoryHeaps[i].size);
+        return local;
+    }
+#endif
+    if (backend_ == QRhi::OpenGLES2) {
+        // (kilobytes: the card's memory in all, or the texture pool's free memory where only that is told; not asked of
+        // a renderer on the CPU, which has none of its own: llvmpipe answers with a value it never set, hundreds of
+        // gigabytes that change from run to run)
+        const QRhiDriverInfo info = rhi_->driverInfo();
+        if (info.deviceType == QRhiDriverInfo::CpuDevice || info.deviceName.contains("llvmpipe") || info.deviceName.contains("softpipe") ||
+            info.deviceName.contains("SwiftShader"))
+            return 0;
+        if (!rhi_->makeThreadLocalNativeContextCurrent()) return 0;
+        QOpenGLContext* current = QOpenGLContext::currentContext();
+        if (!current) return 0;
+        GLint kb[4] = {};
+        if (current->hasExtension(QByteArrayLiteral("GL_NVX_gpu_memory_info"))) current->functions()->glGetIntegerv(0x9048, kb);
+        else if (current->hasExtension(QByteArrayLiteral("GL_ATI_meminfo"))) current->functions()->glGetIntegerv(0x87FC, kb);
+        return kb[0] > 0 ? size_t(kb[0]) << 10 : 0;
+    }
+    return 0;
 }
 
 void Device::release(QRhiTexture* tex) {
@@ -811,7 +1139,9 @@ QRhiTexture* Device::lutTexture(const std::shared_ptr<const Lut3D>& lut, QRhiRes
         u->uploadTexture(t, desc);
         it = luts_.emplace(lut.get(), LutTex{lut, t, lut->is1D}).first;
         lutsNew_.push_back(lut.get());
+        countHeld();
     }
+    it->second.lastFrame = frameNo_;
     if (it->second.is1D) {
         *table1d = it->second.tex;
         return dummy3d_;
@@ -827,7 +1157,10 @@ QRhiTexture* Device::sharedTable(const std::shared_ptr<const std::vector<float>>
         } else {
             ++it;
         }
-    if (auto it = sharedTables_.find(rows.get()); it != sharedTables_.end() && it->second.tex->pixelSize().width() == width) return it->second.tex;
+    if (auto it = sharedTables_.find(rows.get()); it != sharedTables_.end() && it->second.tex->pixelSize().width() == width) {
+        it->second.lastFrame = frameNo_;
+        return it->second.tex;
+    }
     const int h = std::max(1, int(rows->size() / (size_t(width) * 4)));
     QRhiTexture* t = rhi_->newTexture(QRhiTexture::RGBA32F, QSize(width, h));
     if (!t->create()) {
@@ -837,8 +1170,9 @@ QRhiTexture* Device::sharedTable(const std::shared_ptr<const std::vector<float>>
     QRhiTextureSubresourceUploadDescription d(rows->data(), quint32(size_t(width) * size_t(h) * 16));
     u->uploadTexture(t, QRhiTextureUploadEntry(0, 0, d));
     if (auto it = sharedTables_.find(rows.get()); it != sharedTables_.end()) delete it->second.tex, sharedTables_.erase(it);
-    sharedTables_.emplace(rows.get(), SharedTex{rows, t});
+    sharedTables_.emplace(rows.get(), SharedTex{rows, t, frameNo_});
     sharedTablesNew_.push_back(rows.get());
+    countHeld();
     return t;
 }
 
@@ -1025,9 +1359,25 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
         if (l.input && l.input->is1D) textures.push_back({4, table});
         return true;
     };
+    // The frame's source stage (gpucolor.frag's 27) on its straight colour `from`, w by h (or, `raw`, on mode 0's 16-bit
+    // RGBA): what it makes, straight, or null.
+    auto sourceStage = [&](QRhiTexture* from, bool raw, int w, int h) -> QRhiTexture* {
+        QRhiTexture* to = texture(T::RGBA32F, w, h, true);
+        if (!to) return nullptr;
+        float q[64] = {};
+        std::copy_n(l.sourceUniforms->data(), std::min<size_t>(64, l.sourceUniforms->size()), q);
+        q[0] = 27, q[4] = raw ? 1 : 0;
+        pass(colorPs_, to, u, {{raw ? 2 : 1, from}}, uniforms(u, q));
+        u = rhi_->nextResourceUpdateBatch();
+        return to;
+    };
     if (l.canvas) {
         if (!canvas) return nullptr;
         cur = canvas;
+    } else if (l.items) {
+        // (its items drawn onto a picture of their own first: a compositing graph's node)
+        cur = nested_ ? nested_(*l.items) : nullptr;
+        if (!cur) return nullptr;
     } else if (l.frame && l.frame->planes) {
         // Y′CbCr as decoded: each plane uploaded as it is (or, a hardware frame's, mapped from the decoding device's
         // memory: render/GpuHardware), converted (24), resampled to the frame's size where that differs (25 along
@@ -1075,7 +1425,8 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
             u->uploadTexture(planes[i], QRhiTextureUploadEntry(0, 0, d));
         }
         // (A 1D input transform's table would take the chroma's binding: it goes through 26.)
-        const bool sized = W == yc.width && H == yc.height && !(l.input && l.input->is1D);
+        // (Nor a source stage, which comes between.)
+        const bool sized = W == yc.width && H == yc.height && !(l.input && l.input->is1D) && !l.sourceUniforms;
         QRhiTexture* made = texture(T::RGBA32F, yc.width, yc.height, true);
         if (!made) return nullptr;
         p[0] = 24;
@@ -1109,6 +1460,11 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
             };
             if (W != yc.width && !(made = resample(made, yc.width, W, true))) return nullptr;
             if (H != yc.height && !(made = resample(made, yc.height, H, false))) return nullptr;
+            if (l.sourceUniforms) {
+                QRhiTexture* staged = sourceStage(made, false, W, H);
+                release(made);
+                if (!(made = staged)) return nullptr;
+            }
             cur = texture(T::RGBA32F, W, H, true);
             if (!cur) return nullptr;
             std::fill(p, p + 64, 0.0f);
@@ -1127,13 +1483,17 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
         QRhiTextureSubresourceUploadDescription d(l.frame->px.data(), quint32(size_t(w) * h * 8));
         d.setDataStride(quint32(w) * 8);
         u->uploadTexture(raw, QRhiTextureUploadEntry(0, 0, d));
-        p[0] = 0;  // unpack
-        std::vector<std::pair<int, QRhiTexture*>> textures = {{2, raw}};
+        // (through its source stage first, if any: unpacked straight by it, then taken in as 24's are, 26)
+        QRhiTexture* staged = l.sourceUniforms ? sourceStage(raw, true, w, h) : nullptr;
+        if (l.sourceUniforms && !staged) return nullptr;
+        p[0] = staged ? 26 : 0;  // unpack
+        std::vector<std::pair<int, QRhiTexture*>> textures = {{staged ? 1 : 2, staged ? staged : raw}};
         if (!inputLut(p, textures)) return nullptr;
         QRhiBuffer* ub = uniforms(u, p);
         pass(colorPs_, cur, u, textures, ub);
         u = rhi_->nextResourceUpdateBatch();
         release(raw);
+        if (staged) release(staged);
     } else if (l.shapes) {
         // A Shape layer's paints, each pixel from its tile's commands in the table (render/ShapeRaster).
         const ShapeRaster& sr = *l.shapes;
@@ -1153,6 +1513,9 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
         release(table);
         ++filterPasses;
         ++shapeLayers;
+    } else if (l.splats) {
+        cur = splatLayer(*l.splats, u);
+        if (!cur) return nullptr;
     } else {
         const int w = l.image.width, h = l.image.height;
         if (w <= 0 || h <= 0) return nullptr;
@@ -1192,8 +1555,31 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
             }
     };
     const QSize base = cur->pixelSize();
+    ColorOp finished;  // (a step completed from the picture: ColorOp::prepare)
     for (size_t i = 0; i < l.ops.size(); ++i) {
-        const ColorOp& op = l.ops[i];
+        const ColorOp* step = &l.ops[i];
+        if (step->prepare) {
+            // The picture the step's mask or plate belongs to, read back now (the work so far waited for) and given
+            // to the step's own code on the thread that asked for the frame.
+            QRhiTexture* from = cur;
+            if (step->kind == ColorOp::Mix) {
+                if (marked.empty()) return nullptr;
+                from = marked.back();
+            }
+            Image picture;
+            if (!readPicture(from, u, picture)) return nullptr;
+            finished = *step;
+            finished.prepare = nullptr;
+            bool ok = false;
+            callBack([&] { ok = step->prepare(picture, finished); });
+            if (!ok) {
+                failed_ = true;
+                return nullptr;
+            }
+            ++pictureReadBacks;
+            step = &finished;
+        }
+        const ColorOp& op = *step;
         if (op.kind == ColorOp::Mark) {
             marked.push_back(cur);
             continue;
@@ -1301,7 +1687,7 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
                 std::vector<std::pair<int, QRhiTexture*>> bound = {{1, at}, {4, cur}};
                 if (QRhiTexture* t = slotAt(fp.extra)) bound.push_back({2, t});
                 if (QRhiTexture* t = table ? table : kept ? kept : slotAt(fp.tableSlot)) bound.push_back({5, t});
-                pass(filterPs_, made, u, bound, uniforms(u, p));
+                pass(fp.mode >= 73 ? effectsPs_ : filterPs_, made, u, bound, uniforms(u, p));
                 u = rhi_->nextResourceUpdateBatch();
                 if (table) release(table);
                 ++filterPasses;
@@ -1311,7 +1697,7 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
                     QRhiResourceUpdateBatch* rb = rhi_->nextResourceUpdateBatch();
                     rb->readBackTexture({made}, &read);
                     cb_->resourceUpdate(rb);
-                    rhi_->finish();
+                    finishWork();
                     const size_t n = size_t(made->pixelSize().width()) * size_t(made->pixelSize().height());
                     flags.clear();
                     if (size_t(read.data.size()) >= n * 16) {
@@ -1384,8 +1770,10 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
             textures.push_back({3, lut});
             textures.push_back({4, table});
         } else if (op.kind != ColorOp::Mix) {
-            // (gpucolor.frag's modes: Color Correct 2 ... Levels 9; the keyers 18 to 20)
-            p[0] = op.kind >= ColorOp::ChromaKey ? float(18 + int(op.kind) - int(ColorOp::ChromaKey)) : float(int(op.kind) + 1);
+            // (gpucolor.frag's modes: Color Correct 2 ... Levels 9; the keyers 18 to 20; a cut by the mask 28)
+            p[0] = op.kind == ColorOp::Cut         ? 28.0f
+                   : op.kind >= ColorOp::ChromaKey ? float(18 + int(op.kind) - int(ColorOp::ChromaKey))
+                                                   : float(int(op.kind) + 1);
             std::copy(op.params, op.params + 32, p + 4);  // from p[1]
             const int rows = op.tableWidth > 0 ? int(op.table.size() / (size_t(op.tableWidth) * 4)) : 0;
             if (rows > 0) {
@@ -1463,6 +1851,408 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
     return cur;
 }
 
+// A texture of the frame's read back as a picture, what is recorded so far run first.
+bool Device::makeSplatPipelines() {
+    using B = QRhiShaderResourceBinding;
+    splatDummy_ = rhi_->newBuffer(QRhiBuffer::Static, QRhiBuffer::StorageBuffer, 256);
+    if (!splatDummy_->create()) return false;
+    QRhiBuffer* d = splatDummy_;
+    splatDummyPicture_ = rhi_->newTexture(QRhiTexture::RGBA32F, QSize(1, 1), 1, QRhiTexture::UsedWithLoadStore);
+    if (!splatDummyPicture_->create()) return false;
+    const auto C = B::ComputeStage;
+    sortLayout_ = rhi_->newShaderResourceBindings();
+    sortLayout_->setBindings({B::uniformBuffer(0, C, ubufs_[0]), B::bufferLoad(1, C, d), B::bufferStore(2, C, d), B::bufferLoadStore(3, C, d),
+                              B::bufferLoadStore(4, C, d), B::bufferLoad(5, C, d), B::bufferStore(6, C, d), B::bufferLoad(7, C, d),
+                              B::bufferLoad(8, C, d), B::bufferLoadStore(9, C, d), B::imageStore(10, C, splatDummyPicture_, 0)});
+    if (!sortLayout_->create()) return false;
+    sortPs_ = rhi_->newComputePipeline();
+    sortPs_->setShaderStage({QRhiShaderStage::Compute, shader(kSplatsortCompQsb, sizeof kSplatsortCompQsb)});
+    sortPs_->setShaderResourceBindings(sortLayout_);
+    if (!sortPs_->create()) return false;
+    splatLayout_ = rhi_->newShaderResourceBindings();
+    splatLayout_->setBindings({B::uniformBuffer(0, B::VertexStage | B::FragmentStage, ubufs_[0])});
+    if (!splatLayout_->create()) return false;
+    // (each splat an instance: its 3 texels of 16 bytes)
+    QRhiVertexInputLayout input;
+    input.setBindings({QRhiVertexInputBinding(48, QRhiVertexInputBinding::PerInstance)});
+    input.setAttributes({QRhiVertexInputAttribute(0, 0, QRhiVertexInputAttribute::Float4, 0), QRhiVertexInputAttribute(0, 2, QRhiVertexInputAttribute::Float4, 32)});
+    QRhiGraphicsPipeline* ps = rhi_->newGraphicsPipeline();
+    ps->setTopology(QRhiGraphicsPipeline::Triangles);
+    ps->setShaderStages({{QRhiShaderStage::Vertex, shader(kSplatVertQsb, sizeof kSplatVertQsb)},
+                         {QRhiShaderStage::Fragment, shader(kSplatFragQsb, sizeof kSplatFragQsb)}});
+    ps->setVertexInputLayout(input);
+    ps->setShaderResourceBindings(splatLayout_);
+    ps->setRenderPassDescriptor(rpFloat_);
+    if (!ps->create()) {
+        delete ps;
+        return false;
+    }
+    splatPointPs_ = ps;
+    return true;
+}
+
+size_t Device::splatSetBytes(size_t splats, size_t entries, int width, int height) {
+    const size_t blocks = (entries + 255) / 256, digits = blocks * 16, tiles = size_t((width + 15) / 16) * size_t((height + 15) / 16);
+    // (the keys twice and their entries, the splats as uploaded and as drawn, the digits' counts and their scan's sums;
+    // for Gaussians each tile's start, and the blend's state and picture)
+    return blocks * 256 * 24 + splats * 96 + digits * 4 + std::max<size_t>(1, (digits + 1023) / 1024) * 4 +
+           (width > 0 ? (tiles + 1) * 4 + size_t(width) * size_t(height) * 32 : 0);
+}
+
+void Device::dropSplatSet(size_t i) {
+    splatSets_[i].free();
+    splatSets_.erase(splatSets_.begin() + std::ptrdiff_t(i));
+}
+
+bool Device::roomFor(size_t bytes) {
+    const size_t most = textureBudget();
+    if (most == 0) return true;
+    size_t now = held();
+    for (size_t i = 0; now + bytes > most && i < splatSets_.size();)
+        if (splatSets_[i].used) ++i;
+        else now -= splatSets_[i].bytes, dropSplatSet(i);
+    for (size_t i = 0; now + bytes > most && i < pool_.size();)
+        if (pool_[i].used || pool_[i].lastFrame >= frameNo_) ++i;
+        else now -= pool_[i].bytes, dropPooled(i);
+    return now + bytes <= most;
+}
+
+Device::SplatBuffers* Device::splatBuffers(size_t splats, size_t entries, int width, int height) {
+    // A set kept from an earlier frame (or made by an earlier layer of this one) that holds a batch ...
+    for (SplatBuffers& b : splatSets_)
+        if (!b.used && b.splats >= splats && b.entries >= entries && b.width == width && b.height == height) {
+            b.used = true;
+            b.lastFrame = frameNo_;
+            return &b;
+        }
+    // ... or a new one (the caller has made room for it).
+    SplatBuffers b;
+    b.splats = splats, b.entries = entries, b.width = width, b.height = height;
+    const size_t blocks = (entries + 255) / 256, digits = blocks * 16;
+    auto storage = [&](size_t bytes, bool vertex = false) {
+        QRhiBuffer* buf = rhi_->newBuffer(QRhiBuffer::Static, vertex ? QRhiBuffer::VertexBuffer | QRhiBuffer::StorageBuffer : QRhiBuffer::StorageBuffer,
+                                          quint32(std::max<size_t>(16, bytes)));
+        if (!buf->create()) {
+            delete buf;
+            return static_cast<QRhiBuffer*>(nullptr);
+        }
+        return buf;
+    };
+    b.keysA = storage(blocks * 256 * 8), b.keysB = storage(blocks * 256 * 8), b.hist = storage(digits * 4);
+    b.sums = storage(std::max<size_t>(1, (digits + 1023) / 1024) * 4), b.rec = storage(splats * 48), b.inst = storage(splats * 48, true);
+    bool ok = b.keysA && b.keysB && b.hist && b.sums && b.rec && b.inst;
+    if (width > 0 && height > 0) {
+        const size_t tiles = size_t((width + 15) / 16) * size_t((height + 15) / 16);
+        b.ents = storage(blocks * 256 * 8), b.starts = storage((tiles + 1) * 4), b.state = storage(size_t(width) * size_t(height) * 16);
+        b.picture = rhi_->newTexture(QRhiTexture::RGBA32F, QSize(width, height), 1, QRhiTexture::UsedWithLoadStore);
+        if (!b.picture->create()) delete b.picture, b.picture = nullptr;
+        ok = ok && b.ents && b.starts && b.state && b.picture;
+    }
+    b.used = true, b.lastFrame = frameNo_, b.bytes = splatSetBytes(splats, entries, width, height);
+    if (!ok) {
+        b.free();
+        failed_ = true;
+        return nullptr;
+    }
+    splatSets_.push_back(b);
+    countHeld();
+    return &splatSets_.back();
+}
+
+QRhiTextureRenderTarget* Device::keepTarget(QRhiTexture* tex) {
+    Target* t = target(tex);
+    if (!t) return nullptr;
+    if (!t->keepRt) {
+        t->keepRt = rhi_->newTextureRenderTarget({QRhiColorAttachment(tex)}, QRhiTextureRenderTarget::PreserveColorContents);
+        t->keepRp = t->keepRt->newCompatibleRenderPassDescriptor();
+        t->keepRt->setRenderPassDescriptor(t->keepRp);
+        if (!t->keepRt->create()) {
+            delete t->keepRt, delete t->keepRp;
+            t->keepRt = nullptr, t->keepRp = nullptr;
+            failed_ = true;
+            return nullptr;
+        }
+    }
+    return t->keepRt;
+}
+
+QRhiTexture* Device::splatLayer(const SplatLayer& s, QRhiResourceUpdateBatch*& u) {
+    using T = QRhiTexture;
+    using B = QRhiShaderResourceBinding;
+    const int w = s.width, h = s.height;
+    const size_t n = std::min(s.depths.size(), s.records.size() / 12);
+    if (w <= 0 || h <= 0 || !splats_ || (!s.points && s.tiles.size() < n * 4)) {
+        failed_ = true;
+        return nullptr;
+    }
+    ++splatLayers;
+    if (n == 0) {  // (none to draw: transparent)
+        QRhiTexture* none = texture(T::RGBA32F, w, h, true);
+        const Target* t = none ? target(none) : nullptr;
+        if (!t) {
+            if (none) release(none);
+            return nullptr;
+        }
+        cb_->beginPass(t->rt, Qt::transparent, {1.0f, 0}, u);
+        cb_->endPass();
+        u = rhi_->nextResourceUpdateBatch();
+        return none;
+    }
+    // A key a splat: its depth's bits, flipped so that they order as the depths do (the padding, all ones, last).
+    auto keyOf = [](float depth) {
+        uint32_t bits;
+        std::memcpy(&bits, &depth, 4);
+        return bits & 0x80000000u ? ~bits : bits | 0x80000000u;
+    };
+    // Gaussians are blended a 16-pixel tile at a time, as the CPU blends them: a key for each tile a splat reaches.
+    const int tilesX = (w + 15) / 16, tilesY = (h + 15) / 16;
+    const size_t tiles = size_t(tilesX) * size_t(tilesY);
+    const int pw = s.points ? 0 : w, ph = s.points ? 0 : h;
+    auto reach = [&](size_t i) -> size_t {
+        if (s.points) return 1;
+        const int32_t* t = s.tiles.data() + i * 4;
+        return size_t(std::max(0, t[2] - t[0] + 1)) * size_t(std::max(0, t[3] - t[1] + 1));
+    };
+    // Over the budget, in batches by depth: the splats in each, nearest first, are those between two keys (with their
+    // indices, so that equal depths keep the cloud's order across batches too), each batch's in the cloud's order.
+    constexpr size_t kMostBatch = size_t(1) << 20;    // (splats: each buffer at most 48 MB, drivers' own limits)
+    constexpr size_t kMostEntries = size_t(1) << 24;  // (the keys of a batch, as far as the digits' two-level scan reaches)
+    size_t batch = std::min(n, kMostBatch), mostEntries = 0;
+    std::vector<uint32_t> order;
+    std::vector<size_t> starts;
+    auto band = [&] {
+        order.clear(), starts.assign(1, 0);
+        const size_t batches = (n + batch - 1) / batch;
+        if (batches > 1) {
+            std::vector<uint64_t> key(n);
+            for (size_t i = 0; i < n; ++i) key[i] = uint64_t(keyOf(s.depths[i])) << 32 | uint64_t(i);
+            std::vector<uint64_t> sorted = key, bounds;
+            for (size_t k = 1; k < batches; ++k) {
+                std::nth_element(sorted.begin() + std::ptrdiff_t((k - 1) * batch), sorted.begin() + std::ptrdiff_t(k * batch), sorted.end());
+                bounds.push_back(sorted[k * batch]);
+            }
+            std::vector<std::vector<uint32_t>> parts(batches);
+            for (size_t i = 0; i < n; ++i) parts[size_t(std::upper_bound(bounds.begin(), bounds.end(), key[i]) - bounds.begin())].push_back(uint32_t(i));
+            for (const std::vector<uint32_t>& part : parts) {
+                order.insert(order.end(), part.begin(), part.end());
+                starts.push_back(order.size());
+            }
+        } else {
+            starts.push_back(n);
+        }
+        mostEntries = 0;
+        for (size_t k = 0; k + 1 < starts.size(); ++k) {
+            size_t e = 0;
+            for (size_t j = starts[k]; j < starts[k + 1]; ++j) e += reach(batches > 1 ? order[j] : j);
+            mostEntries = std::max(mostEntries, e);
+        }
+    };
+    auto reusable = [&] {
+        for (const SplatBuffers& b : splatSets_)
+            if (!b.used && b.splats >= batch && b.entries >= mostEntries && b.width == pw && b.height == ph) return true;
+        return false;
+    };
+    // (room kept too for the picture the layer is drawn into, taken after the set, and for the frame's own targets that
+    // follow it: the set is held until the frame is done)
+    const size_t picture = size_t(w) * size_t(h) * 16 * 4;
+    QRhiBuffer* keptKeys = nullptr;  // (a kept set claimed, known by its keys' buffer: making room may move it)
+    for (;;) {
+        band();
+        if (mostEntries <= kMostEntries) {
+            // (a kept set is claimed first, so that making room for the picture does not let it go)
+            SplatBuffers* kept = reusable() ? splatBuffers(batch, mostEntries, pw, ph) : nullptr;
+            keptKeys = kept ? kept->keysA : nullptr;
+            if (roomFor((kept ? 0 : splatSetBytes(batch, mostEntries, pw, ph)) + picture)) break;
+            for (SplatBuffers& b : splatSets_)
+                if (keptKeys && b.keysA == keptKeys) b.used = false;
+            keptKeys = nullptr;
+        }
+        if (batch <= 1024) {
+            overBudget = mostEntries > kMostEntries ? "its splats reach too many tiles to be sorted"
+                                                    : "its splats would hold " + std::to_string((held() + splatSetBytes(batch, mostEntries, pw, ph) + picture + (size_t(1) << 20) - 1) >> 20) +
+                                                          " MB of textures and buffers, over the budget of " + std::to_string(textureBudget() >> 20) + " MB";
+            failed_ = true;
+            return nullptr;
+        }
+        batch = std::max<size_t>(1024, batch / 2 / 256 * 256);
+    }
+    SplatBuffers* set = nullptr;
+    for (SplatBuffers& b : splatSets_)
+        if (keptKeys && b.keysA == keptKeys) set = &b;
+    if (!set) set = splatBuffers(batch, mostEntries, pw, ph);
+    if (!set) return nullptr;
+    const size_t batches = starts.size() - 1;
+    // Points are drawn as quads, a pixel each, into a target (the farthest batch first, each drawn last to first, so
+    // that the nearest is drawn last).
+    QRhiTexture* acc = nullptr;
+    const Target* first = nullptr;
+    if (s.points) {
+        acc = texture(T::RGBA32F, w, h, true);
+        first = acc ? target(acc) : nullptr;
+        if (!first) {
+            if (acc) release(acc);
+            return nullptr;
+        }
+    }
+    const bool flip = rhi_->isYUpInNDC() != rhi_->isYUpInFramebuffer();
+    for (size_t k = 0; k < batches; ++k) {
+        // (each batch's uploads go into the buffers the one before read: that one's work is waited for first, as a
+        // backend may copy an upload into a buffer when it is recorded, Metal's among them)
+        if (k > 0) finishWork();
+        const size_t part = s.points ? batches - 1 - k : k;
+        const size_t from = starts[part], nb = starts[part + 1] - from;
+        size_t E = 0;
+        for (size_t j = 0; j < nb; ++j) E += reach(batches > 1 ? order[from + j] : j);
+        const size_t blocks = (E + 255) / 256, digits = blocks * 16, scans = (digits + 1023) / 1024;
+        std::vector<uint32_t> keys(blocks * 256 * 2, 0xffffffffu), ents;
+        std::vector<uint32_t> tileStarts;
+        std::vector<float> rec(nb * 12);
+        if (!s.points) ents.assign(blocks * 256 * 2, 0), tileStarts.assign(tiles + 1, 0);
+        size_t e = 0;
+        for (size_t j = 0; j < nb; ++j) {
+            const size_t i = batches > 1 ? order[from + j] : j;
+            std::memcpy(rec.data() + j * 12, s.records.data() + i * 12, 48);
+            const uint32_t key = keyOf(s.depths[i]);
+            if (s.points) {
+                keys[e * 2] = key, keys[e * 2 + 1] = uint32_t(j), ++e;
+                continue;
+            }
+            const int32_t* t = s.tiles.data() + i * 4;
+            for (int ty = t[1]; ty <= t[3]; ++ty)
+                for (int tx = t[0]; tx <= t[2]; ++tx) {
+                    const uint32_t tile = uint32_t(ty * tilesX + tx);
+                    keys[e * 2] = key, keys[e * 2 + 1] = uint32_t(e);
+                    ents[e * 2] = tile, ents[e * 2 + 1] = uint32_t(j);
+                    ++tileStarts[tile + 1], ++e;
+                }
+        }
+        for (size_t t = 1; t < tileStarts.size(); ++t) tileStarts[t] += tileStarts[t - 1];
+        u->uploadStaticBuffer(set->keysA, 0, quint32(keys.size() * 4), keys.data());
+        u->uploadStaticBuffer(set->rec, 0, quint32(rec.size() * 4), rec.data());
+        if (!s.points) {
+            u->uploadStaticBuffer(set->ents, 0, quint32(ents.size() * 4), ents.data());
+            u->uploadStaticBuffer(set->starts, 0, quint32(tileStarts.size() * 4), tileStarts.data());
+        }
+        // The sort's dispatches, each with its settings: eight passes of four bits by depth (from A into B and back),
+        // then the copy for points; for Gaussians the keys made their entries' tiles, passes by those, then the blend.
+        struct Dispatch {
+            QRhiShaderResourceBindings* srb;
+            int groupsX, groupsY;
+            bool fromA;
+        };
+        std::vector<Dispatch> dispatches;
+        auto dispatch = [&](float mode, float shift, float count, int groupsX, bool fromA, std::initializer_list<float> more = {}, int groupsY = 1) {
+            float q[64] = {};
+            q[0] = mode, q[1] = shift, q[2] = float(blocks), q[3] = count;
+            std::copy(more.begin(), more.end(), q + 4);
+            QRhiBuffer* ub = uniforms(u, q);
+            QRhiBuffer* in = fromA ? set->keysA : set->keysB;
+            QRhiBuffer* out = fromA ? set->keysB : set->keysA;
+            const auto C = B::ComputeStage;
+            QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
+            // (points: what the blend takes bound to buffers read or written the same way already)
+            srb->setBindings({B::uniformBuffer(0, C, ub), B::bufferLoad(1, C, in), B::bufferStore(2, C, out), B::bufferLoadStore(3, C, set->hist),
+                              B::bufferLoadStore(4, C, set->sums), B::bufferLoad(5, C, set->rec), B::bufferStore(6, C, set->inst),
+                              B::bufferLoad(7, C, s.points ? set->rec : set->ents), B::bufferLoad(8, C, s.points ? set->rec : set->starts),
+                              B::bufferLoadStore(9, C, s.points ? set->sums : set->state),
+                              B::imageStore(10, C, s.points ? splatDummyPicture_ : set->picture, 0)});
+            srb->create();
+            frameSrbs_.push_back(srb);
+            dispatches.push_back({srb, groupsX, groupsY, fromA});
+        };
+        auto sortBy = [&](int passes, bool fromA) {
+            for (int pass = 0; pass < passes; ++pass, fromA = !fromA) {
+                const float shift = float(pass * 4);
+                dispatch(0, shift, 0, int(blocks), fromA);
+                dispatch(1, shift, float(digits), int(scans), fromA);
+                dispatch(2, shift, float(scans), 1, fromA);
+                dispatch(3, shift, float(digits), int((digits + 255) / 256), fromA);
+                dispatch(4, shift, 0, int(blocks), fromA);
+            }
+            return fromA;  // (where the keys are now)
+        };
+        sortBy(8, true);
+        if (s.points) {
+            dispatch(5, 0, float(nb), int(blocks), true, {1});
+        } else {
+            dispatch(6, 0, 0, int(blocks), true);
+            int passes = 1;  // (enough for every tile, below the padding's)
+            while ((size_t(1) << (4 * passes)) <= tiles) ++passes;
+            const bool inA = sortBy(passes, false);
+            dispatch(7, 0, 0, tilesX, inA, {float(tilesX), float(w), float(h), k == 0 ? 1.0f : 0.0f, k + 1 == batches ? 1.0f : 0.0f}, tilesY);
+        }
+        // (a compute pass for each way the keys go: a buffer is read or written within a pass, not both)
+        for (size_t d = 0; d < dispatches.size();) {
+            cb_->beginComputePass(d == 0 ? u : nullptr);
+            cb_->setComputePipeline(sortPs_);
+            const bool fromA = dispatches[d].fromA;
+            for (; d < dispatches.size() && dispatches[d].fromA == fromA; ++d) {
+                cb_->setShaderResources(dispatches[d].srb);
+                cb_->dispatch(dispatches[d].groupsX, dispatches[d].groupsY, 1);
+            }
+            cb_->endComputePass();
+        }
+        u = rhi_->nextResourceUpdateBatch();
+        ++splatBatches;
+        if (!s.points) continue;
+        // Points drawn: the first batch onto a cleared target, the others under what is there.
+        float q[64] = {};
+        q[0] = float(w), q[1] = float(h), q[2] = flip ? 1 : 0, q[3] = 1;
+        QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
+        srb->setBindings({B::uniformBuffer(0, B::VertexStage | B::FragmentStage, uniforms(u, q))});
+        srb->create();
+        frameSrbs_.push_back(srb);
+        QRhiTextureRenderTarget* rt = k == 0 ? first->rt : keepTarget(acc);
+        if (!rt) {
+            u->release();
+            u = rhi_->nextResourceUpdateBatch();
+            release(acc);
+            return nullptr;
+        }
+        cb_->beginPass(rt, Qt::transparent, {1.0f, 0}, u);
+        cb_->setGraphicsPipeline(splatPointPs_);
+        cb_->setViewport({0, 0, float(w), float(h)});
+        cb_->setShaderResources(srb);
+        const QRhiCommandBuffer::VertexInput input(set->inst, 0);
+        cb_->setVertexInput(0, 1, &input);
+        cb_->draw(6, quint32(nb));
+        cb_->endPass();
+        u = rhi_->nextResourceUpdateBatch();
+    }
+    splatsDrawn += long(n);
+    if (s.points) return acc;
+    // Finished: a linear cloud's colour to display values under its coverage, and the layer's opacity.
+    QRhiTexture* out = texture(T::RGBA32F, w, h, true);
+    if (!out) return nullptr;
+    float q[64] = {};
+    q[0] = 72, q[4] = s.linearColor ? 1 : 0, q[5] = std::clamp(s.opacity, 0.0f, 1.0f);
+    pass(filterPs_, out, u, {{1, set->picture}}, uniforms(u, q));
+    u = rhi_->nextResourceUpdateBatch();
+    ++filterPasses;
+    return out;
+}
+
+bool Device::readPicture(QRhiTexture* from, QRhiResourceUpdateBatch*& u, Image& picture) {
+    const QSize size = from->pixelSize();
+    QRhiReadbackResult read;
+    u->readBackTexture({from}, &read);
+    cb_->resourceUpdate(u);
+    u = rhi_->nextResourceUpdateBatch();
+    finishWork();
+    const size_t n = size_t(size.width()) * size_t(size.height());
+    picture.width = size.width(), picture.height = size.height();
+    picture.px.resize(n * 4);
+    if (read.format == QRhiTexture::RGBA32F && size_t(read.data.size()) >= n * 16) {
+        std::memcpy(picture.px.data(), read.data.constData(), n * 16);
+    } else if (read.format == QRhiTexture::RGBA16F && size_t(read.data.size()) >= n * 8) {
+        qFloatFromFloat16(picture.px.data(), reinterpret_cast<const qfloat16*>(read.data.constData()), qsizetype(n * 4));
+    } else {
+        failed_ = true;
+        return false;
+    }
+    return true;
+}
+
 bool Device::external(const TextureStep* step, const std::vector<QRhiTexture*>& from, QRhiTexture* into, QRhiResourceUpdateBatch*& u) {
     auto fail = [&](const std::string& why) {
         if (logFallbacks()) std::fprintf(stderr, "montage gpu: %s: %s\n", step ? step->name.c_str() : "a texture step", why.c_str());
@@ -1497,10 +2287,17 @@ bool Device::external(const TextureStep* step, const std::vector<QRhiTexture*>& 
     return true;
 }
 
+void Device::finishWork() {
+    std::unique_lock<std::recursive_mutex> queues;
+    if (shared_ && backend_ == QRhi::Vulkan) queues = std::unique_lock(vulkanQueueMutex());
+    rhi_->finish();
+}
+
 void Device::endFrame(bool drawn) {
     for (QRhiShaderResourceBindings* s : frameSrbs_) delete s;
     frameSrbs_.clear();
     for (Pooled& p : pool_) p.used = false;
+    for (SplatBuffers& b : splatSets_) b.used = false;
     ubufUsed_ = 0;
     // The frame is finished (offscreen frames wait for the GPU), so textures can go now: those not used for a few
     // frames, then the least recently used while the pool holds more than its budget. What this frame used stays
@@ -1509,25 +2306,41 @@ void Device::endFrame(bool drawn) {
     // nothing past the budget.
     constexpr long kIdleFrames = 8;
     constexpr size_t kBudget = size_t(768) << 20;
-    const size_t most = budget.load() ? budget.load() : kBudget;
-    auto drop = [&](std::vector<Pooled>::iterator it) {
-        if (auto tg = targets_.find(it->tex); tg != targets_.end()) {
-            delete tg->second.rt, delete tg->second.rp;
-            targets_.erase(tg);
+    countHeld();  // (the most this frame held)
+    // (Kept between frames: 768 MB of what the last frame did not use, or the whole budget if that is less.)
+    const size_t whole = textureBudget();
+    const size_t most = budget.load() ? budget.load() : whole > 0 ? std::min(kBudget, whole) : kBudget;
+    for (size_t i = 0; i < pool_.size();)
+        if (frameNo_ - pool_[i].lastFrame > kIdleFrames) dropPooled(i);
+        else ++i;
+    for (size_t i = 0; i < splatSets_.size();)
+        if (frameNo_ - splatSets_[i].lastFrame > kIdleFrames) dropSplatSet(i);
+        else ++i;
+    // So too the LUTs and the filters' tables no frame has been drawn with for as long, and those whose owner has gone
+    // (an effect taken off: its tables are not held for the CPU's own cache of them to let go).
+    for (auto it = luts_.begin(); it != luts_.end();)
+        if (it->second.lut.expired() || frameNo_ - it->second.lastFrame > kIdleFrames) {
+            delete it->second.tex;
+            it = luts_.erase(it);
+        } else {
+            ++it;
         }
-        delete it->tex;
-        return pool_.erase(it);
-    };
-    for (auto it = pool_.begin(); it != pool_.end();) it = frameNo_ - it->lastFrame > kIdleFrames ? drop(it) : it + 1;
+    for (auto it = sharedTables_.begin(); it != sharedTables_.end();)
+        if (it->second.rows.expired() || frameNo_ - it->second.lastFrame > kIdleFrames) {
+            delete it->second.tex;
+            it = sharedTables_.erase(it);
+        } else {
+            ++it;
+        }
     size_t bytes = 0;
     for (const Pooled& p : pool_) bytes += p.bytes;
     while (bytes > most) {
-        auto oldest = pool_.end();
-        for (auto it = pool_.begin(); it != pool_.end(); ++it)
-            if ((!drawn || it->lastFrame < frameNo_) && (oldest == pool_.end() || it->lastFrame < oldest->lastFrame)) oldest = it;
-        if (oldest == pool_.end()) break;
-        bytes -= oldest->bytes;
-        drop(oldest);
+        size_t oldest = pool_.size();
+        for (size_t i = 0; i < pool_.size(); ++i)
+            if ((!drawn || pool_[i].lastFrame < frameNo_) && (oldest == pool_.size() || pool_[i].lastFrame < pool_[oldest].lastFrame)) oldest = i;
+        if (oldest == pool_.size()) break;
+        bytes -= pool_[oldest].bytes;
+        dropPooled(oldest);
     }
     while (programs_.size() > 16) {
         auto oldest = std::min_element(programs_.begin(), programs_.end(),
@@ -1537,13 +2350,22 @@ void Device::endFrame(bool drawn) {
     }
     ++frameNo_;
     failed_ = false;
+    lastDrawn_ = std::chrono::steady_clock::now();
+    idleLetGo_ = pool_.empty() && splatSets_.empty() && luts_.empty() && sharedTables_.empty();
+    const size_t peak = peakBytes;
+    countHeld();
+    peakBytes = peak;
 }
 
 bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
     using T = QRhiTexture;
-    filterPasses = mixPasses = shaderBuilds = shapeLayers = textureSteps = texturesMade = 0;
+    filterPasses = mixPasses = shaderBuilds = shapeLayers = textureSteps = texturesMade = pictureReadBacks = 0;
+    splatLayers = splatsDrawn = splatBatches = 0;
+    blurredLayers = blurPlacements = 0;
     hwMapped = hwGpuCopies = hwImports = 0;
     hwFallback.clear();
+    overBudget.clear();
+    peakBytes = heldBytes;
     if (!rhi_) return false;  // (lost, and not set up again)
     // A device lost (or, for tests, said to be): set up again on the same device, with what the frame cache holds still to
     // draw from.
@@ -1551,6 +2373,14 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
     const int W = frame.width, H = frame.height;
     const int maxSize = maxTexture_;
     if (W <= 0 || H <= 0 || W > maxSize || H > maxSize) return false;
+    // A frame like the one last refused for the budget is not tried again while the budget stands (for a while: what
+    // else is held may have gone since).
+    const size_t most = textureBudget();
+    const size_t shape = most > 0 ? frameShape(frame, out8 != nullptr) : 0;
+    if (most > 0 && shape == refused_ && most == refusedUnder_ && frameNo_ - refusedAt_ <= 64) {
+        overBudget = "a frame like it would hold more textures than the budget of " + std::to_string(most >> 20) + " MB";
+        return false;
+    }
     for (const Item& it : frame.items)
         for (const Layer* l : {&it.a, it.b ? &*it.b : nullptr})
             if (l && ((l->frame && (l->frame->planes ? std::max(l->frame->planes->width, l->frame->width) : l->frame->width * 2) > maxSize) ||
@@ -1578,14 +2408,52 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
     QRhiResourceUpdateBatch* u = rhi_->nextResourceUpdateBatch();
     QRhiTexture* canvas = nullptr;
     float p[64] = {};
-    auto place = [&](float* q, const Layer* l, QRhiTexture* tex) {
-        if (!l || !tex) return;  // (kind 0: nothing)
-        const Placement& g = l->place;
-        q[0] = g.full ? 1 : 2, q[1] = g.scale, q[2] = g.opacity, q[3] = g.axis ? 1 : 0;
+    auto placeAt = [&](float* q, const Placement& g) {
+        q[0] = g.full ? (g.opacity < 1 ? 3 : 1) : 2, q[1] = g.scale, q[2] = g.opacity, q[3] = g.axis ? 1 : 0;
         q[4] = g.cx, q[5] = g.cy, q[6] = g.cosr, q[7] = g.sinr;
         q[8] = g.sx, q[9] = g.sy, q[10] = g.au, q[11] = g.av;
         q[12] = g.u0, q[13] = g.u1, q[14] = g.v0, q[15] = g.v1;
         q[16] = g.kx, q[17] = g.ky, q[18] = g.px, q[19] = g.py;
+    };
+    auto place = [&](float* q, const Layer* l, QRhiTexture* tex) {
+        if (!l || !tex) return;  // (kind 0: nothing)
+        if (!l->through.empty()) {  // (its mean through the shutter, the canvas's size already: see layerOf)
+            q[0] = 1;
+            return;
+        }
+        placeAt(q, l->place);
+    };
+    // A layer's picture as the frame takes it: with its transform's motion blur, placed at each time through the
+    // shutter and the mean kept (a mean of k + 1 being the mean of k mixed with the next at 1 / (k + 1)), the canvas's
+    // size.
+    auto layerOf = [&](const Layer& l, QRhiTexture* cv = nullptr) -> QRhiTexture* {
+        QRhiTexture* tex = layer(l, u, cv);
+        if (!tex || l.through.empty()) return tex;
+        QRhiTexture* mean = nullptr;
+        for (size_t k = 0; k < l.through.size(); ++k) {
+            QRhiTexture* to = texture(T::RGBA32F, W, H, true);
+            if (!to) {
+                if (mean) release(mean);
+                mean = nullptr;
+                break;
+            }
+            float q[64] = {};
+            q[1] = 1;  // (replacing what is there)
+            q[3] = k == 0 ? -1.0f : 1.0f / float(k + 1);
+            if (k == 0) {
+                placeAt(q + 4, l.through[0]);
+            } else {
+                q[4] = 1;  // (the mean so far, the canvas's size)
+                placeAt(q + 24, l.through[k]);
+            }
+            pass(compositePs_, to, u, {{1, dummy2d_}, {2, k == 0 ? tex : mean}, {3, k == 0 ? dummy2d_ : tex}}, uniforms(u, q));
+            u = rhi_->nextResourceUpdateBatch();
+            if (mean) release(mean);
+            mean = to;
+        }
+        if (tex != cv) release(tex);
+        if (mean) ++blurredLayers, blurPlacements += long(l.through.size());
+        return mean;
     };
     // A layer placed alone on a transparent canvas (a transition's or a matte's, before they are mixed).
     auto placed = [&](const Layer* l, QRhiTexture* tex) -> QRhiTexture* {
@@ -1608,7 +2476,7 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
         }
         float q[64] = {};
         std::copy(params, params + n, q);
-        QRhiTexture* table = nullptr;  // (Smooth Cut's flow)
+        QRhiTexture* table = nullptr;  // (Smooth Cut's flow, Displace by Layer's mask)
         if (rows && rowWidth > 0 && !rows->empty()) {
             table = texture(T::RGBA32F, rowWidth, int(rows->size() / (size_t(rowWidth) * 4)), false);
             if (!table) {
@@ -1628,102 +2496,130 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
         return to;
     };
     // (Nothing to draw, transparent: no picture, or an adjustment layer over nothing.)
-    auto absent = [&](const Layer& l) { return l.canvas ? !canvas : !l.frame && l.image.empty() && !l.shapes; };
+    auto absent = [&](const Layer& l, QRhiTexture* canvas) {
+        return l.canvas ? !canvas : !l.frame && l.image.empty() && !l.shapes && !l.splats && !l.items;
+    };
     Layer full;  // (a picture the canvas's size already)
     full.place.full = true;
-    for (const Item& it : frame.items) {
-        if (!it.b && it.a.canvas && !canvas) continue;  // (an adjustment layer over nothing shows nothing)
-        QRhiTexture* a = layer(it.a, u, canvas);
-        QRhiTexture* b = it.b ? layer(*it.b, u, canvas) : nullptr;
-        if ((!a && !absent(it.a)) || (it.b && !b && !absent(*it.b))) {
-            ok = false;
-            break;
-        }
-        const Layer* la = &it.a;
-        const bool stepped = it.b && it.transitionStep && (a || b);  // (a transition drawn by a texture step, of something)
-        if ((it.b && it.transition >= 0) || stepped || it.matte || it.displace) {
-            // Placed on the canvas, then mixed: a transition, then a displacement, then a track matte.
-            QRhiTexture* m = placed(&it.a, a);
-            QRhiTexture* self = it.displace && it.displaceSelf ? placed(&it.a, a) : nullptr;  // (its own map, as it was)
-            if (a && a != canvas) release(a);
-            if (m && stepped) {
-                QRhiTexture* mb = placed(&*it.b, b);
-                if (b && b != canvas) release(b);
-                b = nullptr;
-                QRhiTexture* to = mb ? texture(T::RGBA32F, W, H, true) : nullptr;
-                const bool run = to && external(it.transitionStep.get(), {m, mb}, to, u);
-                release(m);
-                if (mb) release(mb);
-                if (to && !run) release(to);
-                m = run ? to : nullptr;
-            } else if (m && it.b && it.transition >= 0) {
-                QRhiTexture* mb = placed(&*it.b, b);
-                if (b && b != canvas) release(b);
-                b = nullptr;
-                m = mixed(m, mb, it.transitionParams, 44, &it.transitionTable, it.transitionTableWidth);
-            }
-            if (m && it.displace) {
-                QRhiTexture* map = self;
-                if (!it.displaceSelf) {
-                    QRhiTexture* mt = it.displaceMap ? layer(*it.displaceMap, u) : nullptr;
-                    if (!mt && it.displaceMap && !absent(*it.displaceMap)) {
-                        release(m);
-                        ok = false;
-                        break;
-                    }
-                    map = placed(it.displaceMap ? &*it.displaceMap : nullptr, mt);
-                    if (mt) release(mt);
-                }
-                if (map && !it.displaceBlur.empty()) {
-                    // (its blur run over it at the canvas's size, as an adjustment layer's filters are)
-                    Layer blur;
-                    blur.canvas = true;
-                    blur.ops = it.displaceBlur;
-                    QRhiTexture* blurred = layer(blur, u, map);
-                    if (blurred != map) release(map);
-                    map = blurred;
-                }
-                m = mixed(m, map, it.displaceParams, 24);  // (both let go, whatever comes of it)
-            } else if (self) {
-                release(self);
-            }
-            if (m && it.matte) {
-                QRhiTexture* matte = layer(*it.matte, u);
-                if (!matte && !absent(*it.matte)) {
-                    ok = false;
-                    break;
-                }
-                QRhiTexture* mm = placed(&*it.matte, matte);
-                if (matte) release(matte);
-                const float q[3] = {30, it.matteLuma ? 1.0f : 0.0f, it.matteReverse ? 1.0f : 0.0f};
-                m = mixed(m, mm, q, 3);
-            }
-            if (!m) {
-                ok = false;
+    // Items blended in turn onto a canvas (the frame's, or a picture's of its own drawn first, Layer::items): the canvas
+    // that comes of them (null when nothing was drawn), or `fine` false when one could not be drawn.
+    std::function<QRhiTexture*(const std::vector<Item>&, bool&)> drawItems = [&](const std::vector<Item>& list, bool& fine) -> QRhiTexture* {
+        QRhiTexture* canvas = nullptr;
+        for (const Item& it : list) {
+            if (!it.b && it.a.canvas && !canvas) continue;  // (an adjustment layer over nothing shows nothing)
+            QRhiTexture* a = layerOf(it.a, canvas);
+            QRhiTexture* b = it.b ? layerOf(*it.b, canvas) : nullptr;
+            if ((!a && !absent(it.a, canvas)) || (it.b && !b && !absent(*it.b, canvas))) {
+                fine = false;
                 break;
             }
-            a = m;
-            la = &full;
+            const Layer* la = &it.a;
+            const bool stepped = it.b && it.transitionStep && (a || b);  // (a transition drawn by a texture step, of something)
+            if ((it.b && it.transition >= 0) || stepped || it.matte || it.displace) {
+                // Placed on the canvas, then mixed: a transition, then a displacement, then a track matte.
+                QRhiTexture* m = placed(&it.a, a);
+                QRhiTexture* self = it.displace && it.displaceSelf ? placed(&it.a, a) : nullptr;  // (its own map, as it was)
+                if (a && a != canvas) release(a);
+                if (m && stepped) {
+                    QRhiTexture* mb = placed(&*it.b, b);
+                    if (b && b != canvas) release(b);
+                    b = nullptr;
+                    QRhiTexture* to = mb ? texture(T::RGBA32F, W, H, true) : nullptr;
+                    const bool run = to && external(it.transitionStep.get(), {m, mb}, to, u);
+                    release(m);
+                    if (mb) release(mb);
+                    if (to && !run) release(to);
+                    m = run ? to : nullptr;
+                } else if (m && it.b && it.transition >= 0) {
+                    QRhiTexture* mb = placed(&*it.b, b);
+                    if (b && b != canvas) release(b);
+                    b = nullptr;
+                    m = mixed(m, mb, it.transitionParams, 44, &it.transitionTable, it.transitionTableWidth);
+                }
+                if (m && it.displace) {
+                    QRhiTexture* map = self;
+                    if (!it.displaceSelf) {
+                        QRhiTexture* mt = it.displaceMap ? layerOf(*it.displaceMap) : nullptr;
+                        if (!mt && it.displaceMap && !absent(*it.displaceMap, canvas)) {
+                            release(m);
+                            fine = false;
+                            break;
+                        }
+                        map = placed(it.displaceMap ? &*it.displaceMap : nullptr, mt);
+                        if (mt) release(mt);
+                    }
+                    if (map && !it.displaceBlur.empty()) {
+                        // (its blur run over it at the canvas's size, as an adjustment layer's filters are)
+                        Layer blur;
+                        blur.canvas = true;
+                        blur.ops = it.displaceBlur;
+                        QRhiTexture* blurred = layer(blur, u, map);
+                        if (blurred != map) release(map);
+                        map = blurred;
+                    }
+                    m = mixed(m, map, it.displaceParams, 25, &it.displaceMask, it.displaceMaskWidth);  // (both let go, whatever comes of it)
+                } else if (self) {
+                    release(self);
+                }
+                if (m && it.matte) {
+                    QRhiTexture* matte = layerOf(*it.matte);
+                    if (!matte && !absent(*it.matte, canvas)) {
+                        fine = false;
+                        break;
+                    }
+                    QRhiTexture* mm = placed(&*it.matte, matte);
+                    if (matte) release(matte);
+                    const float q[4] = {30, it.matteLuma ? 1.0f : 0.0f, it.matteReverse ? 1.0f : 0.0f, it.matteClamped ? 1.0f : 0.0f};
+                    m = mixed(m, mm, q, 4);
+                }
+                if (!m) {
+                    fine = false;
+                    break;
+                }
+                a = m;
+                la = &full;
+            }
+            QRhiTexture* next = texture(T::RGBA32F, W, H, true);
+            if (!next) {
+                fine = false;
+                break;
+            }
+            std::fill(p, p + 64, 0.0f);
+            p[0] = canvas ? 1 : 0;
+            p[1] = !canvas && it.blendMode == 0 ? 1 : 0;  // the first normal layer is the canvas (as the CPU moves it in)
+            p[2] = float(it.blendMode);
+            p[3] = it.b && la == &it.a ? it.dissolve : -1;  // (a cross dissolve, mixed as the two are placed)
+            place(p + 4, la, a);
+            if (la == &it.a && it.b) place(p + 24, &*it.b, b);
+            QRhiBuffer* ub = uniforms(u, p);
+            pass(compositePs_, next, u, {{1, canvas ? canvas : dummy2d_}, {2, a ? a : dummy2d_}, {3, b ? b : dummy2d_}}, ub);
+            u = rhi_->nextResourceUpdateBatch();
+            for (QRhiTexture* t : {canvas, a, b})
+                if (t) release(t);
+            canvas = next;
         }
-        QRhiTexture* next = texture(T::RGBA32F, W, H, true);
-        if (!next) {
-            ok = false;
-            break;
+        return canvas;
+    };
+    // A layer's own items (render/Compositor's gpuGraphLayer), drawn when Device::layer comes to it: a transparent
+    // picture when they draw nothing.
+    nested_ = [&](const std::vector<Item>& list) -> QRhiTexture* {
+        bool fine = true;
+        QRhiTexture* made = drawItems(list, fine);
+        if (!fine) {
+            if (made) release(made);
+            return nullptr;
         }
-        std::fill(p, p + 64, 0.0f);
-        p[0] = canvas ? 1 : 0;
-        p[1] = !canvas && it.blendMode == 0 ? 1 : 0;  // the first normal layer is the canvas (as the CPU moves it in)
-        p[2] = float(it.blendMode);
-        p[3] = it.b && la == &it.a ? it.dissolve : -1;  // (a cross dissolve, mixed as the two are placed)
-        place(p + 4, la, a);
-        if (la == &it.a && it.b) place(p + 24, &*it.b, b);
-        QRhiBuffer* ub = uniforms(u, p);
-        pass(compositePs_, next, u, {{1, canvas ? canvas : dummy2d_}, {2, a ? a : dummy2d_}, {3, b ? b : dummy2d_}}, ub);
+        if (made) return made;
+        made = texture(T::RGBA32F, W, H, true);
+        if (!made) return nullptr;
+        float q[64] = {};
+        q[1] = 1;  // (nothing, replacing what is there)
+        pass(compositePs_, made, u, {{1, dummy2d_}, {2, dummy2d_}, {3, dummy2d_}}, uniforms(u, q));
         u = rhi_->nextResourceUpdateBatch();
-        for (QRhiTexture* t : {canvas, a, b})
-            if (t) release(t);
-        canvas = next;
-    }
+        return made;
+    };
+    canvas = drawItems(frame.items, ok);
+    nested_ = nullptr;
     QRhiReadbackResult result;
     if (ok) {
         QRhiTexture* final = texture(out8 ? T::RGBA8 : T::RGBA32F, W, H, true);
@@ -1770,6 +2666,8 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
                 programs_.erase(it);
             }
     programsNew_.clear();
+    if (!ok && !overBudget.empty()) refused_ = shape, refusedUnder_ = most, refusedAt_ = frameNo_;
+    else if (ok && shape == refused_) refused_ = 0;
     endFrame(ok);
     if (!ok) return false;
     const size_t bytes = size_t(W) * H * (out8 ? 4 : 16);
@@ -1854,31 +2752,62 @@ bool sharesOpenGl() {
     return gDevice && gDevice->ready() && gDevice->sharesOpenGl();
 }
 
+bool takesSplats(std::string* why) {
+    DeviceLock lock;
+    if (!gDevice || !gDevice->ready()) {
+        if (why) *why = gDevice && !gDevice->problem().empty() ? gDevice->problem() : "no GPU compositor";
+        return false;
+    }
+    return gDevice->takesSplats(why);
+}
+
+void setSplatsForTesting(bool take) { gRefuseSplats = !take; }
+
+size_t textureBudget() {
+    DeviceLock lock;
+    return gDevice && gDevice->ready() ? gDevice->textureBudget() : 0;
+}
+
 void shutdown() {
     std::unique_lock lock(gDeviceMutex);
     gDevice.reset();
 }
 
-bool execute(const Frame& frame, Image* out, QImage* out8) {
+bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {
     DeviceLock lock;
     if (!gDevice || !gDevice->ready() || waitedFor(*gDevice)) return false;
     Device* d = gDevice.get();
-    long filters = 0, mixes = 0, mapped = 0, copied = 0, imported = 0, builds = 0, shapes = 0, steps = 0, made = 0;
-    std::string hwFallback;
+    long filters = 0, mixes = 0, mapped = 0, copied = 0, imported = 0, builds = 0, shapes = 0, steps = 0, made = 0, readBacks = 0;
+    long splatLayers = 0, splats = 0, splatBatches = 0, blurred = 0, placements = 0;
+    size_t held = 0, peak = 0, tables = 0;
+    std::string hwFallback, overBudget;
     const bool ok = d->serve([&] {
         const bool drawn = d->draw(frame, out, out8);
         filters = d->filterPasses, mixes = d->mixPasses, builds = d->shaderBuilds, shapes = d->shapeLayers;
-        mapped = d->hwMapped, copied = d->hwGpuCopies, imported = d->hwImports, hwFallback = d->hwFallback, steps = d->textureSteps;
+        splatLayers = d->splatLayers, splats = d->splatsDrawn, splatBatches = d->splatBatches;
+        blurred = d->blurredLayers, placements = d->blurPlacements;
+        mapped = d->hwMapped, copied = d->hwGpuCopies, imported = d->hwImports, hwFallback = d->hwFallback, steps = d->textureSteps, readBacks = d->pictureReadBacks;
         made = d->texturesMade;
+        held = d->heldBytes, peak = d->peakBytes, tables = d->tableBytes, overBudget = d->overBudget;
         return drawn;
     });
+    if (!ok && !overBudget.empty()) {
+        if (why) *why = overBudget;
+        if (logFallbacks()) std::fprintf(stderr, "montage gpu: a frame not drawn: %s\n", overBudget.c_str());
+    }
     std::lock_guard statsLock(gStatsMutex);
+    gStats.textureBytes = held, gStats.tableBytes = tables, gStats.textureBudget = d->textureBudget();
+    gStats.textureBytesPeak = std::max(gStats.textureBytesPeak, peak);
+    if (!ok && !overBudget.empty()) ++gStats.overBudget;
     if (ok) {
         if (!frame.part) ++gStats.gpuFrames;
         gStats.filterPasses += filters;
         gStats.mixPasses += mixes;
         gStats.shapeLayers += shapes;
+        gStats.splatLayers += splatLayers, gStats.splatsDrawn += splats, gStats.splatBatches += splatBatches;
+        gStats.blurredLayers += blurred, gStats.blurPlacements += placements;
         gStats.textureSteps += steps;
+        gStats.pictureReadBacks += readBacks;
     }
     gStats.shaderBuilds += builds;
     gStats.texturesMade += made;
@@ -1904,6 +2833,16 @@ void refuseHardwareFramesForTesting(bool refuse) { gRefuseHw = refuse; }
 void setTextureBudgetForTesting(size_t bytes) {
     DeviceLock lock;
     if (gDevice) gDevice->budget = bytes;
+}
+
+void setTextureLimitForTesting(size_t bytes) {
+    DeviceLock lock;
+    if (gDevice) gDevice->limit = bytes;
+}
+
+void setIdleReleaseForTesting(int ms) {
+    DeviceLock lock;
+    if (gDevice) gDevice->idleMs = ms > 0 ? ms : Device::kIdleReleaseMs;
 }
 
 }  // namespace montage::gpu

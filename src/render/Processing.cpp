@@ -33,6 +33,7 @@
 #include "Relight.h"
 #include "FilmLook.h"
 #include "PaintFx.h"
+#include "BevelFx.h"
 #include "StyleFx.h"
 #include "Deconvolve.h"
 #include "GpuCompositor.h"
@@ -1611,11 +1612,12 @@ void drawMaskShape(const Effect& e, FrameTime t, int shape, std::vector<float>& 
 }
 }  // namespace
 
-std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, double pixelScale, double sourceSeconds) {
-    std::vector<float> matte;
-    if (img.empty() || !hasMask(e, t)) return matte;
-    const int W = img.width, H = img.height;
-    matte.assign(size_t(W) * size_t(H), 1.0f);
+namespace {
+// A mask's shape as drawn (an object's from its segmentation, the people's from the model's matte, a Cryptomatte's
+// from the frame's file), its holes closed and bent with the clip's surface: what a mask is before the picture is read
+// (Refine Edges, the qualifier) and before its range of depths. All 1 for a mask with no shape.
+std::vector<float> maskShape(const Effect& e, FrameTime t, int W, int H, double pixelScale, double sourceSeconds) {
+    std::vector<float> matte(size_t(W) * size_t(H), 1.0f);
     const int shape = int(std::lround(e.p("mask.shape", t)));
     if (shape == 3) {
         // The objects picked by the model (those added, less those subtracted): nothing where none was segmented.
@@ -1653,15 +1655,55 @@ std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, d
     }
     drawMaskShape(e, t, shape, matte, W, H, pixelScale);
     if (shape > 0 && shape != 6) {
-        // The shape's holes and gaps closed (Consolidate), then its edge settled on the picture's own (Refine Edges,
-        // as Photoshop's Refine Edge and Resolve's Smart Refine). A gradient has neither holes nor an object's edge.
+        // The shape's holes and gaps closed (Consolidate). A gradient has none.
         consolidateMatte(matte, W, H, e.p("mask.consolidate", t) * pixelScale, e.p("mask.feather", t, 20) * pixelScale);
         // (A shape drawn on the surface track's reference frame bent as the surface is on this one, before its edge
         // is fitted to this frame's picture.)
         if ((shape == 1 || shape == 2 || shape == 5) && e.p("mask.surface", t) > 0.5) bendWithSurface(matte, W, H, sourceSeconds);
-        const double refine = std::clamp(e.p("mask.refine", t) / 100.0, 0.0, 1.0);
-        if (refine > 0) refineMatteEdges(matte, img, std::max(1.0, e.p("mask.refine_radius", t, 8) * pixelScale), refine);
     }
+    return matte;
+}
+
+// How far Refine Edges settles a mask's edge on the picture's own (0: not at all), and within what radius.
+double maskRefine(const Effect& e, FrameTime t, double pixelScale, double& radius) {
+    const int shape = int(std::lround(e.p("mask.shape", t)));
+    radius = std::max(1.0, e.p("mask.refine_radius", t, 8) * pixelScale);
+    return shape > 0 && shape != 6 ? std::clamp(e.p("mask.refine", t) / 100.0, 0.0, 1.0) : 0.0;
+}
+
+// A mask's range of distances at each pixel: 1 between From and To, falling to 0 over the softness either side.
+// Nothing (all 0) without the frame's depth.
+std::vector<float> maskDepthRange(const Effect& e, FrameTime t, int W, int H) {
+    std::vector<float> range(size_t(W) * size_t(H), 0.0f);
+    const DepthMap* depth = currentDepth();
+    if (!depth) return range;
+    const double lo = e.p("mask.depth_low", t, 50) / 100, hi = e.p("mask.depth_high", t, 100) / 100;
+    const double ramp = std::max(1e-4, e.p("mask.depth_soft", t, 10) / 100);
+    const std::vector<float> d = depth->resized(W, H);
+    for (size_t i = 0; i < range.size(); ++i) {
+        const double v = d[i];
+        const double out = v < lo ? lo - v : v > hi ? v - hi : 0.0;
+        const double k = std::clamp(1.0 - out / ramp, 0.0, 1.0);
+        range[i] = float(k * k * (3 - 2 * k));
+    }
+    return range;
+}
+}  // namespace
+
+std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, double pixelScale, double sourceSeconds) {
+    if (img.empty() || !hasMask(e, t)) return {};
+    std::vector<float> range;
+    if (e.p("mask.depth", t) > 0.5) range = maskDepthRange(e, t, img.width, img.height);
+    return matteFromShape(e, t, img, pixelScale, maskShape(e, t, img.width, img.height, pixelScale, sourceSeconds), range);
+}
+
+std::vector<float> matteFromShape(const Effect& e, FrameTime t, const Image& img, double pixelScale, std::vector<float> matte,
+                                  const std::vector<float>& range) {
+    const int W = img.width, H = img.height;
+    if (img.empty() || matte.size() != size_t(W) * size_t(H)) return {};
+    // Its edge settled on the picture's own (Refine Edges). A gradient has no object's edge.
+    double radius = 1;
+    if (const double refine = maskRefine(e, t, pixelScale, radius); refine > 0) refineMatteEdges(matte, img, radius, refine);
     if (e.p("mask.qualify", t) > 0.5) {
         const double hc = e.p("mask.hue", t), hw = e.p("mask.hue_width", t, 60) / 2;
         const double soft = std::clamp(e.p("mask.softness", t, 20) / 100.0, 0.0, 1.0);
@@ -1701,23 +1743,8 @@ std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, d
                 }
         });
     }
-    if (e.p("mask.depth", t) > 0.5) {
-        // A range of distances: 1 between From and To, falling to 0 over the softness either side.
-        const DepthMap* depth = currentDepth();
-        const double lo = e.p("mask.depth_low", t, 50) / 100, hi = e.p("mask.depth_high", t, 100) / 100;
-        const double ramp = std::max(1e-4, e.p("mask.depth_soft", t, 10) / 100);
-        if (!depth) {
-            std::fill(matte.begin(), matte.end(), 0.f);
-        } else {
-            const std::vector<float> d = depth->resized(W, H);
-            for (size_t i = 0; i < matte.size(); ++i) {
-                const double v = d[i];
-                const double out = v < lo ? lo - v : v > hi ? v - hi : 0.0;
-                const double k = std::clamp(1.0 - out / ramp, 0.0, 1.0);
-                matte[i] *= float(k * k * (3 - 2 * k));
-            }
-        }
-    }
+    if (e.p("mask.depth", t) > 0.5 && range.size() == matte.size())
+        for (size_t i = 0; i < matte.size(); ++i) matte[i] *= range[i];
     const bool invert = e.p("mask.invert", t) > 0.5;
     const float opacity = float(std::clamp(e.p("mask.opacity", t, 100) / 100.0, 0.0, 1.0));
     for (float& m : matte) m = (invert ? 1 - m : m) * opacity;
@@ -2040,7 +2067,7 @@ EffectDomain effectDomain(const std::string& type) {
                               "rgb_mixer", "mosaic", "focus_repair"})
             m[t] = EffectDomain::Linear;
         for (const char* t : {"posterize", "painterly", "halftone", "duotone", "vhs", "find_edges", "emboss", "invert", "chroma_key", "luma_key",
-                              "screen_key", "clean_plate", "broadcast_safe", "noise", "depth_map"})
+                              "screen_key", "clean_plate", "broadcast_safe", "noise", "depth_map", "edge_bevel", "layer_bevel"})
             m[t] = EffectDomain::Display;
         return m;
     }();
@@ -2402,16 +2429,20 @@ void applyDustSpots(const Effect& e, FrameTime lt, Image& src, const Image* prev
     });
 }
 
-void applyFilmNegative(const Effect& e, FrameTime t, Image& img, Transfer transfer) {
+bool filmBaseFound(const Effect& e, FrameTime t) { return e.p("base_from", t) <= 0.5; }
+
+NegativeSettings filmNegativeSettings(const Effect& e, FrameTime t, const Image& img, Transfer transfer) {
     NegativeSettings s;
     s.encoding = ScanEncoding(std::clamp(int(std::lround(e.p("scan", t))), 0, 2));
-    if (e.p("base_from", t) > 0.5 || !filmBase(img, s.encoding, transfer, s.base)) {
+    if (!filmBaseFound(e, t) || !filmBase(img, s.encoding, transfer, s.base)) {
         s.base[0] = e.p("base_r", t, 0.9), s.base[1] = e.p("base_g", t, 0.55), s.base[2] = e.p("base_b", t, 0.35);
     }
     s.gamma = e.p("gamma", t, 0.6);
     s.exposure = e.p("exposure", t);
-    invertNegative(img, s, transfer);
+    return s;
 }
+
+void applyFilmNegative(const Effect& e, FrameTime t, Image& img, Transfer transfer) { invertNegative(img, filmNegativeSettings(e, t, img, transfer), transfer); }
 
 void applyPerfLock(const Effect& e, FrameTime t, Image& img) {
     PerfSettings s;
@@ -2540,6 +2571,8 @@ void applyEffectUnmasked(const Effect& e, FrameTime t, Image& img, double pixelS
     else if (ty == "motion_tile") sfx::motionTile(e, t, img, pixelScale);
     else if (ty == "find_edges") sfx::findEdges(e, t, img);
     else if (ty == "emboss") sfx::emboss(e, t, img, pixelScale);
+    else if (ty == "edge_bevel") bevel::edgeBevel(e, t, img, pixelScale);
+    else if (ty == "layer_bevel") bevel::layerBevel(e, t, img, pixelScale);
     else if (ty == "halftone") sfx::halftone(e, t, img, pixelScale);
     else if (ty == "painterly") paintEffect(e, t, img, pixelScale);
     else if (ty == "duotone") sfx::duotone(e, t, img);
@@ -3559,11 +3592,14 @@ bool isGpuFilter(const std::string& type) {
                                                   "ripple", "turbulent_displace", "motion_tile", "camera_shake", "corner_pin",
                                                   "find_edges", "emboss", "halftone", "duotone", "vhs", "tilt_shift", "mesh_warp",
                                                   "grid_warp", "depth_map", "depth_fog", "light_rays", "lens_flare", "radial_blur",
-                                                  "aperture_glare", "painterly", "depth_blur"};
+                                                  "aperture_glare", "painterly", "depth_blur", "lens_distortion", "magnify",
+                                                  "drop_shadow", "broadcast_safe", "lens_correction", "edge_bevel", "layer_bevel",
+                                                  "texture_pop", "film_look", "aces_gamut_compress"};
     return filters.count(type) > 0;
 }
 
-// The working space's transfer function as gpufilter.frag knows it (the display curves the GPU composites in), or -1.
+}  // namespace
+
 int gpuTransfer(const ColorSpace& space) {
     switch (space.transfer) {
         case Transfer::Bt1886:
@@ -3576,6 +3612,8 @@ int gpuTransfer(const ColorSpace& space) {
     }
 }
 
+namespace {
+
 // A filter pass's table with the working space's transfer tables in its row 0 (decoding in x, encoding in y), `rows`
 // rows in all.
 void transferTableRows(gpu::ColorOp::FilterPass& fp, const ColorSpace& space, int rows) {
@@ -3585,43 +3623,93 @@ void transferTableRows(gpu::ColorOp::FilterPass& fp, const ColorSpace& space, in
     for (size_t i = 0; i < tables.dec.size(); ++i) fp.table[i * 4] = tables.dec[i];
     for (size_t i = 0; i < tables.enc.size(); ++i) fp.table[i * 4 + 1] = tables.enc[i];
 }
+// drawWarp's triangles as a filter pass (gpufilter.frag's mode 33): listed by the 8-pixel tiles they may reach, in the
+// order drawn.
+gpu::ColorOp::FilterPass warpFilterPass(const WarpMesh& mesh, const std::vector<MeshPoint>& moved, const std::vector<double>& depth, int width,
+                                        int height) {
+    const std::vector<WarpTriangle> tris = warpTriangles(mesh, moved, depth, width, height);
+    constexpr int kTile = 8;
+    const int across = (width + kTile - 1) / kTile, down = (height + kTile - 1) / kTile;
+    std::vector<std::vector<int>> lists(size_t(across) * size_t(down));
+    for (size_t i = 0; i < tris.size(); ++i)
+        for (int ty0 = tris[i].y0 / kTile; ty0 <= tris[i].y1 / kTile; ++ty0)
+            for (int tx0 = tris[i].x0 / kTile; tx0 <= tris[i].x1 / kTile; ++tx0) lists[size_t(ty0) * size_t(across) + size_t(tx0)].push_back(int(i));
+    size_t entries = 0;
+    for (const auto& l : lists) entries += l.size();
+    const size_t start = lists.size() + entries, texels = start + tris.size() * 6;
+    gpu::ColorOp::FilterPass fp;
+    fp.mode = 33;
+    fp.params[0] = float(kTile), fp.params[1] = float(across), fp.params[2] = float(start);
+    fp.tableWidth = int(std::min<size_t>(4096, std::max<size_t>(1, texels)));
+    const size_t rows = (texels + size_t(fp.tableWidth) - 1) / size_t(fp.tableWidth);
+    fp.table.assign(rows * size_t(fp.tableWidth) * 4, 0.0f);
+    float* tb = fp.table.data();
+    size_t at = lists.size();
+    for (size_t k = 0; k < lists.size(); ++k) {
+        tb[k * 4] = float(at), tb[k * 4 + 1] = float(lists[k].size());
+        for (int i : lists[k]) tb[at++ * 4] = float(i);
+    }
+    for (size_t i = 0; i < tris.size(); ++i) {
+        const WarpTriangle& d = tris[i];
+        float* q = tb + (start + i * 6) * 4;
+        for (int k = 0; k < 3; ++k) {
+            q[k * 4] = float(d.A[k]), q[k * 4 + 1] = float(d.B[k]);
+            q[k * 4 + 2] = float(d.P[k][0]), q[k * 4 + 3] = float(d.P[k][1]);
+        }
+        q[12] = float(d.at[0]), q[13] = float(d.at[1]), q[14] = float(d.at[2]);
+        q[15] = float((d.own[0] ? 1 : 0) | (d.own[1] ? 2 : 0) | (d.own[2] ? 4 : 0));
+        q[16] = float(d.r[0][0]), q[17] = float(d.r[0][1]), q[18] = float(d.r[1][0]), q[19] = float(d.r[1][1]);
+        q[20] = float(d.r[2][0]), q[21] = float(d.r[2][1]);
+    }
+    return fp;
+}
+// The passes of a warp: its one drawing, or with samples through the shutter, each drawn from the picture as the warp
+// began (p[1].w) and laid over the mean of those before it (p[2].x of them, kept in slot 0).
+std::vector<gpu::ColorOp::FilterPass> warpFilterPasses(const WarpMesh& mesh, const std::vector<MeshPoint>& moved, const std::vector<double>& depth,
+                                                       const std::vector<WarpSample>& shutter, int width, int height) {
+    if (shutter.empty()) return {warpFilterPass(mesh, moved, depth, width, height)};
+    std::vector<gpu::ColorOp::FilterPass> passes;
+    for (size_t i = 0; i < shutter.size(); ++i) {
+        gpu::ColorOp::FilterPass fp = warpFilterPass(mesh, shutter[i].moved, shutter[i].depth, width, height);
+        fp.params[3] = 1;
+        fp.params[4] = float(i);
+        if (i > 0) fp.extra = 0;
+        if (i + 1 < shutter.size()) fp.save = 0;
+        passes.push_back(std::move(fp));
+    }
+    return passes;
+}
 }  // namespace
 
-bool gpuMask(const Effect& e, FrameTime t, gpu::ColorOp& op, int width, int height, double pixelScale, bool showing) {
+bool gpuMask(const Effect& e, FrameTime t, gpu::ColorOp& op, int width, int height, double pixelScale, bool showing, bool reads) {
     const int shape = int(std::lround(e.p("mask.shape", t)));
-    if (shape == 4 || shape > 6 || (!showing && e.p("mask.show", t) > 0.5) || e.p("mask.surface", t) > 0.5 ||
-        (shape > 0 && shape != 6 && e.p("mask.refine", t) > 0))
-        return false;  // (what the picture holds, or the mask shown)
-    // As effectMatte makes it: the shape (an object's from its segmentation) with its holes closed and the range of
-    // depths here, the qualifier, inverting and fading there.
+    double radius = 1;
+    const double refine = maskRefine(e, t, pixelScale, radius);
+    // (the mask shown; or its edge settled on the picture where the step cannot be given the picture)
+    if ((!showing && e.p("mask.show", t) > 0.5) || (refine > 0 && !reads)) return false;
+    // As effectMatte makes it: the shape (an object's from its segmentation, the people's, a Cryptomatte's) with its
+    // holes closed, bent with the surface, and the range of depths here; the qualifier, inverting and fading there.
     op.masked = true;
     const bool depthRange = e.p("mask.depth", t) > 0.5;
     if ((shape > 0 || depthRange) && width > 0 && height > 0) {
-        op.mask.assign(size_t(width) * size_t(height), 1.0f);
-        if (shape == 3) {
-            std::vector<float> logits;
-            if (e.object && tSourceSeconds >= 0 && e.object->maskLogitsAt(tSourceSeconds, logits))
-                op.mask = objectMatte(logits, width, height, e.p("mask.feather", t, 20) * pixelScale, e.p("mask.expansion", t) * pixelScale);
-            else
-                std::fill(op.mask.begin(), op.mask.end(), 0.f);
-        }
-        if (shape > 0) drawMaskShape(e, t, shape, op.mask, width, height, pixelScale);
-        if (shape > 0 && shape != 6) consolidateMatte(op.mask, width, height, e.p("mask.consolidate", t) * pixelScale, e.p("mask.feather", t, 20) * pixelScale);
-        if (depthRange) {
-            const DepthMap* depth = currentDepth();
-            const double lo = e.p("mask.depth_low", t, 50) / 100, hi = e.p("mask.depth_high", t, 100) / 100;
-            const double ramp = std::max(1e-4, e.p("mask.depth_soft", t, 10) / 100);
-            if (!depth) {
-                std::fill(op.mask.begin(), op.mask.end(), 0.f);
-            } else {
-                const std::vector<float> d = depth->resized(width, height);
-                for (size_t i = 0; i < op.mask.size(); ++i) {
-                    const double v = d[i];
-                    const double out = v < lo ? lo - v : v > hi ? v - hi : 0.0;
-                    const double k = std::clamp(1.0 - out / ramp, 0.0, 1.0);
-                    op.mask[i] *= float(k * k * (3 - 2 * k));
-                }
-            }
+        op.mask = shape > 0 ? maskShape(e, t, width, height, pixelScale, tSourceSeconds) : std::vector<float>(size_t(width) * size_t(height), 1.0f);
+        std::vector<float> range;
+        if (depthRange) range = maskDepthRange(e, t, width, height);
+        if (refine > 0) {
+            // Its edge settled on the picture as it is when the step runs, read back from the GPU then (and the range
+            // of depths after it, as effectMatte has them).
+            auto depths = std::make_shared<const std::vector<float>>(std::move(range));
+            auto earlier = op.prepare;
+            op.prepare = [radius, refine, depths, earlier](const Image& picture, gpu::ColorOp& step) {
+                if (earlier && !earlier(picture, step)) return false;
+                if (step.mask.size() != size_t(picture.width) * size_t(picture.height)) return false;
+                refineMatteEdges(step.mask, picture, radius, refine);
+                if (!depths->empty())
+                    for (size_t i = 0; i < step.mask.size(); ++i) step.mask[i] *= (*depths)[i];
+                return true;
+            };
+        } else if (depthRange) {
+            for (size_t i = 0; i < op.mask.size(); ++i) op.mask[i] *= range[i];
         }
     }
     const bool qualify = e.p("mask.qualify", t) > 0.5;
@@ -3641,10 +3729,124 @@ bool gpuMask(const Effect& e, FrameTime t, gpu::ColorOp& op, int width, int heig
     return true;
 }
 
+namespace {
+// A paste (render/Restoration's PastePlan: Patch Fill's, a Paint stroke's) as gpueffects.frag's mode 86: p[1] its area,
+// p[2] the shift, whether it has offsets and whether its matte is shown, p[3].x set for the whole picture moved; its
+// table read as one run of texels, the area's offsets first (a texel a pixel, when it has them), then its matte, four
+// pixels a texel.
+gpu::ColorOp::FilterPass pastePass(const PastePlan& plan, bool show = false, bool whole = false) {
+    gpu::ColorOp::FilterPass fp;
+    fp.mode = 86;
+    const bool levelled = !plan.offsets.empty();
+    const float q[9] = {float(plan.x0), float(plan.y0), float(plan.w), float(plan.h), float(plan.dx), float(plan.dy),
+                        levelled ? 1.0f : 0.0f, show ? 1.0f : 0.0f, whole ? 1.0f : 0.0f};
+    std::copy(q, q + 9, fp.params);
+    const size_t n = plan.matte.size();
+    if (n == 0 || n != size_t(std::max(0, plan.w)) * size_t(std::max(0, plan.h)) || (levelled && plan.offsets.size() != n * 4)) {
+        fp.params[2] = fp.params[3] = 0;  // (an area of nothing)
+        return fp;
+    }
+    const size_t base = levelled ? n : 0, texels = base + (n + 3) / 4;
+    fp.tableWidth = int(std::min<size_t>(4096, texels));
+    fp.table.assign((texels + size_t(fp.tableWidth) - 1) / size_t(fp.tableWidth) * size_t(fp.tableWidth) * 4, 0.0f);
+    if (levelled) std::copy(plan.offsets.begin(), plan.offsets.end(), fp.table.begin());
+    for (size_t i = 0; i < n; ++i) fp.table[base * 4 + i] = plan.matte[i];
+    return fp;
+}
+
+// Patch Fill and Paint on the GPU, as applyVideoEffect draws them (each paste a pass of mode 86). Patch Fill copying
+// through a mask the GPU draws: the picture moved over itself, marked before and mixed after through the mask, as a
+// filter is; seamless, or with its matte shown: the matte (its shape and range of depths made here) and the membrane
+// from the picture read back as the step runs. Paint: its clone strokes as passes, each on what the one before made;
+// a heal stroke's membrane from the picture read back as it runs (what the strokes before it painted). The Paint
+// effect's mask is not a limit (its strokes follow it): it is left alone here, as applyVideoEffect does.
+bool gpuPasteOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, int width, int height, double pixelScale) {
+    const bool sized = width > 0 && height > 0;
+    if (e.type == "patch_fill") {
+        if (!hasMask(e, t)) return true;
+        const bool show = e.p("mask.show", t) > 0.5, seamless = std::lround(e.p("blend", t, 0)) == 0;
+        const double sx = e.p("source_x", t, 0.15) * width, sy = e.p("source_y", t, 0) * height;
+        gpu::ColorOp mix;
+        if (!seamless && !show && gpuMask(e, t, mix, 0, 0, pixelScale, false, true)) {
+            PastePlan moved;
+            moved.dx = sx, moved.dy = sy;
+            gpu::ColorOp mark, f;
+            mark.kind = gpu::ColorOp::Mark;
+            f.kind = gpu::ColorOp::Filter;
+            f.passes.push_back(pastePass(moved, false, true));
+            mix.kind = gpu::ColorOp::Mix;
+            gpuMask(e, t, mix, width, height, pixelScale, false, true);
+            out.push_back(std::move(mark));
+            out.push_back(std::move(f));
+            out.push_back(std::move(mix));
+            return true;
+        }
+        gpu::ColorOp f;
+        f.kind = gpu::ColorOp::Filter;
+        f.passes.push_back(pastePass(PastePlan{}, show));
+        if (sized) {
+            auto shape = std::make_shared<const std::vector<float>>(maskShape(e, t, width, height, pixelScale, tSourceSeconds));
+            auto range = std::make_shared<const std::vector<float>>(e.p("mask.depth", t) > 0.5 ? maskDepthRange(e, t, width, height) : std::vector<float>{});
+            const ExpressionContext where = currentExpressionContext();
+            f.prepare = [effect = e, t, pixelScale, where, shape, range, show, seamless, sx, sy](const Image& picture, gpu::ColorOp& step) {
+                ExpressionScope expressions(where.project, where.sequence, where.clip, where.cancel);
+                if (step.passes.size() != 1) return false;
+                std::vector<float> matte = matteFromShape(effect, t, picture, pixelScale, *shape, *range);
+                if (matte.empty()) return false;
+                PastePlan plan;
+                if (show) {
+                    plan.w = picture.width, plan.h = picture.height;
+                    plan.matte = std::move(matte);
+                } else if (patchPlan(matte, picture.width, picture.height, sx, sy, plan) && seamless) {
+                    pasteOffsets(picture, plan);
+                    if (plan.offsets.empty()) return false;
+                }
+                step.passes[0] = pastePass(plan, show);
+                return true;
+            };
+        }
+        out.push_back(std::move(f));
+        return true;
+    }
+    // Paint
+    gpu::ColorOp clones;
+    clones.kind = gpu::ColorOp::Filter;
+    auto flush = [&] {
+        if (!clones.passes.empty()) out.push_back(std::move(clones));
+        clones = {};
+        clones.kind = gpu::ColorOp::Filter;
+    };
+    for (const PaintStrokeAt& s : sized ? paintStrokesAt(e, t, width, height) : std::vector<PaintStrokeAt>{}) {
+        PastePlan plan;
+        if (!strokePlan(width, height, s.points, s.radius, s.softness, s.dx, s.dy, plan)) continue;
+        if (!s.heal) {
+            clones.passes.push_back(pastePass(plan));
+            continue;
+        }
+        flush();
+        gpu::ColorOp heal;
+        heal.kind = gpu::ColorOp::Filter;
+        heal.passes.push_back(pastePass(PastePlan{}));
+        heal.prepare = [made = std::make_shared<const PastePlan>(std::move(plan))](const Image& picture, gpu::ColorOp& step) {
+            if (step.passes.size() != 1) return false;
+            PastePlan levelled = *made;
+            pasteOffsets(picture, levelled);
+            if (levelled.offsets.empty()) return false;
+            step.passes[0] = pastePass(levelled);
+            return true;
+        };
+        out.push_back(std::move(heal));
+    }
+    flush();
+    return true;
+}
+}  // namespace
+
 bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, int width, int height, double pixelScale) {
     if (!e.enabled) return true;
+    if (e.type == "patch_fill" || e.type == "paint") return gpuPasteOps(e, t, out, width, height, pixelScale);
     gpu::ColorOp op;
-    if (hasMask(e, t) && !gpuMask(e, t, op, 0, 0, pixelScale)) return false;
+    if (hasMask(e, t) && !gpuMask(e, t, op, 0, 0, pixelScale, false, true)) return false;
     if (e.type == "color_correct") {
         const ColorCorrectSetup s = colorCorrectSetup(e, t);
         if (s.printing) return false;  // (printer lights on the light, which the shader does not decode)
@@ -3702,8 +3904,9 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
             op.clampFirst = true;
         }
     } else if (e.type == "ocio") {
-        // OCIO's own GPU shader (within its last digits of the CPU's transform), without a mask.
-        if (op.masked || !gpu::takesShaders()) return false;
+        // OCIO's own GPU shader (within its last digits of the CPU's transform); through a mask, the picture marked
+        // before and mixed with what it made after, as a filter is.
+        if (!gpu::takesShaders()) return false;
         std::shared_ptr<const gpu::ShaderStep> shader = ocioShaderStep(e);
         if (!shader) {
             Image probe(1, 1);
@@ -3717,6 +3920,20 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
             else if (ends("contrastVal")) op.values.push_back(float(e.p("contrast", t, 1)));
             else if (ends("gammaVal")) op.values.push_back(float(e.p("gamma", t, 1)));
             else return false;  // (a value the effect does not set)
+        }
+        if (op.masked) {
+            gpu::ColorOp mark, step;
+            mark.kind = gpu::ColorOp::Mark;
+            step.kind = gpu::ColorOp::Shader;
+            step.shader = std::move(shader);
+            step.values = std::move(op.values);
+            op.values.clear();
+            op.kind = gpu::ColorOp::Mix;
+            gpuMask(e, t, op, width, height, pixelScale, false, true);  // (now with its shape drawn)
+            out.push_back(std::move(mark));
+            out.push_back(std::move(step));
+            out.push_back(std::move(op));
+            return true;
         }
         op.kind = gpu::ColorOp::Shader;
         op.shader = std::move(shader);
@@ -3777,7 +3994,6 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
         op.params[2] = e.p("invert", t) > 0.5 ? 1 : 0;
     } else if (e.type == "screen_key") {
         const int plateMode = int(std::lround(e.p("clean_plate", t, 0)));
-        if (plateMode == 1) return false;  // (a clean plate made from the picture itself: on the CPU, which has it)
         // (as screenKey, the matte shrunk or grown and softened by passes of its own when asked)
         const double shrink = e.p("shrink", t, 0) * pixelScale, soften = e.p("soften", t, 0) * pixelScale;
         op.kind = gpu::ColorOp::ScreenKey;
@@ -3804,9 +4020,32 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
                 op.params[13] = std::max(1e-3f, float(std::clamp(e.p("plate_threshold", t, 50), 1.0, 100.0) / 100) * op.params[3]);
             }
         }
+        // A clean plate made from the picture itself (keyerPlate's makeCleanPlate): from the picture read back when
+        // the key runs, in the place it was asked for.
+        if (plateMode == 1 && width > 0 && height > 0) {
+            const float threshold = std::max(1e-3f, float(std::clamp(e.p("plate_threshold", t, 50), 1.0, 100.0) / 100) * op.params[3]);
+            const ExpressionContext where = currentExpressionContext();
+            const ColorSpace* working = &currentWorkingSpace();
+            op.prepare = [effect = e, t, pixelScale, threshold, working, where, fetch = ofx::currentFetch(), plates = currentCleanPlate()](
+                             const Image& picture, gpu::ColorOp& step) {
+                ExpressionScope expressions(where.project, where.sequence, where.clip, where.cancel);
+                const WorkingSpaceScope space(working);
+                const ofx::FetchScope otherFrames(fetch);  // (a plate over several frames takes the clip's others)
+                const CleanPlateScope plateScope(plates);
+                const Image plate = keyerPlate(effect, t, picture, pixelScale);
+                if (plate.empty()) return true;  // (no screen found: keyed without one, as the CPU does)
+                if (plate.width != picture.width || plate.height != picture.height) return false;
+                step.plate.assign(plate.px.begin(), plate.px.end());
+                step.params[12] = 1, step.params[13] = threshold;
+                return true;
+            };
+        }
         for (int k = 0; k < 3; ++k) op.params[16 + k] = sk[k];
     } else if (e.type == "track_matte" || e.type == "displace_by_layer") {
         return true;  // (the compositor applies them, render/Compositor)
+    } else if (e.type == "surface_track") {
+        // The track only (for masks that bend with it): nothing is drawn. Any other mode draws on the CPU.
+        return std::lround(e.p("mode", t, 0)) == 4;
     } else if (isGpuFilter(e.type)) {
         // gpufilter.frag's passes, as the effect runs on the CPU; through its mask, marked before and mixed after.
         gpu::ColorOp f;
@@ -3922,7 +4161,7 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
                 f.passes.back().tableSlot = top;
             }
         } else if (ty == "wave_warp" || ty == "twirl" || ty == "spherize" || ty == "ripple" || ty == "turbulent_displace" ||
-                   ty == "motion_tile" || ty == "camera_shake" || ty == "corner_pin") {
+                   ty == "motion_tile" || ty == "camera_shake" || ty == "corner_pin" || ty == "lens_distortion") {
             // render/StyleFx's and render/VideoFx's warps: each pixel from where the warp says (gpufilter.frag's mode 26),
             // what is the same for the whole frame worked out here (as the CPU does, before any pixel)
             constexpr double kDeg = M_PI / 180;
@@ -3987,6 +4226,10 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
                 if (sfx::cameraShakeMove(e, t, width, height, pixelScale, m))
                     add(26, {6, 0, 0, 0, float(W / 2), float(H / 2), float(m.ox), float(m.oy), float(m.zoom), float(std::cos(-m.angle)),
                              float(std::sin(-m.angle))});
+            } else if (ty == "lens_distortion") {
+                // (vfx::lensDistortion: about the layer's middle, over its half diagonal)
+                const double amount = std::clamp(e.p("amount", t, 0) / 100.0, -1.0, 1.0);
+                if (std::fabs(amount) >= 1e-4) add(26, {8, 0, 0, 0, float(W / 2), float(H / 2), float(std::hypot(W / 2, H / 2)), float(amount)});
             } else {
                 double q[4][2] = {{e.p("tl_x", t, 0) * W, e.p("tl_y", t, 0) * H},
                                   {e.p("tr_x", t, 1) * W, e.p("tr_y", t, 0) * H},
@@ -4007,55 +4250,187 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
                     }
                 }
             }
+        } else if (ty == "magnify") {
+            // vfx::magnify, each pixel on its own (gpufilter.frag's mode 73)
+            const double radius = std::max(1.0, e.p("size", t, 40) / 100.0 * height * 0.5);
+            const float opacity = float(std::clamp(e.p("opacity", t, 100) / 100.0, 0.0, 1.0));
+            if (width > 0 && height > 0 && opacity > 0) {
+                add(73, {float(e.p("center_x", t, 0.5) * width), float(e.p("center_y", t, 0.5) * height), float(radius),
+                         float(std::max(1.0, e.p("magnification", t, 200) / 100.0)), float(std::max(0.0, e.p("feather", t, 0) * pixelScale)),
+                         float(std::max(0.0, e.p("border", t, 2) * pixelScale)), opacity, e.p("shape", t, 0) >= 0.5 ? 1.0f : 0.0f,
+                         float(e.p("border_color.r", t, 1)), float(e.p("border_color.g", t, 1)), float(e.p("border_color.b", t, 1))});
+            }
+        } else if (ty == "drop_shadow") {
+            // dropShadow: the layer's coverage moved and coloured (mode 74), blurred as gaussianBlur does, and the layer
+            // laid over it (75)
+            const double dist = e.p("distance", t, 10) * pixelScale, ang = e.p("angle", t, 135) * M_PI / 180.0;
+            const double soft = e.p("softness", t, 8) * pixelScale;
+            add(74, {float(std::lround(std::cos(ang) * dist)), float(std::lround(std::sin(ang) * dist)), float(e.p("opacity", t, 60)) / 100.0f, 0,
+                     float(e.p("color.r", t)), float(e.p("color.g", t)), float(e.p("color.b", t))});
+            if (soft > 0.5) blur(soft, true, true, all);
+            add(75, {});
+        } else if (ty == "broadcast_safe") {
+            // broadcastSafe, each pixel on its own (mode 76)
+            add(76, {e.p("limits", t, 0) >= 0.5 ? 1.0f : 0.0f, float(std::clamp(e.p("knee", t, 5) / 100.0, 0.0, 0.25)),
+                     e.p("highlight", t, 0) >= 0.5 ? 1.0f : 0.0f});
+        } else if (ty == "edge_bevel" || ty == "layer_bevel") {
+            // The bevel's surface (render/BevelFx) from the picture read back as the step runs, lit by gpufilter.frag's
+            // mode 78 or 79
+            const bool edge = ty == "edge_bevel";
+            if (width > 0 && height > 0) {
+                if (edge) {
+                    const double angle = e.p("angle", t, 45) * M_PI / 180;
+                    add(78, {float(std::clamp(e.p("strength", t, 40) / 100, 0.0, 1.0)), float(std::cos(angle)), float(-std::sin(angle)), 0,
+                             float(e.p("light.r", t, 1)), float(e.p("light.g", t, 1)), float(e.p("light.b", t, 1))});
+                } else {
+                    double l[3];
+                    bevel::bevelLight(e.p("angle", t, 120), e.p("altitude", t, 30), l);
+                    add(79, {std::clamp(int(std::lround(e.p("style", t, 0))), 0, 3) != 0 ? 1.0f : 0.0f,
+                             float(std::clamp(e.p("highlight_opacity", t, 75) / 100, 0.0, 1.0)), float(std::clamp(e.p("shadow_opacity", t, 75) / 100, 0.0, 1.0)),
+                             float(std::clamp(int(std::lround(e.p("highlight_mode", t, 1))), 0, 4)),
+                             float(std::clamp(int(std::lround(e.p("shadow_mode", t, 3))), 0, 4)), 0, 0, 0, float(l[0]), float(l[1]), float(l[2]), 0,
+                             float(e.p("highlight.r", t, 1)), float(e.p("highlight.g", t, 1)), float(e.p("highlight.b", t, 1)), 0,
+                             float(e.p("shadow.r", t, 0)), float(e.p("shadow.g", t, 0)), float(e.p("shadow.b", t, 0))});
+                }
+                const ExpressionContext where = currentExpressionContext();
+                f.prepare = [effect = e, t, pixelScale, where, edge](const Image& picture, gpu::ColorOp& step) {
+                    ExpressionScope expressions(where.project, where.sequence, where.clip, where.cancel);
+                    if (step.passes.size() != 1) return false;
+                    std::vector<float> z = edge ? bevel::edgeBevelSurface(effect, t, picture, pixelScale) : bevel::layerBevelSurface(effect, t, picture, pixelScale);
+                    const size_t n = size_t(picture.width + 2) * size_t(picture.height + 2);
+                    if (z.empty()) z.assign(n, 0.0f);  // (level: nothing changes)
+                    if (z.size() != n) return false;
+                    gpu::ColorOp::FilterPass& fp = step.passes[0];
+                    fp.tableWidth = int(std::min<size_t>(4096, n));
+                    fp.table.assign((n + size_t(fp.tableWidth) - 1) / size_t(fp.tableWidth) * size_t(fp.tableWidth) * 4, 0.0f);
+                    for (size_t i = 0; i < n; ++i) fp.table[i * 4] = z[i];
+                    return true;
+                };
+            }
+        } else if (ty == "film_look") {
+            // render/FilmLook's filmLook by its plan for the frame (gpueffects.frag's modes 81 to 85): the frame moved,
+            // softened, its highlights' halation and bloom, then the flicker, lift, vignette and grain on each pixel
+            if (width > 0 && height > 0) {
+                const FilmLookPlan plan = filmLookPlan(width, height, filmLookSettings(e, t), t);
+                const double cx = width / 2.0, cy = height / 2.0;
+                enum { kStart = 1, kHalo = 2, kMoved = 3 };
+                add(81, {float(plan.wx), float(plan.wy), float(plan.aberration), plan.moved ? 1.0f : 0.0f, float(cx), float(cy), float(std::hypot(cx, cy))});
+                if (plan.softRadius > 0) {
+                    f.passes.back().save = kMoved;
+                    blur(plan.softRadius, true, true, all);
+                    add(82, {plan.softMix});
+                    f.passes.back().extra = kMoved;
+                }
+                if (plan.halation > 0 || plan.bloom > 0) {
+                    f.passes.back().save = kStart;  // (the picture both are found in)
+                    if (plan.halation > 0) {
+                        add(83, {0.6f, 0});
+                        if (plan.haloRadius >= 0.5) blur(plan.haloRadius, true, true, all);
+                        f.passes.back().save = kHalo;
+                    }
+                    if (plan.bloom > 0) {
+                        add(83, {0.75f, 1});
+                        f.passes.back().extra = kStart;
+                        if (plan.bloomRadius >= 0.5) blur(plan.bloomRadius, true, true, all);
+                    }
+                    add(84, {plan.halation > 0 ? 1.0f : 0.0f, plan.bloom > 0 ? 1.0f : 0.0f, float(plan.halation * 1.6), float(plan.bloom * 0.8),
+                             float(plan.halation), float(plan.bloom)});
+                    f.passes.back().extra = kStart;
+                    if (plan.halation > 0) f.passes.back().tableSlot = kHalo;
+                }
+                add(85, {plan.flicker, plan.lift, float(plan.vignette), float(std::hypot(cx, cy)), float(cx), float(cy), plan.grain,
+                         float(plan.grainSize), float(plan.gridW), float(plan.gridH)});
+                if (plan.grain > 0) {
+                    gpu::ColorOp::FilterPass& fp = f.passes.back();
+                    fp.tableWidth = plan.gridW;
+                    fp.table.assign(size_t(plan.gridW) * size_t(plan.gridH) * 4, 0.0f);
+                    for (size_t i = 0; i < size_t(plan.gridW) * size_t(plan.gridH); ++i)
+                        for (int c = 0; c < 3; ++c) fp.table[i * 4 + size_t(c)] = plan.noise[i * 3 + size_t(c)];
+                }
+            }
+        } else if (ty == "texture_pop") {
+            // Local Contrast (render/ColorSlice's textureDetail): its plan, each pixel's brightness and the change to it,
+            // made on the CPU from the picture read back as the step runs, then the gain in light on the GPU (gpueffects.frag's
+            // mode 80)
+            const ColorSpace& working = currentWorkingSpace();
+            const int tf = gpuTransfer(working);
+            if (tf < 0) return false;  // (a curve the shader does not know)
+            // (its table a row a 4,097 pixels: a picture too big for it stays on the CPU)
+            if (const int most = gpu::maxTextureSize();
+                most > 0 && size_t(std::max(0, width)) * size_t(std::max(0, height)) / (TransferTables::kDecode + 1) + 2 > size_t(most))
+                return false;
+            if (width > 0 && height > 0) {
+                add(80, {float(tf)});
+                const ExpressionContext where = currentExpressionContext();
+                f.prepare = [effect = e, t, pixelScale, where, space = working](const Image& picture, gpu::ColorOp& step) {
+                    ExpressionScope expressions(where.project, where.sequence, where.clip, where.cancel);
+                    if (step.passes.size() != 1) return false;
+                    std::vector<float> Y, delta;
+                    const size_t n = size_t(picture.width) * size_t(picture.height);
+                    if (!textureDetailPlan(effect, t, space, picture, pixelScale, Y, delta)) Y.assign(n, 0.0f), delta.assign(n, 0.0f);
+                    if (Y.size() != n || delta.size() != n) return false;
+                    // (row 0 the transfer tables, then each pixel's brightness and change, in rows of the same width)
+                    gpu::ColorOp::FilterPass& fp = step.passes[0];
+                    const size_t w = TransferTables::kDecode + 1, rows = 1 + (n + w - 1) / w;
+                    transferTableRows(fp, space, int(rows));
+                    for (size_t i = 0; i < n; ++i) fp.table[(w + i) * 4] = Y[i], fp.table[(w + i) * 4 + 1] = delta[i];
+                    return true;
+                };
+            }
+        } else if (ty == "lens_correction") {
+            // vfx::lensCorrection by its radial plan (gpufilter.frag's mode 77): the vignetting undone in light, then each
+            // pixel from where the lens put it, red and blue from their own places
+            const ColorSpace& working = currentWorkingSpace();
+            const int tf = gpuTransfer(working);
+            vfx::LensPlan plan;
+            static_assert(vfx::LensPlan::kSteps == TransferTables::kDecode, "the plan's row as wide as the transfer tables'");
+            if (width <= 0 || height <= 0) {
+                if (tf < 0 && e.p("vignetting", t, 1) >= 0.5) return false;  // (a curve the shader does not know)
+            } else if (vfx::lensCorrectionPlan(e, t, width, height, plan)) {
+                if (plan.vignetting && tf < 0) return false;
+                gpu::ColorOp::FilterPass fp;
+                fp.mode = 77;
+                transferTableRows(fp, working, 2);
+                std::copy(plan.table.begin(), plan.table.end(), fp.table.begin() + std::ptrdiff_t(fp.tableWidth) * 4);
+                const float common[8] = {0, float(tf), float(plan.cx), float(plan.cy), float(plan.across), float(plan.down),
+                                         float(plan.reach / vfx::LensPlan::kSteps), plan.fringes ? 1.0f : 0.0f};
+                std::copy(common, common + 8, fp.params);
+                if (plan.vignetting) f.passes.push_back(fp);
+                fp.params[0] = 1;
+                if (plan.geometric) f.passes.push_back(std::move(fp));
+            }
         } else if (ty == "mesh_warp" || ty == "grid_warp") {
             // drawWarp's triangles (render/MeshWarp: the mesh solved on the CPU, as there), listed by the 8-pixel tiles
             // they may reach, in the order drawn (gpufilter.frag's mode 33)
+            // With motion blur, a drawing for each sample through the shutter, each from the picture as the warp
+            // began, kept as the mean of those so far (as throughShutter averages them).
             WarpMesh mesh;
             std::vector<MeshPoint> moved;
             std::vector<double> depth;
-            const int how = warpDrawing(e, t, width, height, pixelScale, mesh, moved, depth);
+            std::vector<WarpSample> shutter;
+            const int how = warpDrawing(e, t, width, height, pixelScale, mesh, moved, depth, nullptr, &shutter);
             if (how < 0) return false;
-            const std::vector<WarpTriangle> tris = how > 0 ? warpTriangles(mesh, moved, depth, width, height) : std::vector<WarpTriangle>{};
-            if (how > 0) {
-                constexpr int kTile = 8;
-                const int across = (width + kTile - 1) / kTile, down = (height + kTile - 1) / kTile;
-                std::vector<std::vector<int>> lists(size_t(across) * size_t(down));
-                for (size_t i = 0; i < tris.size(); ++i)
-                    for (int ty0 = tris[i].y0 / kTile; ty0 <= tris[i].y1 / kTile; ++ty0)
-                        for (int tx0 = tris[i].x0 / kTile; tx0 <= tris[i].x1 / kTile; ++tx0) lists[size_t(ty0) * size_t(across) + size_t(tx0)].push_back(int(i));
-                size_t entries = 0;
-                for (const auto& l : lists) entries += l.size();
-                const size_t start = lists.size() + entries, texels = start + tris.size() * 6;
-                add(33, {float(kTile), float(across), float(start)});
-                gpu::ColorOp::FilterPass& fp = f.passes.back();
-                fp.tableWidth = int(std::min<size_t>(4096, std::max<size_t>(1, texels)));
-                const size_t rows = (texels + size_t(fp.tableWidth) - 1) / size_t(fp.tableWidth);
-                fp.table.assign(rows * size_t(fp.tableWidth) * 4, 0.0f);
-                float* tb = fp.table.data();
-                size_t at = lists.size();
-                for (size_t k = 0; k < lists.size(); ++k) {
-                    tb[k * 4] = float(at), tb[k * 4 + 1] = float(lists[k].size());
-                    for (int i : lists[k]) tb[at++ * 4] = float(i);
-                }
-                for (size_t i = 0; i < tris.size(); ++i) {
-                    const WarpTriangle& d = tris[i];
-                    float* q = tb + (start + i * 6) * 4;
-                    for (int k = 0; k < 3; ++k) {
-                        q[k * 4] = float(d.A[k]), q[k * 4 + 1] = float(d.B[k]);
-                        q[k * 4 + 2] = float(d.P[k][0]), q[k * 4 + 3] = float(d.P[k][1]);
-                    }
-                    q[12] = float(d.at[0]), q[13] = float(d.at[1]), q[14] = float(d.at[2]);
-                    q[15] = float((d.own[0] ? 1 : 0) | (d.own[1] ? 2 : 0) | (d.own[2] ? 4 : 0));
-                    q[16] = float(d.r[0][0]), q[17] = float(d.r[0][1]), q[18] = float(d.r[1][0]), q[19] = float(d.r[1][1]);
-                    q[20] = float(d.r[2][0]), q[21] = float(d.r[2][1]);
-                }
+            if (how == 1) f.passes = warpFilterPasses(mesh, moved, depth, shutter, width, height);
+            if (how == 2 && width > 0 && height > 0) {
+                // A mesh made over the picture's alpha: from the picture read back when the warp runs.
+                add(33, {});
+                const ExpressionContext where = currentExpressionContext();
+                f.prepare = [effect = e, t, pixelScale, where](const Image& picture, gpu::ColorOp& step) {
+                    ExpressionScope expressions(where.project, where.sequence, where.clip, where.cancel);
+                    WarpMesh made;
+                    std::vector<MeshPoint> to;
+                    std::vector<double> depths;
+                    std::vector<WarpSample> samples;
+                    if (warpDrawing(effect, t, picture.width, picture.height, pixelScale, made, to, depths, &picture, &samples) != 1) return false;
+                    step.passes = warpFilterPasses(made, to, depths, samples, picture.width, picture.height);
+                    return true;
+                };
             }
         } else if (ty == "depth_blur") {
             // lensBlur's plan (render/LensBlur), from the frame's depth, as passes: the state S (what is laid down, in
             // light, beside its coverage) twice the layer's width, each layer laid down sharp, or what is behind it
             // filled through a pyramid and the layer gathered at 1/f through the aperture's taps and laid over S. (The
-            // nearest face's depth needs the faces, found on the CPU.)
-            if (std::lround(e.p("follow", t, 0)) == 2) return false;
+            // nearest face's depth is a value here: read at the faces the compositor found, currentFaces().)
             const DepthMap* depth = currentDepth();
             // (its state twice the layer's width, and a table a row more than its height: a layer too big for them
             // stays on the CPU)
@@ -4414,7 +4789,17 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
                     for (int c = 0; c < 3; ++c) fp.params[(at - 1) * 4 + r * 4 + c] = float(m[r * 3 + c]);
             };
             fp.params[0] = float(tf);
-            if (ty == "crosstalk") {
+            if (ty == "aces_gamut_compress") {
+                // (in AP1's light and back, as AcesGamutCompressor works: gpufilter.frag's 54; here where it is not run
+                // on the camera's picture, through a mask or after other effects)
+                double toAp1[9], fromAp1[9];
+                primariesMatrix(space.primaries, Primaries::Ap1, toAp1);
+                primariesMatrix(Primaries::Ap1, space.primaries, fromAp1);
+                fp.mode = 54;
+                fp.params[1] = e.p("direction", t, 0) >= 0.5 ? 1.0f : 0.0f;
+                rows3(2, toAp1);
+                rows3(5, fromAp1);
+            } else if (ty == "crosstalk") {
                 double m[9];
                 if (crosstalkMatrix(e, t, space, m)) {
                     fp.mode = 13;
@@ -4504,13 +4889,16 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
         out.push_back(std::move(mark));
         out.push_back(std::move(f));
         op.kind = gpu::ColorOp::Mix;
-        gpuMask(e, t, op, width, height, pixelScale);
+        gpuMask(e, t, op, width, height, pixelScale, false, true);
         out.push_back(std::move(op));
         return true;
     } else if (e.type == "ofx") {
-        // An OpenFX plug-in that renders with OpenGL draws from the compositor's own texture into the next one, where
-        // the compositor's OpenGL context shares them with the plug-ins' (render/Ofx.h's applyEffectTexture): nothing
-        // is read back. Not through a mask, nor with further inputs connected (those are pictures made on the CPU).
+        // An OpenFX plug-in given textures (render/Ofx.h's rendersTextures and applyEffectTexture) draws into the
+        // compositor's next texture, where the compositor's OpenGL context shares them with the plug-ins': one that
+        // renders with OpenGL in this process from the compositor's own texture, nothing read back; one in a plug-in
+        // host asked for handles has its picture copied in on the GPU from the DMA-BUF it comes back as (or written in
+        // from shared memory), its input still read back for the host. Not through a mask, nor with further inputs
+        // connected (those are pictures made on the CPU).
         if (op.masked || ofx::usesOwnMask(e) || !gpu::sharesOpenGl() || !ofx::rendersTextures(e)) return false;
         if (std::any_of(e.strings.begin(), e.strings.end(), [](const auto& kv) { return kv.first.rfind("input.", 0) == 0 && !kv.second.empty(); }))
             return false;
@@ -4541,7 +4929,7 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
     } else {
         return false;
     }
-    if (op.masked) gpuMask(e, t, op, width, height, pixelScale);  // (now with its shape drawn)
+    if (op.masked) gpuMask(e, t, op, width, height, pixelScale, false, true);  // (now with its shape drawn)
     out.push_back(std::move(op));
     return true;
 }

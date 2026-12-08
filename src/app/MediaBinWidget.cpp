@@ -13,6 +13,7 @@
 #include "media/TextReader.h"
 #include "render/Exporter.h"
 #include "Settings.h"
+#include "StillEdit.h"
 
 #include <QApplication>
 #include <QFormLayout>
@@ -58,6 +59,7 @@
 #include <thread>
 #include <memory>
 
+#include "AnalysisTasks.h"
 #include "EditorState.h"
 #include "media/DualSystem.h"
 #include "render/FocusCheck.h"
@@ -413,7 +415,7 @@ void MediaBinWidget::setView(View v) {
     listBtn_->setChecked(v == View::List);
     boardBtn_->setChecked(v == View::Board);
     if (v == View::Board) board_->applyBoard();
-    QSettings("Montage", "Montage").setValue("mediaBin/view", v == View::List ? "list" : v == View::Board ? "board" : "icons");
+    appSettings().setValue("mediaBin/view", v == View::List ? "list" : v == View::Board ? "board" : "icons");
 }
 
 QAbstractItemView* MediaBinWidget::currentView() const {
@@ -928,36 +930,18 @@ int MediaBinWidget::describeShots(const std::vector<Id>& ids) {
                          tr("Describing shots puts what each one shows into words with Florence-2 (Microsoft, MIT licence), "
                             "which runs on this computer.")))
         return 0;
-    std::vector<MediaItem> items;
+    std::vector<Id> found;
     for (Id id : ids)
-        if (const MediaItem* m = state_->project().findMedia(id)) items.push_back(*m);
-    struct Outcome {
-        std::vector<std::pair<Id, std::vector<ShotDescription>>> shots;
-        std::string error;
-    };
-    const Outcome o = withProgress<Outcome>(window(), tr("Describing shots…"), [items](const auto& progress) {
-        Outcome out;
-        std::atomic<bool> stop{false};
-        for (size_t i = 0; i < items.size() && !stop; ++i) {
-            const double n = double(items.size());
-            std::string err;
-            auto shots = montage::describeShots(items[i], {}, [&](double f) {
-                stop = !progress((double(i) + f) / n, QString::fromStdString(items[i].name)); }, &stop, &err);
-            if (!shots.empty()) out.shots.emplace_back(items[i].id, std::move(shots));
-            else if (!stop && out.error.empty()) out.error = items[i].name + ": " + err;
-        }
-        return out;
-    });
-    if (!o.shots.empty())
-        state_->edit(tr("Describe Shots"), [&](Project& p, Sequence&) {
-            for (const auto& [id, shots] : o.shots)
-                if (MediaItem* m = p.findMedia(id)) setShotDescriptions(*m, shots);
-            return true;
-        });
-    if (!o.error.empty()) state_->message(QString::fromStdString(o.error), 8000);
-    else if (!o.shots.empty())
-        state_->message(tr("Described the shots of %n item(s): Find What's Said searches them", "", int(o.shots.size())), 6000);
-    return int(o.shots.size());
+        if (state_->project().findMedia(id)) found.push_back(id);
+    if (found.empty()) return 0;
+    // A background job (app/AnalysisTasks.h): each item's shots kept as they are described, taken up where it stopped;
+    // left to run, they go into the project as one undo step when it ends.
+    const TaskOutcome r = runMediaAnalysis(state_, mediaAnalysisInput(QStringLiteral("shots"), found), tr("Describing shots…"), window());
+    if (r.how == TaskOutcome::Failed && !r.error.isEmpty()) state_->message(r.error, 8000);
+    if (!r.done()) return 0;
+    if (r.applied.contains("errors")) state_->message(r.applied.value("errors").toArray().first().toString(), 8000);
+    else if (r.applied.contains("message")) state_->message(r.applied.value("message").toString(), 6000);
+    return int(found.size()) - int(r.applied.value("errors").toArray().size());
 }
 
 int MediaBinWidget::autoTag(const std::vector<Id>& ids) {
@@ -1248,7 +1232,7 @@ void MediaBinWidget::saveColumns() {
     QStringList visible;
     for (int c = 0; c < model_->columnCount(); ++c)
         if (!list_->isColumnHidden(c)) visible << QString::fromStdString(MediaBinModel::columnKeys()[size_t(c)]);
-    QSettings("Montage", "Montage").setValue("mediaBin/columns", visible);
+    appSettings().setValue("mediaBin/columns", visible);
 }
 
 void MediaBinWidget::showBinMenu(const QPoint& pos) {
@@ -1318,6 +1302,7 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
             menu.addAction(tr("Edit Original"), this, [m] {  // in its own application; saved changes reload by themselves
                 QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(mediaFileOnDisk(m->path))));
             });
+        if (m && m->kind == MediaKind::Image) StillEditor::addActions(menu, state_, id, this);
         if (m && !m->path.empty())
             menu.addAction(tr("Reveal in File Manager"), this, [m] {
                 QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(QString::fromStdString(mediaFileOnDisk(m->path))).absolutePath()));
@@ -1846,6 +1831,11 @@ std::optional<ProxyOptions> MediaBinWidget::proxyOptionsDialog() {
     parseProxyFormat(format->currentData().toString().toStdString(), o.format);
     o.maxWidth = size->currentData().toInt();
     o.sound = sound->isChecked();
+    // Signing on (the Export dialog's Content Credentials, with an identity): a source's credentials are kept on its proxy.
+    const QString certificate = appSettings().value(QStringLiteral("credentials/certificate")).toString(),
+                  key = appSettings().value(QStringLiteral("credentials/key")).toString();
+    if (appSettings().value(QStringLiteral("export/credentials"), false).toBool() && !certificate.isEmpty() && !key.isEmpty())
+        o.credentialCertificate = certificate.toStdString(), o.credentialKey = key.toStdString();
     return o;
 }
 

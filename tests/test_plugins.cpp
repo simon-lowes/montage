@@ -4,6 +4,7 @@
 #include <QtTest>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QThread>
 #include <QProcess>
 #include <QStandardPaths>
@@ -13,6 +14,9 @@
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <array>
@@ -21,18 +25,22 @@
 #include <cstring>
 #include <cstdio>
 #include <functional>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <thread>
 
 #ifdef __linux__
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #endif
 
 #include "audio/AraHost.h"
 #include "audio/AudioDevice.h"
 #include "audio/PluginEffect.h"
+#include "audio/RtGuard.h"
 #include "audio/PluginHost.h"
 #include "audio/PluginIpc.h"
 #include "audio/Plugins.h"
@@ -49,6 +57,18 @@
 #include "render/Exporter.h"
 #include "media/ImageSequence.h"
 #include "automation/McpServer.h"
+#include "control/NinePin.h"
+#include "control/SerialPort.h"
+#include "control/Tangent.h"
+#include "render/SelfTest.h"
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
+
+// (tests/Priority.cpp) The calling thread's scheduling priority, and a running process's priority class (Windows).
+std::string threadPriorityNow();
+std::string processPriority(int64_t pid);
 
 using namespace montage;
 using namespace montage::plugins;
@@ -267,12 +287,16 @@ struct Take {
     }
 };
 
+using DeviceTake = Take;  // (the name for it inside the test class, where montage's Take is seen too)
+
 // Records a click through `e` (open): where it lands in the take.
 int64_t recordClick(audiodev::Engine& e, int rate = 48000) {
     Clicker clicker;
     Take take;
     const int out = e.addOutput(&clicker, rate, 2, [&](float* o, int ch, int n) { return clicker.render(o, ch, n); });
+    auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
     const int in = e.addInput(&clicker, rate, [&](const float* i, int ch, int n, int64_t at) { take.add(i, ch, n, at); });
+    auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
     if (out < 0 || in < 0) return -2;
     QElapsedTimer t;
     t.start();
@@ -462,7 +486,7 @@ private slots:
 
     void findsPluginFiles() {
         auto files = findPluginFiles(Format::Clap, {kClapDir.toStdString()});
-        QCOMPARE(files.size(), size_t(6));  // good, hang, crash, latency, sidechain, convolver
+        QCOMPARE(files.size(), size_t(8));  // good, hang, crash, latency, the two long ids, sidechain, convolver
         auto good = findPluginFiles(Format::Clap, {clapDir("good")});
         QCOMPARE(good.size(), size_t(1));
         QVERIFY(QString::fromStdString(good[0]).endsWith("MontageTestPlugins.clap"));
@@ -1100,6 +1124,11 @@ private slots:
             const Clip* c = edit::clipById(as, base.created[0]);
             QVERIFY(c && c->effects.size() == 2);
             QCOMPARE(c->effects[1].s("input.Matte"), "track:" + std::to_string(as.videoTracks[1].id));
+            // Nightly 7 Dec: an input given as a number past any id is no bin item, named as it was given (it was turned
+            // into an integer first: -9223372036854775808 on x86).
+            r = call("montage_add_effect", {{"project", project}, {"clip", double(base.created[0])}, {"effect", "ofx:org.montage.test.matte/1"},
+                                            {"inputs", QJsonObject{{"Matte", 1e300}}}});
+            QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("No bin item 1e+300"), QJsonDocument(r).toJson().constData());
         }
 
         // On-screen controls (drawn with the Draw Suite): a 400 x 200 frame shown at its own size, y down in the view.
@@ -1243,6 +1272,7 @@ private slots:
         QVERIFY(other && other->activate(48000, 512));
         QVERIFY(other->loadState(state));
         QVERIFY(std::fabs(other->parameter(0) - 300) < 1);
+        qInfo("AULowpass hosted in Montage's process: its settings taken up by a second instance");
     }
 
     // Phase 15 #2: Apple's own Audio Units in a plug-in host give what they give in Montage's process, bit for bit.
@@ -1284,6 +1314,8 @@ private slots:
                          qPrintable(QString("%1, block %2").arg(id).arg(b)));
             }
             QVERIFY(!bypassed(there.get()));
+            qInfo("%s: 40 blocks the same from its plug-in host (process %lld) as in Montage's process", id,
+                  static_cast<long long>(hostProcessOf(there.get())));
         }
     }
 #endif
@@ -2652,9 +2684,10 @@ private slots:
 
     void openFxPicturesFallBackToSharedMemory() {
         // A plug-in host gives its plug-in's picture back through shared memory unless it can share it from the GPU's
-        // memory. With no handle asked for, and, asked for one with MONTAGE_GPU_HANDLES=1, wherever one of the two
-        // sides cannot share it, the picture comes through shared memory, bit for bit the one made in Montage's
-        // process, and what was taken is counted and said, with why, as MONTAGE_GPU_LOG says it.
+        // memory. With handles turned off (MONTAGE_GPU_HANDLES=0), and, with no setting or asked for with
+        // MONTAGE_GPU_HANDLES=1, wherever one of the two sides cannot share it, the picture comes through shared memory,
+        // bit for bit the one made in Montage's process, and what was taken is counted and said, with why, as
+        // MONTAGE_GPU_LOG says it.
         ofx::Registry& reg = ofx::Registry::instance();
         reg.setCachePath(path("ofx-handles-cache.json").toStdString());
         reg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
@@ -2693,8 +2726,8 @@ private slots:
                    std::memcmp(here.px.data(), there.px.data(), here.px.size() * sizeof(float)) == 0;
         };
         Hosting h(Isolation::PerPlugin);
-        // Not asked for: shared memory, and it says how to ask.
-        qunsetenv("MONTAGE_GPU_HANDLES");
+        // Turned off: shared memory, and it says so.
+        qputenv("MONTAGE_GPU_HANDLES", "0");
         ofx::remote::resetPictureStats();
         Image there = picture;
         QVERIFY2(ofx::applyEffect(fx, 3, there, 1.0, {}, &err), err.c_str());
@@ -2703,12 +2736,13 @@ private slots:
         QCOMPARE(took.handles, 0L);
         QCOMPARE(took.sharedMemory, 1L);
         QCOMPARE(QString::fromStdString(took.last),
-                 QString("Test Invert's picture came from its plug-in host through shared memory: handles are not asked for "
-                         "(MONTAGE_GPU_HANDLES=1 asks)"));
+                 QString("Test Invert's picture came from its plug-in host through shared memory: handles are turned off "
+                         "(MONTAGE_GPU_HANDLES=0)"));
         QVERIFY(same(there));
-        // Asked for: a handle only where both sides can share one. Where one cannot (here: no OpenGL in a test without
-        // a display, a driver without the extensions, anything but Linux), shared memory again, with that reason.
-        qputenv("MONTAGE_GPU_HANDLES", "1");
+        // With no setting, asked for: a handle only where both sides can share one. Where one cannot (here: no OpenGL in
+        // a test without a display, a driver without the extensions, anything but Linux), shared memory again, with
+        // that reason.
+        qunsetenv("MONTAGE_GPU_HANDLES");
         there = picture;
         QVERIFY2(ofx::applyEffect(fx, 3, there, 1.0, {}, &err), err.c_str());
         took = ofx::remote::pictureStats();
@@ -2716,7 +2750,7 @@ private slots:
         if (took.handles == 0) {
             const QString start = "Test Invert's picture came from its plug-in host through shared memory: ";
             QCOMPARE(took.sharedMemory, 2L);
-            QVERIFY2(last.startsWith(start) && last.size() > start.size() && !last.contains("not asked for"), qPrintable(last));
+            QVERIFY2(last.startsWith(start) && last.size() > start.size() && !last.contains("turned off"), qPrintable(last));
             QVERIFY(same(there));
         } else {
             // (A machine where the picture is shared: the same picture, as 16-bit floats carry it.)
@@ -2772,7 +2806,76 @@ private slots:
             QVERIFY(ofx::gl::receiveDmaBuf(post, getpid(), false, 2000, got, &why));
             QVERIFY(sameFile(got.fd, other.handle()));
             ofx::gl::closeDmaBuf(got);
+            // (nightly 19 Nov) The host's message is found behind as many others as the post holds (only 64 were
+            // looked through, so another process's messages could hide it), and a full post makes the sender give up
+            // at once rather than wait (the host's render waited, and timed out).
+            const int held = ofx::gl::heldAtOnce();
+            QVERIFY(held >= 1);
+            const int ahead = std::min(held - 1, 500);  // (descriptors in flight are limited too)
+            for (int k = 0; k < ahead; ++k) QVERIFY(ofx::gl::sendDmaBuf(name, sent));  // (one descriptor: not whole)
+            sent.fence = other.handle();
+            QVERIFY(ofx::gl::sendDmaBuf(name, sent));
+            QVERIFY2(ofx::gl::receiveDmaBuf(post, getpid(), true, 2000, got, &why), why.c_str());
+            QVERIFY(sameFile(got.fd, other.handle()) && sameFile(got.fence, other.handle()));
+            ofx::gl::closeDmaBuf(got);
+            if (held <= 500) {
+                // (sent until the post is full, which it is after as many as it holds)
+                QElapsedTimer clock;
+                clock.start();
+                int sends = 0;
+                while (sends <= held && ofx::gl::sendDmaBuf(name, sent)) ++sends;
+                QVERIFY2(sends == held, qPrintable(QString::number(sends)));
+                QVERIFY(clock.elapsed() < 1000);
+                QVERIFY(ofx::gl::receiveDmaBuf(post, getpid(), true, 0, got, &why));
+                ofx::gl::closeDmaBuf(got);
+                QVERIFY(!ofx::gl::receiveDmaBuf(post, getpid(), true, 0, got, &why));  // (all taken)
+            }
             ofx::gl::closeDmaBufPost(post);
+            // (nightly 19 Nov) A picture's buffer is taken only with its rows inside it, and its fence is waited for
+            // where the handle is taken, not on the plug-ins' OpenGL thread.
+            QFile picture(path("handle-picture.bin"));
+            QVERIFY(picture.open(QIODevice::ReadWrite) && picture.resize(16 * 8 * 8));
+            ofx::gl::DmaBuf b;
+            b.fd = picture.handle();
+            b.width = 16, b.height = 8, b.fourcc = 0x48344241, b.stride = 16 * 8;
+            QVERIFY2(ofx::gl::dmaBufFits(b, &why), why.c_str());
+            b.offset = 8;  // (its last row past the end)
+            QVERIFY(!ofx::gl::dmaBufFits(b, &why) && !why.empty());
+            b.offset = 0, b.height = 9;
+            QVERIFY(!ofx::gl::dmaBufFits(b, &why));
+            b.height = 8, b.stride = 15;  // (shorter than a row)
+            QVERIFY(!ofx::gl::dmaBufFits(b, &why));
+            b.stride = 0xffffffffu;
+            QVERIFY(!ofx::gl::dmaBufFits(b, &why));
+            // (nightly 23 Nov) A row holds its pixels at the format's size, eight bytes each here, not a byte a pixel
+            // (rows as long as the picture is wide were taken, and read past their ends); a format of four bytes a
+            // pixel is held to that; and a format Montage does not know the size of is not taken.
+            b.stride = 16;
+            QVERIFY(!ofx::gl::dmaBufFits(b, &why));
+            b.stride = 16 * 8 - 1;
+            QVERIFY(!ofx::gl::dmaBufFits(b, &why));
+            b.fourcc = 0x34324241, b.stride = 16 * 4;  // (AB24)
+            QVERIFY2(ofx::gl::dmaBufFits(b, &why), why.c_str());
+            b.stride = 16 * 4 - 1;
+            QVERIFY(!ofx::gl::dmaBufFits(b, &why));
+            b.fourcc = 0x3231564e, b.stride = 16 * 8;  // (NV12: not one plane of four channels)
+            QVERIFY(!ofx::gl::dmaBufFits(b, &why) && why.find("format") != std::string::npos);
+            b.fourcc = 0x48344241;
+            int fence[2] = {-1, -1};
+            QCOMPARE(::pipe(fence), 0);
+            b.stride = 16 * 8, b.fence = fence[0];
+            QVERIFY(!ofx::gl::awaitDrawn(b, &why, 50) && !why.empty());
+            QCOMPARE(::write(fence[1], "x", 1), ssize_t(1));
+            QVERIFY(ofx::gl::awaitDrawn(b, &why, 50));
+            ::close(fence[0]);
+            ::close(fence[1]);
+            // (nightly 23 Nov) A fence whose other end has gone says so at once, and that is not a picture drawn.
+            int gone[2] = {-1, -1};
+            QCOMPARE(::pipe(gone), 0);
+            ::close(gone[1]);
+            b.fence = gone[0];
+            QVERIFY(!ofx::gl::awaitDrawn(b, &why, 50) && why.find("cannot be waited for") != std::string::npos);
+            ::close(gone[0]);
             QVERIFY(!ofx::gl::sendDmaBuf(name, sent));  // (the post is gone with its socket)
         }
 #endif
@@ -2942,6 +3045,112 @@ private slots:
         QVERIFY(!ok);
         QVERIFY2(QString::fromStdString(err).startsWith("Export stopped because the plug-in ") && err.find("Test Invert") != std::string::npos, err.c_str());
         QVERIFY(hostsGone());
+    }
+
+    // Nightly 19 Nov: an export stops, naming the plug-in, also when an OpenFX plug-in it would lose is not installed
+    // here, or fails in Montage's own process, in a host or not. Both were left out of every frame of an export that
+    // said it went well. A render that is no export's still just leaves the effect out.
+    void exportStopsAtAMissingOrFailingOpenFxPlugin() {
+        ofx::Registry& reg = ofx::Registry::instance();
+        reg.setCachePath(path("ofx-export-missing-cache.json").toStdString());
+        reg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+        reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+        QCOMPARE(reg.scan(), 7);
+        ofx::PluginDesc invert, dissolve;
+        QVERIFY(reg.find("org.montage.test.invert/1", invert));
+        QVERIFY(reg.find("org.montage.test.dissolve/1", dissolve));
+        ExportSettings st;
+        st.path = path("ofx-export-missing.mkv").toStdString();
+        st.videoCodec = "ffv1";
+        st.audioCodec = "none";
+        for (const bool isolated : {false, true}) {
+            Hosting hostingMode(isolated ? Isolation::PerPlugin : Isolation::InProcess);
+            // A project made where a plug-in is installed that this computer does not have.
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 64, s.height = 36, s.fps = Rational{25, 1};
+            Clip clip = makeGeneratorClip(p, "color", 10);
+            Effect gone = ofx::makeEffect(p, invert);
+            gone.strings["ofx_id"] = "org.montage.test.elsewhere/1";
+            gone.strings["ofx_name"] = "Test Elsewhere";
+            clip.effects.push_back(gone);
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, clip).ok);
+            std::string err;
+            QVERIFY(!exportSequence(p, s, st, nullptr, nullptr, &err));
+            QVERIFY2(QString::fromStdString(err).startsWith("Export stopped because the plug-in Test Elsewhere is not installed"), err.c_str());
+            // Rendered for no export, the effect is left out and nothing is told.
+            const uint64_t before = offlineFailureSerial();
+            Image img(8, 8);
+            img.fill(0.2f, 0.4f, 0.6f, 1.0f);
+            QVERIFY(!ofx::applyEffect(gone, 0, img, 1.0, {}, &err));
+            QCOMPARE(offlineFailureSerial(), before);
+            // A plug-in that will not render as a clip's effect (a transition put there) fails as the export renders.
+            Effect wrong = ofx::makeEffect(p, dissolve);
+            s.videoTracks[0].clips[0].effects = {wrong};
+            QVERIFY(!exportSequence(p, s, st, nullptr, nullptr, &err));
+            QVERIFY2(QString::fromStdString(err).startsWith("Export stopped because the plug-in Test Dissolve ") && err.find("transition") != std::string::npos,
+                     err.c_str());
+            // With the plug-in it names, the export goes through.
+            s.videoTracks[0].clips[0].effects = {ofx::makeEffect(p, invert)};
+            QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+            ofx::remote::releaseIdle();
+        }
+    }
+
+    // Nightly 23 Nov: an export stops for the plug-in failures of its own render only. Two exports run at once. One
+    // has an OpenFX plug-in that fails to render in Montage's own process at its third picture: it stops, naming the
+    // plug-in. The other, held in the middle of its frames until the first has stopped, goes through. (Failures were
+    // counted for all exports together, so the second stopped as well.)
+    void exportsAtOnceStopForTheirOwnPluginFailures() {
+        ofx::Registry& reg = ofx::Registry::instance();
+        reg.setCachePath(path("ofx-export-two-cache.json").toStdString());
+        reg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+        reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+        QCOMPARE(reg.scan(), 7);
+        ofx::PluginDesc invert;
+        QVERIFY(reg.find("org.montage.test.invert/1", invert));
+        Hosting inProcess(Isolation::InProcess);
+        auto project = [&](bool withPlugin) {
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 64, s.height = 36, s.fps = Rational{25, 1};
+            Clip clip = makeGeneratorClip(p, "color", 10);
+            if (withPlugin) clip.effects.push_back(ofx::makeEffect(p, invert));
+            edit::overwrite(p, s, {TrackKind::Video, 0}, clip);
+            return p;
+        };
+        const Project failing = project(true), plain = project(false);
+        ExportSettings stFailing, stPlain;
+        stFailing.path = path("ofx-export-fails.mkv").toStdString();
+        stPlain.path = path("ofx-export-beside.mkv").toStdString();
+        stFailing.videoCodec = stPlain.videoCodec = "ffv1";
+        stFailing.audioCodec = stPlain.audioCodec = "none";
+        std::atomic<bool> started{false}, release{false};
+        bool besideOk = false;
+        std::string besideError;
+        std::thread beside([&] {
+            besideOk = exportSequence(plain, *plain.active(), stPlain,
+                                      [&](double, FrameTime) {
+                                          started = true;
+                                          while (!release) QThread::msleep(2);
+                                      },
+                                      nullptr, &besideError);
+        });
+        const bool running = eventually([&] { return started.load(); });
+        bool failedOk = true;
+        std::string failedError;
+        if (running) {
+            Fault f("fail:render:2");
+            failedOk = exportSequence(failing, *failing.active(), stFailing, nullptr, nullptr, &failedError);
+        }
+        release = true;
+        beside.join();
+        QVERIFY(running);
+        QVERIFY(!failedOk);
+        QVERIFY2(QString::fromStdString(failedError).startsWith("Export stopped because the plug-in Test Invert "), failedError.c_str());
+        QVERIFY2(besideOk, besideError.c_str());
+        // With the plug-in rendering again, the first goes through too.
+        QVERIFY2(exportSequence(failing, *failing.active(), stFailing, nullptr, nullptr, &failedError), failedError.c_str());
     }
 
     // Phase 15 #2: OpenFX on-screen controls drawn by the plug-in's host. The host draws them (the Draw Suite and
@@ -3214,6 +3423,83 @@ private slots:
         QVERIFY(!failureOf(probe.id).has_value());
     }
 
+    // Nightly 19 Nov: a late reply says what the effect was when its event was sent, and one handed on with the next
+    // pen or key writes only what is still as it was then. (It wrote all it set over newer edits, as one undo step;
+    // and the monitor, which kept the effect as asked, stopped keeping it while a slow draw was out, so late replies
+    // after one were lost.)
+    void lateOpenFxControlRepliesKeepNewerEdits() {
+        ofx::Registry& reg = ofx::Registry::instance();
+        reg.setCachePath(path("ofx-controls-newer-cache.json").toStdString());
+        reg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+        reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+        QCOMPARE(reg.scan(), 7);
+        ofx::PluginDesc probe;
+        QVERIFY(reg.find("org.montage.test.probe/1", probe));
+        Project p = makeDefaultProject();
+        Hosting hostingMode(Isolation::PerInstance);
+        // (as isolatedOpenFxControlsDrawTheSame: Centre (0.3, 0.6) is at view (120, 80), and view (x, y) is Centre
+        // (x / 400, (200 - y) / 200))
+        ofx::View v;
+        v.width = 400, v.height = 200, v.frameW = 400, v.frameH = 200;
+        v.m[0] = 1, v.m[1] = 0, v.m[2] = 0, v.m[3] = 0, v.m[4] = -1, v.m[5] = 200;
+        std::string err;
+        Effect e = ofx::makeEffect(p, probe);
+        e.params["param.centre.x"] = Param(0.3);
+        e.params["param.centre.y"] = Param(0.6);
+        std::unique_ptr<ofx::Interact> c;
+        {
+            Fault f("slow:pen:1");  // (the drag's first move in time, all later moves and releases late)
+            c = ofx::Interact::open(e, &err);
+        }
+        QVERIFY2(c && c->remote(), err.c_str());
+        auto near = [](const Effect& x, const char* key, double want) { return std::fabs(x.params.at(key).at(0) - want) < 1e-9; };
+        Effect edited;
+        bool changed = false;
+        QVERIFY(c->pen(ofx::Interact::Pen::Down, e, 0, v, 120, 80, 1, edited, changed));
+        QVERIFY(c->pen(ofx::Interact::Pen::Move, e, 0, v, 150, 60, 1, edited, changed) && changed);
+        e = edited;  // (Centre (0.375, 0.7))
+        QVERIFY(!c->pen(ofx::Interact::Pen::Up, e, 0, v, 160, 50, 1, edited, changed) && !changed && c->waiting());
+        // The late release's Centre, and the effect as the release was sent with it.
+        Effect set, asked;
+        QVERIFY(eventually([&] { return c->lateEdits(set, &asked); }, 10000));
+        QVERIFY(near(set, "param.centre.x", 0.4) && near(set, "param.centre.y", 0.75));
+        QVERIFY(near(asked, "param.centre.x", 0.375) && near(asked, "param.centre.y", 0.7));
+        e.params["param.centre.x"] = Param(0.4), e.params["param.centre.y"] = Param(0.75);  // (as the monitor writes it)
+        // Another drag released late, then Centre's x set by the user before the reply is handed on.
+        QVERIFY(c->pen(ofx::Interact::Pen::Down, e, 0, v, 160, 50, 1, edited, changed));
+        QVERIFY(!c->pen(ofx::Interact::Pen::Up, e, 0, v, 170, 40, 1, edited, changed) && c->waiting());
+        Effect now = e;
+        now.params["param.centre.x"] = Param(0.9);
+        ofx::Overlay o;
+        QVERIFY(eventually([&] {
+            c->draw(now, 0, v, o);
+            return !c->waiting();
+        }, 10000));
+        // A key goes with the reply's y, which nothing has changed since, and the user's x, which stays.
+        QVERIFY(!c->key(true, 0x61, "a", now, 0, v, edited, changed));
+        QVERIFY(changed);
+        QVERIFY2(near(edited, "param.centre.x", 0.9), qPrintable(QString::number(edited.params.at("param.centre.x").at(0))));
+        QVERIFY(near(edited, "param.centre.y", 0.8));
+        // A late reply that only sets what the user has changed since hands on nothing.
+        e = edited;
+        QVERIFY(c->pen(ofx::Interact::Pen::Down, e, 0, v, 360, 40, 1, edited, changed));
+        QVERIFY(!c->pen(ofx::Interact::Pen::Up, e, 0, v, 360, 20, 1, edited, changed) && c->waiting());  // (y 0.9)
+        now = e;
+        now.params["param.centre.y"] = Param(0.5);
+        QVERIFY(eventually([&] {
+            c->draw(now, 0, v, o);
+            return !c->waiting();
+        }, 10000));
+        QVERIFY(!c->key(true, 0x61, "a", now, 0, v, edited, changed));
+        QVERIFY(!changed && near(edited, "param.centre.y", 0.5) && near(edited, "param.centre.x", 0.9));
+        QVERIFY(!c->failed());
+        c.reset();
+        QVERIFY(eventually([] {
+            ofx::remote::releaseIdle();
+            return runningHosts().empty();
+        }, 20000));
+    }
+
     // In a host shared by a maker's plug-ins, the second of two crashes it while loading: that one alone is blocked
     // (the host said which plug-in it was loading), and the first is started again as if nothing of its own failed.
     void sharedHostBlamesThePlugInLoading() {
@@ -3266,6 +3552,115 @@ private slots:
         reg.unblock(delay->path);
         reg.scan();
         QVERIFY(reg.find("clap:org.montage.test.delay64").has_value());
+    }
+
+    // OpenFX in one host for every plug-in: Test Invert from one binary renders, then a plug-in from a second binary
+    // crashes the host as its binary loads. The second binary alone is blocked and blamed, and the first renders on in
+    // a new host.
+    void sharedHostBlamesTheOpenFxBinaryLoading() {
+        ofx::Registry& oreg = ofx::Registry::instance();
+        oreg.setCachePath(path("ofx-blame-cache.json").toStdString());
+        oreg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+        const std::string good = MONTAGE_TEST_OFX_DIR "/good", second = MONTAGE_TEST_OFX_DIR "/second";
+        oreg.setSearchPaths({good, second});
+        QCOMPARE(oreg.scan(), 14);
+        ofx::PluginDesc first, crashes;
+        QVERIFY(oreg.find("org.montage.test.invert/1", first) && oreg.find("org.montage.test.second.invert/1", crashes));
+        QVERIFY(first.binary != crashes.binary);
+        Hosting hostingMode(Isolation::Shared, [](HostingSettings& s) { s.autoRestarts = 0; });
+        Project p = makeDefaultProject();
+        const Effect a = ofx::makeEffect(p, first), b = ofx::makeEffect(p, crashes);
+        std::string err;
+        auto render = [&](const Effect& e) {
+            Image img(8, 8);
+            img.fill(0.2f, 0.4f, 0.6f, 1.0f);
+            return ofx::applyEffect(e, 0, img, 1.0, {}, &err) ? img.at(3, 3)[0] : -1.0f;
+        };
+        auto host = [] {
+            int64_t pid = 0;
+            for (const HostInfo& h : runningHosts())
+                if (h.key == "ofx:all") pid = h.pid;
+            return pid;
+        };
+        {
+            Fault f("crash:load");  // (reaches the host as it starts: only the second binary's load action reads it)
+            QVERIFY2(std::fabs(render(a) - 0.8f) < 1e-5f, err.c_str());
+        }
+        const int64_t shared = host();
+        QVERIFY(shared > 0);
+        QCOMPARE(render(b), -1.0f);
+        QVERIFY2(err.find("crashed") != std::string::npos, err.c_str());
+        const auto blocked = oreg.blocked();
+        QCOMPARE(blocked.size(), size_t(1));
+        QCOMPARE(blocked[0].first, crashes.binary);
+        QVERIFY(QString::fromStdString(blocked[0].second).contains("while loading"));
+        QVERIFY(failureOf(crashes.id).has_value());
+        QCOMPARE(QString::fromStdString(failureOf(crashes.id)->kind), QString("load"));
+        QVERIFY(!failureOf(first.id).has_value());
+        ofx::PluginDesc found;
+        QVERIFY(!oreg.find(crashes.id, found) && oreg.find(first.id, found));
+        // The first binary's plug-in renders on, in a host started again.
+        QVERIFY2(std::fabs(render(a) - 0.8f) < 1e-5f, err.c_str());
+        QVERIFY(host() > 0 && host() != shared);
+        QVERIFY(!failureOf(first.id).has_value());
+        QCOMPARE(oreg.scan(), 7);  // (until the second binary changes)
+        oreg.setSearchPaths({good});
+        QCOMPARE(oreg.scan(), 7);
+    }
+
+    // Ids of 300 bytes that differ in their last byte alone, in one shared host: the one that crashes the host as it
+    // loads is blocked and named whole, and the other, loaded before it, is not taken for it.
+    void longPlugInIdIsBlamedWhole() {
+        Registry& reg = Registry::instance();
+        isolate(reg, path("cache-long.json"), {clapDir("longa"), clapDir("longb")});
+        reg.scan();
+        const std::string stem = "clap:org.montage.test.long." + std::string(277, 'x');
+        const auto crashes = reg.find(stem + "a"), stays = reg.find(stem + "b");
+        QVERIFY(crashes && stays);
+        QCOMPARE(crashes->id.size(), size_t(305));
+        QCOMPARE(crashes->vendor, stays->vendor);
+        QVERIFY(crashes->path != stays->path);
+        Hosting hostingMode(Isolation::PerVendor, [](HostingSettings& s) { s.autoRestarts = 0; });
+        std::string err;
+        std::unique_ptr<Instance> first;
+        {
+            Fault f("crash:long-a-init");
+            first = instantiate(*stays, &err);
+        }
+        QVERIFY2(first && first->activate(48000, 128), err.c_str());
+        const int64_t shared = hostProcessOf(first.get());
+        QVERIFY(shared > 0);
+        RenderModeScope playing(true);
+        std::vector<float> l(128), r(128);
+        float* ch[2] = {l.data(), r.data()};
+        auto block = [&] {
+            std::fill(l.begin(), l.end(), 0.5f);
+            std::fill(r.begin(), r.end(), 0.5f);
+            first->process(ch, 2, 128);
+        };
+        block();
+        QVERIFY(!instantiate(*crashes, &err));  // (in the same host, which crashes as it loads it)
+        QVERIFY2(err.find("while loading it") != std::string::npos, err.c_str());
+        bool crashesBlocked = false, staysBlocked = false;
+        for (const Blocked& b : reg.blocklist()) {
+            crashesBlocked |= b.path == crashes->path;
+            staysBlocked |= b.path == stays->path;
+        }
+        QVERIFY(crashesBlocked && !staysBlocked);
+        QVERIFY(!reg.find(stem + "a") && reg.find(stem + "b"));
+        // The failure is filed under the whole id, and none under the other's.
+        const auto failure = failureOf(crashes->id);
+        QVERIFY(failure.has_value());
+        QCOMPARE(QString::fromStdString(failure->kind), QString("load"));
+        // The other plays on in a new host: it was only in the one that ended.
+        QVERIFY(eventually([&] {
+            block();
+            return !bypassed(first.get()) && hostProcessOf(first.get()) > 0 && hostProcessOf(first.get()) != shared;
+        }));
+        QVERIFY(!failureOf(stays->id).has_value());
+        reg.unblock(crashes->path);
+        reg.scan();
+        QVERIFY(reg.find(stem + "a").has_value());
     }
 
     // A host for each instance: a crash in one leaves its sibling (the same plug-in) untouched, for audio and OpenFX.
@@ -3524,6 +3919,818 @@ private slots:
         audiodev::setLoopbackOptions({});
     }
 
+    void recordingLandsWherePlayedAfterADropout() {
+        // The device held up for 120 ms (a busy computer) catches up at once, block after block, faster than sound is
+        // made ahead for it: the output runs dry and the timeline stands still while the device goes on. A click played
+        // after that is recorded where it was played, not later by what ran dry. (The playback makes nothing more
+        // until the device has taken more than the most that can be made ahead of it, so it runs dry however the
+        // computer's other work lets each thread run: nightly 27 Nov, where under a parallel run it did not.)
+        audiodev::setLoopbackOptions({256, 512, 0});
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QTest::qWait(100);
+        e.resetXruns();
+        Clicker clicker;
+        DeviceTake take;
+        std::atomic<bool> held{false};
+        const int out = e.addOutput(&clicker, 48000, 2, [&](float* o, int ch, int n) {
+            const int64_t p = clicker.render(o, ch, n);
+            if (p >= 1200 && !held.exchange(true)) {  // (a quarter of the way to the click)
+                const int64_t from = audiodev::loopbackCounts().frames;
+                audiodev::loopbackStall(120);
+                // (the most made ahead is 100 ms, and a block being mixed)
+                QElapsedTimer w;
+                w.start();
+                while (audiodev::loopbackCounts().frames < from + 4800 + 2048 && w.elapsed() < 5000)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return p;
+        });
+        auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
+        const int in = e.addInput(&clicker, 48000, [&](const float* i, int ch, int n, int64_t at) { take.add(i, ch, n, at); });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+        QVERIFY(out >= 0 && in >= 0);
+        QElapsedTimer t;
+        t.start();
+        while (take.size() < size_t(clicker.clickAt + 4800) && t.elapsed() < 10000) QThread::msleep(10);
+        const audiodev::EngineStatus st = e.status();
+        e.removeInput(in);
+        e.removeOutput(out);
+        QVERIFY(held.load());
+        QVERIFY2(st.underruns > 0, "the device's catching up did not run the output dry");
+        QCOMPARE(take.click(), clicker.clickAt);
+        audiodev::setLoopbackOptions({});
+    }
+
+    void takesLandWherePlayedOnABusyDevice() {
+        // ADR and voiceover takes on a busy computer (macOS CI, 23 and 25 Nov: an ADR take one and two device buffers
+        // early). The loopback's callbacks now and then run a buffer late or take two buffers at once, and the playback
+        // is slow to make its first blocks (as a mixer opening its files), so the device runs its ring dry just after
+        // the playback starts. An ADR take, as the ADR panel makes it: the program already on the device and paused
+        // (sending what is not the timeline), the take's input added, then the program playing from well into the
+        // timeline. A voiceover: its input added, then its playback from the start. 50 of each land within a sample of
+        // where their clicks were played. Seeded: the same callbacks every run.
+        audiodev::LoopbackOptions busy{256, 512, 0};
+        busy.seed = 18;
+        busy.lateEvery = 5;
+        busy.doubleEvery = 7;
+        audiodev::setLoopbackOptions(busy);
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        struct Playback {
+            int64_t start = 0, clickAt = 0;
+            int slowMs = 0;
+            std::atomic<bool> playing{true};
+            std::atomic<int64_t> pos{0};
+            std::atomic<int> calls{0};
+            int64_t render(float* out, int channels, int frames) {
+                std::fill(out, out + size_t(frames) * size_t(channels), 0.0f);
+                if (!playing.load()) return -1;  // (paused: nothing of the timeline)
+                const int call = calls.fetch_add(1);
+                if ((call == 0 || call == 1) && slowMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(slowMs));
+                const int64_t p = start + pos.fetch_add(frames);
+                if (clickAt >= p && clickAt < p + frames) out[size_t(clickAt - p) * size_t(channels)] = 0.8f;
+                return p;
+            }
+        };
+        struct PlacedTake {
+            explicit PlacedTake(int64_t start) : aligner(start, true) {}
+            std::mutex m;
+            std::vector<float> got;
+            audiodev::TakeAligner aligner;
+            void add(const float* in, int channels, int frames, int64_t sample) {
+                std::lock_guard<std::mutex> lock(m);
+                const audiodev::TakeAligner::Step st = aligner.next(sample, frames);
+                got.resize(got.size() + size_t(st.silence), 0.0f);
+                for (int i = st.skip; i < frames; ++i) got.push_back(in[size_t(i) * size_t(channels)]);
+            }
+            size_t size() {
+                std::lock_guard<std::mutex> lock(m);
+                return got.size();
+            }
+            int64_t click() {
+                std::lock_guard<std::mutex> lock(m);
+                return audiodev::findClick(got.data(), int64_t(got.size()));
+            }
+        };
+        uint32_t dice = 2611;
+        QStringList off;
+        int64_t worst = 0;
+        for (int n = 0; n < 100; ++n) {
+            dice = dice * 1664525u + 1013904223u;
+            Playback play;
+            play.start = n % 2 ? 0 : 96000 + int64_t(dice % 4800);  // (ADR: two seconds and a little in)
+            play.clickAt = play.start + 2400 + int64_t((dice >> 12) % 2400);
+            play.slowMs = int((dice >> 20) % 16);
+            PlacedTake take(play.start);
+            const bool adr = n % 2 == 0;
+            int out = -1;
+            if (adr) {
+                play.playing = false;
+                out = e.addOutput(&play, 48000, 2, [&](float* o, int ch, int k) { return play.render(o, ch, k); });
+                QThread::msleep(30 + (dice >> 8) % 30);
+            }
+            const int in = e.addInput(&play, 48000, [&](const float* i, int ch, int k, int64_t at) { take.add(i, ch, k, at); });
+            auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+            if (adr) play.playing = true;
+            else out = e.addOutput(&play, 48000, 2, [&](float* o, int ch, int k) { return play.render(o, ch, k); });
+            auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
+            QVERIFY(in >= 0 && out >= 0);
+            QElapsedTimer t;
+            t.start();
+            while (take.size() < size_t(play.clickAt - play.start + 2400) && t.elapsed() < 5000) QThread::msleep(5);
+            e.removeInput(in);
+            e.removeOutput(out);
+            const int64_t at = take.click(), want = play.clickAt - play.start;
+            if (std::llabs(at - want) > 1) off << QStringLiteral("%1 %2: %3, not %4").arg(adr ? "ADR" : "voiceover").arg(n).arg(at).arg(want);
+            if (at >= 0) worst = std::max<int64_t>(worst, std::llabs(at - want));
+        }
+        // (for the logs of the macOS and Windows jobs: how the takes' blocks were placed, and how far the way before
+        // 27 Nov would have put them)
+        const audiodev::Engine::Placement p = e.placement();
+        qInfo("Sound timing: 100 takes, worst %lld samples from where played; input blocks placed at the device's count %lld, before "
+              "the stream %lld, not known %lld; the way before 27 Nov off by more than a sample in %lld of %lld stretches, by up to "
+              "%lld samples",
+              (long long)worst, (long long)p.at, (long long)p.before, (long long)p.unknown, (long long)p.oldWayOff, (long long)p.compared,
+              (long long)p.oldWayWorst);
+        QVERIFY(p.at > 0);
+        QVERIFY(p.compared > 0);
+        QVERIFY2(off.isEmpty(), qPrintable(off.join("; ")));
+    }
+
+    void feedCountsWhatTheDeviceTook() {
+        // What a feed has played is what the device has taken of it, not what was mixed ahead of the device (nightly
+        // 25 Nov: 20 to 100 ms ahead): within a buffer of the loopback's own count of the frames with sound it took,
+        // all the way through, and every frame pushed once it is all played.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        audiodev::Feed f(e);
+        std::string why;
+        QVERIFY2(f.open(48000, 2, 0.25, &why), why.c_str());
+        QThread::msleep(100);
+        const int64_t base = audiodev::loopbackCounts().sounding;
+        std::vector<float> level(size_t(48000) * 2, 0.5f);
+        int64_t sent = 0, worst = 0, checks = 0;
+        QElapsedTimer t;
+        t.start();
+        while ((sent < 48000 || f.queued() > 0) && t.elapsed() < 10000) {
+            if (sent < 48000) sent += f.push(level.data() + size_t(sent) * 2, int(48000 - sent));
+            const int64_t before = audiodev::loopbackCounts().sounding - base;
+            const int64_t played = f.played();
+            const int64_t after = audiodev::loopbackCounts().sounding - base;
+            // (between the device's counts read just before and just after, a buffer either way)
+            const int64_t miss = played < before ? before - played : played > after ? played - after : 0;
+            worst = std::max(worst, miss);
+            if (played > 0 && played < 48000) ++checks;
+            QThread::msleep(3);
+        }
+        QCOMPARE(sent, int64_t(48000));
+        QVERIFY2(worst <= 256, qPrintable(QString::number(worst)));
+        QVERIFY2(checks > 20, qPrintable(QString::number(checks)));
+        QTRY_COMPARE(f.played(), int64_t(48000));
+        QTRY_COMPARE(audiodev::loopbackCounts().sounding - base, int64_t(48000));
+        f.close();
+    }
+
+    void childStartedFromTheFeedThreadAtNormalPriority() {
+        // A program started from the engine's feed thread (which is put ahead of other programs) runs at the priority
+        // of one started from the program's main thread, not the feed thread's (nightly 25 Nov: inherited by
+        // children). Read the system's own way: on Linux the child's nice value, on macOS its scheduling priority and
+        // nice value from ps, on Windows its priority class. The feed thread's own priority is logged with them.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // A child that says what it was given (written to `file`; on Windows read from it while it runs, as `value`).
+        struct Probe {
+            std::string file;
+            std::unique_ptr<ipc::Process> child;
+            std::string err, value;
+            void start() {
+#ifdef _WIN32
+                const std::string exe = qEnvironmentVariable("SystemRoot", "C:\\Windows").toStdString() + "\\System32\\PING.EXE";
+                child = ipc::Process::spawn(exe, {"-n", "3", "127.0.0.1"}, &err);  // (runs for two seconds)
+                if (child) value = processPriority(child->pid());
+#elif defined(__APPLE__)
+                child = ipc::Process::spawn("/bin/sh", {"-c", "ps -o pri= -o nice= -p $$ > \"$0\"", file}, &err);
+#else
+                child = ipc::Process::spawn("/bin/sh", {"-c", "nice > \"$0\"", file}, &err);
+#endif
+            }
+            std::string read() {
+#ifndef _WIN32
+                QFile f(QString::fromStdString(file));
+                if (f.open(QIODevice::ReadOnly)) value = QString::fromLatin1(f.readAll()).simplified().toStdString();
+#endif
+                return value;
+            }
+        };
+        Probe fromFeed, fromMain;
+        fromFeed.file = (dir.path() + "/feed.txt").toStdString();
+        fromMain.file = (dir.path() + "/main.txt").toStdString();
+        std::atomic<int> started{0};
+        std::string feedPriority;
+        const int out = e.addOutput(&fromFeed, 48000, 2, [&](float* o, int ch, int n) {
+            std::fill(o, o + size_t(n) * size_t(ch), 0.0f);
+            if (int was = 0; started.compare_exchange_strong(was, 1)) {
+                feedPriority = threadPriorityNow();
+                fromFeed.start();
+                started = fromFeed.child ? 2 : 3;
+            }
+            return int64_t(-1);
+        });
+        auto unhook = qScopeGuard([&] { e.removeOutput(out); });
+        QVERIFY(out >= 0);
+        QTRY_VERIFY2(started.load() >= 2, qPrintable(QString::number(started.load())));
+        QVERIFY2(started.load() == 2, fromFeed.err.c_str());
+        fromMain.start();
+        QVERIFY2(fromMain.child, fromMain.err.c_str());
+        QElapsedTimer t;
+        t.start();
+        while ((fromFeed.child->alive() || fromMain.child->alive()) && t.elapsed() < 10000) QThread::msleep(20);
+        QVERIFY(!fromFeed.child->alive() && !fromMain.child->alive());
+        e.removeOutput(out);
+        const std::string feedChild = fromFeed.read(), mainChild = fromMain.read();
+        qInfo("Child priority: started from the feed thread (%s) \"%s\", from the main thread \"%s\"", feedPriority.c_str(), feedChild.c_str(),
+              mainChild.c_str());
+        QVERIFY(!mainChild.empty());
+        QCOMPARE(feedChild, mainChild);
+#ifdef __linux__
+        errno = 0;
+        const int normal = getpriority(PRIO_PROCESS, id_t(getpid()));
+        QCOMPARE(QString::fromStdString(feedChild).toInt(), normal);
+#endif
+    }
+
+    void standInWhileTheDeviceIsAway() {
+        // The device chosen by name goes away while a take records through it: the take has what the device brought and
+        // nothing after (the input is told, and the stand-in's sound is not the take's); the host's default stands in
+        // for it; and once the device is back and nothing plays through the stand-in, it is taken up again by the
+        // next client, within the retry's interval of three seconds.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.output = s.input = "loopback";
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QVERIFY(!e.status().standIn);
+        TonePump tone;
+        std::atomic<bool> told{false};
+        std::atomic<int64_t> frames{0}, framesWhenTold{-1}, afterTold{0};
+        const int listener = e.addLostListener([&](const std::string&) {
+            framesWhenTold = frames.load();
+            told = true;
+        });
+        auto unhookListener = qScopeGuard([&] { e.removeLostListener(listener); });
+        int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        const int in = e.addInput(&tone, 48000, [&](const float*, int, int n, int64_t) {
+            if (told.load()) afterTold += n;  // (a take stops taking blocks once told)
+            else frames += n;
+        });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+        QVERIFY(out >= 0 && in >= 0);
+        QTRY_VERIFY(frames.load() > 9600);
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        QTRY_VERIFY_WITH_TIMEOUT(told.load(), 2000);
+        QCOMPARE(frames.load(), framesWhenTold.load());
+        QCOMPARE(frames.load() % 256, int64_t(0));  // (whole blocks, to the last the device brought)
+        // The playback comes back to the engine (as PlaybackController does when told): the host's default stands in.
+        e.removeOutput(out);
+        out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        QVERIFY(out >= 0);
+        QVERIFY(e.isOpen());
+        audiodev::EngineStatus st = e.status();
+        QVERIFY(st.standIn);
+        QCOMPARE(st.device, std::string("Loopback"));
+        QCOMPARE(e.settings().output, std::string("loopback"));  // (still the device chosen)
+        QTRY_VERIFY(afterTold.load() > 0);  // (the stand-in's inputs come in, and are not counted as the device's)
+        QCOMPARE(frames.load(), framesWhenTold.load());
+        // Nightly 27 Nov: a round trip measured on the stand-in is not kept as the device's; and the measured loopback
+        // changed (as Monitoring keeps a measurement) does not open the device again. Back now, the stand-in plays on
+        // until the device is asked for.
+        {
+            std::string why;
+            QCOMPARE(e.measureLoopback(0, 0, 0.2, &why), -1);
+            QVERIFY2(why.find("stands in") != std::string::npos, why.c_str());
+            QCOMPARE(e.settings().loopbackFrames, 0);
+            audiodev::setLoopbackOptions({256, 256, 0});
+            audiodev::DeviceSettings kept = e.settings();
+            kept.loopbackFrames = 600;
+            e.setSettings(kept);
+            QVERIFY(e.status().standIn);
+            kept.loopbackFrames = 0;
+            e.setSettings(kept);
+            QVERIFY(e.status().standIn);
+            audiodev::setLoopbackOptions(away);
+        }
+        // Back, with nothing playing or recording through the stand-in: the next client takes the device up again
+        // within the retry's interval.
+        e.removeInput(in);
+        e.removeOutput(out);
+        audiodev::setLoopbackOptions({256, 256, 0});
+        QElapsedTimer back;
+        back.start();
+        bool chosen = false;
+        while (!chosen && back.elapsed() < 6000) {
+            const int probe = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+            QVERIFY(probe >= 0);
+            chosen = !e.status().standIn;
+            e.removeOutput(probe);
+            if (!chosen) QThread::msleep(100);
+        }
+        QVERIFY2(chosen, "the device back was not taken up");
+        qInfo("the device was taken up again %lld ms after it came back", (long long)back.elapsed());
+        QVERIFY2(back.elapsed() <= 3000 + 500, qPrintable(QString::number(back.elapsed())));
+        QVERIFY(e.isOpen());
+    }
+
+    void hardwareSelfTest() {
+        // The hardware self-test on stand-ins: each codec this build writes is made, decoded and drawn as the Program
+        // monitor draws it (frames a second for both); one it cannot write is listed, not dropped. The round trip
+        // through a loopback with 300 frames it does not report is measured as such, without changing the device's
+        // settings; MIDI surfaces that answer Mackie Control or HUI are told from those that do not; a deck on a
+        // pseudo-terminal and a Tangent hub on a local port answer. The report file holds the text and the same as JSON.
+        using namespace montage::selftest;
+        audiodev::setLoopbackOptions({256, 512, 300});
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        Options o;
+        o.width = 320;
+        o.height = 180;
+        o.seconds = 1;
+        o.folder = dir.path().toStdString();
+        o.device.host = audiodev::Host::Loopback;
+        o.device.bufferFrames = 256;
+        o.device.sampleRate = 48000;
+        o.clickSeconds = 0.5;
+
+        // MIDI: four devices, each an input and an output. One answers Mackie Control's device query (as a surface
+        // does, with its serial number and a challenge), one HUI's ping, one sends only its clock, one nothing.
+        struct FakeMidi : MidiConnection {
+            std::string name;
+            std::function<void(const MidiMessage&)> onMessage;
+            std::vector<std::thread> replies;
+            ~FakeMidi() override {
+                for (auto& t : replies) t.join();
+            }
+            bool send(const MidiMessage& m) override {
+                MidiMessage reply;
+                if (name == "X-Touch" && m.size() == 7 && m[0] == 0xF0 && m[5] == 0x00)
+                    reply = {0xF0, 0x00, 0x00, 0x66, 0x14, 0x01, '1', '2', '3', '4', '5', '6', '7', 1, 2, 3, 4, 0xF7};
+                else if (name == "FaderPort" && m == MidiMessage{0x90, 0x00, 0x00}) reply = {0x90, 0x00, 0x7F};
+                else if (name == "Keys") reply = {0xF8};
+                if (!reply.empty())
+                    replies.emplace_back([cb = onMessage, reply] {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                        cb(reply);
+                    });
+                return true;
+            }
+            std::string inputName() const override { return name + " In"; }
+            std::string outputName() const override { return name + " Out"; }
+        };
+        const std::vector<std::string> names{"X-Touch", "FaderPort", "Keys", "Silent"};
+        o.midiInputs = [&] {
+            std::vector<MidiPortInfo> v;
+            for (const auto& n : names) v.push_back({"in:" + n, n + " In"});
+            v.push_back({"in:Busy", "Busy"});
+            return v;
+        };
+        o.midiOutputs = [&] {
+            std::vector<MidiPortInfo> v;
+            for (const auto& n : names) v.push_back({"out:" + n, n + " Out"});
+            v.push_back({"out:Busy", "Busy"});
+            v.push_back({"out:Synth", "Synth"});
+            return v;
+        };
+        o.midiInUse = {"Busy"};  // (a port Montage has open: its user reports it, the self-test leaves it alone)
+        std::vector<std::string> opened;
+        o.openMidi = [&](const std::string& in, const std::string& out, std::function<void(const MidiMessage&)> onMessage,
+                         std::string*) -> std::unique_ptr<MidiConnection> {
+            opened.push_back(in + "/" + out);
+            auto f = std::make_unique<FakeMidi>();
+            f->name = in.substr(3);
+            f->onMessage = std::move(onMessage);
+            return f;
+        };
+        o.answerMs = 300;
+        o.hid = false;
+
+#ifndef _WIN32
+        // A deck on the other end of a pseudo-terminal (Montage's own deck emulator).
+        PseudoCable cable;
+        QVERIFY(cable.ok());
+        ninepin::DeckEmulator deck;
+        std::string deckErr;
+        QVERIFY2(deck.start(cable.endB(), &deckErr), deckErr.c_str());
+        o.decks = {cable.endA()};
+#endif
+        // A Tangent hub on a port of its own, greeting whoever connects with its panels.
+        // (it waits as long as the run takes to reach it: the clips come first, slow under valgrind)
+        std::promise<int> hubPort;
+        std::atomic<bool> hubDone{false};
+        std::thread hub([&hubPort, &hubDone] {
+            QTcpServer server;
+            if (!server.listen(QHostAddress::LocalHost)) {
+                hubPort.set_value(0);
+                return;
+            }
+            hubPort.set_value(server.serverPort());
+            bool came = false;
+            while (!came && !hubDone) came = server.waitForNewConnection(100);
+            if (!came) return;
+            QTcpSocket* peer = server.nextPendingConnection();
+            const std::string hello = tangent::initiateComms(5, {{0x0C, 1}, {0x0D, 2}});
+            peer->write(hello.data(), qint64(hello.size()));
+            peer->waitForBytesWritten(2000);
+            peer->waitForDisconnected(3000);
+        });
+        auto joinHub = qScopeGuard([&] {
+            hubDone = true;
+            hub.join();
+        });
+        o.tangentPort = hubPort.get_future().get();
+        QVERIFY(o.tangentPort > 0);
+
+        std::vector<double> fractions;
+        const Report r = run(o, [&](const std::string&, double f) { fractions.push_back(f); });
+        QVERIFY(!fractions.empty());
+        QVERIFY(std::is_sorted(fractions.begin(), fractions.end()));
+        QCOMPARE(fractions.back(), 1.0);
+        QVERIFY(!r.cancelled);
+
+        // Playback: every codec listed, in order; those this build writes made and timed.
+        const std::vector<std::pair<std::string, std::string>> codecs{
+            {"h264", "libx264"}, {"hevc10", "libx265"}, {"prores", "prores_ks"}, {"dnxhr", "dnxhd"}, {"av1", "libsvtav1"}};
+        QCOMPARE(r.codecs.size(), codecs.size());
+        int made = 0;
+        for (size_t i = 0; i < codecs.size(); ++i) {
+            const CodecRun& c = r.codecs[i];
+            QCOMPARE(c.id, codecs[i].first);
+            QCOMPARE(c.encoder, codecs[i].second);
+            if (!avcodec_find_encoder_by_name(codecs[i].second.c_str())) {
+                QVERIFY(!c.made);
+                QVERIFY2(c.why.find("not in this build") != std::string::npos, c.why.c_str());
+                continue;
+            }
+            QVERIFY2(c.made, (c.id + ": " + c.why).c_str());
+            ++made;
+            QVERIFY2(c.frames > 0, (c.id + ": " + c.why).c_str());
+            QVERIFY(c.decodeFps > 0);
+            QVERIFY(c.renderFps > 0);
+            QVERIFY(c.decoder == "software" || !c.decoder.empty());
+            QCOMPARE(c.playedSeconds, -1.0);  // (played through a monitor only in the app)
+            qInfo("%s: decoded %.1f fps (%s), drawn %.1f fps over %d frames", c.label.c_str(), c.decodeFps, c.decoder.c_str(), c.renderFps,
+                  c.frames);
+        }
+        QVERIFY(made >= 2);  // (the ProRes and DNxHR encoders are FFmpeg's own)
+
+        // Audio: the loopback's round trip, measured as the reported 768 frames and the 300 it does not report.
+        QVERIFY(r.audio.tried);
+        QCOMPARE(r.audio.host, std::string("loopback"));
+        QCOMPARE(r.audio.rate, 48000);
+        QCOMPARE(r.audio.buffer, 256);
+        QCOMPARE(r.audio.inputLatency, 256);
+        QCOMPARE(r.audio.outputLatency, 512);
+        QCOMPARE(r.audio.reported(), 768);
+        QVERIFY(r.audio.clicked);
+        QVERIFY2(std::abs(r.audio.measured - 1068) <= 1, qPrintable(QString::number(r.audio.measured) + " " + QString::fromStdString(r.audio.why)));
+
+        // Control surfaces: as each stand-in answered.
+        auto control = [&](const std::string& kind, const std::string& name) -> const ControlRun* {
+            for (const ControlRun& c : r.controls)
+                if (c.kind == kind && c.name == name) return &c;
+            return nullptr;
+        };
+        const ControlRun* x = control("MIDI", "X-Touch In");
+        QVERIFY(x && x->answering);
+        QCOMPARE(x->detail, std::string("Mackie Control"));
+        const ControlRun* fp = control("MIDI", "FaderPort In");
+        QVERIFY(fp && fp->answering);
+        QCOMPARE(fp->detail, std::string("HUI"));
+        const ControlRun* keys = control("MIDI", "Keys In");
+        QVERIFY(keys && !keys->answering);
+        QVERIFY2(keys->detail.find("answered neither") != std::string::npos, keys->detail.c_str());
+        const ControlRun* silent = control("MIDI", "Silent In");
+        QVERIFY(silent && !silent->answering);
+        QVERIFY2(silent->detail.find("silent") != std::string::npos, silent->detail.c_str());
+        QVERIFY(!control("MIDI", "Busy"));
+        const ControlRun* synth = control("MIDI", "Synth");
+        QVERIFY(synth && !synth->answering);
+        QCOMPARE(int(opened.size()), 4);
+        QCOMPARE(opened[0], std::string("in:X-Touch/out:X-Touch"));
+        const ControlRun* t = control("Tangent", "Tangent Hub");
+        QVERIFY(t && t->answering);
+        QCOMPARE(t->detail, std::string("protocol revision 5, 2 panels"));
+#ifndef _WIN32
+        const ControlRun* d = control("9-pin", cable.endA());
+        QVERIFY(d);
+        QVERIFY2(d->answering, d->detail.c_str());
+        QVERIFY2(d->detail.rfind("device type ", 0) == 0, d->detail.c_str());
+#endif
+
+        // The report: the text, then the same as JSON, read back.
+        const QString path = dir.filePath("report.txt");
+        std::string err;
+        QVERIFY2(r.write(path.toStdString(), &err), err.c_str());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const std::string text = f.readAll().toStdString();
+        f.close();
+        QVERIFY(text.rfind("Montage hardware self-test\n", 0) == 0);
+        QVERIFY(text.find("Measured through the loopback: ") != std::string::npos);
+        QVERIFY(text.find("MIDI X-Touch In: answering (Mackie Control)") != std::string::npos);
+        const QJsonObject j = readReportJson(text);
+        QVERIFY(!j.isEmpty());
+        for (const char* key : {"version", "os", "playback", "hdr", "audio", "controls"}) QVERIFY2(j.contains(key), key);
+        QCOMPARE(j["playback"]["width"].toInt(), 320);
+        QCOMPARE(j["playback"]["codecs"].toArray().size(), int(codecs.size()));
+        QCOMPARE(j["playback"]["codecs"][0]["id"].toString(), QString("h264"));
+        QCOMPARE(j["audio"]["measured_round_trip"].toInt(), r.audio.measured);
+        QCOMPARE(j["audio"]["reported_round_trip"].toInt(), 768);
+        QCOMPARE(j["controls"].toArray().size(), int(r.controls.size()));
+        QCOMPARE(j["hdr"]["tried"].toBool(), false);
+
+        // The device as the user has it: measured without the measurement kept, and only what it reports when no
+        // click is to be sent.
+        audiodev::Engine e;
+        audiodev::DeviceSettings s = o.device;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        Options mine;
+        mine.engine = &e;
+        mine.clickSeconds = 0.5;
+        AudioRun a = measureAudio(mine);
+        QVERIFY2(std::abs(a.measured - 1068) <= 1, a.why.c_str());
+        QCOMPARE(e.settings().loopbackFrames, 0);
+        QVERIFY(!e.status().measured);
+        mine.click = false;
+        a = measureAudio(mine);
+        QCOMPARE(a.measured, -1);
+        QVERIFY(!a.clicked);
+        QCOMPARE(a.reported(), 768);
+        // No path from the output asked back to the input asked (the second output is not cabled to the first input):
+        // the reported round trip, and why nothing was measured.
+        mine.click = true;
+        mine.loopOutput = 1;
+        mine.clickSeconds = 0.2;
+        a = measureAudio(mine);
+        QVERIFY(a.clicked);
+        QCOMPARE(a.measured, -1);
+        QVERIFY(!a.why.empty());
+        QCOMPARE(a.reported(), 768);
+        QVERIFY(Report{}.text().find("Audio round trip\n  Not run.") != std::string::npos);
+        Report withAudio;
+        withAudio.audio = a;
+        QVERIFY(withAudio.text().find("Not measured: " + a.why) != std::string::npos);
+    }
+
+    void standInAskedForAgainOnItsOwnThread() {
+        // Nightly 27 Nov: with the device chosen still away, starting playback through the stand-in does not ask for
+        // the device again (that closed the stand-in, had the host list its devices and opened the stand-in once more,
+        // on the window's thread at each Play). The device is asked for again on a thread of the engine's own, only
+        // while nothing plays or records through the stand-in, less often after each try that does not find it; and
+        // once it is back it is taken up when playback stops, with no client coming to it.
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.output = s.input = "loopback";
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QVERIFY(e.status().standIn);
+        // From here each open takes 300 ms, as a system listing its devices first does.
+        away.openMs = 300;
+        audiodev::setLoopbackOptions(away);
+        // Nothing playing: the device is asked for again once three seconds have passed, on the engine's thread, and
+        // the stand-in opens again.
+        QElapsedTimer waited;
+        waited.start();
+        while (e.status().standInRetries < 1 && waited.elapsed() < 8000) QThread::msleep(50);
+        QCOMPARE(e.status().standInRetries, int64_t(1));
+        QVERIFY(waited.elapsed() >= 2500);
+        QVERIFY(e.status().standIn);
+        // Three and a half seconds after that try, playback starts at once: nothing is asked for on its way.
+        QElapsedTimer sinceTry;
+        sinceTry.start();
+        while (sinceTry.elapsed() < 3500) QThread::msleep(50);
+        TonePump tone;
+        QElapsedTimer starting;
+        starting.start();
+        const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        const qint64 took = starting.elapsed();
+        QVERIFY(out >= 0);
+        QVERIFY2(took < 250, qPrintable(QString::number(took)));
+        QVERIFY(e.status().standIn);
+        // While it plays the stand-in stays, past the time the next try was due (six seconds after the first, which
+        // did not find the device), even with the device back.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        while (sinceTry.elapsed() < 7500) QThread::msleep(50);
+        QCOMPARE(e.status().standInRetries, int64_t(1));
+        QVERIFY(e.status().standIn);
+        // Playback stops: the device back is taken up with nothing else asked of the engine.
+        e.removeOutput(out);
+        QElapsedTimer stopped;
+        stopped.start();
+        while (e.status().standIn && stopped.elapsed() < 6000) QThread::msleep(50);
+        QVERIFY2(!e.status().standIn, "the device back was not taken up");
+        QVERIFY2(stopped.elapsed() <= 3000, qPrintable(QString::number(stopped.elapsed())));
+        QCOMPARE(e.status().standInRetries, int64_t(2));
+        QCOMPARE(e.settings().output, std::string("loopback"));
+        QVERIFY(e.isOpen());
+    }
+
+    void standInRetryWaitsOutASeek() {
+        // Nightly 2 Dec: with the device chosen away and its next try due while playback runs through the stand-in, a
+        // seek lets the output go and adds it again straight after. The try does not start in between (it would hold
+        // the engine through closing the stand-in, asking for the device and opening the stand-in again, 600 ms here,
+        // while the window waited to add its output): the output is added at once, and the device is asked for again
+        // once playback has stopped.
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.output = s.input = "loopback";
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QVERIFY(e.status().standIn);
+        away.openMs = 300;
+        audiodev::setLoopbackOptions(away);
+        TonePump tone;
+        auto render = [&](float* o, int ch, int n) { return tone.render(o, ch, n); };
+        int out = e.addOutput(&tone, 48000, 2, render);
+        QVERIFY(out >= 0);
+        // (past the time the first try was due, three seconds after the stand-in opened)
+        QElapsedTimer playing;
+        playing.start();
+        while (playing.elapsed() < 3500) QThread::msleep(50);
+        QCOMPARE(e.status().standInRetries, int64_t(0));
+        for (int seek = 0; seek < 3; ++seek) {
+            e.removeOutput(out);
+            // The window's own work between letting the output go and adding it again, about 10 ms, timed on the wall
+            // clock: a sleep can overshoot by far more on a busy machine (macOS CI's slept past the 50 ms the engine
+            // waits, so the try started and the new output waited 795 ms for it).
+            QElapsedTimer between;
+            between.start();
+            while (between.elapsed() < 10) {
+            }
+            QElapsedTimer adding;
+            adding.start();
+            out = e.addOutput(&tone, 48000, 2, render);
+            const qint64 took = adding.elapsed();
+            QVERIFY(out >= 0);
+            QVERIFY2(took < 250, qPrintable(QStringLiteral("seek %1 waited %2 ms").arg(seek).arg(took)));
+            QThread::msleep(100);
+        }
+        QCOMPARE(e.status().standInRetries, int64_t(0));
+        QVERIFY(e.status().standIn);
+        // Stopped: the try comes, and the stand-in opens again.
+        e.removeOutput(out);
+        QElapsedTimer stopped;
+        stopped.start();
+        while (e.status().standInRetries < 1 && stopped.elapsed() < 6000) QThread::msleep(20);
+        QCOMPARE(e.status().standInRetries, int64_t(1));
+        QVERIFY(e.status().standIn);
+        QVERIFY(e.isOpen());
+    }
+
+    void playFromStoppedDuringAStandInRetry() {
+        // Nightly 4 Dec: with the device chosen away and nothing playing, the engine's thread asks for it again
+        // (closing the stand-in, a 300 ms open that does not find it, and the stand-in's own 300 ms open). Play
+        // pressed while that runs adds its output at once rather than waiting the retry out, and the output is heard
+        // through the stand-in the retry opens.
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.output = s.input = "loopback";
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QVERIFY(e.status().standIn);
+        away.openMs = 300;
+        audiodev::setLoopbackOptions(away);
+        // (the retry is due three seconds after the stand-in opened: it has begun once the stand-in is closed)
+        QElapsedTimer waited;
+        waited.start();
+        while (audiodev::loopbackCounts().frames == 0 && waited.elapsed() < 2000) QThread::msleep(2);
+        QVERIFY2(audiodev::loopbackCounts().frames > 0, "the stand-in did not run");
+        while (audiodev::loopbackCounts().frames > 0 && waited.elapsed() < 8000) QThread::msleep(2);
+        QVERIFY2(audiodev::loopbackCounts().frames == 0, "the retry did not begin");
+        TonePump tone;
+        QElapsedTimer adding;
+        adding.start();
+        const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        const qint64 took = adding.elapsed();
+        QVERIFY(out >= 0);
+        QVERIFY2(took < 250, qPrintable(QStringLiteral("waited %1 ms").arg(took)));
+        QElapsedTimer heard;
+        heard.start();
+        while (audiodev::loopbackCounts().sounding == 0 && heard.elapsed() < 6000) QThread::msleep(20);
+        QVERIFY2(audiodev::loopbackCounts().sounding > 0, "the output was not heard through the stand-in");
+        QCOMPARE(e.status().standInRetries, int64_t(1));
+        QVERIFY(e.status().standIn);
+        QVERIFY(tone.pos.load() > 0);
+        e.removeOutput(out);
+    }
+
+    void playDuringAStandInRetryThatOpensNothing() {
+        // Nightly 6 Dec: Play pressed while the retry runs adds its output at once (as above), and then neither the
+        // device chosen nor the stand-in opens: the output is let go, and those listening for a device that went away
+        // are told why. Before, it was dropped without a word, so playback went on as if heard.
+        audiodev::LoopbackOptions away{256, 256, 0};
+        away.away = true;
+        audiodev::setLoopbackOptions(away);
+        auto putBack = qScopeGuard([] { audiodev::setLoopbackOptions({}); });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.output = s.input = "loopback";
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        QVERIFY(e.status().standIn);
+        std::mutex m;
+        QStringList told;
+        const int listener = e.addLostListener([&](const std::string& why) {
+            std::lock_guard<std::mutex> l(m);
+            told << QString::fromStdString(why);
+        });
+        auto unhook = qScopeGuard([&] { e.removeLostListener(listener); });
+        away.openMs = 300;
+        audiodev::setLoopbackOptions(away);
+        QElapsedTimer waited;
+        waited.start();
+        while (audiodev::loopbackCounts().frames == 0 && waited.elapsed() < 2000) QThread::msleep(2);
+        QVERIFY2(audiodev::loopbackCounts().frames > 0, "the stand-in did not run");
+        while (audiodev::loopbackCounts().frames > 0 && waited.elapsed() < 8000) QThread::msleep(2);
+        QVERIFY2(audiodev::loopbackCounts().frames == 0, "the retry did not begin");
+        // (from now on nothing opens, the stand-in included)
+        away.unplugged = true;
+        audiodev::setLoopbackOptions(away);
+        TonePump tone;
+        const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        QVERIFY(out >= 0);
+        QElapsedTimer heard;
+        heard.start();
+        auto toldNow = [&] {
+            std::lock_guard<std::mutex> l(m);
+            return told;
+        };
+        while (toldNow().isEmpty() && heard.elapsed() < 8000) QThread::msleep(20);
+        QVERIFY2(!toldNow().isEmpty(), "the output was let go without a word");
+        QVERIFY(!toldNow().front().isEmpty());
+        QVERIFY(!e.isOpen());
+        e.removeOutput(out);
+    }
+
     void loopbackFollowsRateChanges() {
         // The device's rate changed mid-session (as a server's is): Montage follows it, resampling its 48 kHz both ways,
         // and recordings still land where they were played.
@@ -3545,6 +4752,7 @@ private slots:
         // The playback still runs in real time at its own rate: about 48000 of its samples a second (of the time waited).
         Clicker clicker;
         const int id = e.addOutput(&clicker, 48000, 2, [&](float* o, int ch, int n) { return clicker.render(o, ch, n); });
+        auto unhookId = qScopeGuard([&] { e.removeOutput(id); });
         QVERIFY(id >= 0);
         QElapsedTimer t;
         t.start();
@@ -3557,6 +4765,7 @@ private slots:
         // clock): a second at 96 kHz, then a second at 48 kHz, is two seconds heard.
         Clicker steady;
         const int out = e.addOutput(&steady, 48000, 2, [&](float* o, int ch, int n) { return steady.render(o, ch, n); });
+        auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
         QVERIFY(out >= 0);
         QTRY_VERIFY(e.heardSeconds(out) > 0);
         QElapsedTimer heard;
@@ -3567,8 +4776,20 @@ private slots:
         QTRY_COMPARE(e.status().rate, 48000);
         QTest::qWait(1000);
         const double wall = double(heard.nsecsElapsed()) / 1e9, said = e.heardSeconds(out) - from;
-        e.removeOutput(out);
         QVERIFY2(std::fabs(said - wall) < 0.2, qPrintable(QString("%1 s heard in %2 s").arg(said).arg(wall)));
+        // The output latency the device reports with its new rate is the one taken off at once (nightly 19 Nov: the
+        // one it had before stayed until the device panel next asked): half a second more of it here, at 96 kHz.
+        {
+            QElapsedTimer since;
+            since.start();
+            const double before = e.heardSeconds(out);
+            audiodev::loopbackChangeRate(96000, 256 + 48000);
+            QTRY_COMPARE(e.roundTripAt(48000), 256);  // (the new rate known, without asking the device panel's way)
+            QTest::qWait(1000);
+            const double gained = e.heardSeconds(out) - before, elapsed = double(since.nsecsElapsed()) / 1e9;
+            QVERIFY2(std::fabs(gained - (elapsed - 0.5)) < 0.2, qPrintable(QString("%1 s heard in %2 s").arg(gained).arg(elapsed)));
+        }
+        e.removeOutput(out);
         audiodev::setLoopbackOptions({});
     }
 
@@ -3621,6 +4842,7 @@ private slots:
         QVERIFY(e.isOpen());
         Listener heard;
         const int in = e.addInput(nullptr, 48000, [&](const float* i, int ch, int n, int64_t) { heard.add(i, ch, n); });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
         QVERIFY(in >= 0);
         audiodev::Feed f(e);
         QVERIFY2(f.open(44100, 2, 0.25, &why), why.c_str());
@@ -3628,6 +4850,10 @@ private slots:
         QCOMPARE(f.room(), int64_t(11025));
         std::vector<float> tone(size_t(44100) * 2);
         for (int i = 0; i < 44100; ++i) tone[size_t(i) * 2] = tone[size_t(i) * 2 + 1] = float(0.4 * std::sin(2 * M_PI * 1000 * i / 44100.0));
+        // (settled first: the cushion as deep as this computer needs. A device thread woken late runs the ring dry once
+        // before the cushion has grown for it, and that gap, heard in the tone, would lower its pitch as counted)
+        QThread::msleep(300);
+        e.resetXruns();
         heard.take();
         int64_t sent = 0;
         QElapsedTimer t;
@@ -3638,7 +4864,7 @@ private slots:
         }
         QCOMPARE(sent, int64_t(44100));
         QCOMPARE(f.queued(), int64_t(0));
-        QCOMPARE(f.played(), int64_t(44100));
+        QTRY_COMPARE(f.played(), int64_t(44100));  // (as the device takes it, a cushion after it was mixed)
         QThread::msleep(100);
         const std::vector<float> got = heard.take();
         double energy = 0;
@@ -3647,12 +4873,23 @@ private slots:
             if (std::fabs(v) > 1e-4f || !sounding.empty()) sounding.push_back(v);
         while (!sounding.empty() && std::fabs(sounding.back()) < 1e-4f) sounding.pop_back();
         for (float v : sounding) energy += double(v) * v;
+        const audiodev::EngineStatus st = e.status();
+        // (the longest silence inside the tone, where a gap would be: the sine is never silent two samples running)
+        size_t gap = 0, gapAt = 0;
+        for (size_t i = 0, run = 0; i < sounding.size(); ++i) {
+            run = std::fabs(sounding[i]) < 1e-6f ? run + 1 : 0;
+            if (run > gap) gap = run, gapAt = i + 1 - run;
+        }
+        const auto told = [&](const QString& what) {
+            return QStringLiteral("%1 (%2 underruns, %3 xruns, %4 frames the feed was short, longest silence %5 frames at %6)")
+                .arg(what).arg(st.underruns).arg(st.xruns).arg(f.starved()).arg(gap).arg(gapAt);
+        };
         // A second of it at 48 kHz (the resampler's edges aside), at its pitch.
-        QVERIFY2(std::llabs(int64_t(sounding.size()) - 48000) < 600, qPrintable(QString::number(sounding.size())));
-        QVERIFY2(std::fabs(energy - 48000 * 0.08) < 48000 * 0.08 * 0.05, qPrintable(QString::number(energy)));
+        QVERIFY2(std::llabs(int64_t(sounding.size()) - 48000) < 600, qPrintable(told(QString::number(sounding.size()))));
+        QVERIFY2(std::fabs(energy - 48000 * 0.08) < 48000 * 0.08 * 0.05, qPrintable(told(QString::number(energy))));
         // (counted away from the ends, where the resampler's ringing crosses zero at a whisper)
         const double hz = toneHz(std::vector<float>(sounding.begin() + 1000, sounding.end() - 1000), 48000);
-        QVERIFY2(std::fabs(hz - 1000) < 1, qPrintable(QString::number(hz)));
+        QVERIFY2(std::fabs(hz - 1000) < 1, qPrintable(told(QString::number(hz))));
         // Let go: what was queued is not played.
         const int64_t played = f.played();
         QCOMPARE(f.push(tone.data(), 11025), int64_t(11025));
@@ -3720,7 +4957,9 @@ private slots:
         TonePump tone;
         Listener heard;
         const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
         const int in = e.addInput(nullptr, 48000, [&](const float* i, int ch, int n, int64_t) { heard.add(i, ch, n); });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
         QVERIFY(out >= 0 && in >= 0);
         auto listen = [&](double seconds) {
             heard.take();
@@ -3754,6 +4993,330 @@ private slots:
         quit();
     }
 
+    void callbackGuardCounts() {
+        // The guard on the device's callback counts what a thread does inside a scope and nothing outside it: here an
+        // allocation, a lock and a sleep, each made on purpose (where this build can see them at all).
+        const int sees = rtguard::sees();
+#ifdef Q_OS_LINUX
+        QCOMPARE(sees, int(rtguard::Allocations | rtguard::Locks | rtguard::Waits));
+#endif
+        std::mutex m;
+        auto misbehave = [&] {
+            std::vector<float>* v = new std::vector<float>(4096);
+            {
+                std::lock_guard<std::mutex> lock(m);
+                v->at(0) = 1;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            delete v;
+        };
+        rtguard::reset();
+        misbehave();
+        rtguard::Counts c = rtguard::counts();
+        QCOMPARE(c.callbacks, int64_t(0));
+        QCOMPARE(c.allocations + c.locks + c.waits, int64_t(0));
+        QVERIFY(!rtguard::inCallback());
+        {
+            const rtguard::Scope scope;
+            QVERIFY(rtguard::inCallback());
+            misbehave();
+        }
+        QVERIFY(!rtguard::inCallback());
+        c = rtguard::counts();
+        QCOMPARE(c.callbacks, int64_t(1));
+        if (sees & rtguard::Allocations) QVERIFY2(c.allocations >= 4, qPrintable(QString::number(c.allocations)));  // (two made, two freed)
+        if (sees & rtguard::Locks) QVERIFY2(c.locks >= 1, qPrintable(QString::number(c.locks)));
+        if (sees & rtguard::Waits) QVERIFY2(c.waits >= 1, qPrintable(QString::number(c.waits)));
+        // Another thread's work while this one is inside a scope is not counted.
+        std::atomic<int> turn{0};
+        std::thread other([&] {
+            while (turn.load() == 0) std::this_thread::yield();
+            misbehave();
+            turn = 2;
+        });
+        rtguard::reset();
+        {
+            const rtguard::Scope scope;
+            turn = 1;
+            while (turn.load() != 2) std::this_thread::yield();
+        }
+        other.join();
+        c = rtguard::counts();
+        QCOMPARE(c.allocations, int64_t(0));
+        QCOMPARE(c.locks, int64_t(0));
+        QCOMPARE(c.waits, int64_t(0));
+        rtguard::reset();
+    }
+
+    void callbackTakesNoLockAndAllocatesNothing() {
+        // Through the loopback: a tone played at the device's rate, a second output at another rate (resampled), a
+        // feed, and an input listening. Over two seconds the device's callbacks count no allocation, no lock and no
+        // wait, while the callers' side adds and removes outputs and asks what has been heard.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        TonePump tone, other;
+        other.rate = 44100;
+        Listener heard;
+        const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
+        const int out2 = e.addOutput(&other, 44100, 2, [&](float* o, int ch, int n) { return other.render(o, ch, n); });
+        auto unhookOut2 = qScopeGuard([&] { e.removeOutput(out2); });
+        const int in = e.addInput(&tone, 44100, [&](const float* i, int ch, int n, int64_t) { heard.add(i, ch, n); });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+        QVERIFY(out >= 0 && out2 >= 0 && in >= 0);
+        QTRY_VERIFY(e.heardSeconds(out) > 0);
+        rtguard::reset();
+        QElapsedTimer t;
+        t.start();
+        Clicker extra;
+        while (t.elapsed() < 2000) {
+            const int id = e.addOutput(&extra, 48000, 2, [&](float* o, int ch, int n) { return extra.render(o, ch, n); });
+            auto unhookId = qScopeGuard([&] { e.removeOutput(id); });
+            QVERIFY(id >= 0);
+            QVERIFY(e.heardSeconds(out) > 0);
+            (void)e.status();
+            QThread::msleep(20);
+            e.removeOutput(id);
+        }
+        const rtguard::Counts c = rtguard::counts();
+        QVERIFY2(c.callbacks > 200, qPrintable(QString::number(c.callbacks)));  // (about 375 blocks of 256 in two seconds)
+        QCOMPARE(c.allocations, int64_t(0));
+        QCOMPARE(c.locks, int64_t(0));
+        QCOMPARE(c.waits, int64_t(0));
+        QVERIFY(heard.size() > 44100);
+        // Both resamplers (the second output's, the input's) were built, on the feed thread.
+        QVERIFY(e.status().resamplers >= 2);
+        e.removeInput(in);
+        e.removeOutput(out2);
+        e.removeOutput(out);
+        audiodev::setLoopbackOptions({});
+    }
+
+    void heldStateLeavesTheToneWhole() {
+        // While another thread holds everything a caller can hold in the engine for 100 ms at a time (as a window's
+        // thread opening a device, or stuck), a 1 kHz tone through the loopback has no gap and no jump in phase: every
+        // sample that comes back is the sine's next one. Judged on a run the computer kept up with (no underrun, no
+        // xrun, nothing lost), of three tries.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        QString last;
+        bool whole = false;
+        for (int attempt = 0; attempt < 3 && !whole; ++attempt) {
+            audiodev::Engine e;
+            audiodev::DeviceSettings s;
+            s.host = audiodev::Host::Loopback;
+            s.bufferFrames = 256;
+            s.sampleRate = 48000;
+            e.setSettings(s);
+            QVERIFY(e.isOpen());
+            TonePump tone;
+            Listener heard;
+            const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+            auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
+            const int in = e.addInput(nullptr, 48000, [&](const float* i, int ch, int n, int64_t) { heard.add(i, ch, n); });
+            auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+            QVERIFY(out >= 0 && in >= 0);
+            QThread::msleep(300);  // (settled: the cushion as deep as this computer needs)
+            e.resetXruns();
+            heard.take();
+            std::atomic<bool> stop{false};
+            std::atomic<int> holds{0};
+            std::thread holder([&] {
+                while (!stop.load()) {
+                    e.holdStateForTest(100);
+                    ++holds;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
+            });
+            QThread::msleep(2000);
+            stop = true;
+            holder.join();
+            QVERIFY(holds.load() >= 10);
+            const std::vector<float> got = heard.take();
+            const audiodev::EngineStatus st = e.status();
+            e.removeInput(in);
+            e.removeOutput(out);
+            QVERIFY2(got.size() > 80000, qPrintable(QString::number(got.size())));
+            // Each sample against the sine's own recurrence, x[n+1] = 2 cos(w) x[n] - x[n-1]: a gap or a jump breaks it.
+            const double k = 2 * std::cos(2 * M_PI * 1000 / 48000.0);
+            double worst = 0;
+            size_t at = 0;
+            for (size_t i = 2; i < got.size(); ++i)
+                if (const double err = std::fabs(double(got[i]) - (k * got[i - 1] - got[i - 2])); err > worst) worst = err, at = i;
+            double peak = 0;
+            for (float v : got) peak = std::max(peak, double(std::fabs(v)));
+            last = QStringLiteral("worst step %1 at %2 of %3, peak %4, %5 underruns, %6 xruns, %7 inputs lost")
+                       .arg(worst).arg(at).arg(got.size()).arg(peak).arg(st.underruns).arg(st.xruns).arg(st.inputsLost);
+            if (st.underruns == 0 && st.xruns == 0 && st.inputsLost == 0) {
+                QVERIFY2(worst < 1e-4 && std::fabs(peak - 0.4) < 1e-3, qPrintable(last));
+                whole = true;
+            }
+        }
+        QVERIFY2(whole, qPrintable(last));
+        audiodev::setLoopbackOptions({});
+    }
+
+    void rateChangeBuildsItsResamplerOutsideTheCallback() {
+        // The device's rate changes in mid-playback: the resamplers for the new rate are built on the feed thread (the
+        // engine counts them), the callbacks go on counting no allocation, lock or wait, and the tone keeps its pitch.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        TonePump tone;
+        Listener heard;
+        const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
+        const int in = e.addInput(nullptr, 48000, [&](const float* i, int ch, int n, int64_t) { heard.add(i, ch, n); });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+        QVERIFY(out >= 0 && in >= 0);
+        QThread::msleep(300);
+        QCOMPARE(e.status().resamplers, int64_t(0));  // (48 kHz through a 48 kHz device: none needed)
+        rtguard::reset();
+        audiodev::loopbackChangeRate(96000);
+        QTRY_COMPARE(e.status().rate, 96000);
+        QTRY_VERIFY(e.status().resamplers >= 2);  // (the output's and the input's)
+        QThread::msleep(300);
+        heard.take();
+        QThread::msleep(1000);
+        const std::vector<float> got = heard.take();
+        const double hz = toneHz(got, 48000);
+        QVERIFY2(std::fabs(hz - 1000) < 5, qPrintable(QString::number(hz)));
+        const rtguard::Counts c = rtguard::counts();
+        QVERIFY(c.callbacks > 100);
+        QCOMPARE(c.allocations, int64_t(0));
+        QCOMPARE(c.locks, int64_t(0));
+        QCOMPARE(c.waits, int64_t(0));
+        e.removeInput(in);
+        e.removeOutput(out);
+        audiodev::setLoopbackOptions({});
+    }
+
+    void lostDeviceHandsOnWhatArrivedAndTells() {
+        // The device is pulled out while an input listens: every block it brought before it went reaches the input's
+        // tap, then the listeners are told why, within a second, and the tap is not called again. The engine says why it
+        // is not open, and opens again once the device is back.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        TonePump tone;
+        std::atomic<int64_t> frames{0}, framesWhenTold{-1};
+        std::atomic<int> order{0}, toldAt{0}, lastTapAt{0};
+        std::mutex m;
+        std::string why;
+        const int out = e.addOutput(&tone, 48000, 2, [&](float* o, int ch, int n) { return tone.render(o, ch, n); });
+        auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
+        const int in = e.addInput(&tone, 48000, [&](const float*, int, int n, int64_t) {
+            frames += n;
+            lastTapAt = ++order;
+        });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+        const int listener = e.addLostListener([&](const std::string& w) {
+            std::lock_guard<std::mutex> lock(m);
+            why = w;
+            framesWhenTold = frames.load();
+            toldAt = ++order;
+        });
+        auto unhookListener = qScopeGuard([&] { e.removeLostListener(listener); });
+        QVERIFY(out >= 0 && in >= 0 && listener >= 0);
+        QTRY_VERIFY(frames.load() > 24000);
+        QElapsedTimer t;
+        t.start();
+        audiodev::LoopbackOptions gone{256, 256, 0};
+        gone.unplugged = true;
+        audiodev::setLoopbackOptions(gone);
+        while (toldAt.load() == 0 && t.elapsed() < 5000) QThread::msleep(2);
+        QVERIFY2(toldAt.load() > 0 && t.elapsed() < 1000, qPrintable(QString::number(t.elapsed())));
+        {
+            std::lock_guard<std::mutex> lock(m);
+            QVERIFY(!why.empty());
+        }
+        QThread::msleep(200);
+        QVERIFY(lastTapAt.load() < toldAt.load());  // (told after the last block, and none since)
+        QCOMPARE(frames.load(), framesWhenTold.load());
+        QCOMPARE(frames.load() % 256, int64_t(0));  // (whole blocks, to the last the device brought)
+        QVERIFY(!e.isOpen());
+        QVERIFY(!e.status().error.empty());
+        // Back again: the same output and input go on through it.
+        audiodev::setLoopbackOptions({256, 256, 0});
+        e.setSettings(audiodev::DeviceSettings{});
+        e.setSettings(s);
+        QVERIFY(e.isOpen());
+        const int64_t before = frames.load();
+        QTRY_VERIFY(frames.load() > before + 4800);
+        e.removeLostListener(listener);
+        e.removeInput(in);
+        e.removeOutput(out);
+        audiodev::setLoopbackOptions({});
+    }
+
+    // Nightly 23 Nov: PortAudio lists the devices when it starts and never again, so a device plugged in later (or
+    // unplugged and plugged back in) was not there until Montage was started again. A device added to ALSA's
+    // configuration stands in for one plugged in: it is listed within a few seconds, and opens by its name.
+    void portAudioListsADevicePluggedInLater() {
+#ifndef Q_OS_LINUX
+        QSKIP("ALSA's configuration stands in for plugging a device in: on Linux only");
+#else
+        using namespace audiodev;
+        const std::vector<Host> hosts = availableHosts();
+        if (std::find(hosts.begin(), hosts.end(), Host::Alsa) == hosts.end()) QSKIP("No ALSA through PortAudio here");
+        if (!QFile::exists("/usr/share/alsa/alsa.conf")) QSKIP("No ALSA configuration to add a device to");
+        auto listed = [] {
+            const std::vector<DeviceInfo> all = devices(Host::Alsa);
+            return std::any_of(all.begin(), all.end(), [](const DeviceInfo& d) { return d.id == "montage_plugged_in" && d.outputs > 0; });
+        };
+        QVERIFY(!listed());
+        QTemporaryDir dir;
+        QFile conf(dir.filePath("asound.conf"));
+        QVERIFY(conf.open(QIODevice::WriteOnly));
+        conf.write("</usr/share/alsa/alsa.conf>\npcm.montage_plugged_in { type null }\n");
+        conf.close();
+        const bool had = qEnvironmentVariableIsSet("ALSA_CONFIG_PATH");
+        const QByteArray before = qgetenv("ALSA_CONFIG_PATH");
+        qputenv("ALSA_CONFIG_PATH", conf.fileName().toLocal8Bit());
+        QElapsedTimer waited;
+        waited.start();
+        bool there = false;
+        while (!(there = listed()) && waited.elapsed() < 20000) QTest::qWait(250);
+        QString opened;
+        if (there) {
+            Engine e;
+            DeviceSettings s;
+            s.host = Host::Alsa;
+            s.output = "montage_plugged_in";
+            s.bufferFrames = 256;
+            s.sampleRate = 48000;
+            e.setSettings(s);
+            Feed feed(e);
+            std::string why;
+            if (feed.open(48000, 2, 0.1, &why)) opened = QString::fromStdString(e.status().device);
+            else opened = QString::fromStdString("not opened: " + why);
+        }
+        // (ALSA's configuration as it was, the devices listed again without the stand-in)
+        if (had) qputenv("ALSA_CONFIG_PATH", before);
+        else qunsetenv("ALSA_CONFIG_PATH");
+        QVERIFY(there);
+        QCOMPARE(opened, QString("montage_plugged_in"));
+        waited.start();
+        while (listed() && waited.elapsed() < 20000) QTest::qWait(250);
+        QVERIFY(!listed());
+#endif
+    }
+
     void overloadedCallbackIsAnXrun() {
         // A callback held past its period (an overloaded computer) is counted as an xrun, and the count can be reset.
         audiodev::Engine e;
@@ -3776,8 +5339,8 @@ private slots:
     void jackPortsAndLoopback() {
         // Under JACK's dummy driver (a test tool), or a PipeWire server with its JACK library: Montage's ports appear with
         // the monitoring section's names, a click looped from an output port back into an input port is recorded and,
-        // the loop measured, lands where it was played at buffers of 64, 256 and 1024, and an overloaded callback is an
-        // xrun.
+        // the loop measured, lands where it was played at buffers of 64, 256 and 1024, and an output too slow for the
+        // device is an underrun.
         QProcess jackd;
         const QString server = QStringLiteral("montage-test-%1").arg(QCoreApplication::applicationPid());
         const QString exe = QStandardPaths::findExecutable(QStringLiteral("jackd"));
@@ -3829,17 +5392,21 @@ private slots:
             QVERIFY2(trip > 0, why.c_str());
             QCOMPARE(recordClick(e, e.status().rate), int64_t(4800));
         }
-        // A callback that overruns its period.
+        // An output that takes longer than a period over its sound: the device's callback is not held up for it (the
+        // server is not made late); what was mixed ahead runs out, which is counted as an underrun and shown with the
+        // xruns.
         e.resetXruns();
-        const int64_t before = e.status().xruns;
-        std::atomic<int> slow{1};
-        const int id = e.addOutput(&slow, 48000, 2, [&](float* o, int ch, int n) {
+        QCOMPARE(e.status().underruns, int64_t(0));
+        std::atomic<int> calls{0};
+        const int id = e.addOutput(&calls, 48000, 2, [&](float* o, int ch, int n) {
             std::fill(o, o + size_t(n) * size_t(ch), 0.0f);
-            if (slow.exchange(0)) QThread::msleep(100);
+            if (++calls == 50) QThread::msleep(300);
             return int64_t(-1);
         });
+        auto unhookId = qScopeGuard([&] { e.removeOutput(id); });
         QVERIFY(id >= 0);
-        QTRY_VERIFY_WITH_TIMEOUT(e.status().xruns > before, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(e.status().underruns > 0, 5000);
+        QVERIFY(e.dropouts() > 0);
         e.removeOutput(id);
         e.setSettings(audiodev::DeviceSettings{});
         if (jackd.state() != QProcess::NotRunning) {

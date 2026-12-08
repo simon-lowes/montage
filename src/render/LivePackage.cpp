@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <climits>
@@ -306,6 +307,13 @@ public:
         return true;
     }
     bool chunkOpen() const { return oc_ && oc_->pb; }
+    // Its samples keep their own decode times (a track joining late), rather than starting from 0: called before the
+    // first sample.
+    void keepTimes() {
+        if (!oc_) return;
+        oc_->avoid_negative_ts = AVFMT_AVOID_NEG_TS_MAKE_NON_NEGATIVE;
+        av_opt_set(oc_->priv_data, "movflags", "+frag_discont", 0);
+    }
     // A packet (its times in `from`) into the chunk being made.
     bool write(AVPacket* pkt, AVRational from, std::string* why) {
         if (!oc_->pb) {
@@ -397,6 +405,9 @@ struct Rendition {
     std::string language, label;    // sound and captions
     std::vector<uint8_t> emsg;      // event messages for its next chunk (pictures)
     uint32_t textSequence = 0;      // captions: the IMSC fragments' numbers
+    std::string ccId;               // captions: the feed's caption service or channel it carries ("" not chosen yet)
+    bool due = false;               // its playlist to be written in the next pass
+    int64_t joinSample = -1;        // sound joining late: its first sample (a segment's start)
     bool ended = false;             // its playlist ended (kept so when the others' are written after)
     // Pictures.
     StreamingRung rung;
@@ -482,10 +493,20 @@ struct LivePackager::State {
     std::vector<LiveSoundTrack> trackList;  // (the packager thread's copy, taken as it opens)
 
     // Captions: the feed's cc_data entries and when each came (seconds of the presentation), the last half minute
-    // and more, decoded again at each segment's end; the caption rendition once listed.
+    // and more, decoded again at each segment's end; the caption renditions once listed, one for each caption service
+    // and channel of the feed.
     std::deque<std::pair<double, CcTriplet>> cc;
     bool ccSeen = false;
-    std::unique_ptr<Rendition> captions;
+    std::vector<std::unique_ptr<Rendition>> captions;
+    // Each AdaptationSet's id in the MPD, given the first time its rendition is listed and kept: players match sets
+    // by id from one update of the manifest to the next, so a sound stream that turns up late must not move them.
+    std::map<std::string, int> dashSetIds;
+    int setIdFor(const std::string& rendition) {
+        auto [it, added] = dashSetIds.try_emplace(rendition, int(dashSetIds.size()) + 1);
+        return it->second;
+    }
+    std::set<std::string> ccIds;  // (the services and channels seen, by CcCaptionStream::id)
+    bool announceDue = false;     // a rendition joined: the multivariant playlist and the MPD again once it has a part
 
     // Cues: asked for (any thread, under m; a cue for the next picture gets its picture as it is pushed), and placed.
     struct Asked {
@@ -502,6 +523,12 @@ struct LivePackager::State {
         bool fromFeed = false, late = false, keyframe = false, returned = false, signalled = false, inSignalled = false;
         bool returnSeen = false;  // the feed's return message came (its repeats passed over)
         int64_t placedAt = -1;    // the picture it was placed at
+        // Cancelled by the feed after its event message was sent: the cancel sent to DASH players as an event of the
+        // return's id from the cancel to where the splice was to be, which ends the break for them; nothing else of it
+        // is listed.
+        bool cancelled = false, cancelSignalled = false;
+        int64_t cancelFrame = -1;
+        std::vector<uint8_t> cancelMessage;
     };
     std::vector<Placed> placed;
     int nextCue = 1;
@@ -512,9 +539,15 @@ struct LivePackager::State {
         std::string title;
         double at = -1;
         int64_t picture = -1;
+        std::string key;
+        bool remove = false;  // (the one with this key taken off)
     };
     std::vector<ChapterAsked> chaptersAsked;
-    std::vector<std::pair<double, std::string>> chapterList;
+    struct Chapter {
+        double at = 0;
+        std::string title, key;
+    };
+    std::vector<Chapter> chapterList;
     double encodedEnd = 0;  // (the pictures encoded so far, seconds)
 
     ~State() {
@@ -805,7 +838,7 @@ struct LivePackager::State {
         std::vector<std::pair<double, std::string>> tags;
         for (const Placed& p : placed) {
             const double at = seconds(p.frame), end = p.back >= 0 ? seconds(p.back) : at;
-            if (std::max(at, end) < from) continue;
+            if (p.cancelled || std::max(at, end) < from) continue;
             const std::string id = "#EXT-X-DATERANGE:ID=\"cue-" + std::to_string(p.id) + "\",START-DATE=\"" + dateOf(at) + "\"";
             if (p.cue.other) {
                 tags.push_back({at, id + ",SCTE35-CMD=" + scte35::toHex(p.out)});
@@ -927,15 +960,15 @@ struct LivePackager::State {
             m += "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=" + montage::quoted(a->label) + ",LANGUAGE=" + montage::quoted(a->language) + ",DEFAULT=" +
                  (a->track == 0 ? "YES" : "NO") + ",AUTOSELECT=YES,CHANNELS=\"" + std::to_string(a->channels) + "\",URI=\"" + a->name + "/playlist.m3u8\"\n";
         }
-        if (captions)
-            m += "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=" + montage::quoted(captions->label) + ",LANGUAGE=" + montage::quoted(captions->language) +
-                 ",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI=\"" + captions->name + "/playlist.m3u8\"\n";
+        for (const auto& c : captions)
+            m += "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=" + montage::quoted(c->label) + ",LANGUAGE=" + montage::quoted(c->language) +
+                 ",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI=\"" + c->name + "/playlist.m3u8\"\n";
         const std::string audioCodecs = audio.empty() ? "" : "," + audio.front()->codecs;
         for (const auto& v : video)
             m += "#EXT-X-STREAM-INF:BANDWIDTH=" + std::to_string(v->rung.bitrate * 3 / 2 + audioRate) + ",AVERAGE-BANDWIDTH=" +
                  std::to_string(v->rung.bitrate + audioRate) + ",CODECS=\"" + v->codecs + audioCodecs + "\",RESOLUTION=" + std::to_string(v->width) + "x" +
                  std::to_string(v->height) + ",FRAME-RATE=" + fmt("%.3f", av_q2d(fps)) + ",VIDEO-RANGE=SDR" + (audio.empty() ? "" : ",AUDIO=\"audio\"") +
-                 (captions ? ",SUBTITLES=\"subs\"" : "") + ",CLOSED-CAPTIONS=NONE\n" + v->name + "/playlist.m3u8\n";
+                 (captions.empty() ? "" : ",SUBTITLES=\"subs\"") + ",CLOSED-CAPTIONS=NONE\n" + v->name + "/playlist.m3u8\n";
         return writeAtomically(folder + "/master.m3u8", m) || fail("Cannot write " + folder + "/master.m3u8");
     }
 
@@ -972,9 +1005,8 @@ struct LivePackager::State {
             if (parts) t += " availabilityTimeOffset=\"" + fmt("%.3f", segSeconds - partSeconds) + "\" availabilityTimeComplete=\"false\"";
             return t + "/>\n";
         };
-        int id = 1;
         if (!video.empty()) {
-            x += "<AdaptationSet id=\"" + std::to_string(id++) + "\" contentType=\"video\" mimeType=\"video/mp4\" segmentAlignment=\"true\" startWithSAP=\"1\" "
+            x += "<AdaptationSet id=\"" + std::to_string(setIdFor("(the pictures)")) + "\" contentType=\"video\" mimeType=\"video/mp4\" segmentAlignment=\"true\" startWithSAP=\"1\" "
                  "frameRate=\"" + std::to_string(fps.num) + "/" + std::to_string(fps.den) + "\">\n";
             // (ad cues: SCTE 35 messages in emsg boxes, before the chunk they come in)
             x += std::string("<InbandEventStream schemeIdUri=\"") + kScte35Scheme + "\" value=\"1\"/>\n";
@@ -984,7 +1016,7 @@ struct LivePackager::State {
             x += "</AdaptationSet>\n";
         }
         for (const auto& a : audio) {
-            x += "<AdaptationSet id=\"" + std::to_string(id++) + "\" contentType=\"audio\" mimeType=\"audio/mp4\" lang=\"" + xmlEscape(a->language) +
+            x += "<AdaptationSet id=\"" + std::to_string(setIdFor(a->name)) + "\" contentType=\"audio\" mimeType=\"audio/mp4\" lang=\"" + xmlEscape(a->language) +
                  "\" segmentAlignment=\"true\">\n<Role schemeIdUri=\"urn:mpeg:dash:role:2011\" value=\"" + (a->track == 0 ? "main" : "alternate") +
                  "\"/>\n<Label>" + xmlEscape(a->label) + "</Label>\n";
             x += "<Representation id=\"" + a->name + "\" bandwidth=\"" + std::to_string(a->enc ? a->enc->bit_rate : set.audioBitrate * 4) + "\" codecs=\"" + a->codecs +
@@ -995,13 +1027,13 @@ struct LivePackager::State {
                             std::to_string(a->channels == 8 ? 12 : a->channels) + "\"/>") +
                  "\n" + templ(*a) + "</Representation>\n</AdaptationSet>\n";
         }
-        if (captions) {
+        for (const auto& c : captions) {
             // (IMSC 1 text in fragmented MP4, a TTML document a segment, made at each segment's end)
-            x += "<AdaptationSet id=\"" + std::to_string(id++) + "\" contentType=\"text\" mimeType=\"application/mp4\" lang=\"" + xmlEscape(captions->language) +
-                 "\" segmentAlignment=\"true\">\n<Role schemeIdUri=\"urn:mpeg:dash:role:2011\" value=\"caption\"/>\n<Label>" + xmlEscape(captions->label) +
-                 "</Label>\n<Representation id=\"" + captions->name + "\" bandwidth=\"2000\" codecs=\"stpp.ttml.im1t\">\n<SegmentTemplate timescale=\"1000\" duration=\"" +
-                 std::to_string(std::llround(segSeconds * 1000)) + "\" startNumber=\"1\" initialization=\"" + captions->name + "/init.mp4\" media=\"" +
-                 captions->name + "/seg$Number%05d$.m4s\"/>\n</Representation>\n</AdaptationSet>\n";
+            x += "<AdaptationSet id=\"" + std::to_string(setIdFor(c->name)) + "\" contentType=\"text\" mimeType=\"application/mp4\" lang=\"" + xmlEscape(c->language) +
+                 "\" segmentAlignment=\"true\">\n<Role schemeIdUri=\"urn:mpeg:dash:role:2011\" value=\"caption\"/>\n<Label>" + xmlEscape(c->label) +
+                 "</Label>\n<Representation id=\"" + c->name + "\" bandwidth=\"2000\" codecs=\"stpp.ttml.im1t\">\n<SegmentTemplate timescale=\"1000\" duration=\"" +
+                 std::to_string(std::llround(segSeconds * 1000)) + "\" startNumber=\"1\" initialization=\"" + c->name + "/init.mp4\" media=\"" +
+                 c->name + "/seg$Number%05d$.m4s\"/>\n</Representation>\n</AdaptationSet>\n";
         }
         x += "</Period>\n<UTCTiming schemeIdUri=\"urn:mpeg:dash:utc:direct:2014\" value=\"" + isoDate(wallMs()) + "\"/>\n</MPD>\n";
         return writeAtomically(folder + "/manifest.mpd", x) || fail("Cannot write " + folder + "/manifest.mpd");
@@ -1011,16 +1043,32 @@ struct LivePackager::State {
 
     bool writePlaylist(Rendition& r, bool ended = false) {
         r.ended = r.ended || ended;
+        r.due = false;
         if (!set.hls || (!firstSegment && !r.ended)) return true;
         fixEpoch();
+        if (!r.text) {
+            std::lock_guard lock(m);
+            ++st.playlistWrites;
+        }
         return writeAtomically(folder + "/" + r.name + "/playlist.m3u8", mediaPlaylist(r, r.ended)) || fail("Cannot write " + r.name + "'s playlist");
     }
-    // Every rendition's playlist (with parts, each states where the others have got to).
-    bool writePlaylists() {
+    // The playlists that changed, written in one pass (after each picture or stretch of sound is taken, so renditions
+    // whose parts end together are written once each, stating where the others have got to); the multivariant
+    // playlist and the MPD again once a rendition that joined late has its first part or segment.
+    bool flushPlaylists() {
         for (auto& o : video)
-            if (!writePlaylist(*o)) return false;
+            if (o->due && !writePlaylist(*o)) return false;
         for (auto& o : audio)
-            if (!writePlaylist(*o)) return false;
+            if (o->due && !writePlaylist(*o)) return false;
+        if (announceDue) {
+            bool ready = true;
+            for (const auto& a : audio)
+                if (a->joinSample >= 0 && (a->segments.empty() || (a->segments.front().parts.empty() && !a->segments.front().complete))) ready = false;
+            if (ready) {
+                announceDue = false;
+                return announce();
+            }
+        }
         return true;
     }
 
@@ -1047,19 +1095,32 @@ struct LivePackager::State {
         if (parts) {
             s.parts.push_back({seconds, r.video ? r.firstChunkOfSegment : true});
             r.firstChunkOfSegment = false;
-            return writePlaylists();
+            r.due = true;
+            std::lock_guard lock(m);
+            ++st.parts;
         }
         return true;
     }
 
     // ---- Captions ----
 
-    bool openCaptions() {
+    // A caption rendition: for the feed's service or channel `id` ("" the first the feed turns out to have).
+    bool openCaptions(const std::string& id) {
         auto r = std::make_unique<Rendition>();
         r->video = false, r->text = true;
-        r->language = set.captionLanguage.empty() ? "und" : set.captionLanguage;
-        r->label = !set.captionName.empty() ? set.captionName : "Captions";
-        r->name = "s1_" + pathName(r->language);
+        r->ccId = id;
+        const auto named = set.captionLanguages.find(id);
+        const bool main = captions.empty();
+        r->language = named != set.captionLanguages.end() && !named->second.empty() ? named->second
+                      : main || id == "SERVICE1" || id == "CC1"                      ? (set.captionLanguage.empty() ? "und" : set.captionLanguage)
+                                                                                     : "und";
+        // (its name in the players' menus, unique: the first's as set, the others' with the service or channel)
+        const std::string base = !set.captionName.empty() ? set.captionName : "Captions";
+        const std::string what = id.rfind("SERVICE", 0) == 0 ? "Service " + id.substr(7) : id;
+        r->label = main ? base : base + " (" + what + ")";
+        for (int n = 2; std::any_of(captions.begin(), captions.end(), [&](const std::unique_ptr<Rendition>& c) { return c->label == r->label; }); ++n)
+            r->label = base + " (" + what + ") " + std::to_string(n);
+        r->name = "s" + std::to_string(captions.size() + 1) + "_" + pathName(r->language);
         std::string why;
         const std::string dir = renditionDir(r->name, &why);
         if (dir.empty()) return fail(why);
@@ -1067,61 +1128,117 @@ struct LivePackager::State {
             const std::vector<uint8_t> init = stppInit(r->language);
             if (!writeAtomically(dir + "/init.mp4", init.data(), init.size())) return fail("Cannot write " + dir + "/init.mp4");
         }
-        captions = std::move(r);
+        captions.push_back(std::move(r));
         std::lock_guard lock(m);
         st.captioned = true;
+        st.captionStreams.push_back(id);
         return true;
     }
 
-    // The captions of a segment of the pictures (its number, first frame and length): what the feed's caption data
-    // shows over it, decoded again with what came since (a caption still up runs to the segment's end and goes on in
-    // the next), as a WebVTT segment for HLS and an IMSC 1 fragment for DASH.
-    bool writeCaptions(const Segment& vs, bool last) {
-        if (!captions) return true;
-        Rendition& r = *captions;
+    // The feed's caption services and channels as they stand (the last half minute and more of its caption data),
+    // each built as it is shown (roll-up and paint-on a line at a time).
+    std::vector<CcCaptionStream> captionStreams() const {
+        if (cc.empty()) return {};
+        const std::vector<std::pair<double, CcTriplet>> list(cc.begin(), cc.end());
+        return captionStreamsFromCc(list, Rational{fps.num, fps.den}, true);
+    }
+
+    // Renditions for services and channels that have turned up, the first one listed with no service yet taking the
+    // first of them. True when one was opened.
+    bool captionsFor(const std::vector<CcCaptionStream>& streams, bool* opened) {
+        *opened = false;
+        for (const CcCaptionStream& c : streams) {
+            if (ccIds.count(c.id)) continue;
+            ccIds.insert(c.id);
+            Rendition* waiting = nullptr;
+            for (auto& r : captions)
+                if (r->ccId.empty()) waiting = r.get();
+            if (waiting) {
+                waiting->ccId = c.id;
+                std::lock_guard lock(m);
+                for (std::string& n : st.captionStreams)
+                    if (n.empty()) n = c.id;
+                continue;
+            }
+            if (captions.size() >= 16) break;
+            if (!openCaptions(c.id)) return false;
+            *opened = true;
+        }
+        return true;
+    }
+
+    // The captions of a segment of the pictures (its number, first frame and length): what each of the feed's caption
+    // services and channels shows over it, decoded again with what came since (a caption still up runs to the
+    // segment's end and goes on in the next), as a WebVTT segment for HLS and an IMSC 1 fragment for DASH; only
+    // `only` when given (a rendition just opened catching up).
+    bool writeCaptions(const Segment& vs, bool last, const std::vector<CcCaptionStream>* decoded = nullptr, Rendition* only = nullptr) {
+        if (captions.empty()) return true;
         const Rational rate{fps.num, fps.den};
         const int64_t from = (vs.number - 1) * segFrames, to = from + std::max<int64_t>(1, std::llround(vs.seconds * av_q2d(fps)));
-        std::vector<Caption> all, part;
-        if (!cc.empty()) {
-            const std::vector<std::pair<double, CcTriplet>> list(cc.begin(), cc.end());
-            if (!captionsFromCc(list, rate, all)) all.clear();
+        std::vector<CcCaptionStream> own;
+        if (!decoded) own = captionStreams(), decoded = &own;
+        int64_t cues = 0;
+        for (auto& rp : captions) {
+            Rendition& r = *rp;
+            if (only && only != &r) continue;
+            std::vector<Caption> part;
+            for (const CcCaptionStream& c : *decoded) {
+                if (c.id != r.ccId) continue;
+                for (Caption k : c.captions) {
+                    if (k.end <= from || k.start >= to) continue;
+                    k.start = std::max<FrameTime>(k.start, from), k.end = std::min<FrameTime>(k.end, to);
+                    part.push_back(std::move(k));
+                }
+            }
+            const std::string dir = folder + "/" + r.name + "/";
+            if (set.hls) {
+                // (cue times are the presentation's, as the pictures' are: from 0 in CMAF, from kTsOffset in MPEG-TS)
+                std::string vtt = captionsToVtt(part, rate);
+                const size_t nl = vtt.find('\n');
+                vtt.insert(nl == std::string::npos ? vtt.size() : nl + 1, "X-TIMESTAMP-MAP=MPEGTS:" + std::to_string(ts ? kTsOffset : 0) + ",LOCAL:00:00:00.000\n");
+                if (!writeAtomically(dir + segName(vs.number, "vtt"), vtt)) return fail("Cannot write " + dir + segName(vs.number, "vtt"));
+            }
+            if (set.dash) {
+                const int64_t startMs = std::llround(seconds(from) * 1000), endMs = std::llround(seconds(to) * 1000);
+                const std::vector<uint8_t> frag = stppSegment(++r.textSequence, uint64_t(startMs), uint32_t(std::max<int64_t>(1, endMs - startMs)),
+                                                              captionsToTtml(part, rate, r.language));
+                if (!writeAtomically(dir + segName(vs.number, "m4s"), frag.data(), frag.size())) return fail("Cannot write " + dir + segName(vs.number, "m4s"));
+            }
+            Segment s;
+            s.number = vs.number, s.start = vs.start, s.seconds = vs.seconds, s.complete = true;
+            r.segments.push_back(s);
+            while (int(r.segments.size()) > 2 * set.window + 2) {
+                QFile::remove(QString::fromStdString(dir + segName(r.segments.front().number, "vtt")));
+                QFile::remove(QString::fromStdString(dir + segName(r.segments.front().number, "m4s")));
+                r.segments.pop_front();
+            }
+            cues += int64_t(part.size());
+            if (!writePlaylist(r, last)) return false;
         }
-        for (Caption c : all) {
-            if (c.end <= from || c.start >= to) continue;
-            c.start = std::max<FrameTime>(c.start, from), c.end = std::min<FrameTime>(c.end, to);
-            part.push_back(std::move(c));
-        }
-        const std::string dir = folder + "/" + r.name + "/";
-        if (set.hls) {
-            // (cue times are the presentation's, as the pictures' are: from 0 in CMAF, from kTsOffset in MPEG-TS)
-            std::string vtt = captionsToVtt(part, rate);
-            const size_t nl = vtt.find('\n');
-            vtt.insert(nl == std::string::npos ? vtt.size() : nl + 1, "X-TIMESTAMP-MAP=MPEGTS:" + std::to_string(ts ? kTsOffset : 0) + ",LOCAL:00:00:00.000\n");
-            if (!writeAtomically(dir + segName(vs.number, "vtt"), vtt)) return fail("Cannot write " + dir + segName(vs.number, "vtt"));
-        }
-        if (set.dash) {
-            const int64_t startMs = std::llround(seconds(from) * 1000), endMs = std::llround(seconds(to) * 1000);
-            const std::vector<uint8_t> frag = stppSegment(++r.textSequence, uint64_t(startMs), uint32_t(std::max<int64_t>(1, endMs - startMs)),
-                                                          captionsToTtml(part, rate, r.language));
-            if (!writeAtomically(dir + segName(vs.number, "m4s"), frag.data(), frag.size())) return fail("Cannot write " + dir + segName(vs.number, "m4s"));
-        }
-        Segment s;
-        s.number = vs.number, s.start = vs.start, s.seconds = vs.seconds, s.complete = true;
-        r.segments.push_back(s);
-        while (int(r.segments.size()) > 2 * set.window + 2) {
-            QFile::remove(QString::fromStdString(dir + segName(r.segments.front().number, "vtt")));
-            QFile::remove(QString::fromStdString(dir + segName(r.segments.front().number, "m4s")));
-            r.segments.pop_front();
-        }
+        if (only) return true;
         // (what came before the next segment's last half minute is no longer needed)
         const double keep = seconds(to) - 30;
         while (!cc.empty() && cc.front().first < keep) cc.pop_front();
-        {
-            std::lock_guard lock(m);
-            ++st.captionSegments;
-            st.captionCues += int64_t(part.size());
-        }
-        return writePlaylist(r, last);
+        std::lock_guard lock(m);
+        ++st.captionSegments;
+        st.captionCues += cues;
+        return true;
+    }
+
+    // At a segment's end: renditions for caption services and channels that turned up in it (the segments made so far
+    // written for each, the renditions announced again), then every rendition's captions of it.
+    bool segmentCaptions(const Segment& vs, bool last) {
+        if (!mastered || set.captions == "none" || (captions.empty() && !ccSeen)) return writeCaptions(vs, last);
+        const std::vector<CcCaptionStream> decoded = captionStreams();
+        const size_t before = captions.size();
+        bool opened = false;
+        if (!captionsFor(decoded, &opened)) return false;
+        if (opened && !video.empty())
+            for (size_t k = before; k < captions.size(); ++k)
+                for (const Segment& g : video.front()->segments)
+                    if (g.complete && g.number < vs.number && !writeCaptions(g, false, &decoded, captions[k].get())) return false;
+        if (!writeCaptions(vs, last, &decoded)) return false;
+        return !opened || announce();
     }
 
     // ---- Chapters ----
@@ -1131,9 +1248,9 @@ struct LivePackager::State {
         const int64_t edge = std::llround(encodedEnd * av_q2d(fps));
         for (size_t i = 0; i < chapterList.size(); ++i) {
             Caption c;
-            c.start = std::llround(chapterList[i].first * av_q2d(fps));
-            c.end = i + 1 < chapterList.size() ? std::llround(chapterList[i + 1].first * av_q2d(fps)) : std::max(edge, c.start + 1);
-            c.text = chapterList[i].second;
+            c.start = std::llround(chapterList[i].at * av_q2d(fps));
+            c.end = i + 1 < chapterList.size() ? std::llround(chapterList[i + 1].at * av_q2d(fps)) : std::max(edge, c.start + 1);
+            c.text = chapterList[i].title;
             if (c.end > c.start) cues.push_back(std::move(c));
         }
         return writeAtomically(folder + "/chapters.vtt", captionsToVtt(cues, Rational{fps.num, fps.den})) || fail("Cannot write " + folder + "/chapters.vtt");
@@ -1161,10 +1278,8 @@ struct LivePackager::State {
         if (!firstSegment && front) {
             // (the timeline stated from now: every rendition's playlist so far)
             firstSegment = true;
-            for (auto& o : video)
-                if (o.get() != &r && !writePlaylist(*o)) return false;
-            for (auto& o : audio)
-                if (!writePlaylist(*o)) return false;
+            for (auto& o : video) o->due = true;
+            for (auto& o : audio) o->due = true;
         }
         // The window: the playlists list `window` segments; a segment's files stay for its own length and the
         // playlist's after it leaves (RFC 8216 6.2.2: a player paused, behind a CDN or at the window's start may still
@@ -1178,7 +1293,7 @@ struct LivePackager::State {
             r.segments.pop_front();
         }
         if (front) {
-            if (!writeCaptions(s, last)) return false;
+            if (!segmentCaptions(s, last)) return false;
             if (!chapterList.empty() && !writeChapters()) return false;
             std::lock_guard lock(m);
             st.segments = r.current;
@@ -1199,7 +1314,9 @@ struct LivePackager::State {
             }
             if (mastered && !writeMpd(false, 0)) return false;
         }
-        return writePlaylist(r, last);
+        r.ended = r.ended || last;
+        r.due = true;
+        return true;
     }
 
     // Where a packet of a rendition goes: segment `k` (from 1), part `j`.
@@ -1269,6 +1386,19 @@ struct LivePackager::State {
     // yet, or (`again`) those still ahead of picture `index` (each segment's start repeats them for players that
     // join between the message and its splice; the same id, so a player raises each once).
     void signal(Placed& p, bool again = false, int64_t index = 0) {
+        if (p.cancelled) {
+            if (again ? !(p.cancelSignalled && p.frame > index) : p.cancelSignalled) return;
+            for (auto& v : video) {
+                if (!v->cmaf) continue;
+                const uint32_t scale = uint32_t(v->cmaf->timescale.den / std::max(1, v->cmaf->timescale.num));
+                const auto at = [&](int64_t frame) { return uint64_t(std::llround(seconds(frame) * scale)); };
+                const std::vector<uint8_t> e = emsgBox(scale, at(p.cancelFrame), uint32_t(at(p.frame) - at(p.cancelFrame)), uint32_t(p.id * 2 + 1),
+                                                       kScte35Scheme, "1", p.cancelMessage);
+                v->emsg.insert(v->emsg.end(), e.begin(), e.end());
+            }
+            p.cancelSignalled = true;
+            return;
+        }
         const bool out = again ? p.signalled && p.frame > index : !p.signalled;
         const bool in = p.back >= 0 && !p.in.empty() && (again ? p.inSignalled && p.back > index : !p.inSignalled);
         if (!out && !in) return;
@@ -1293,6 +1423,7 @@ struct LivePackager::State {
     void publishCues() {
         std::vector<LiveCueStatus> list;
         for (const Placed& p : placed) {
+            if (p.cancelled) continue;
             LiveCueStatus c;
             c.id = p.id, c.frame = p.frame, c.seconds = seconds(p.frame);
             c.duration = p.back >= 0 ? seconds(p.back - p.frame) : p.cue.duration;
@@ -1333,18 +1464,34 @@ struct LivePackager::State {
                 continue;
             }
             if (a.fromFeed && a.cue.cancel) {
-                // A cancel: the feed's break of that event not yet begun taken off (its message, if sent, stays sent).
-                const size_t was = placed.size();
-                placed.erase(std::remove_if(placed.begin(), placed.end(),
-                                            [&](const Placed& p) { return p.fromFeed && p.cue.eventId == a.cue.eventId && p.frame > index && !p.keyframe; }),
-                             placed.end());
-                changed = changed || placed.size() != was;
+                // A cancel: the feed's break of that event not yet begun taken off; one whose event message went out
+                // is ended for DASH players by the cancel (as an event of its own, signal).
+                for (auto it = placed.begin(); it != placed.end();) {
+                    Placed& p = *it;
+                    if (!p.fromFeed || p.cancelled || p.cue.eventId != a.cue.eventId || p.frame <= index || p.keyframe) {
+                        ++it;
+                        continue;
+                    }
+                    changed = true;
+                    if (!p.signalled) {
+                        it = placed.erase(it);
+                        continue;
+                    }
+                    p.cancelled = true;
+                    // (from when it came on the feed's clock, when the pictures here are behind it)
+                    p.cancelFrame = std::min(std::max(index, frame), p.frame - 1);
+                    p.cancelMessage = a.cue.scte35;
+                    p.back = -1;
+                    p.in.clear();
+                    signal(p);
+                    ++it;
+                }
                 continue;
             }
             // (a message the feed repeats ahead of its splice: the cue placed already)
             if (a.fromFeed && !a.cue.other &&
                 std::any_of(placed.begin(), placed.end(), [&](const Placed& p) {
-                    return p.fromFeed && !p.cue.other && !p.cue.returning && p.cue.eventId == a.cue.eventId &&
+                    return p.fromFeed && !p.cancelled && !p.cue.other && !p.cue.returning && p.cue.eventId == a.cue.eventId &&
                            (a.cue.returning ? p.returnSeen : !p.returned);
                 }))
                 continue;
@@ -1352,7 +1499,7 @@ struct LivePackager::State {
                 // The return of a break: the feed's by its event id, one placed here the latest still out.
                 Placed* out = nullptr;
                 for (auto it = placed.rbegin(); it != placed.rend() && !out; ++it)
-                    if (!it->cue.other && !it->cue.returning && !it->returned && it->fromFeed == a.fromFeed &&
+                    if (!it->cancelled && !it->cue.other && !it->cue.returning && !it->returned && it->fromFeed == a.fromFeed &&
                         (a.fromFeed ? it->cue.eventId == a.cue.eventId : it->back < 0))
                         out = &*it;
                 if (out) {
@@ -1392,10 +1539,22 @@ struct LivePackager::State {
         if (changed || placed.size() != before) publishCues();
         if (!chapters.empty()) {
             for (const ChapterAsked& c : chapters) {
+                if (c.remove) {
+                    chapterList.erase(std::remove_if(chapterList.begin(), chapterList.end(), [&](const Chapter& k) { return k.key == c.key; }),
+                                      chapterList.end());
+                    continue;
+                }
                 bool late = false;
-                chapterList.push_back({seconds(frameOf(c.at, c.picture, &late)), c.title});
+                // (one at a time already packaged, as a marker placed on the recording behind it, keeps its time:
+                // the list is written whole each time)
+                const int64_t frame = c.at >= 0 ? std::max<int64_t>(0, std::llround(c.at * rate) - firstPicture) : frameOf(c.at, c.picture, &late);
+                // (one given before by its key: moved and titled anew)
+                auto was = c.key.empty() ? chapterList.end()
+                                         : std::find_if(chapterList.begin(), chapterList.end(), [&](const Chapter& k) { return k.key == c.key; });
+                if (was != chapterList.end()) was->at = seconds(frame), was->title = c.title;
+                else chapterList.push_back({seconds(frame), c.title, c.key});
             }
-            std::stable_sort(chapterList.begin(), chapterList.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::stable_sort(chapterList.begin(), chapterList.end(), [](const Chapter& a, const Chapter& b) { return a.at < b.at; });
             if (chapterList.size() > 1000) chapterList.erase(chapterList.begin(), chapterList.begin() + ptrdiff_t(chapterList.size() - 1000));
             writeChapters();
             std::lock_guard lock(m);
@@ -1417,7 +1576,7 @@ struct LivePackager::State {
             if (&r == video.front().get()) {
                 bool marked = false;
                 for (Placed& p : placed)
-                    if (p.frame == i && !p.keyframe && (r.pkt->flags & AV_PKT_FLAG_KEY)) p.keyframe = marked = true;
+                    if (!p.cancelled && p.frame == i && !p.keyframe && (r.pkt->flags & AV_PKT_FLAG_KEY)) p.keyframe = marked = true;
                 if (marked) publishCues();
             }
             if (!place(r, k, j)) return false;
@@ -1435,7 +1594,7 @@ struct LivePackager::State {
             if (rc == AVERROR(EAGAIN) || rc == AVERROR_EOF) return true;
             if (rc < 0) return fail("Encoding the sound failed: " + (r.extended && !r.extended->error.empty() ? r.extended->error : averr(rc)));
             // (the encoder's priming, before 0, is left out: the presentation starts with the pictures)
-            if (r.pkt->pts == AV_NOPTS_VALUE || r.pkt->pts < 0) {
+            if (r.pkt->pts == AV_NOPTS_VALUE || r.pkt->pts < 0 || r.pkt->pts < r.joinSample) {
                 av_packet_unref(r.pkt);
                 continue;
             }
@@ -1469,6 +1628,7 @@ struct LivePackager::State {
         // (a cue on a picture that was dropped goes on the first after it)
         bool moved = false;
         for (Placed& p : placed) {
+            if (p.cancelled) continue;
             if (p.frame > encodedIndex && p.frame < index) p.frame = index, moved = true;
             if (p.back > encodedIndex && p.back < index) p.back = std::max(index, p.frame + 1), moved = true;
         }
@@ -1478,7 +1638,8 @@ struct LivePackager::State {
         if (segment != before)
             for (Placed& p : placed)
                 if (p.placedAt != index) signal(p, true, index);
-        const bool cueHere = std::any_of(placed.begin(), placed.end(), [&](const Placed& p) { return p.frame == index || p.back == index; });
+        const bool cueHere =
+            std::any_of(placed.begin(), placed.end(), [&](const Placed& p) { return !p.cancelled && (p.frame == index || p.back == index); });
         const bool start = segment != before || cueHere;
         encodedSegment = segment;
         encodedEnd = seconds(index + 1);
@@ -1543,14 +1704,24 @@ struct LivePackager::State {
         Rendition* found = audioTrack(track);
         if (!found) {
             if (set.audioCodec.empty() || set.audioCodec == "none" || !opened) return true;
-            // (sound starting a segment or more after the pictures is left out: the renditions were announced; and a
-            // track the feed did not name)
-            if (mastered || track < 0 || track >= expectedTracks() || audio.size() >= 16) return true;
+            // (a track the feed did not name is left out)
+            if (track < 0 || track >= expectedTracks() || audio.size() >= 16) return true;
             if (!openAudio(f, track)) return false;
             found = audio.back().get();
             found->nextPts = (f->pts == AV_NOPTS_VALUE ? 0 : f->pts) * 48000 / std::max(1, f->sample_rate) -
                              firstPicture * 48000 * fps.den / std::max(1, fps.num);
             if (found->nextPts < 0) found->nextPts = 0;
+            if (mastered) {
+                // Sound starting after the renditions were announced: it joins at the next segment's start (what came
+                // before is left out), and is announced once it has a part or segment there.
+                const double at = double(found->nextPts) / 48000;
+                found->joinSample = std::llround(std::ceil(at / segSeconds - 1e-9) * segSeconds * 48000);
+                if (found->cmaf) found->cmaf->keepTimes();
+                announceDue = true;
+                std::stable_sort(audio.begin(), audio.end(), [](const auto& a, const auto& b) { return a->track < b->track; });
+                std::lock_guard lock(m);
+                st.lateRenditions.push_back(found->name);
+            }
         }
         Rendition& r = *found;
         if (!r.swr) {
@@ -1572,6 +1743,11 @@ struct LivePackager::State {
         const int got = swr_convert(r.swr, out->data, most, const_cast<const uint8_t**>(f->extended_data), f->nb_samples);
         if (got > 0) av_audio_fifo_write(r.fifo, reinterpret_cast<void**>(out->data), got);
         av_frame_free(&out);
+        if (r.joinSample > r.nextPts) {  // (joining late: nothing before its first segment's start)
+            const int drop = int(std::min<int64_t>(av_audio_fifo_size(r.fifo), r.joinSample - r.nextPts));
+            av_audio_fifo_drain(r.fifo, drop);
+            r.nextPts += drop;
+        }
         return encodeSoundFifo(r, false);
     }
 
@@ -1580,7 +1756,7 @@ struct LivePackager::State {
         std::vector<std::string> names;
         for (auto& v : video) names.push_back(v->name);
         for (auto& a : audio) names.push_back(a->name);
-        if (captions) names.push_back(captions->name);
+        for (auto& c : captions) names.push_back(c->name);
         const bool ok = writeMaster() && writeMpd(false, 0);
         std::lock_guard lock(m);
         st.renditions = names;
@@ -1604,6 +1780,7 @@ struct LivePackager::State {
             if (!takeAudio(*a) || !endSegment(*a, true)) return false;
         }
         if (!chapterList.empty() && !writeChapters()) return false;
+        if (!flushPlaylists()) return false;
         double duration = 0;
         for (auto& v : video)
             if (!v->segments.empty()) duration = std::max(duration, v->segments.back().start + v->segments.back().seconds);
@@ -1627,7 +1804,7 @@ struct LivePackager::State {
             writePlaylist(*v, true);
         }
         for (auto& a : audio) writePlaylist(*a, true);
-        if (captions) writePlaylist(*captions, true);
+        for (auto& c : captions) writePlaylist(*c, true);
         if (mastered) writeMpd(true, duration);
     }
 
@@ -1651,16 +1828,20 @@ struct LivePackager::State {
             if (ok && opened && !mastered && (int(audio.size()) >= expectedTracks() || noSound || (!video.empty() && video.front()->current >= 2))) {
                 mastered = true;
                 std::stable_sort(audio.begin(), audio.end(), [](const auto& a, const auto& b) { return a->track < b->track; });
-                if (set.captions == "always" || (set.captions == "auto" && ccSeen)) ok = openCaptions();
-                ok = ok && announce();
-            } else if (ok && mastered && !captions && set.captions == "auto" && ccSeen && !video.empty() && video.front()->segments.size() >= 2 &&
-                       video.front()->segments.front().complete) {
-                ok = openCaptions();
-                // (the segments made so far: their captions now)
-                for (const Segment& g : video.front()->segments)
-                    if (ok && g.complete) ok = writeCaptions(g, false);
+                // ("always": one listed from the start, for the first service or channel the feed turns out to have)
+                if (set.captions == "always") ok = openCaptions("");
+                if (ok && set.captions != "none" && ccSeen) {
+                    bool opened = false;
+                    const std::vector<CcCaptionStream> decoded = captionStreams();
+                    ok = captionsFor(decoded, &opened);
+                    // (the segments made so far: their captions now)
+                    if (ok && opened && !video.empty())
+                        for (const Segment& g : video.front()->segments)
+                            if (ok && g.complete) ok = writeCaptions(g, false, &decoded);
+                }
                 ok = ok && announce();
             }
+            if (ok && opened) ok = flushPlaylists();
             av_frame_free(&it.frame);
             if (failed && !closedAfterError) closeAfterError();
         }
@@ -1817,10 +1998,16 @@ void LivePackager::cueFromFeed(const std::vector<uint8_t>& section, double feedZ
     s_->asked.push_back({lc, -1, true});
 }
 
-void LivePackager::chapter(const std::string& title, double at) {
+void LivePackager::chapter(const std::string& title, double at, const std::string& key) {
     std::lock_guard lock(s_->m);
     if (!s_->st.running || s_->stopping || s_->chaptersAsked.size() >= 256) return;
-    s_->chaptersAsked.push_back({title, at, -1});
+    s_->chaptersAsked.push_back({title, at, -1, key});
+}
+
+void LivePackager::removeChapter(const std::string& key) {
+    std::lock_guard lock(s_->m);
+    if (key.empty() || !s_->st.running || s_->stopping || s_->chaptersAsked.size() >= 256) return;
+    s_->chaptersAsked.push_back({{}, -1, -1, key, true});
 }
 
 void LivePackager::finish() {
@@ -1873,7 +2060,7 @@ std::string livePreloadHint(int64_t segment, int partsMade, int partsPerSegment)
 
 int liveBlockingReload(const std::string& playlist, int64_t msn, int part) {
     int64_t sequence = 0, complete = 0;
-    int partsAfter = 0;
+    int partsAfter = 0, partsBefore = 0;  // (the parts listed after the last segment, and those of the last segment)
     double partTarget = 0;
     size_t at = 0;
     while (at <= playlist.size()) {
@@ -1888,7 +2075,7 @@ int liveBlockingReload(const std::string& playlist, int64_t msn, int part) {
             const size_t t = line.find("PART-TARGET=");
             if (t != std::string_view::npos) partTarget = std::atof(std::string(line.substr(t + 12)).c_str());
         } else if (line.rfind("#EXT-X-PART:", 0) == 0) ++partsAfter;
-        else if (!line.empty() && line[0] != '#') ++complete, partsAfter = 0;
+        else if (!line.empty() && line[0] != '#') ++complete, partsBefore = partsAfter, partsAfter = 0;
     }
     if (msn < 0) return 400;
     const int64_t last = sequence + complete - 1;
@@ -1898,8 +2085,10 @@ int liveBlockingReload(const std::string& playlist, int64_t msn, int part) {
         // (the advance part limit: three, or with parts of under a second three seconds of them)
         const int limit = partTarget > 0 && partTarget < 1 ? int(std::ceil(3 / partTarget)) : 3;
         if (msn == last + 1 && partsAfter > part) return 200;
-        // (of the segment after the one being made, counted from its first)
-        if (part > (msn == last + 1 ? partsAfter - 1 : -1) + limit) return 400;
+        // (of the segment after the one being made, counted from the last part listed: the parts of the one being made
+        // still to come, as many as the last segment had, then its own from its first)
+        const int toCome = std::max(0, partsBefore - partsAfter);
+        if (part > (msn == last + 1 ? partsAfter - 1 : -1 - toCome) + limit) return 400;
     }
     return 0;
 }
@@ -1992,17 +2181,29 @@ struct LiveOrigin::State {
     std::mutex m;
     QEventLoop* loop = nullptr;
     int port = 0;
+    std::atomic<int64_t> heldBytes{0};  // (bytes handed to connections that their clients have not taken yet)
+    std::atomic<int> keptNow{0};
+    std::atomic<int> waitingNow{0};     // (whole requests held for what is not there yet)
+    std::atomic<int64_t> letGo{0};      // (connections let go by the 512 kept)
+    std::atomic<int64_t> failed{0};     // (connections ended by an error of their own; the last one's text, under m)
+    std::string lastError;
+    int sendBuffer = 0;
 
     // A connection's one request (each answered, then closed). Kept until its socket is gone.
     struct Request {
         QTcpSocket* socket = nullptr;
         QByteArray in;
-        bool parsed = false, head = false, streaming = false, done = false, skip = false;
+        // (gone: let go, its socket deleted once control is back in the loop)
+        // (sending: a whole file going out a piece at a time, as its client takes it; `length` bytes in all)
+        bool parsed = false, head = false, streaming = false, sending = false, done = false, skip = false, gone = false;
+        qint64 length = 0;
         QString rel;
         int64_t msn = -1;
         int part = -1;
         Clock::time_point came;
         Clock::time_point accepted = Clock::now();  // (a request not whole 10 s after this is let go)
+        // (when the client last took some of what it was sent: an answer it has not taken any of for 20 s is let go)
+        Clock::time_point moved = accepted;
         qint64 sent = 0;
         // (a held playlist request: the file as last read, so it is read again only when it has changed, or every
         // tenth of a second at least)
@@ -2024,16 +2225,67 @@ struct LiveOrigin::State {
         else if (length >= 0) h += "Content-Length: " + QByteArray::number(length) + "\r\n";
         return h + "\r\n";
     }
+    // (what is sent counts as taken when nothing was waiting before it: the 20 s are from then)
+    void send(Request& r, const QByteArray& bytes) {
+        if (r.socket->bytesToWrite() == 0) r.moved = Clock::now();
+        // (in pieces, each handed to the system on its own: Windows takes one send whole, however far past the
+        // connection's buffer, so a client that reads nothing would be sent all of a big file and never seen to stall)
+        constexpr qsizetype kPiece = 64 << 10;
+        if (bytes.size() <= kPiece) r.socket->write(bytes);
+        else
+            for (qsizetype at = 0; at < bytes.size(); at += kPiece) r.socket->write(bytes.mid(at, kPiece));
+    }
     void close(Request& r) {
         r.done = true;
         r.socket->disconnectFromHost();
     }
+    // Lets a connection go at once, unanswered or not wholly sent.
+    void drop(Request& r) {
+        r.done = r.gone = true;
+        r.socket->abort();
+        r.socket->deleteLater();
+    }
+    // Whether a request is an answer, a file or a growing segment that its client has not taken any of for 20 s.
+    static bool stalled(const Request& r, Clock::time_point now) {
+        return !r.gone && (r.done || r.streaming || r.sending) && r.socket->bytesToWrite() > 0 && now - r.moved > std::chrono::seconds(20);
+    }
+    // A file's bytes are read as its client takes them: no more than this waits in a connection at once, so clients
+    // that read nothing hold a quarter of a megabyte each and not the files they asked for.
+    static constexpr qint64 kHeld = 256 << 10;
+    // How much more of a file a connection can be handed now.
+    static qint64 room(const Request& r) { return std::max<qint64>(0, kHeld - r.socket->bytesToWrite()); }
     void answer(Request& r, int code, const QByteArray& type, const QByteArray& body) {
-        r.socket->write(headers(code, type, body.size(), false));
-        if (!r.head) r.socket->write(body);
+        send(r, headers(code, type, body.size(), false));
+        if (!r.head) send(r, body);
         close(r);
     }
     bool after(const Request& r, double seconds) const { return Clock::now() > r.came + std::chrono::milliseconds(int64_t(seconds * 1000)); }
+
+    // A playlist or manifest as it is now, read once each time it changes and its text shared by every request (one
+    // kept from a long event's start is a megabyte or more, and each player asks for it each part); false when it
+    // cannot be read.
+    struct Text {
+        qint64 size = -1, modified = -1, readAt = -1;
+        QByteArray text;
+    };
+    std::map<QString, Text> texts;
+    bool textOf(QFile& f, QByteArray& text) {
+        const QFileInfo fi(f);
+        const qint64 size = fi.size(), modified = fi.lastModified().toMSecsSinceEpoch();
+        Text& t = texts[fi.absoluteFilePath()];
+        // (read again too when it had changed just before it was read: a second change in the same tick of the
+        // file's clock would keep its size and time)
+        if (t.size != size || t.modified != modified || t.readAt - t.modified < 50) {
+            if (!f.open(QIODevice::ReadOnly)) return false;
+            t.readAt = QDateTime::currentMSecsSinceEpoch();
+            t.text = f.readAll();
+            f.close();
+            // (what was seen before the reading: a change while it is read is read again next time)
+            t.size = size, t.modified = modified;
+        }
+        text = t.text;
+        return true;
+    }
 
     // A blocking reload (_HLS_msn, _HLS_part): whether the playlist has what was asked for (else held, answered 503
     // after three target durations; 400 at once when it is further ahead than a player may ask).
@@ -2044,9 +2296,8 @@ struct LiveOrigin::State {
             if (after(r, r.holdFor)) answer(r, 503, "text/plain", "Not yet");
             return false;
         }
-        if (!f.open(QIODevice::ReadOnly)) return false;
-        const QByteArray text = f.readAll();
-        f.close();
+        QByteArray text;
+        if (!textOf(f, text)) return false;
         r.seenSize = size, r.seenModified = modified, r.seenAt = Clock::now();
         // (held for three target durations at most)
         r.holdFor = targetDuration(text) * 3;
@@ -2145,19 +2396,34 @@ struct LiveOrigin::State {
         QFile f(QString::fromStdString(folder + "/" + r.rel.toStdString()));
         const bool grows = growing && growing(r.rel.toStdString());
         if (r.streaming) {
-            // A segment as it grows: what is new, then (once finished) the end.
+            // A segment as it grows: what is new (as much as its client has room for), then (once finished) the end.
             if (grows && QFileInfo(f).size() <= r.sent) return;  // (nothing new yet)
+            const qint64 most = room(r);
+            if (most <= 0) return;  // (its client has yet to take what it was sent)
             if (f.open(QIODevice::ReadOnly) && f.size() > r.sent && f.seek(r.sent)) {
-                const QByteArray more = f.read(f.size() - r.sent);
+                const QByteArray more = f.read(std::min(f.size() - r.sent, most));
                 if (!more.isEmpty()) {
-                    r.socket->write(QByteArray::number(qlonglong(more.size()), 16) + "\r\n" + more + "\r\n");
+                    send(r, QByteArray::number(qlonglong(more.size()), 16) + "\r\n" + more + "\r\n");
                     r.sent += more.size();
                 }
             }
             if (!grows && (!f.isOpen() || f.size() <= r.sent)) {
-                r.socket->write("0\r\n\r\n");
+                send(r, "0\r\n\r\n");
                 close(r);
             }
+            return;
+        }
+        if (r.sending) {
+            // A whole file: the next piece, read when its client has taken the last. (Opened for each: a file held
+            // open could not be renamed or deleted under Windows.) A file that went, or was cut short, cannot be
+            // finished at the length promised: the connection is let go.
+            const qint64 most = std::min(room(r), r.length - r.sent);
+            if (most <= 0) return;
+            const QByteArray more = f.open(QIODevice::ReadOnly) && f.seek(r.sent) ? f.read(most) : QByteArray();
+            if (more.isEmpty()) return drop(r);
+            send(r, more);
+            r.sent += more.size();
+            if (r.sent >= r.length) close(r);
             return;
         }
         if (!f.exists()) {
@@ -2168,25 +2434,36 @@ struct LiveOrigin::State {
         if (r.skip && r.rel.endsWith(".m3u8")) {
             // (a delta update: the playlist as it is when it can be answered, its old segments skipped)
             if (r.msn >= 0 && !playlistCanAnswer(r, f)) return;
-            if (!f.open(QIODevice::ReadOnly)) {
+            QByteArray text;
+            if (!textOf(f, text)) {
                 if (after(r, waitSeconds)) answer(r, 404, "text/plain", "Not found");
                 return;
             }
-            const QByteArray text = f.readAll();
             return answer(r, 200, contentType(r.rel), QByteArray::fromStdString(playlistDeltaUpdate(text.toStdString())));
         }
         if (r.msn >= 0 && r.rel.endsWith(".m3u8") && !playlistCanAnswer(r, f)) return;
         if (grows) {
-            r.socket->write(headers(200, contentType(r.rel), -1, true));
+            send(r, headers(200, contentType(r.rel), -1, true));
             if (r.head) return close(r);  // (the headers alone)
             r.streaming = true;
             return attempt(r);
         }
-        if (!f.open(QIODevice::ReadOnly)) {
+        const bool listing = r.rel.endsWith(".mpd") || r.rel.endsWith(".m3u8");
+        QByteArray body;
+        if (listing ? !textOf(f, body) : !f.open(QIODevice::ReadOnly)) {
             if (after(r, waitSeconds)) answer(r, 404, "text/plain", "Not found");
             return;
         }
-        QByteArray body = f.readAll();
+        if (!listing && f.size() > kHeld) {
+            // (a file larger than a connection may hold: its headers now, its bytes as the client takes them)
+            r.length = f.size();
+            send(r, headers(200, contentType(r.rel), r.length, false));
+            if (r.head) return close(r);
+            r.sending = true;
+            f.close();
+            return attempt(r);
+        }
+        if (!listing) body = f.readAll();
         if (r.rel.endsWith(".mpd")) {
             // (the clock as it is when sent)
             const QByteArray scheme = "urn:mpeg:dash:utc:direct:2014\" value=\"";
@@ -2213,26 +2490,55 @@ struct LiveOrigin::State {
                 for (auto& q : requests)
                     if (!q->parsed && !q->done && (!oldest || q->accepted < oldest->accepted)) oldest = q.get();
                 if (oldest) {
-                    oldest->done = true;
-                    oldest->socket->abort();  // (its request goes with the socket, once control is back in the loop)
-                    oldest->socket->deleteLater();
+                    drop(*oldest);  // (its request goes with the socket, once control is back in the loop)
                     --open;
                 } else {
                     // (all whole requests: the one held longest for something not yet made is told to come back, so
-                    // requests for what is not there cannot keep players out either)
+                    // requests for what is not there cannot keep players out either; longest by when its connection
+                    // was taken, as its client counts the wait, rather than when its request was read, an order
+                    // Windows's notices of sockets to read need not keep)
                     for (auto& q : requests)
-                        if (q->parsed && !q->done && !q->streaming && (!oldest || q->came < oldest->came)) oldest = q.get();
+                        if (q->parsed && !q->done && !q->streaming && !q->sending && (!oldest || q->accepted < oldest->accepted)) oldest = q.get();
                     if (oldest) {
                         answer(*oldest, 503, "text/plain", "Busy");
                         --open;
+                    } else {
+                        // (all being sent a file or a growing segment: the one whose client has taken nothing for
+                        // longest is let go, so clients that ask for a segment and read none of it cannot keep
+                        // players out while it is made)
+                        for (auto& q : requests)
+                            if (!q->done && (q->streaming || q->sending) && (!oldest || q->moved < oldest->moved)) oldest = q.get();
+                        if (oldest) {
+                            drop(*oldest);
+                            --open;
+                        }
                     }
                 }
             }
-            if (!socket->setSocketDescriptor(fd) || open >= 256 || requests.size() >= 512) {
+            // (and with 512 kept, answered ones among them still being sent, the one whose client has taken
+            // nothing for longest makes room: clients that never read what they asked for cannot keep players out)
+            auto kept = std::count_if(requests.begin(), requests.end(), [](const std::unique_ptr<Request>& q) { return !q->gone; });
+            if (kept >= 512) {
+                Request* stuck = nullptr;
+                for (auto& q : requests)
+                    if (q->done && !q->gone && (!stuck || q->moved < stuck->moved)) stuck = q.get();
+                if (stuck) {
+                    drop(*stuck);
+                    --kept;
+                    ++letGo;
+                }
+            }
+            if (!socket->setSocketDescriptor(fd) || open >= 256 || kept >= 512) {
                 socket->abort();
                 socket->deleteLater();
                 return;
             }
+            if (sendBuffer > 0) socket->setSocketOption(QAbstractSocket::SendBufferSizeSocketOption, sendBuffer);
+#ifdef Q_OS_WIN
+            // (Windows otherwise takes many megabytes into a connection's send buffer whether or not its client reads
+            // them, so a client that reads nothing still seemed to take what it was sent)
+            else socket->setSocketOption(QAbstractSocket::SendBufferSizeSocketOption, 1 << 20);
+#endif
             auto r = std::make_unique<Request>();
             r->socket = socket;
             Request* raw = r.get();
@@ -2241,6 +2547,22 @@ struct LiveOrigin::State {
                 if (raw->done) return;
                 raw->in += raw->socket->readAll();
                 attempt(*raw);
+            });
+            QObject::connect(socket, &QTcpSocket::bytesWritten, &server, [this, raw] {
+                raw->moved = Clock::now();
+                // (a file or a growing segment: its next piece as soon as there is room for it)
+                if (!raw->done && (raw->sending || raw->streaming)) attempt(*raw);
+            });
+            QObject::connect(socket, &QAbstractSocket::errorOccurred, &server, [this, raw](QAbstractSocket::SocketError e) {
+                if (raw->gone) return;
+                // (a client closing its end with nothing left to send it, its answer taken or between requests, is
+                // how a connection ends, not a failure: nightly 2 Dec)
+                if (e == QAbstractSocket::RemoteHostClosedError && raw->socket->bytesToWrite() == 0 && !raw->sending && !raw->streaming) return;
+                ++failed;
+                const std::string text = raw->socket->errorString().toStdString() + " (" + std::to_string(int(e)) + "), " +
+                                         std::to_string(raw->socket->bytesToWrite()) + " bytes still to send" + (raw->done ? ", answered" : "");
+                std::lock_guard lock(m);
+                lastError = text;
             });
             QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
             // (the request goes with its socket)
@@ -2261,14 +2583,20 @@ struct LiveOrigin::State {
             std::vector<Request*> waiting, slow;
             const auto now = Clock::now();
             for (auto& r : requests)
-                if (!r->done && r->parsed) waiting.push_back(r.get());
+                if (stalled(*r, now)) slow.push_back(r.get());
+                else if (!r->done && r->parsed) waiting.push_back(r.get());
                 else if (!r->done && now - r->accepted > std::chrono::seconds(10)) slow.push_back(r.get());
             for (Request* r : waiting) attempt(*r);
-            for (Request* r : slow) {
-                r->done = true;
-                r->socket->abort();
-                r->socket->deleteLater();
-            }
+            for (Request* r : slow) drop(*r);
+            int64_t held = 0;
+            int keptCount = 0;
+            for (auto& r : requests)
+                if (!r->gone && r->socket) held += r->socket->bytesToWrite(), ++keptCount;
+            heldBytes.store(held);
+            keptNow.store(keptCount);
+            waitingNow.store(int(std::count_if(requests.begin(), requests.end(), [](const std::unique_ptr<Request>& q) {
+                return q->parsed && !q->done && !q->streaming && !q->sending;
+            })));
         });
         tick.start(10);
         {
@@ -2319,6 +2647,22 @@ bool LiveOrigin::start(const std::string& folder, int port, std::function<bool(c
 }
 
 int LiveOrigin::port() const { return s_->port; }
+
+int64_t LiveOrigin::bytesWaiting() const { return s_->heldBytes.load(); }
+
+int LiveOrigin::connectionsKept() const { return s_->keptNow.load(); }
+
+int64_t LiveOrigin::connectionsLetGo() const { return s_->letGo.load(); }
+int LiveOrigin::requestsWaiting() const { return s_->waitingNow.load(); }
+
+int64_t LiveOrigin::connectionsFailed() const { return s_->failed.load(); }
+
+std::string LiveOrigin::lastConnectionError() const {
+    std::lock_guard lock(s_->m);
+    return s_->lastError;
+}
+
+void LiveOrigin::setSendBuffer(int bytes) { s_->sendBuffer = std::max(0, bytes); }
 
 void LiveOrigin::stop() {
     if (!s_->thread.joinable()) return;

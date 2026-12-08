@@ -1,0 +1,18 @@
+#!/bin/sh
+# Starts Montage from the folder this file is in: the AppImage mounts the folder and runs this, and the tarball's
+# folder can be run in place. With montage-cli as the first argument, or run through a link named montage-cli, it
+# starts the command-line tool instead:
+#
+#   ./Montage.AppImage project.montage          ./Montage/AppRun montage-cli render project.montage -o out.mp4
+#
+# The programs find the libraries beside them by their own run paths and Qt finds its plug-ins by usr/bin/qt.conf,
+# so nothing is added to the environment that programs Montage starts would inherit.
+HERE=$(dirname "$(readlink -f "$0")")
+case "$(basename "${ARGV0:-$0}")" in
+  montage-cli*) exec "$HERE/usr/bin/montage-cli" "$@" ;;
+esac
+if [ "${1:-}" = montage-cli ]; then
+  shift
+  exec "$HERE/usr/bin/montage-cli" "$@"
+fi
+exec "$HERE/usr/bin/montage" "$@"

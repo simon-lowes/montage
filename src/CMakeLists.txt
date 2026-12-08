@@ -12,6 +12,8 @@ add_library(montage_engine STATIC
   core/LinearSolve.h core/LinearSolve.cpp
   core/ObjectMask.h core/ObjectMask.cpp
   core/VisualIndex.h core/VisualIndex.cpp
+  core/StoredAnalysis.h core/StoredAnalysis.cpp
+  core/StarterPack.h core/StarterPack.cpp
   core/AutoTag.h core/AutoTag.cpp
   core/Transcript.h core/Transcript.cpp
   core/Captions.h core/Captions.cpp
@@ -79,6 +81,12 @@ add_library(montage_engine STATIC
   core/Production.h core/Production.cpp
   core/GraphicsTemplate.h core/GraphicsTemplate.cpp
   core/MidiMaps.h core/MidiMaps.cpp
+  core/Preferences.h core/Preferences.cpp
+  core/ProposedEdit.h core/ProposedEdit.cpp
+  core/Recipe.h core/Recipe.cpp
+  core/IdeaGenerator.h core/IdeaGenerator.cpp
+  core/ProjectTemplates.h core/ProjectTemplates.cpp
+  core/SimpleStory.h core/SimpleStory.cpp
   core/Storyboard.h core/Storyboard.cpp
   automation/ScriptHost.h automation/ScriptHost.cpp
   automation/PythonHost.h automation/PythonHost.cpp
@@ -154,6 +162,7 @@ add_library(montage_engine STATIC
   media/CameraSolve.h media/CameraSolve.cpp
   media/Reframe.h media/Reframe.cpp
   media/Capture.h media/Capture.cpp
+  media/WhipEndpoint.h media/WhipEndpoint.cpp
   media/ModelFiles.h media/ModelFiles.cpp
   media/Sofa.h media/Sofa.cpp
   media/LensDatabase.h media/LensDatabase.cpp
@@ -206,9 +215,12 @@ add_library(montage_engine STATIC
   render/AafExport.h render/AafExport.cpp
   render/AvidMedia.h render/AvidMedia.cpp
   render/ClipAnalysis.h render/ClipAnalysis.cpp
+  render/SampleProject.h render/SampleProject.cpp
   render/FootageWords.h render/FootageWords.cpp
   render/MusicEdit.h render/MusicEdit.cpp
   render/Highlights.h render/Highlights.cpp
+  render/CutRecipes.h render/CutRecipes.cpp
+  render/IdeaTitles.h render/IdeaTitles.cpp
   render/Shorts.h render/Shorts.cpp
   render/Letterbox.h render/Letterbox.cpp
   render/LightLevel.h render/LightLevel.cpp
@@ -226,6 +238,8 @@ add_library(montage_engine STATIC
   control/NinePin.h control/NinePin.cpp
   control/DeckCapture.h control/DeckCapture.cpp
   render/Versions.h render/Versions.cpp
+  render/SimpleExport.h render/SimpleExport.cpp
+  render/PolishRecipes.h render/PolishRecipes.cpp
   render/ReviewExport.h render/ReviewExport.cpp
   render/DcpMxf.h render/DcpMxf.cpp
   render/Dcp.h render/Dcp.cpp
@@ -238,6 +252,7 @@ add_library(montage_engine STATIC
   render/VfxPull.h render/VfxPull.cpp
   render/VfxShots.h render/VfxShots.cpp
   render/Spherical.h render/Spherical.cpp
+  render/SelfTest.h render/SelfTest.cpp
   render/Stereo.h render/Stereo.cpp
   render/SpatialVideo.h render/SpatialVideo.cpp
   render/ClipPlacement.h render/ClipPlacement.cpp
@@ -252,6 +267,10 @@ add_library(montage_engine STATIC
   render/LutExport.h render/LutExport.cpp
   render/LutToGrade.h render/LutToGrade.cpp
   render/GrainMatch.h render/GrainMatch.cpp
+  render/Av1FilmGrain.h render/Av1FilmGrain.cpp
+  render/Av1Headers.h render/Av1Headers.cpp
+  render/Av1GrainExport.h render/Av1GrainExport.cpp
+  render/CodingRegions.h render/CodingRegions.cpp
   render/ProjectManager.h render/ProjectManager.cpp
   render/AutoBroll.h render/AutoBroll.cpp
   render/AutoMix.h render/AutoMix.cpp
@@ -285,6 +304,7 @@ add_library(montage_engine STATIC
   render/AudioFx.h render/AudioFx.cpp
   render/VideoFx.h render/VideoFx.cpp
   render/StyleFx.h render/StyleFx.cpp
+  render/BevelFx.h render/BevelFx.cpp
   render/PaintFx.h render/PaintFx.cpp
   render/MeshWarp.h render/MeshWarp.cpp
   render/SurfaceTrack.h render/SurfaceTrack.cpp
@@ -293,6 +313,7 @@ add_library(montage_engine STATIC
   render/Exporter.h render/Exporter.cpp render/ExportScaler.h render/ExportScaler.cpp
   render/RenderFarm.h render/RenderFarm.cpp
   render/BackgroundJobs.h render/BackgroundJobs.cpp
+  render/EncodeFolders.h render/EncodeFolders.cpp
   render/SegmentedExport.h render/SegmentedExport.cpp
   render/StreamingPackage.h render/StreamingPackage.cpp
   render/Ac3.h render/Ac3.cpp
@@ -322,6 +343,7 @@ add_library(montage_engine STATIC
   audio/ElasticAudio.h audio/ElasticAudio.cpp
   audio/Sampler.h audio/Sampler.cpp
   audio/AudioDevice.h audio/AudioDevice.cpp audio/AudioDeviceInternal.h audio/JackDevice.cpp audio/PortAudioDevice.cpp
+  audio/RtGuard.h audio/RtGuard.cpp
   audio/RoomResponse.h audio/RoomResponse.cpp
   audio/Ltc.h audio/Ltc.cpp
   audio/LtcChase.h audio/LtcChase.cpp
@@ -424,6 +446,11 @@ qt_add_resources(montage_engine "dictionaries" PREFIX "/montage/dict" BASE "${CM
 # The font DCP subtitles are drawn in (render/Dcp.h; SIL OFL 1.1, LICENSES/OFL-1.1-Liberation.txt).
 qt_add_resources(montage_engine "fonts" PREFIX "/montage/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts"
   FILES resources/fonts/LiberationSans-Regular.ttf)
+# The starter pack (core/StarterPack.h): CC0 music and sound effects, each listed with its source, author, licence and
+# SHA-256 in starter.json, and the titles and transitions listed there.
+qt_add_resources(montage_engine "starter" PREFIX "/montage/starter" BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/starter"
+  FILES resources/starter/starter.json resources/starter/media/bossa-nova.ogg resources/starter/media/chill-lofi.ogg
+        resources/starter/media/happy-lullaby.ogg resources/starter/media/door-close.ogg resources/starter/media/applause.ogg)
 
 if(MONTAGE_WITH_LV2)
   pkg_check_modules(LILV IMPORTED_TARGET GLOBAL lilv-0>=0.24)
@@ -457,6 +484,12 @@ if(MONTAGE_WITH_LIBRAW)
 endif()
 if(MONTAGE_WITH_JXL)
   pkg_check_modules(LIBJXL IMPORTED_TARGET GLOBAL libjxl>=0.7 libjxl_threads>=0.7)
+  # A package is built with the libjxl that has the decoder's fixes for hostile files, or not at all.
+  if(MONTAGE_REQUIRE_JXL_VERSION AND NOT LIBJXL_FOUND)
+    message(FATAL_ERROR "libjxl not found (MONTAGE_REQUIRE_JXL_VERSION is ${MONTAGE_REQUIRE_JXL_VERSION})")
+  elseif(MONTAGE_REQUIRE_JXL_VERSION AND LIBJXL_libjxl_VERSION VERSION_LESS "${MONTAGE_REQUIRE_JXL_VERSION}")
+    message(FATAL_ERROR "libjxl ${LIBJXL_libjxl_VERSION} is older than ${MONTAGE_REQUIRE_JXL_VERSION} (MONTAGE_REQUIRE_JXL_VERSION)")
+  endif()
   if(LIBJXL_FOUND)
     message(STATUS "libjxl ${LIBJXL_libjxl_VERSION}: JPEG XL read and written directly")
     target_link_libraries(montage_engine PRIVATE PkgConfig::LIBJXL)
@@ -570,7 +603,8 @@ if(MONTAGE_WITH_OPENSSL)
 endif()
 if(MONTAGE_HAVE_WEBRTC)
   message(STATUS "libdatachannel: live review in a browser enabled")
-  target_link_libraries(montage_engine PRIVATE datachannel OpenSSL::SSL OpenSSL::Crypto)
+  # (and libjuice, the ICE library it brings, whose own header the browser review's held UDP port uses)
+  target_link_libraries(montage_engine PRIVATE datachannel LibJuice::LibJuice OpenSSL::SSL OpenSSL::Crypto)
   target_compile_definitions(montage_engine PRIVATE MONTAGE_WITH_WEBRTC)
 endif()
 if(MONTAGE_WITH_OCIO)
@@ -700,6 +734,15 @@ if(MONTAGE_WITH_OPENEXR)
   target_include_directories(montage_engine PRIVATE ${openexr_SOURCE_DIR}/external/OpenJPH/src/core/common
                                                     ${openexr_SOURCE_DIR}/external/OpenJPH/src/core/openjph
                                                     ${openexr_SOURCE_DIR}/external/zstd/lib)
+  # From 3.5.4 OpenEXR builds its OpenJPH under a namespace of its own (so that it cannot clash with another OpenJPH
+  # in the program): the source that uses OpenJPH's API is compiled with the same names, where this OpenEXR has them.
+  file(STRINGS ${openexr_SOURCE_DIR}/src/lib/OpenEXRCore/CMakeLists.txt MONTAGE_OJPH_RENAMED REGEX "_openexr_ojph_renames")
+  if(MONTAGE_OJPH_RENAMED AND OPENEXR_INTERNAL_IMF_NAMESPACE)
+    set_property(SOURCE render/Jpeg2000.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+      ojph=${OPENEXR_INTERNAL_IMF_NAMESPACE}_ojph
+      ojph_aligned_malloc=${OPENEXR_INTERNAL_IMF_NAMESPACE}_ojph_aligned_malloc
+      ojph_aligned_free=${OPENEXR_INTERNAL_IMF_NAMESPACE}_ojph_aligned_free)
+  endif()
   target_compile_definitions(montage_engine PUBLIC MONTAGE_WITH_OPENEXR)
 endif()
 if(WIN32)
@@ -734,6 +777,17 @@ if(MONTAGE_WITH_THORVG)
   target_compile_definitions(montage_engine PUBLIC MONTAGE_WITH_THORVG)
 endif()
 
+# The audio callback's guard (audio/RtGuard.h), on Linux: it counts locks and waits by passing the pthread calls through
+# itself, and allocations by having the linker send the program's own calls through its wrappers (nothing is replaced).
+# Off for builds whose tools define those calls themselves (a thread sanitizer).
+option(MONTAGE_RT_GUARD_INTERPOSE "Count allocations, locks and waits inside the audio device's callback (Linux)" ON)
+if(MONTAGE_RT_GUARD_INTERPOSE AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  set_source_files_properties(audio/RtGuard.cpp PROPERTIES COMPILE_DEFINITIONS "MONTAGE_RT_GUARD_INTERPOSE;MONTAGE_RT_GUARD_WRAP")
+  foreach(sym malloc calloc realloc free posix_memalign aligned_alloc _Znwm _Znam _ZnwmRKSt9nothrow_t _ZnamRKSt9nothrow_t
+              _ZdlPv _ZdaPv _ZdlPvm _ZdaPvm)
+    target_link_options(montage_engine INTERFACE "LINKER:--wrap=${sym}")
+  endforeach()
+endif()
 if(MONTAGE_WITH_PORTAUDIO)
   target_link_libraries(montage_engine PRIVATE montage_portaudio)
   target_compile_definitions(montage_engine PRIVATE MONTAGE_WITH_PORTAUDIO)
@@ -873,3 +927,38 @@ montage_copy_runtime(montage-pluginhost)
 set_target_properties(montage-pluginhost PROPERTIES AUTOMOC OFF
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/app)
 install(TARGETS montage-pluginhost RUNTIME DESTINATION bin)
+
+# Montage's own Python (automation/PythonHost.h, src/tools/montage_python.cpp), beside the editor as the probe is. Not
+# installed yet: a package would need Python's standard library beside it.
+if(MONTAGE_WITH_EMBEDDED_PYTHON)
+  add_executable(montage-python tools/montage_python.cpp)
+  target_link_libraries(montage-python PRIVATE Python3::Python)
+  target_compile_definitions(montage-python PRIVATE MONTAGE_PYTHON_HOME="${MONTAGE_PYTHON_HOME}")
+  set_target_properties(montage-python PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/app)
+endif()
+
+# Linux: the desktop entry, AppStream description, icons and project file type that menus and software centres read,
+# and Montage's own licences, all under share; the programs find libraries a package puts in lib beside bin, and those
+# they were linked with elsewhere (as ONNX Runtime in /opt). scripts/package-linux.sh starts its bundle from this.
+if(UNIX AND NOT APPLE)
+  set(MONTAGE_PROGRAMS montage-cli montage-plugin-probe montage-pluginhost)
+  if(TARGET montage)
+    list(APPEND MONTAGE_PROGRAMS montage)
+  endif()
+  set_target_properties(${MONTAGE_PROGRAMS} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib" INSTALL_RPATH_USE_LINK_PATH ON)
+  if(TARGET montage)
+    set(MONTAGE_LINUX_DIR ${PROJECT_SOURCE_DIR}/packaging/linux)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.desktop DESTINATION share/applications)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.metainfo.xml DESTINATION share/metainfo)
+    install(FILES ${MONTAGE_LINUX_DIR}/com.simonlowes.montage.mime.xml DESTINATION share/mime/packages
+      RENAME com.simonlowes.montage.xml)
+    foreach(size 16 24 32 48 64 128 256 512)
+      install(FILES ${MONTAGE_LINUX_DIR}/icons/montage-${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps
+        RENAME com.simonlowes.montage.png)
+    endforeach()
+  endif()
+  install(FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/LICENSE-EXCEPTION ${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
+    DESTINATION share/montage/licenses/montage)
+  install(DIRECTORY ${PROJECT_SOURCE_DIR}/LICENSES DESTINATION share/montage/licenses/montage)
+endif()

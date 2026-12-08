@@ -3,10 +3,14 @@
 
     python3 scripts/make-icons.py      (needs Pillow)
 
-Outputs packaging/icons/montage.png (1024 px), packaging/macos/Montage.icns
-and packaging/windows/montage.ico. The design is three timeline clips
-(video, title, audio) under a playhead, in the app's theme colours.
+Outputs packaging/icons/montage.png (1024 px), packaging/macos/Montage.icns,
+packaging/windows/montage.ico and the Linux packages' icons at the freedesktop
+sizes, packaging/linux/icons/montage-<size>.png. The design is three timeline
+clips (video, title, audio) under a playhead, in the app's theme colours.
+
+    python3 scripts/make-icons.py --linux   (only the Linux sizes, from montage.png)
 """
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -75,7 +79,22 @@ def draw():
     return img.resize((1024, 1024), Image.LANCZOS)
 
 
+# The sizes installed in the icon theme (share/icons/hicolor/<size>x<size>/apps), 512 the largest it lists.
+LINUX_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
+
+
+def save_linux(icon):
+    out = ROOT / "packaging/linux/icons"
+    out.mkdir(parents=True, exist_ok=True)
+    for n in LINUX_SIZES:
+        icon.resize((n, n), Image.LANCZOS).save(out / f"montage-{n}.png", optimize=True)
+    print("wrote", out, "at", ", ".join(map(str, LINUX_SIZES)))
+
+
 def main():
+    if "--linux" in sys.argv[1:]:
+        save_linux(Image.open(ROOT / "packaging/icons/montage.png").convert("RGBA"))
+        return
     icon = draw()
     out_png = ROOT / "packaging/icons/montage.png"
     out_icns = ROOT / "packaging/macos/Montage.icns"
@@ -86,6 +105,7 @@ def main():
     icon.save(out_icns)
     icon.save(out_ico, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     print("wrote", out_png, out_icns, out_ico)
+    save_linux(icon)
 
 
 if __name__ == "__main__":

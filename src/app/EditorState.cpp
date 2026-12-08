@@ -30,6 +30,7 @@
 #include "core/MediaLog.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectLock.h"
+#include "media/AutoDuck.h"
 #include "media/ContentCredentials.h"
 #include "media/Decoder.h"
 #include "media/MediaPool.h"
@@ -39,28 +40,48 @@
 #include "render/VfxShots.h"
 #include "Settings.h"
 #include "ThumbnailCache.h"
+#include "core/Preferences.h"
 
 namespace montage {
+
+namespace {
+// The editor states alive on the window's thread, oldest first. Expressions evaluated there outside a render, and
+// media decoded in the background, belong to the newest; when it goes (one made for a while, as a test's is), they go
+// back to the one before it, so the window keeps them.
+std::vector<EditorState*>& liveStates() {
+    static std::vector<EditorState*> states;
+    return states;
+}
+
+// Closes the ARA documents of effects in no live editor state's project (audio/AraHost.h): another state's change or
+// going leaves the others' open.
+void dropUnusedAraSessions() {
+    std::vector<const Project*> kept;
+    for (const EditorState* e : liveStates()) kept.push_back(&e->project());
+    ara::dropSessionsNotIn(kept);
+}
+}  // namespace
 
 EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaultProject()) {
     // Clips playing chosen channels of a file need those decoded too (the whole file is decoded on import).
     connect(this, &EditorState::projectChanged, this, &EditorState::startClipAudioDecodes);
     // ARA documents of effects no longer in the project (a clip deleted, an undo) close (audio/AraHost.h).
-    connect(this, &EditorState::projectChanged, this, [this] { ara::dropSessionsNotIn(project_); });
-    // Decodes finish on worker threads, possibly after this object is gone:
-    // hop to the application object and re-check before emitting.
-    QPointer<EditorState> self(this);
+    connect(this, &EditorState::projectChanged, this, [] { dropUnusedAraSessions(); });
+    liveStates().push_back(this);
     // Expressions evaluated on this (the window's) thread outside a render belong to the open project (core/Expression.h).
-    setExpressionFallback([self]() -> ExpressionContext {
-        if (!self) return {};
-        return {&self->project_, self->sequence()};
+    setExpressionFallback([]() -> ExpressionContext {
+        if (liveStates().empty()) return {};
+        EditorState* s = liveStates().back();
+        return {&s->project_, s->sequence()};
     });
-    MediaPool::instance().setReadyCallback([self](const std::string& path) {
+    // Decodes finish on worker threads, possibly after the state is gone:
+    // hop to the application object and look for it there before emitting.
+    MediaPool::instance().setReadyCallback([](const std::string& path) {
         QCoreApplication* app = QCoreApplication::instance();
         if (!app) return;
         QString p = QString::fromStdString(path);
-        QMetaObject::invokeMethod(app, [self, p] {
-            if (self) emit self->mediaReady(p);
+        QMetaObject::invokeMethod(app, [p] {
+            if (!liveStates().empty()) emit liveStates().back()->mediaReady(p);
         }, Qt::QueuedConnection);
     });
     savedRevision_ = history_.revision();
@@ -82,7 +103,7 @@ EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaul
     });
     // Growing media: files being written looked at every second.
     clock_ = [] { return QDateTime::currentMSecsSinceEpoch(); };
-    growingRefreshMs_ = appSettings().value(QStringLiteral("media/growingRefreshMs"), 15000).toInt();
+    growingRefreshMs_ = growingRefreshMs();
     growthTimer_ = new QTimer(this);
     growthTimer_->setInterval(1000);
     connect(growthTimer_, &QTimer::timeout, this, &EditorState::checkGrowingMedia);
@@ -123,8 +144,13 @@ EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaul
 }
 
 EditorState::~EditorState() {
-    MediaPool::instance().setReadyCallback(nullptr);
-    ara::dropAllSessions();  // plug-ins closed while the application is still there
+    std::erase(liveStates(), this);
+    if (liveStates().empty()) {
+        MediaPool::instance().setReadyCallback(nullptr);
+        ara::dropAllSessions();  // plug-ins closed while the application is still there
+    } else {
+        dropUnusedAraSessions();  // (this one's; an older state's are kept when it is not the last)
+    }
     releaseLock();
 }
 
@@ -215,6 +241,7 @@ bool EditorState::edit(const QString& label, const std::function<bool(Project&, 
         project_ = std::move(before);
         return false;
     }
+    followDucks(before, true);
     if (project_ == before) return true;
     QDateTime now = QDateTime::currentDateTimeUtc();
     bool merge = !mergeKey.isEmpty() && mergeKey == lastMergeKey_ && history_.canUndo() &&
@@ -248,6 +275,20 @@ bool EditorState::amend(const std::function<bool(Project&, Sequence&)>& fn) {
     return true;
 }
 
+bool EditorState::amendFacts(const std::function<bool(Project&)>& fn) {
+    // (as applyProbedFacts: undoing an edit made before the facts were found must not take them away)
+    const bool changed = fn(project_);
+    bool any = changed;
+    history_.forEachState([&](Project& p) { any = fn(p) || any; });
+    if (gesture_) any = fn(gesture_->origin) || any;
+    if (!any) return false;
+    // (only states undo can bring back changed: the project as it would be saved did not, so it is not modified)
+    if (!readOnly_ && changed) history_.touch();
+    if (changed) emit projectChanged();
+    emit fileStateChanged();
+    return changed;
+}
+
 bool EditorState::apply(const QString& label, const std::function<edit::Result(Project&, Sequence&)>& fn) {
     QString err;
     bool ok = edit(label, [&](Project& p, Sequence& s) {
@@ -270,8 +311,17 @@ void EditorState::updateGesture(const std::function<void(Project&, Sequence&)>& 
     if (!gesture_) return;
     project_ = gesture_->origin;
     if (Sequence* s = project_.active()) fn(project_, *s);
+    followDucks(gesture_->origin, false);
     gesture_->changed = !(project_ == gesture_->origin);
     emit projectChanged();
+}
+
+void EditorState::followDucks(const Project& before, bool say) {
+    Sequence* s = project_.active();
+    if (!s || !hasKeptDucks(*s)) return;
+    const DuckRefresh r = refreshKeptDucks(project_, *s, before.findSequence(s->id));
+    if (say && r.clips && r.kept) message(tr("Auto Duck was made again and kept %n keyframe(s) moved by hand", "", r.kept), 5000);
+    if (r.unheard) emit ducksUnheard();
 }
 
 void EditorState::endGesture(bool commit) {
@@ -609,6 +659,7 @@ bool EditorState::applyProbedFacts(const std::string& path, const MediaItem& fre
 }
 
 void EditorState::checkGrowingMedia() {
+    growingRefreshMs_ = growingRefreshMs();  // (changed in the Preferences window since the last look, perhaps)
     const qint64 now = clock_();
     QStringList refresh, finished, started;
     for (auto it = growth_.begin(); it != growth_.end();) {
@@ -736,9 +787,12 @@ bool EditorState::isMediaGrowing(Id media) const {
     return it != growth_.end() && it->second.growing;
 }
 
+int EditorState::growingRefreshMs() const { return std::max(0, prefs::whole(QStringLiteral("media/growingRefreshMs"))); }
+
 void EditorState::setGrowingRefreshMs(int ms) {
-    growingRefreshMs_ = std::max(0, ms);
-    appSettings().setValue(QStringLiteral("media/growingRefreshMs"), growingRefreshMs_);
+    QString why;
+    if (!prefs::set(QStringLiteral("media/growingRefreshMs"), std::max(0, ms), &why)) message(why, 5000);
+    growingRefreshMs_ = growingRefreshMs();
 }
 
 void EditorState::refreshGrowingMedia() {
@@ -795,8 +849,9 @@ void EditorState::startAudioDecode(const MediaItem& m) {
 void EditorState::startCredentialRead(const MediaItem& m) {
     if (m.path.empty() || m.subclipOf || m.kind == MediaKind::Sequence || !contentCredentialsAvailable()) return;
     const std::string path = m.path;
-    const std::string file = mediaFileOnDisk(path);
-    if (!contentCredentialsFormat(file)) return;
+    // (credentials in the file, or in a manifest beside it, its sequence's frames or its package)
+    const std::string file = contentCredentialsFormat(mediaFileOnDisk(path)) ? mediaFileOnDisk(path) : path;
+    if (!contentCredentialsFormat(file) && !hasCredentialSidecar(file)) return;
     QPointer<EditorState> self(this);
     const uint64_t generation = projectGeneration_;
     const int read = ++credentialReads_[path];
@@ -1012,7 +1067,7 @@ std::vector<Id> EditorState::importFiles(const QStringList& paths, QStringList* 
     std::vector<MediaItem> items;
     // Numbered frames in render formats, two or more of a run chosen: one image sequence each.
     std::map<std::string, std::pair<ImageSequence, int>> runs;
-    if (appSettings().value(QStringLiteral("import/imageSequences"), true).toBool())
+    if (prefs::toggle(QStringLiteral("import/imageSequences")))
         for (const QString& path : paths)
             if (ImageSequence seq; isFrameFormat(path.toStdString()) && detectImageSequence(QFileInfo(path).absoluteFilePath().toStdString(), seq)) {
                 auto& run = runs[seq.pattern];
@@ -1041,7 +1096,7 @@ std::vector<Id> EditorState::importFiles(const QStringList& paths, QStringList* 
             continue;
         }
         // A layered Photoshop file, in layers or as a sequence when so preferred (a step of its own).
-        if (const QString how = appSettings().value(QStringLiteral("import/psd"), QStringLiteral("merged")).toString();
+        if (const QString how = prefs::text(QStringLiteral("import/psd"));
             !fi.isDir() && isPsdFile(path.toStdString()) && how != QLatin1String("merged")) {
             QString err;
             const auto layers = importPsd(path, how == QLatin1String("sequence") ? PsdImport::Sequence : PsdImport::Layers, &err);
@@ -1164,7 +1219,7 @@ std::vector<Id> EditorState::placeSound(const QString& path, int64_t first, int6
         return {};
     }
     QString file = QFileInfo(path).absoluteFilePath();
-    if (appSettings().value(QStringLiteral("soundLibrary/copyToProject"), false).toBool() && !path_.isEmpty()) {
+    if (prefs::toggle(QStringLiteral("soundLibrary/copyToProject")) && !path_.isEmpty()) {
         // Into the project's folder, once: a file of that name there with the same bytes is this one.
         const QDir dir(QFileInfo(path_).absolutePath() + QStringLiteral("/Sound Effects"));
         dir.mkpath(QStringLiteral("."));
@@ -1321,7 +1376,10 @@ bool EditorState::sourceEdit(SourceEdit mode) {
 
 void EditorState::followProject(Project p) {
     if (gesture_) gesture_.reset();
-    const bool first = !path_.isEmpty() || readOnly_;
+    // The first one, also for an untitled project: another project from here on (what was offered for this one, by
+    // its ids, is withdrawn).
+    const bool first = !followed_ || !path_.isEmpty() || readOnly_;
+    followed_ = true;
     if (first) {
         // (no longer this file's project: saving it asks where, so the colourist's never lands on the file this was)
         releaseLock();
@@ -1486,6 +1544,7 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
     project_ = std::move(p);
@@ -1566,6 +1625,7 @@ bool EditorState::reloadFromDisk() {
     const bool switched = p.activeSequence != project_.activeSequence;
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
     std::set<std::string> known;
@@ -1617,7 +1677,9 @@ void EditorState::checkSharedState(bool renewNow) {
     }
 }
 
-void EditorState::newProject() {
+void EditorState::newProject() { newProject(makeDefaultProject()); }
+
+void EditorState::newProject(Project start) {
     releaseLock();
     if (readOnly_ || !lockHolder_.isEmpty()) {
         readOnly_ = false;
@@ -1627,9 +1689,10 @@ void EditorState::newProject() {
     }
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
-    project_ = makeDefaultProject();
+    project_ = std::move(start);
     MediaPool::instance().clear();  // let the last project's files go
     history_.clear();
     savedRevision_ = history_.revision();

@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
-# Turns an MSYS2 (UCRT64) CMake build of Montage into a portable folder and zip.
+# Turns an MSYS2 (UCRT64, or CLANGARM64 on Arm) CMake build of Montage into a portable folder and zip.
 #
-#   scripts/package-windows.sh [build-dir]   -> dist/Montage/ and dist/Montage-<version>-windows-x64.zip
+#   scripts/package-windows.sh [build-dir]   -> dist/Montage/ and dist/Montage-<version>-windows-<x64|arm64>.zip
 #
-# Run from an MSYS2 UCRT64 shell. packaging/windows/montage.iss turns
-# dist/Montage into an installer.
+# Run from an MSYS2 UCRT64 shell (x64) or CLANGARM64 shell (Arm64), whose environment names the prefix and packages
+# used. packaging/windows/montage.iss turns dist/Montage into an installer.
 set -euo pipefail
 
 BUILD=${1:-build}
 VERSION=$(sed -n 's/^project(Montage VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 OUT=dist/Montage
-ZIP="Montage-$VERSION-windows-x64.zip"
+# (the shell's prefix, its packages' name prefix and the architecture; UCRT64's without them)
+PREFIX=${MINGW_PREFIX:-/ucrt64}
+PKGPREFIX=${MINGW_PACKAGE_PREFIX:-mingw-w64-ucrt-x86_64}
+case "${MSYSTEM_CARCH:-x86_64}" in
+  aarch64) ARCH=arm64; ARCHNAME=Arm64 ;;
+  *) ARCH=x64; ARCHNAME=x64 ;;
+esac
+ZIP="Montage-$VERSION-windows-$ARCH.zip"
 
 rm -rf "$OUT" "dist/$ZIP"
 mkdir -p "$OUT"
@@ -22,14 +29,14 @@ for dll in "$BUILD"/src/app/onnxruntime.dll "$BUILD"/src/app/libonnxruntime.dll;
   if [ -e "$dll" ]; then cp "$dll" "$OUT/"; fi
 done
 
-WINDEPLOYQT=$(command -v windeployqt6 || command -v windeployqt || ls /ucrt64/share/qt6/bin/windeployqt*.exe | head -1)
+WINDEPLOYQT=$(command -v windeployqt6 || command -v windeployqt || ls "$PREFIX"/share/qt6/bin/windeployqt*.exe | head -1)
 "$WINDEPLOYQT" --release --no-translations --no-system-d3d-compiler --no-opengl-sw "$OUT/montage.exe"
 # Qt's own translations, for its dialogs and buttons in the language chosen in Window › Language.
 mkdir -p "$OUT/translations"
-cp /ucrt64/share/qt6/translations/qtbase_*.qm "$OUT/translations/" 2>/dev/null || echo "Qt's translations not found; its dialogs stay in English" >&2
+cp "$PREFIX"/share/qt6/translations/qtbase_*.qm "$OUT/translations/" 2>/dev/null || echo "Qt's translations not found; its dialogs stay in English" >&2
 
 # montage-cli runs on the headless "offscreen" platform plugin; windeployqt only adds qwindows.
-OFFSCREEN=$(find /ucrt64 -path '*/plugins/platforms/qoffscreen.dll' 2>/dev/null | head -1 || true)
+OFFSCREEN=$(find "$PREFIX" -path '*/plugins/platforms/qoffscreen.dll' 2>/dev/null | head -1 || true)
 [ -n "$OFFSCREEN" ] || { echo "qoffscreen.dll not found" >&2; exit 1; }
 mkdir -p "$OUT/platforms"
 cp "$OFFSCREEN" "$OUT/platforms/"
@@ -42,7 +49,7 @@ cp "$OFFSCREEN" "$OUT/platforms/"
 for _ in 1 2 3 4; do
   before=$(find "$OUT" -name '*.dll' | wc -l)
   deps=$(find "$OUT" \( -name '*.exe' -o -name '*.dll' \) -print0 | xargs -0 -n1 ldd 2>/dev/null |
-    awk '$3 ~ /^\/ucrt64\/bin\// {print $3}' | sort -u || true)
+    awk -v bin="$PREFIX/bin/" 'index($3, bin) == 1 {print $3}' | sort -u || true)
   for dll in $deps; do
     [ -e "$OUT/$(basename "$dll")" ] || cp "$dll" "$OUT/"
   done
@@ -65,7 +72,7 @@ cp README.md LICENSE "$OUT/"
 # bundled DLL's, by the MSYS2 package it came from, in BUNDLED.txt with its version, licence and source. With
 # MONTAGE_SOURCES_DIR set (a release), each package's MSYS2 source archive and the FFmpeg tarball are put there too.
 LIC="$OUT/licenses"
-FFSHARE=/ucrt64/share/montage-ffmpeg
+FFSHARE=$PREFIX/share/montage-ffmpeg
 [ -d "$FFSHARE" ] || FFSHARE=""
 C2PA=$(sed -n 's/^C2PA_ROOT:[A-Z]*=//p' "$BUILD/CMakeCache.txt" | head -1)
 [ -z "$C2PA" ] || C2PA=$(cygpath -u "$C2PA")
@@ -78,8 +85,8 @@ owners="$(mktemp)"
 (cd "$OUT" && find . -name '*.dll' | sed 's|^\./||') | while read -r rel; do
   name=$(basename "$rel")
   case "$rel" in
-    */*) src="/ucrt64/share/qt6/plugins/$rel" ;;
-    *) src="/ucrt64/bin/$name" ;;
+    */*) src="$PREFIX/share/qt6/plugins/$rel" ;;
+    *) src="$PREFIX/bin/$name" ;;
   esac
   pkg=$(pacman -Qqo "$src" 2> /dev/null || true)
   if [ -z "$pkg" ] && [ -n "$FFSHARE" ] && [[ "$name" =~ ^(av|sw|postproc) ]]; then pkg=ffmpeg; fi
@@ -87,7 +94,7 @@ owners="$(mktemp)"
 done | sort > "$owners"
 index="$LIC/BUNDLED.txt"
 {
-  echo "Libraries bundled in Montage $VERSION for Windows (x64), with their licences (the folder of the same name"
+  echo "Libraries bundled in Montage $VERSION for Windows ($ARCHNAME), with their licences (the folder of the same name"
   echo "here) and where their source comes from. Montage itself: GPL-3.0-or-later, see montage/LICENSE."
   echo
 } > "$index"
@@ -109,9 +116,9 @@ for pkg in $(cut -d' ' -f1 "$owners" | sort -u); do
   fi
   version=$(pacman -Q "$pkg" | cut -d' ' -f2)
   base=$(awk '/^%BASE%$/ { getline; print; exit }' "/var/lib/pacman/local/$pkg-$version/desc")
-  real=${pkg#mingw-w64-ucrt-x86_64-}
+  real=${pkg#"$PKGPREFIX"-}
   mkdir -p "$LIC/$real"
-  [ -d "/ucrt64/share/licenses/$real" ] && cp -R "/ucrt64/share/licenses/$real/." "$LIC/$real/"
+  [ -d "$PREFIX/share/licenses/$real" ] && cp -R "$PREFIX/share/licenses/$real/." "$LIC/$real/"
   url="https://repo.msys2.org/mingw/sources/$base-$version.src.tar.zst"
   {
     echo "$real $version: $(pacman -Qi "$pkg" | sed -n 's/^Licenses *: //p')$([ -n "$(ls "$LIC/$real")" ] || echo ' (no licence file in the package)')"

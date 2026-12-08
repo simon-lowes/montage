@@ -50,6 +50,9 @@ void destroyTexture(unsigned texture);
 // Copies RGBA float texture `from` into `to` (both `width` x `height`) with its rows in the other order, on the GPU:
 // the compositor's textures have the picture's top row first, OpenFX's its bottom row. False when it could not.
 bool flip(unsigned from, unsigned to, int width, int height);
+// The same with the rows kept in their order, between textures of either float size (a DMA-BUF's 16-bit picture into
+// one of the compositor's 32-bit ones).
+bool copy(unsigned from, unsigned to, int width, int height);
 // Texture `texture`'s pixels read back (top row first when `topFirst` says its rows are stored so, else flipped to it).
 void readTexture(unsigned texture, int width, int height, bool topFirst, Image& out);
 // `img` written into texture `texture` (the same size), top row first.
@@ -89,6 +92,15 @@ bool sendDmaBuf(const std::string& post, const DmaBuf& buf);
 // What process `pid` last sent to `post`, waited for up to `waitMs`: `buf`'s descriptor, and its fence's when `fence`
 // says one came with it. Anything else found waiting there is let go. False, with why, when they did not come whole.
 bool receiveDmaBuf(int post, long long pid, bool fence, int waitMs, DmaBuf& buf, std::string* why = nullptr);
+// Whether a DMA-BUF that came from another process is described as a picture of its size, in a four-channel format
+// Montage takes, whose rows hold their pixels at that format's size and lie inside the buffer (false, with why,
+// otherwise; for a layout in tiles this is the least the buffer must hold, and the driver checks the layout itself).
+// Waits (any thread; up to 5 s when `waitMs` is -1) for a fence that came with it to signal: a descriptor that
+// cannot be waited for is not a picture drawn.
+bool dmaBufFits(const DmaBuf& buf, std::string* why = nullptr);
+bool awaitDrawn(const DmaBuf& buf, std::string* why = nullptr, int waitMs = -1);
+// How many messages a post holds before a sender must wait (a sender then gives up: sendDmaBuf is false at once).
+int heldAtOnce();
 // A float texture with a framebuffer to draw into.
 struct Target {
     unsigned fbo = 0, texture = 0;

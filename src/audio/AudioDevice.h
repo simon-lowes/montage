@@ -6,9 +6,14 @@
 // One duplex stream at a time, kept by the Engine: playback (each PlaybackController) adds outputs to it, recordings
 // (Record Voiceover, ADR, talkback) add inputs. Each client works at its own sample rate (the sequence's); where the
 // device runs at another, its sound is resampled both ways. Every input block comes with the timeline sample it
-// belongs at: the sample the clock's playback was sending out in that block, less the round trip (the device's
-// reported input and output latencies, or a loopback measured where the user ran one), so a recording lands where
-// what was heard was played. Xruns (the device's own reports, or a callback too late) are counted.
+// belongs at: the sample the clock's playback had sent out a round trip of the device's frames before it (the device's
+// reported input and output latencies, or a loopback measured where the user ran one), counted in the device's own
+// frames from what each callback took, not from when the callbacks ran, so a recording lands where what was heard was
+// played. Xruns (the device's own reports, or a callback too late) are counted.
+//
+// The device's callback only copies: sound is mixed a few blocks ahead on the engine's feed thread and waits in a ring,
+// and what the inputs bring is handed on from a ring by the same thread. The callback takes no lock, allocates nothing
+// and waits for nothing (audio/RtGuard.h counts if it ever does); a ring that runs dry is an underrun, counted too.
 #pragma once
 
 #include <QJsonObject>
@@ -144,13 +149,30 @@ std::unique_ptr<Stream> openStream(const DeviceSettings& s, int rate, int inputs
 struct LoopbackOptions {
     int reportedInput = 0, reportedOutput = 0;  // frames
     int unreported = 0;                         // more frames of round trip it does not report
+    bool unplugged = false;                     // gone (as a device unplugged): the one open is lost, none opens
+    int openMs = 0;                             // how long an open takes (as a system listing its devices first)
+    // Callbacks as a busy computer has them, chosen by `seed` (0 none; the same seed, the same callbacks): about one in
+    // `lateEvery` run a buffer late (and the next made up at once after it), about one in `doubleEvery` taking two
+    // buffers at once (its round trip then never less than two buffers).
+    uint32_t seed = 0;
+    int lateEvery = 0, doubleEvery = 0;
+    // The device named ("loopback") gone, as an interface unplugged while the computer's own sound stays: the one open
+    // by that name is lost and none opens by it, while the host's default (no device named) still opens.
+    bool away = false;
 };
 void setLoopbackOptions(const LoopbackOptions& o);
 LoopbackOptions loopbackOptions();
-// The loopback open now: runs at `rate` from its next period (as a server whose rate is changed), or holds its next
-// callback back for `ms` (an overload).
-void loopbackChangeRate(int rate);
+// The loopback open now: runs at `rate` from its next period (as a server whose rate is changed), reporting
+// `reportedOutput` frames of output latency from then on (-1: as it did), or holds its next callback back for `ms`
+// (an overload).
+void loopbackChangeRate(int rate, int reportedOutput = -1);
 void loopbackStall(int ms);
+// The loopback open now: the frames its outputs have taken, and of them those with sound on the first output (its own
+// count, for checking what Montage counts as played); zero with none open.
+struct LoopbackCounts {
+    int64_t frames = 0, sounding = 0;
+};
+LoopbackCounts loopbackCounts();
 
 // JACK: the library that would be loaded (MONTAGE_JACK_LIBRARY, PipeWire's, then the system's), "" when none loads.
 std::string jackLibrary();
@@ -168,6 +190,12 @@ struct EngineStatus {
     int roundTrip = 0;      // what recordings are moved by (frames at `rate`)
     bool measured = false;  // from a measured loopback
     int64_t xruns = 0;
+    int64_t underruns = 0;   // callbacks that found less mixed than they asked for (the computer did not keep up)
+    int64_t inputsLost = 0;  // input blocks let go because nothing took them in time
+    int cushion = 0;         // frames mixed ahead of the device
+    int64_t resamplers = 0;  // resamplers built since the engine began (on the feed thread, never in the callback)
+    bool standIn = false;    // the device named is gone: the host's own choice plays until it is back
+    int64_t standInRetries = 0;  // times the device named was asked for again while the host's own choice stood in
     int rateChanges = 0;    // times the device's rate changed while open
     std::vector<std::string> ports;
     std::string clock;
@@ -195,30 +223,61 @@ public:
 
     // An output: `render` fills `frames` frames of `channels` channels (interleaved) at `rate`, and returns the timeline
     // sample its first frame is (-1 when nothing of the timeline plays). Summed with the others onto the first outputs.
-    // `owner` names it for the inputs that follow it. -1 when no device is open (with the reason).
+    // `owner` names it for the inputs that follow it. -1 when no device is open (with the reason). `render` is called
+    // on the engine's feed thread, a few blocks ahead of the device, never on the device's own; once removeOutput
+    // returns it is not called again.
     using Render = std::function<int64_t(float* out, int channels, int frames)>;
     int addOutput(const void* owner, int rate, int channels, Render render, std::string* error = nullptr);
     void removeOutput(int id);
     // The seconds of an output heard so far: what it has sent less the output latency (the picture's clock); -1 when
     // it is not running.
     double heardSeconds(int id) const;
+    // The frames of an output's own (at its rate) that the device has taken: what it has played, not what has been
+    // mixed ahead of it; -1 when it is not running.
+    int64_t takenFrames(int id) const;
 
     // An input: every block of the device's inputs (all of them, interleaved, at `rate`), with the timeline sample its
-    // first frame belongs at: the newest output of `clockOwner`'s less the round trip (-1 when that plays nothing of
-    // the timeline, or none is named).
+    // first frame belongs at: the output of `clockOwner`'s sent out beside it less the round trip (-1 when that plays
+    // nothing of the timeline, or none is named). `tap` is called on the feed thread; once removeInput returns it is
+    // not called again.
     using Tap = std::function<void(const float* in, int channels, int frames, int64_t sample)>;
     int addInput(const void* clockOwner, int rate, Tap tap, std::string* error = nullptr);
     void removeInput(int id);
     // The round trip in frames at `rate` (resampling included), as inputs are moved by it.
     int roundTripAt(int rate) const;
+    // Told when the device or its server goes away (unplugged, a JACK server stopped), on the feed thread, after the
+    // inputs' taps have been given everything the device brought before it went. The stream is closed by the next
+    // call here; outputs and inputs stay, and go on through whatever opens next.
+    int addLostListener(std::function<void(const std::string& why)> told);
+    void removeLostListener(int id);
+    // Xruns, underruns and input blocks lost since they were last reset (-1 with no device open), without waiting for
+    // a device being opened.
+    int64_t dropouts() const;
+    // How the input blocks delivered to inputs since the engine began were placed on the timeline: at the device's own
+    // count of what went out (at), before the stream began (before: nothing of the timeline), or further back than that
+    // count is kept (unknown: the output sent beside the block less the round trip). For takes (inputs with a timeline
+    // of their own), against the way before 27 Nov (always the output sent beside the block less the round trip): the
+    // stretches where the two differ by more than a sample, and the most they differ by (input samples). For the logs
+    // of tests run on real machines.
+    struct Placement {
+        int64_t at = 0, before = 0, unknown = 0;
+        int64_t compared = 0, oldWayOff = 0, oldWayWorst = 0;
+    };
+    Placement placement() const;
+    // Holds everything a caller's thread can hold here for `ms` (tests: the device goes on without it).
+    void holdStateForTest(int ms);
 
     EngineStatus status() const;
+    // The same, false at once (and `out` untouched) while another thread opens or closes the device: for what asks
+    // every so often, as the Monitoring panel's status line, which must not wait on a device being opened.
+    bool statusIfFree(EngineStatus& out) const;
     void resetXruns();
     // JACK: joins two ports by their full names (the device's own and others').
     bool connect(const std::string& from, const std::string& to);
     // A click out of `output` and listened for on `input` (channels from 0), for up to `seconds`: the round trip in
-    // device frames, kept in the settings for this rate and buffer. -1 with the reason when nothing came back.
-    int measureLoopback(int output, int input, double seconds, std::string* error);
+    // device frames, kept in the settings for this rate and buffer (`keep` false: only measured, as the hardware
+    // self-test measures it). -1 with the reason when nothing came back.
+    int measureLoopback(int output, int input, double seconds, std::string* error, bool keep = true);
 
     struct Impl;
 
@@ -245,9 +304,11 @@ public:
     int channels() const { return channels_; }
     int64_t room() const;                              // frames that can be pushed now
     int64_t push(const float* interleaved, int frames);  // as many as there is room for; the frames taken
-    int64_t queued() const;                            // pushed and not yet played
-    int64_t played() const;                            // frames played since open
-    int64_t starved() const;                           // frames the device asked for while something was owed
+    int64_t queued() const;                            // pushed and not yet mixed for the device
+    // Frames played since open, and frames the device found missing while something was owed: both as the device took
+    // them, not as they were mixed ahead of it.
+    int64_t played() const;
+    int64_t starved() const;
     void clear();                                      // what is queued let go
 
     struct Ring;

@@ -29,6 +29,7 @@
 
 #include "audio/DynLib.h"
 #include "audio/PluginHost.h"
+#include "audio/PluginHostInternal.h"
 #include "core/Effects.h"
 #include "core/Expression.h"
 #include "core/ProjectLock.h"
@@ -913,6 +914,19 @@ std::map<std::string, std::string> gNoTextures;
 void noteNoTextures(const PluginDesc& d, const std::string& why) {
     std::lock_guard<std::mutex> lock(gNoTexturesMutex);
     gNoTextures.emplace(d.id, why);
+}
+// Renders from the compositor's textures that failed one after another, by plug-in: one can fail for a moment (the
+// card short of memory, a driver's hiccup), so textures go off for it only after three in a row, and a render that
+// goes through starts the count again.
+constexpr int kTextureMissesInARow = 3;
+std::map<std::string, int> gTextureMisses;  // (gNoTexturesMutex)
+void noteTextureMiss(const PluginDesc& d, const std::string& why) {
+    std::lock_guard<std::mutex> lock(gNoTexturesMutex);
+    if (++gTextureMisses[d.id] >= kTextureMissesInARow) gNoTextures.emplace(d.id, why);
+}
+void noteTextureRender(const PluginDesc& d) {
+    std::lock_guard<std::mutex> lock(gNoTexturesMutex);
+    gTextureMisses.erase(d.id);
 }
 
 // Whether the plug-in is to be given the compositor's texture for input `name` at `time`: the picture now (another
@@ -2656,7 +2670,7 @@ bool runRender(const PluginDesc& d, Loaded* l, Instance* inst, const Job& job, I
         if (!ran) st = kOfxStatFailed, direct = false;
         rendered = ok(st);
         if (rendered) ++gGpuRenders;
-        if (direct) ++gGpuTextureRenders;
+        if (direct) ++gGpuTextureRenders, noteTextureRender(d);
         else if (d.openGL == "needed") {
             clear();
             return fail(inst->error.empty() ? d.label + " failed to render with OpenGL" : d.label + ": " + inst->error);
@@ -2664,8 +2678,9 @@ bool runRender(const PluginDesc& d, Loaded* l, Instance* inst, const Job& job, I
         // (else on the CPU, as kOfxStatGLRenderFailed asks)
     }
     if (!rendered) {
-        // (From the compositor's textures: they are read back as the plug-in asks for them, and it is not given them again.)
-        if (job.outTexture && !inMemory) noteNoTextures(d, "it did not render them with OpenGL");
+        // (From the compositor's textures: they are read back as the plug-in asks for them, and after a few such
+        // renders in a row it is not given them again.)
+        if (job.outTexture && !inMemory) noteTextureMiss(d, "it did not render them with OpenGL");
         inst->error.clear();
         inst->wrote = false;
         st = sendRender(*inst, job.t, false);
@@ -2755,30 +2770,69 @@ std::string effectName(const Effect& e) {
     return it != e.strings.end() && !it->second.empty() ? it->second : "OpenFX Plugin";
 }
 
+namespace {
+bool sameParam(const Param& a, const Param& b) {
+    return a.value == b.value && a.keys == b.keys && a.repeat == b.repeat && a.expr == b.expr && a.exprFrom == b.exprFrom && a.exprSeed == b.exprSeed;
+}
+}  // namespace
+
+bool lateAnswer(const Effect& asked, const Effect& now, const Effect& changes, Effect& edited) {
+    edited = now;
+    bool any = false;
+    for (const auto& [key, param] : changes.params) {
+        const auto was = asked.params.find(key), is = now.params.find(key);
+        // (changed since the control was asked: by the user, an undo, or a later answer. The newer value stays.)
+        if ((was == asked.params.end()) != (is == now.params.end()) || (is != now.params.end() && !sameParam(was->second, is->second))) continue;
+        if (is != now.params.end() && sameParam(is->second, param)) continue;  // (as it is already)
+        edited.params[key] = param;
+        any = true;
+    }
+    for (const auto& [key, value] : changes.strings) {
+        const auto was = asked.strings.find(key), is = now.strings.find(key);
+        if ((was == asked.strings.end()) != (is == now.strings.end()) || (is != now.strings.end() && was->second != is->second)) continue;
+        if (is != now.strings.end() && is->second == value) continue;
+        edited.strings[key] = value;
+        any = true;
+    }
+    return any;
+}
+
+namespace {
+// A picture that comes back without its effect, for `why`. An export's picture would go on without it and the export
+// would say it went well, so the export rendering on this thread is told and stops, naming the plug-in: one not
+// installed or blocked here, or one failing in this process. (One in a host tells it in remote::render.) A render that
+// is no export's tells nobody. Always false.
+bool lost(const Effect& e, const PluginDesc* d, std::string why, std::string* error) {
+    if (plugins::renderingForExport() && !(d && !d->id.empty() && plugins::remote::pluginHeldBypassed(d->id))) {
+        const std::string name = d && !d->label.empty() ? d->label : effectName(e);
+        const std::string named = name + " ";
+        plugins::remote::noteOfflineFailure(name, why.rfind(named, 0) == 0 ? why.substr(named.size()) : "could not render: " + why);
+    }
+    if (error) *error = std::move(why);
+    return false;
+}
+}  // namespace
+
 bool applyEffect(const Effect& e, double t, Image& img, double scale, const FrameFetch& fetch, std::string* error, const ColorSpace* working) {
     if (img.empty()) return true;
+    PluginDesc d;
+    std::string why;
     if (remote::isolated()) {
         // In a plug-in host (render/OfxRemote.h).
-        PluginDesc d;
-        if (!Registry::instance().lookUp(e, d, error)) return false;
-        if (d.transition() || d.generator()) {
-            if (error) *error = d.label + (d.transition() ? " is a transition" : " is a generator") + ", not a clip effect";
-            return false;
-        }
+        if (!Registry::instance().lookUp(e, d, &why)) return lost(e, nullptr, std::move(why), error);
+        if (d.transition() || d.generator())
+            return lost(e, &d, d.label + (d.transition() ? " is a transition" : " is a generator") + ", not a clip effect", error);
         Image out;
         if (!remote::render(remote::Kind::Effect, e, d, t, 0, scale, img.width, img.height, &img, nullptr, out, &fetch, error, working))
             return false;
         img = std::move(out);
         return true;
     }
-    PluginDesc d;
     Loaded* l = nullptr;
-    GiveBack inst{acquire(e, d, l, error)};
-    if (!inst.inst) return false;
-    if (d.transition() || d.generator()) {
-        if (error) *error = d.label + (d.transition() ? " is a transition" : " is a generator") + ", not a clip effect";
-        return false;
-    }
+    GiveBack inst{acquire(e, d, l, &why)};
+    if (!inst.inst) return lost(e, &d, std::move(why), error);
+    if (d.transition() || d.generator())
+        return lost(e, &d, d.label + (d.transition() ? " is a transition" : " is a generator") + ", not a clip effect", error);
     Job job;
     job.effect = &e;
     job.t = t;
@@ -2787,7 +2841,7 @@ bool applyEffect(const Effect& e, double t, Image& img, double scale, const Fram
     job.source = &img;
     job.fetch = &fetch;
     Image out;
-    if (!runRender(d, l, inst.inst, job, out, error, working)) return false;
+    if (!runRender(d, l, inst.inst, job, out, &why, working)) return lost(e, &d, std::move(why), error);
     img = std::move(out);
     return true;
 }
@@ -2803,23 +2857,17 @@ bool applyTransition(const Effect& e, double t, double progress, const Image& fr
     // (a side with nothing is transparent; the other is fitted to the first)
     Image a = from.empty() ? Image(w, h) : from;
     Image b = to.empty() ? Image(w, h) : to.width == w && to.height == h ? to : resizeImage(to, w, h);
+    PluginDesc d;
+    std::string why;
     if (remote::isolated()) {
-        PluginDesc d;
-        if (!Registry::instance().lookUp(e, d, error)) return false;
-        if (!d.transition()) {
-            if (error) *error = d.label + " is not a transition";
-            return false;
-        }
+        if (!Registry::instance().lookUp(e, d, &why)) return lost(e, nullptr, std::move(why), error);
+        if (!d.transition()) return lost(e, &d, d.label + " is not a transition", error);
         return remote::render(remote::Kind::Transition, e, d, t, std::clamp(progress, 0.0, 1.0), scale, w, h, &a, &b, out, nullptr, error, working);
     }
-    PluginDesc d;
     Loaded* l = nullptr;
-    GiveBack inst{acquire(e, d, l, error)};
-    if (!inst.inst) return false;
-    if (!d.transition()) {
-        if (error) *error = d.label + " is not a transition";
-        return false;
-    }
+    GiveBack inst{acquire(e, d, l, &why)};
+    if (!inst.inst) return lost(e, &d, std::move(why), error);
+    if (!d.transition()) return lost(e, &d, d.label + " is not a transition", error);
     Job job;
     job.effect = &e;
     job.t = t;
@@ -2827,34 +2875,28 @@ bool applyTransition(const Effect& e, double t, double progress, const Image& fr
     job.width = w, job.height = h;
     job.images = {{kOfxImageEffectTransitionSourceFromClipName, &a}, {kOfxImageEffectTransitionSourceToClipName, &b}};
     job.progress = std::clamp(progress, 0.0, 1.0);
-    return runRender(d, l, inst.inst, job, out, error, working);
+    return runRender(d, l, inst.inst, job, out, &why, working) || lost(e, &d, std::move(why), error);
 }
 
 bool renderGenerator(const Effect& e, double t, int w, int h, double scale, Image& out, std::string* error, const ColorSpace* working) {
     if (w <= 0 || h <= 0) return false;
+    PluginDesc d;
+    std::string why;
     if (remote::isolated()) {
-        PluginDesc d;
-        if (!Registry::instance().lookUp(e, d, error)) return false;
-        if (!d.generator()) {
-            if (error) *error = d.label + " is not a generator";
-            return false;
-        }
+        if (!Registry::instance().lookUp(e, d, &why)) return lost(e, nullptr, std::move(why), error);
+        if (!d.generator()) return lost(e, &d, d.label + " is not a generator", error);
         return remote::render(remote::Kind::Generator, e, d, t, 0, scale, w, h, nullptr, nullptr, out, nullptr, error, working);
     }
-    PluginDesc d;
     Loaded* l = nullptr;
-    GiveBack inst{acquire(e, d, l, error)};
-    if (!inst.inst) return false;
-    if (!d.generator()) {
-        if (error) *error = d.label + " is not a generator";
-        return false;
-    }
+    GiveBack inst{acquire(e, d, l, &why)};
+    if (!inst.inst) return lost(e, &d, std::move(why), error);
+    if (!d.generator()) return lost(e, &d, d.label + " is not a generator", error);
     Job job;
     job.effect = &e;
     job.t = t;
     job.scale = scale;
     job.width = w, job.height = h;
-    return runRender(d, l, inst.inst, job, out, error, working);
+    return runRender(d, l, inst.inst, job, out, &why, working) || lost(e, &d, std::move(why), error);
 }
 
 bool rendersTextures(const Effect& e, std::string* why, bool transition) {
@@ -2862,7 +2904,18 @@ bool rendersTextures(const Effect& e, std::string* why, bool transition) {
         if (why) *why = reason;
         return false;
     };
-    if (remote::isolated()) return no("its plug-in renders in a host process");
+    if (remote::isolated()) {
+        // In a host: given the compositor's textures where its picture comes back as a handle, copied into the
+        // compositor's texture there (render/OfxRemote.h's renderInto).
+        if (!gl::available()) return no("plug-ins have no OpenGL here");
+        if (gl::servingOpenGl()) return no("OpenGL is busy with the render that asked for this picture");
+        PluginDesc d;
+        if (!Registry::instance().lookUp(e, d, why)) return false;
+        if (d.generator() || d.transition() != transition) return no(d.label + (transition ? " is not a transition" : " is not a clip effect"));
+        std::string cannot;
+        if (!remote::asksForHandles(&cannot)) return no(d.label + " renders in a plug-in host, and its pictures come through shared memory: " + cannot);
+        return true;
+    }
     if (!gUseGpu || !gl::available()) return no("plug-ins have no OpenGL here");
     if (tNoGl || gl::servingOpenGl()) return no("OpenGL is busy with the render that asked for this picture");
     PluginDesc d;
@@ -2878,12 +2931,51 @@ namespace {
 bool sameSize(const GlPicture& a, const GlPicture& b) { return a.texture && b.texture && a.width > 0 && a.height > 0 && a.width == b.width && a.height == b.height; }
 }  // namespace
 
+namespace {
+// A clip effect or a transition rendered in its plug-in host from the compositor's textures `sides` into `into`: the
+// sides read back for it (counted), and its picture copied into `into` on the GPU where it comes as a handle (counted
+// as a render into the texture), else written into it.
+bool hostedTexture(remote::Kind kind, const Effect& e, double t, double progress, const std::vector<GlPicture>& sides, const GlPicture& into,
+                   double scale, const FrameFetch* fetch, std::string* error, const ColorSpace* working) {
+    PluginDesc d;
+    std::string why;
+    auto fail = [&](std::string reason) {
+        if (error) *error = std::move(reason);
+        return false;
+    };
+    if (!Registry::instance().lookUp(e, d, &why)) return fail(why);
+    const bool transition = kind == remote::Kind::Transition;
+    if (d.generator() || d.transition() != transition)
+        return fail(d.label + (transition ? " is not a transition" : d.transition() ? " is a transition, not a clip effect" : " is a generator, not a clip effect"));
+    std::vector<Image> read(sides.size());
+    // (a clip effect's picture in given to its host as a handle where it takes one: read back by renderInto otherwise,
+    // and counted here too)
+    const bool asHandle = !transition && remote::sendsInputHandles();
+    const remote::PictureStats was = remote::pictureStats();
+    for (size_t i = 0; i < sides.size() && !asHandle; ++i) {
+        const GlPicture side = sides[i];
+        if (!gl::run([&] { gl::readTexture(side.texture, side.width, side.height, true, read[i]); }) || read[i].empty())
+            return fail(d.label + ": the compositor's picture could not be read back for it");
+        ++gGpuReadBacks;
+    }
+    bool inPlace = false;
+    const bool rendered = remote::renderInto(kind, e, d, t, progress, scale, into.width, into.height, asHandle ? nullptr : &read[0],
+                                             transition ? &read[1] : nullptr, into.texture, fetch, error, working, &inPlace,
+                                             asHandle ? sides[0].texture : 0u);
+    if (asHandle) gGpuReadBacks += int(remote::pictureStats().inputReadBacks - was.inputReadBacks);
+    if (!rendered) return false;
+    if (inPlace) ++gGpuTextureRenders;
+    return true;
+}
+}  // namespace
+
 bool applyEffectTexture(const Effect& e, double t, const GlPicture& from, const GlPicture& to, double scale, const FrameFetch& fetch,
                         std::string* error, const ColorSpace* working) {
-    if (!sameSize(from, to) || remote::isolated() || !gl::available() || gl::servingOpenGl()) {
+    if (!sameSize(from, to) || !gl::available() || gl::servingOpenGl()) {
         if (error) *error = "no textures to render from and into";
         return false;
     }
+    if (remote::isolated()) return hostedTexture(remote::Kind::Effect, e, t, 0, {from}, to, scale, &fetch, error, working);
     PluginDesc d;
     Loaded* l = nullptr;
     GiveBack inst{acquire(e, d, l, error)};
@@ -2906,10 +2998,12 @@ bool applyEffectTexture(const Effect& e, double t, const GlPicture& from, const 
 
 bool applyTransitionTexture(const Effect& e, double t, double progress, const GlPicture& from, const GlPicture& to, const GlPicture& out,
                             double scale, std::string* error, const ColorSpace* working) {
-    if (!sameSize(from, out) || !sameSize(to, out) || remote::isolated() || !gl::available() || gl::servingOpenGl()) {
+    if (!sameSize(from, out) || !sameSize(to, out) || !gl::available() || gl::servingOpenGl()) {
         if (error) *error = "no textures to render from and into";
         return false;
     }
+    if (remote::isolated())
+        return hostedTexture(remote::Kind::Transition, e, t, std::clamp(progress, 0.0, 1.0), {from, to}, out, scale, nullptr, error, working);
     PluginDesc d;
     Loaded* l = nullptr;
     GiveBack inst{acquire(e, d, l, error)};
@@ -3156,7 +3250,7 @@ bool Interact::failed() const { return failed_ || (remote_ && remote_->failed())
 bool Interact::unresponsive() const { return remote_ && !remote_->failed() && remote_->unresponsive(); }
 std::string Interact::failure() const { return remote_ ? remote_->failure() : std::string(); }
 bool Interact::waiting() const { return remote_ && remote_->waiting(); }
-bool Interact::lateEdits(Effect& changes) { return remote_ && remote_->lateEdits(changes); }
+bool Interact::lateEdits(Effect& changes, Effect* asked) { return remote_ && remote_->lateEdits(changes, asked); }
 bool Interact::tidyClosed() { return remote::drainClosedControls(); }
 
 void setLoadWatcher(std::function<void(const std::string&, bool)> watch) {

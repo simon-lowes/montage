@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace montage::midimap {
 
@@ -119,10 +120,57 @@ void Decoder::reset() {
     for (Channel& c : ch_) c = Channel();
     fine_.clear();
     coarse_.clear();
-    lsbFirst_.clear();
+    order_.clear();
 }
 
-void Decoder::feed(const MidiMessage& m, const std::function<void(const Event&)>& out) {
+bool Decoder::holding() const {
+    return std::any_of(std::begin(ch_), std::end(ch_), [](const Channel& c) { return c.held >= 0; });
+}
+
+void Decoder::flush(const std::function<void(const Event&)>& out) {
+    for (int ch = 0; ch < 16; ++ch) {
+        release(ch, out, true);
+        pause(ch);
+    }
+}
+
+void Decoder::pause(int ch) {
+    Channel& c = ch_[ch];
+    if (c.pending) order_[std::make_tuple(ch, c.rpn, (c.paramMsb << 7) | c.paramLsb)] = c.pending;
+    c.pending = 0;
+    c.quiet = true;
+    c.soloFine = -1;
+    c.soloChain = false;
+}
+
+// The half a channel holds, as one that came alone: a fine half with the coarse half its parameter last had (none yet:
+// not sent, there being no telling where the control is); a coarse half with a fine half of 0, as a coarse half alone
+// means (MIDI 1.0), for a parameter that sends fine halves (one that does not has had its value already). A coarse half
+// held straight after a fine half that went out at once, released for a pause, is that fine half's pair, sent fine half
+// first: it goes out with it, and when the fine half came after a pause, the pair alone shows the parameter's order.
+// So does the last coarse half of a burst of such pairs (nightly 2 Dec: it went out with a fine half of 0, and the
+// order learnt wrong was never learnt anew from a burst).
+void Decoder::release(int ch, const std::function<void(const Event&)>& out, bool pausing) {
+    Channel& c = ch_[ch];
+    const int after = std::exchange(c.heldAfter, -1);
+    const bool chain = std::exchange(c.heldAfterChain, false);
+    if (c.held < 0) return;
+    const int held = c.held;
+    c.held = -1;
+    const int param = (c.paramMsb << 7) | c.paramLsb;
+    const Key key{c.rpn ? Kind::Rpn : Kind::Nrpn, ch, param};
+    const auto id = std::make_tuple(ch, c.rpn, param);
+    if (!c.heldFine && after >= 0 && pausing) {
+        out({key, (held << 7) | after, 16384});
+        if (c.heldAfterQuiet || chain) c.pending = 2;
+    } else if (c.heldFine) {
+        if (const auto it = coarse_.find(id); it != coarse_.end()) out({key, (it->second << 7) | held, 16384});
+    } else if (fine_.count(id)) {
+        out({key, held << 7, 16384});
+    }
+}
+
+void Decoder::feed(const MidiMessage& m, const std::function<void(const Event&)>& out, int64_t atUs) {
     if (m.size() < 2 || m[0] < 0x80 || m[0] >= 0xF0) return;
     const int status = m[0] & 0xF0, ch = m[0] & 0x0F;
     const int d1 = m[1] & 0x7F, d2 = m.size() > 2 ? m[2] & 0x7F : 0;
@@ -147,23 +195,11 @@ void Decoder::feed(const MidiMessage& m, const std::function<void(const Event&)>
     if (m.size() < 3) return;
     Channel& c = ch_[ch];
     const int n = d1, v = d2;
-    // Choosing a parameter: data entry starts afresh. A fine half still held for a coarse half that never came (a
-    // controller that sends the fine half first moved by its fine half alone) goes out with the coarse half the
-    // parameter last had.
-    auto chosenAgain = [&] {
-        if (c.lsbHeld && c.dataLsb >= 0) {
-            const int param = (c.paramMsb << 7) | c.paramLsb;
-            const auto it = coarse_.find(std::make_tuple(ch, c.rpn, param));
-            out({{c.rpn ? Kind::Rpn : Kind::Nrpn, ch, param}, ((it != coarse_.end() ? it->second : 0) << 7) | c.dataLsb, 16384});
-        }
-        c.dataMsb = c.dataLsb = -1;
-        c.lsbHeld = false;
-    };
     switch (n) {
-        case 99: chosenAgain(); c.paramMsb = v; c.rpn = false; return;
-        case 98: chosenAgain(); c.paramLsb = v; c.rpn = false; return;
-        case 101: chosenAgain(); c.paramMsb = v; c.rpn = true; return;
-        case 100: chosenAgain(); c.paramLsb = v; c.rpn = true; return;
+        case 99: release(ch, out, true); pause(ch); c.paramMsb = v; c.rpn = false; return;
+        case 98: release(ch, out, true); pause(ch); c.paramLsb = v; c.rpn = false; return;
+        case 101: release(ch, out, true); pause(ch); c.paramMsb = v; c.rpn = true; return;
+        case 100: release(ch, out, true); pause(ch); c.paramLsb = v; c.rpn = true; return;
         default: break;
     }
     const bool chosen = !(c.paramMsb == 127 && c.paramLsb == 127);
@@ -171,38 +207,76 @@ void Decoder::feed(const MidiMessage& m, const std::function<void(const Event&)>
         const int param = (c.paramMsb << 7) | c.paramLsb;
         const Key key{c.rpn ? Kind::Rpn : Kind::Nrpn, ch, param};
         const auto id = std::make_tuple(ch, c.rpn, param);
-        if (n == 6) {
-            c.dataMsb = v;
-            coarse_[id] = v;
-            if (c.dataLsb >= 0) {
-                // The fine half came first, straight after the parameter was chosen (some controllers send them in
-                // that order): the value is whole now, and the parameter is known to send them so.
-                lsbFirst_.insert(id);
-                out({key, (v << 7) | c.dataLsb, 16384});
-                c.dataLsb = -1;
-                c.lsbHeld = false;
-            } else if (!fine_.count(id)) {
-                out({key, v, 128});  // a parameter that sends only the coarse half
+        if (n == 6 || n == 38) {
+            // A half is held for the other half to follow it, whichever a controller sends first: the value goes
+            // out whole when the other half arrives. The same half again means the one held came alone, and it goes
+            // out as that; so does one still held when the caller's time for a pair has passed (flush).
+            const bool fineHalf = n == 38;
+            // (the half held came alone when this one is too late to be its other half: nightly 23 Nov, a lone half
+            // first otherwise paired each value with a half of the one before, for as long as the halves kept coming)
+            const bool late = atUs >= 0 && c.lastAt >= 0 && atUs - c.lastAt > kPairUs;
+            if (c.held >= 0 && atUs >= 0 && c.heldAt >= 0 && atUs - c.heldAt > kPairUs) release(ch, out, true);
+            // (a fine half sent at once just before, with no pause since: this half may be its pair's other half)
+            const int solo = late ? -1 : std::exchange(c.soloFine, -1);
+            const bool soloQuiet = c.soloQuiet, soloChain = c.soloChain;
+            c.soloFine = -1;
+            c.soloChain = false;
+            // The order a pair alone shows (a pause before it and after it, which a run of halves alone cannot give)
+            // is taken as the parameter's; a later pair alone can show it anew. Only one order is acted on: a
+            // parameter that sends its coarse half first (MIDI 1.0's order) has a fine half that comes with nothing
+            // held go out at once, with the coarse half it has, as the fine half of a value whose coarse half did
+            // not change (nightly 25 Nov: in a burst under kPairUs, it was otherwise paired with the next value's
+            // coarse half, a coarse step off at each boundary). A fine half held is still paired as before.
+            if (late) pause(ch);
+            const bool afterPause = c.quiet;
+            c.quiet = false;
+            c.lastAt = atUs;
+            if (c.held >= 0 && c.heldFine != fineHalf) {
+                const int coarse = fineHalf ? c.held : v, fine = fineHalf ? v : c.held;
+                // (a coarse half held straight after a fine half that went out at once, now paired with the next
+                // fine half: a burst sent fine half first, under the order learnt wrong. That fine half is kept as
+                // the next coarse half's own)
+                const bool chained = fineHalf && c.heldAfter >= 0;
+                c.pending = c.heldQuiet ? (c.heldFine ? 2 : 1) : 0;
+                c.held = -1;
+                c.heldAfter = -1;
+                c.heldAfterChain = false;
+                fine_.insert(id);
+                coarse_[id] = coarse;
+                out({key, (coarse << 7) | fine, 16384});
+                if (chained) {
+                    c.soloFine = v;
+                    c.soloQuiet = false;
+                    c.soloChain = true;
+                }
+                return;
             }
-        } else if (n == 38) {
-            fine_.insert(id);
-            if (c.dataMsb < 0) {
-                // The first half since the parameter was chosen. From a parameter that sends the fine half first it
-                // waits for its coarse half (sent with the old one, the value would step back before it steps on);
-                // a second one in a row is a fine half alone after all.
-                const bool second = c.dataLsb >= 0;
-                c.dataLsb = v;
-                c.lsbHeld = !second && lsbFirst_.count(id) > 0;
-                if (c.lsbHeld) return;
-                if (second) lsbFirst_.erase(id);
+            c.pending = 0;
+            release(ch, out);
+            if (fineHalf) {
+                fine_.insert(id);
+                if (const auto it = order_.find(id); it != order_.end() && it->second == 1)
+                    if (const auto had = coarse_.find(id); had != coarse_.end()) {
+                        out({key, (had->second << 7) | v, 16384});
+                        c.soloFine = v;
+                        c.soloQuiet = afterPause;
+                        return;
+                    }
+            } else {
+                coarse_[id] = v;
+                if (!fine_.count(id)) out({key, v, 128});  // a parameter that (so far) sends only the coarse half
+                c.heldAfter = solo;
+                c.heldAfterQuiet = soloQuiet;
+                c.heldAfterChain = solo >= 0 && soloChain;
             }
-            // (a fine half alone, after the parameter was chosen again: with the coarse half it last had)
-            int msb = c.dataMsb;
-            if (msb < 0)
-                if (const auto it = coarse_.find(id); it != coarse_.end()) msb = it->second;
-            out({key, (std::max(msb, 0) << 7) | v, 16384});
+            c.held = v;
+            c.heldFine = fineHalf;
+            c.heldAt = atUs;
+            c.heldQuiet = afterPause;
         } else {
             // Data increment (96) and decrement (97): a step each, their value not read (RP-018).
+            release(ch, out);
+            c.pending = 0;
             Event e{key, 0, fine_.count(id) ? 16384 : 128};
             e.steps = n == 96 ? 1 : -1;
             out(e);

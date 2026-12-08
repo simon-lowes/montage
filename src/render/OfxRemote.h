@@ -22,14 +22,38 @@ enum class Kind { Effect = 0, Transition = 1, Generator = 2 };
 // came) or is bypassed after failing too often.
 bool render(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
             const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working);
+// render() of a clip effect or a transition into `into`, a texture of the plug-ins' OpenGL context (render/OfxGl.h)
+// w x h, RGBA float, top row first (one of the GPU compositor's, which shares them): a picture that comes as a handle
+// is copied into it on the GPU, not read back; one through shared memory is written into it. `inPlace` says which.
+// A clip effect's `a` may be left out (null) for `from`, its picture as a texture of that context too: then given to
+// the host as a DMA-BUF it imports where both sides can (sendsInputHandles), else read back from it.
+bool renderInto(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
+                const Image* b, unsigned into, const FrameFetch* fetch, std::string* error, const ColorSpace* working, bool* inPlace = nullptr,
+                unsigned from = 0);
+// Whether a clip effect's picture in is given to hosts as a handle now (Montage exporting DMA-BUFs, and asking for
+// handles back); why not, otherwise.
+bool sendsInputHandles(std::string* why = nullptr);
+// Whether hosts are asked for their pictures as handles now (as below); why not, otherwise.
+bool asksForHandles(std::string* why = nullptr);
 
 // How pictures came back from plug-in hosts. A host can give its plug-in's picture as a handle to the GPU's memory (a
-// Linux DMA-BUF with a fence, read here from the imported texture) instead of copying it through shared memory: asked
-// for with MONTAGE_GPU_HANDLES=1 in the environment, for a clip effect that renders with OpenGL in a host started for
-// GPU rendering, where both sides' OpenGL is EGL's with the extensions for it. Everything else, and every picture
-// while it is not asked for, comes through shared memory. MONTAGE_GPU_LOG=1 says which each picture took, and why.
+// Linux DMA-BUF with a fence, imported here as a texture, then read from it, or copied from it into the GPU
+// compositor's texture: renderInto) instead of copying it through shared memory: asked
+// for of a host started for GPU rendering, where both sides' OpenGL is EGL's with the extensions for it, unless
+// MONTAGE_GPU_HANDLES=0 is in the environment. A clip effect and a transition whose plug-in renders with OpenGL are
+// drawn into the texture shared; a generator's picture, an effect's through a mask of its own and any other made in
+// the host's memory are put into a texture there and shared likewise. Every picture while handles are not asked for, or where a
+// side cannot share, comes through shared memory; so does every later one once a handle could not be taken or a host
+// ended while its picture was to come as one (that picture is rendered again, through shared memory).
+// MONTAGE_GPU_LOG=1 says which each picture took, and why.
 struct PictureStats {
     long handles = 0, sharedMemory = 0;
+    long asked = 0;    // renders a handle was asked for (one that came back through shared memory is counted in both)
+    long inPlace = 0;  // handles copied on the GPU into the texture renderInto was given (counted in handles too)
+    // Clip effects' pictures in from renderInto's `from`: given to the host as handles, or read back for it (when
+    // handles are not sent, or the host asked for the picture through shared memory, saying why: lastInput).
+    long inputHandles = 0, inputReadBacks = 0;
+    std::string lastInput;
     std::string last;  // the last picture's, as MONTAGE_GPU_LOG says it ("... through shared memory: <why>")
 };
 PictureStats pictureStats();
@@ -66,8 +90,9 @@ public:
     // A message is still out (waiting()), and for longer than the deadline (unresponsive()).
     bool waiting() const;
     bool unresponsive() const;
-    // What a late pen or key reply set and no event has handed on yet: only those parameters and strings.
-    bool lateEdits(Effect& changes);
+    // What a late pen or key reply set and no event has handed on yet: only those parameters and strings, and the
+    // effect its event was sent with (`asked`).
+    bool lateEdits(Effect& changes, Effect* asked = nullptr);
     const std::string& failure() const { return failure_; }
     struct Link;
 
@@ -83,7 +108,8 @@ private:
     void fail(int result);
     bool takeImage(double pixelRatio);
     bool readEdited(Effect& edited, bool& changed);
-    bool takeLate(Effect& into);  // (merges what late replies set into `into`)
+    // `edited`: `now` with what late replies set that is still as it was when their event was sent (lateAnswer).
+    bool takeLate(const Effect& now, Effect& edited);
     std::unique_ptr<Link> link_;
     PluginDesc desc_;
     std::string bypass_;  // what a failure past its restarts bypasses (render/OfxRemote.cpp bypassKey)
@@ -96,6 +122,8 @@ private:
     std::string drawnMsg_;    // the draw whose picture last_ is (not asked again while drawing without waiting)
     std::string pendingDraw_;
     Effect late_;             // what late pen and key replies set
+    Effect lateAsked_;        // the effect the first of them was asked with
+    Effect pendingAsked_;     // the effect the pen or key still out was sent with
     bool lateEdits_ = false;
     bool failed_ = false;
     std::string failure_;

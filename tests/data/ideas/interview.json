@@ -1,0 +1,270 @@
+{
+ "fps": 25,
+ "media": [
+  {
+   "name": "interview-anna.mov",
+   "kind": "video",
+   "duration": 150,
+   "created": "2026-05-02T09:00:00",
+   "speech": [
+    [
+     2,
+     5.5,
+     "We started the bakery in a small kitchen"
+    ],
+    [
+     6.3,
+     9.05,
+     "Every morning began at four"
+    ],
+    [
+     9.85,
+     13.35,
+     "The first loaf we sold was a disaster"
+    ],
+    [
+     14.15,
+     16.65,
+     "People came back anyway"
+    ],
+    [
+     17.45,
+     20.7,
+     "Now the whole street smells of bread"
+    ],
+    [
+     21.5,
+     24.5,
+     "My grandmother taught me the recipe"
+    ],
+    [
+     25.3,
+     28.05,
+     "She never wrote anything down"
+    ],
+    [
+     28.85,
+     31.85,
+     "I had to watch her hands"
+    ],
+    [
+     32.65,
+     36.15,
+     "It took a year to get it right"
+    ],
+    [
+     36.95,
+     39.7,
+     "We still use her starter"
+    ],
+    [
+     40.5,
+     43.5,
+     "The hardest part is the waiting"
+    ],
+    [
+     44.3,
+     46.8,
+     "Dough cannot be rushed"
+    ],
+    [
+     47.6,
+     50.35,
+     "Customers ask for the secret"
+    ],
+    [
+     51.15,
+     53.65,
+     "There is no secret"
+    ],
+    [
+     54.45,
+     57.45,
+     "Just flour water salt and time"
+    ],
+    [
+     58.25,
+     61.75,
+     "We started the bakery in a small kitchen"
+    ],
+    [
+     62.55,
+     65.3,
+     "Every morning began at four"
+    ],
+    [
+     66.1,
+     69.6,
+     "The first loaf we sold was a disaster"
+    ],
+    [
+     70.4,
+     72.9,
+     "People came back anyway"
+    ],
+    [
+     73.7,
+     76.95,
+     "Now the whole street smells of bread"
+    ],
+    [
+     77.75,
+     80.75,
+     "My grandmother taught me the recipe"
+    ],
+    [
+     81.55,
+     84.3,
+     "She never wrote anything down"
+    ],
+    [
+     85.1,
+     88.1,
+     "I had to watch her hands"
+    ],
+    [
+     88.9,
+     92.4,
+     "It took a year to get it right"
+    ]
+   ],
+   "liveliness_seed": 7
+  },
+  {
+   "name": "interview-ben.mov",
+   "kind": "video",
+   "duration": 120,
+   "created": "2026-05-02T11:00:00",
+   "speech": [
+    [
+     1,
+     4.0,
+     "My grandmother taught me the recipe"
+    ],
+    [
+     4.8,
+     7.55,
+     "She never wrote anything down"
+    ],
+    [
+     8.35,
+     11.35,
+     "I had to watch her hands"
+    ],
+    [
+     12.15,
+     15.65,
+     "It took a year to get it right"
+    ],
+    [
+     16.45,
+     19.2,
+     "We still use her starter"
+    ],
+    [
+     20.0,
+     23.0,
+     "The hardest part is the waiting"
+    ],
+    [
+     23.8,
+     26.3,
+     "Dough cannot be rushed"
+    ],
+    [
+     27.1,
+     29.85,
+     "Customers ask for the secret"
+    ],
+    [
+     30.65,
+     33.15,
+     "There is no secret"
+    ],
+    [
+     33.95,
+     36.95,
+     "Just flour water salt and time"
+    ],
+    [
+     37.75,
+     41.25,
+     "We started the bakery in a small kitchen"
+    ],
+    [
+     42.05,
+     44.8,
+     "Every morning began at four"
+    ],
+    [
+     45.6,
+     49.1,
+     "The first loaf we sold was a disaster"
+    ],
+    [
+     49.9,
+     52.4,
+     "People came back anyway"
+    ],
+    [
+     53.2,
+     56.45,
+     "Now the whole street smells of bread"
+    ],
+    [
+     57.25,
+     60.25,
+     "My grandmother taught me the recipe"
+    ],
+    [
+     61.05,
+     63.8,
+     "She never wrote anything down"
+    ],
+    [
+     64.6,
+     67.6,
+     "I had to watch her hands"
+    ]
+   ],
+   "liveliness_seed": 8
+  },
+  {
+   "name": "ovens.mov",
+   "kind": "video",
+   "duration": 25,
+   "created": "2026-05-02T12:00:00",
+   "audio": false,
+   "shots": [
+    [
+     0,
+     12,
+     "bread loaves in a hot oven"
+    ],
+    [
+     12,
+     25,
+     "a baker shaping dough on a floured table"
+    ]
+   ]
+  },
+  {
+   "name": "street.mov",
+   "kind": "video",
+   "duration": 30,
+   "created": "2026-05-02T13:00:00",
+   "shots": [
+    [
+     0,
+     15,
+     "a quiet street at dawn"
+    ],
+    [
+     15,
+     30,
+     "people queueing outside a bakery"
+    ]
+   ]
+  }
+ ]
+}

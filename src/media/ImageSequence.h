@@ -13,7 +13,7 @@
 namespace montage {
 
 struct ImageSequence {
-    std::string pattern;  // the files, with the number as %d or %0Nd
+    std::string pattern;  // the files, with the number as %d or %0Nd (and any % of the names as %%)
     int first = 0, last = 0;
     Rational fps{24, 1};
     int frames() const { return last - first + 1; }
@@ -24,6 +24,23 @@ bool parseImageSequencePath(const std::string& path, ImageSequence& out);
 std::string imageSequencePath(const ImageSequence& s);
 // The file holding frame `n` (in the sequence's own numbering).
 std::string imageSequenceFrame(const ImageSequence& s, int n);
+// A pattern is FFmpeg's: a % of a folder's or a file's own name is written %%, and the number is the one %d or %0Nd.
+// Text put in a pattern as it is (each % doubled), and back; where the number is in a file name (false: none).
+std::string escapeFramePattern(const std::string& text);
+std::string unescapeFramePattern(const std::string& text);
+bool findFrameNumberSpec(const std::string& name, size_t& at, size_t& length);
+// A saved pattern as FFmpeg's. Projects saved before patterns were FFmpeg's hold the names' own % as they are
+// ("Grade 100%/50%_wipe.%04d.png", read then as printf read them): those come back with each such % written %%, the
+// last number of the file name kept. A pattern already FFmpeg's comes back as it is.
+std::string ffmpegFramePattern(const std::string& pattern);
+// A path someone gave for numbered frames, as a pattern: numbered where its file name has a %d or %0Nd of its own (not in
+// a written %%), the folder's and the name's other % then the names' own (a folder with only written %% is a pattern's
+// already); else the path itself, not numbered. Only a real frame number counts: "100% Final/shot_%04d.png" is
+// numbered, "100% Final/50%_wipe.png" is not.
+std::string numberedFramePattern(const std::string& path, bool& numbered);
+// The pattern an export of numbered frames writes: the path's own number, else "_%06d" before its extension, the rest
+// of the path as it is on disk.
+std::string exportFramePattern(const std::string& path);
 // "shot_[1001-1048].exr".
 std::string imageSequenceName(const ImageSequence& s);
 // The file a media path is on disk: itself, a sequence's first frame, or a Photoshop layer's file.

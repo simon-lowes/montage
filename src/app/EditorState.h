@@ -51,6 +51,11 @@ public:
     // latest edit (a segmentation that finished in the background): undoing
     // that edit takes them away with it.
     bool amend(const std::function<bool(Project&, Sequence&)>& fn);
+    // Sets a fact about the media files (what an analysis found in them, not an edit) in the project and in every
+    // state undo, redo or a gesture's start can bring back: `fn` is given each, and says whether it changed it. Saved
+    // with the project (not in a read-only one, where it is kept for this session only). True when the project
+    // itself changed.
+    bool amendFacts(const std::function<bool(Project&)>& fn);
     // Convenience for EditOps that return a Result; reports errors to the status bar.
     bool apply(const QString& label, const std::function<edit::Result(Project&, Sequence&)>& fn);
 
@@ -224,7 +229,8 @@ public:
     void setActiveSequence(Id id);
     // A project as remote grading brings it from the colourist (render/RemoteGrade.h): in place of this one, not an
     // edit here (no undo step, and the undo history cleared: undoing would take the project from under the colourist).
-    // The first one also lets go of this project's file (and its lock): saving asks where.
+    // The first one also lets go of this project's file (and its lock): saving asks where; it is another project from
+    // then on (projectGeneration changes), an untitled one too.
     void followProject(Project p);
     Id newSequence(const QString& name, int w, int h, Rational fps);
 
@@ -239,6 +245,8 @@ public:
     enum class Access { Auto, Edit, ReadOnly };
     bool open(const QString& path, QString* error = nullptr, Access access = Access::Auto);
     void newProject();
+    // A new, unsaved project that starts as `start` (a template's: core/ProjectTemplates.h), with no undo history.
+    void newProject(Project start);
     // A project opened read-only: nothing can change it (edits are refused with a message saying who is editing it),
     // it reloads by itself when its editor saves, and once they let it go it can be taken to edit.
     bool readOnly() const { return readOnly_; }
@@ -280,7 +288,8 @@ public:
     // is a fact about the file, not an edit: undo keeps it, and the project is marked changed.
     bool isMediaGrowing(Id media) const;
     QStringList growingFiles() const;  // the files followed as growing now
-    int growingRefreshMs() const { return growingRefreshMs_; }
+    // (the setting "media/growingRefreshMs" as it is now: set here, in the Preferences window, or by a facility's lock)
+    int growingRefreshMs() const;
     void setGrowingRefreshMs(int ms);
     // Lengths read again now: of the growing files, or with none seen growing, of every media file (one written on a
     // network share from another computer is not noticed by itself). Done when growingRefreshed is emitted.
@@ -307,6 +316,9 @@ signals:
     void historyChanged();
     // An edit made, undone or redone: its name ("Insert", "Undo Insert", "Redo Insert"), to announce.
     void edited(const QString& what);
+    // An Auto Duck kept up to date could not follow an edit: sound under it has not been heard yet (it is listened
+    // to in the background, then the duck is made again).
+    void ducksUnheard();
     void sourceChanged();             // source monitor media or marks changed
     void sequencesAsClipsChanged(bool on);
     void sourceKindsChanged();
@@ -323,7 +335,11 @@ private:
     std::function<bool(const ParameterMove&)> parameterCapture_;
     LiveParameter liveParameter_;
     uint64_t projectGeneration_ = 0;
+    bool followed_ = false;  // the project is one remote grading brought (followProject), not opened or made here
     void pruneSelection();
+    // Auto Ducks kept up to date are made again where the edit changed the dialogue under them (media/AutoDuck.h), so
+    // that they are part of the edit's own undo step. `say`: tell of keyframes moved by hand that were kept.
+    void followDucks(const Project& before, bool say);
     bool refuseReadOnly();     // true, with a message, when the project cannot be changed
     void releaseLock();        // lets go of the current project's lock, if held
     bool reloadFromDisk();     // a read-only project, read again (keeping what is shown)

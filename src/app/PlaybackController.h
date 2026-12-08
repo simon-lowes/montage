@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QVector>
 #include <functional>
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +33,7 @@ class Engine;
 }
 
 class RenderWorker;
+class GrainAsDecoded;
 class SoundOut;
 class MixerDevice;
 namespace output {
@@ -49,6 +51,11 @@ public:
     // sequence to play (by id). Cheap enough to call on every edit.
     void setProject(const Project& p, Id sequenceId);
     std::shared_ptr<const Project> snapshot() const { return project_; }
+    // A project to draw the paused picture from in place of the snapshot (an effect tried on a clip from the Effects
+    // panel), at frame `at` when that is not negative, else at the playhead. Nothing else reads it: the sound, the
+    // outputs and the project stay as they are. It ends when cleared (null), on a new snapshot, a seek or playback.
+    void setPicturePreview(std::shared_ptr<const Project> p, montage::FrameTime at = -1);
+    bool hasPicturePreview() const { return bool(picturePreview_); }
     const Sequence* sequence() const;
 
     // Preview resolution as a fraction of the sequence size (1, 1/2, 1/4...).
@@ -71,6 +78,10 @@ public:
     void setTrimTarget(const std::string& id);
     // The scopes read the working space's values of a sequence graded scene-referred (rendered when paused).
     void setScopesReadWorking(bool on);
+    // Grain as Decoded (render/Av1GrainExport.h): the sequence shown cleaned of its grain with its AV1 grain parameters
+    // put back as a decoder puts them back (paused frames at full resolution; others as they are); null: off.
+    void setGrainAsDecoded(std::shared_ptr<const GrainAsDecoded> g);
+    const std::shared_ptr<const GrainAsDecoded>& grainAsDecoded() const { return grain_; }
     // Also render HDR sequences as light for the HDR viewer (hdrFrameRendered), beside their SDR pictures.
     void setHdrOutput(bool on);
     bool hdrOutput() const { return hdrOutput_; }
@@ -197,11 +208,16 @@ signals:
     void audioAnalysis(montage::AudioAnalysisPtr analysis);
     void playingChanged(bool playing);
     void monitoringChanged();
+    // The audio device chosen in Monitoring went away (unplugged, its server stopped): `why`, and what sound goes
+    // through now (the device standing in for it as the system names it, "" for the system's own output).
+    void audioDeviceLost(const QString& why, const QString& now);
 
 private slots:
     void tick();
 
 private:
+    void deviceLost(const QString& why);  // (told by the audio engine, on this object's thread)
+    int lostListener_ = -1;
     void startAudio(FrameTime from, bool idle = false);
     void stopAudio(bool force = false);  // (not forced, an idle sink stays for calibration or talkback)
     // The sink as playback and the monitoring section need it: the programme at normal speed, else idle for
@@ -224,6 +240,8 @@ private:
     double renderScale() const;
 
     std::shared_ptr<const Project> project_;
+    std::shared_ptr<const Project> picturePreview_;  // (see setPicturePreview)
+    FrameTime picturePreviewAt_ = -1;
     std::shared_ptr<const Project> heard_;  // project_, or a copy with mutedTracks_ muted and liveMix_ laid over
     std::vector<int> mutedTracks_;
     std::function<void(Sequence&)> liveMix_, audition_;
@@ -235,6 +253,7 @@ private:
     StereoView stereoView_ = StereoView::Left;
     std::string trimTarget_;
     bool scopesWorking_ = false;
+    std::shared_ptr<const GrainAsDecoded> grain_;
     bool hdrOutput_ = false;
     std::shared_ptr<const Lut3D> hdrCalibration_;
     double hdrWhite_ = 203;
@@ -249,6 +268,9 @@ private:
     FrameTime startFrame_ = 0;
     QElapsedTimer clock_;
     double lastElapsed_ = 0;  // (the clock as last read, in seconds)
+    // heardSample's: the device's played time as last seen and when on the clock it was first seen (its clock moves in
+    // steps, or stands still while the device stalls), and the time it last gave and when.
+    mutable double deviceSeen_ = -1, deviceSeenAt_ = 0, heardLast_ = -1, heardLastAt_ = 0;
     void restartClock();
     QTimer timer_;
     QThread* renderThread_ = nullptr;
@@ -260,6 +282,8 @@ private:
     SoundOut* scrubOut_ = nullptr;  // (through the audio device, or Qt Multimedia's output)
     bool scrubNoOutput_ = false, scrubTriedDevice_ = false;
     int scrubTriedRate_ = 0;
+    QElapsedTimer scrubRetry_;  // since scrubbing's output was last opened, or the device chosen last asked for
+    std::shared_ptr<std::atomic<bool>> scrubProbing_ = std::make_shared<std::atomic<bool>>(false);  // (the device asked for, off this thread)
     AudioMixer scrubMixer_;
     bool globalMute_ = false;
     bool ambisonicBinaural_ = true;

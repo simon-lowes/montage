@@ -42,6 +42,9 @@ struct ScriptOptions {
     std::function<std::optional<QJsonObject>(const QJsonObject& description, QString* error)> panel;
     // montage.set_panel{id = value, ...}: shown on the panel (a label's value is its text); false with the error.
     std::function<bool(const QJsonObject& values, QString* error)> setPanel;
+    // A Python script names packages its own environment does not have yet (automation/PythonHost.h): true lets them
+    // be installed there (asked before anything is installed). Unset: they are not, and the script does not run.
+    std::function<bool(const QString& script, const QStringList& packages)> allowInstall;
 };
 
 class McpServer;

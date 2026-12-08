@@ -1,16 +1,20 @@
 #include "VfxPull.h"
 #include "VfxShots.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QString>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 #include "Amf.h"
+#include "ClipAnalysis.h"
 #include "ColorSpace.h"
 #include "Compositor.h"
 #include "Fdl.h"
@@ -18,12 +22,15 @@
 #include "VideoFx.h"
 #include "core/EditOps.h"
 #include "core/Effects.h"
+#include "core/History.h"
 #include "core/Interpretation.h"
 #include "media/DepthMap.h"
 #include "media/VideoDepth.h"
+#include "media/CameraSolve.h"
 #include "media/DeepImage.h"
 #include "media/Exr.h"
 #include "media/Image.h"
+#include "media/ImageSequence.h"
 #include "media/LensCalibration.h"
 #include "media/Matting.h"
 #include "media/MediaPool.h"
@@ -95,11 +102,45 @@ struct PullLayers {
     bool sourceLayers = false;
     std::vector<std::pair<const Effect*, std::string>> mattes;
     std::vector<std::string>* names = nullptr;  // the layers written, from the first frame
+    // The plate's header (VfxPullOptions::plateMetadata): the same on every frame, and what changes from frame to frame.
+    bool metadata = false;
+    std::map<std::string, std::string> header;
+    double timecode = -1;  // the source's start timecode (seconds), -1 = none
+    Rational timecodeRate{0, 1};
+    bool dropFrame = false;
+    bool numbered = false;  // the source is numbered files (`files`): imageCounter is the number of the one read
+    ImageSequence files;
+    bool clipNegative = false, clipOver = false;
 
     bool operator()(FrameTime f, int W, int H, std::vector<ExrOutLayer>& layers, std::map<std::string, std::string>& attributes,
                     std::string& error) const {
         const MediaItem& m = *media;
         const double sec = double(first + f) / mediaFps;
+        if (metadata) {
+            for (const auto& [k, v] : header) attributes[k] = v;
+            // (a movie's frames counted from 0; numbered files by their own numbers, the file a time reads as
+            // exrFrameFile finds it)
+            const long long counter = numbered ? (long long)files.first + std::clamp((long long)std::floor(std::max(0.0, sec) * files.fps.toDouble() + 1e-6), 0LL,
+                                                                                     (long long)files.frames() - 1)
+                                               : (long long)(first + f);
+            attributes["imageCounter"] = std::to_string(counter);
+            if (timecode >= 0 && timecodeRate.valid()) {
+                // (the time of day, past midnight round again: a day of labels, at the timecode's whole frames per
+                // second less those drop frame skips, not a day of real time at 23.976 or 59.94)
+                const long long nominal = std::max(1LL, (long long)std::llround(timecodeRate.toDouble()));
+                const long long perDay = nominal * 86400 - (dropFrame && isDropFrameRate(timecodeRate) ? nominal / 30 * 2592 : 0);
+                long long n = (long long)std::llround((timecode + sec) * timecodeRate.toDouble());
+                if (perDay > 0) n = ((n % perDay) + perDay) % perDay;
+                attributes["timeCode"] = formatTimecode(FrameTime(n), timecodeRate, dropFrame);
+            }
+        }
+        if ((clipNegative || clipOver) && !layers.empty()) {
+            // (the picture only: the layers copied beside it are data as often as colour)
+            for (float& v : layers[0].data) {
+                if (clipNegative && !(v >= 0)) v = 0;  // (NaNs too)
+                if (clipOver && v > 1) v = 1;
+            }
+        }
         const std::string file = exrFrameFile(m.path, sec);
         std::vector<std::string> listed;  // (as readExrInfo lists them: a Cryptomatte once, by its name)
         auto note = [&](const std::string& n) {
@@ -170,6 +211,65 @@ struct PullLayers {
     }
 };
 
+// The number a metadata value starts with ("35mm" 35, "T2.8" 2.8, "f/4" 4), printed for a float attribute; "" when
+// it has none.
+std::string leadingNumber(const std::string& v) {
+    size_t i = 0;
+    while (i < v.size() && !(std::isdigit((unsigned char)v[i]) || ((v[i] == '.' || v[i] == '-') && i + 1 < v.size() && std::isdigit((unsigned char)v[i + 1]))))
+        ++i;
+    if (i == v.size()) return {};
+    char* end = nullptr;
+    const double d = std::strtod(v.c_str() + i, &end);
+    if (end == v.c_str() + i || !std::isfinite(d)) return {};
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.9g", d);
+    return buf;
+}
+
+std::string rationalText(Rational r) { return std::to_string(r.num) + "/" + std::to_string(r.den); }
+
+// The plate's header from what Montage knows of its source (VfxPullOptions::plateMetadata).
+void plateHeader(const Project& p, const Sequence& seq, const MediaItem& m, const std::string& shot, PullLayers& pl) {
+    auto meta = [&](const char* key) {
+        const auto it = m.metadata.find(key);
+        return it == m.metadata.end() ? std::string() : it->second;
+    };
+    auto put = [&](const char* attr, const std::string& v) {
+        if (!v.empty()) pl.header[attr] = v;
+    };
+    put("cameraMake", meta("camera_make"));
+    put("cameraModel", meta("camera").empty() ? meta("device") : meta("camera"));
+    put("cameraSerialNumber", meta("camera_serial"));
+    put("lensMake", meta("lens_make"));
+    put("lensModel", meta("lens"));
+    put("lensSerialNumber", meta("lens_serial"));
+    put("nominalFocalLength", leadingNumber(meta("focal_length")));
+    put("tStop", leadingNumber(meta("t_stop")));
+    put("focus", leadingNumber(meta("focus_distance")));
+    put("shutterAngle", leadingNumber(meta("shutter_angle")));
+    put("isoSpeed", leadingNumber(meta("iso")));
+    put("reelName", meta("tape").empty() ? meta("reel") : meta("tape"));
+    if (m.fps.valid()) {
+        put("framesPerSecond", rationalText(m.fps));
+        put("captureRate", rationalText(m.fps));
+    }
+    // When it was recorded, as OpenEXR writes dates ("2026:10:01 14:30:00", the time where it was recorded, with
+    // utcOffset the seconds UTC was ahead of it when the media says), from the ISO form media carry.
+    if (const QDateTime when = QDateTime::fromString(QString::fromStdString(m.created), Qt::ISODate); when.isValid()) {
+        put("capDate", when.toString(QStringLiteral("yyyy:MM:dd HH:mm:ss")).toStdString());
+        if (when.timeSpec() == Qt::UTC || when.timeSpec() == Qt::OffsetFromUTC) put("utcOffset", std::to_string(-when.offsetFromUtc()));
+    }
+    std::string comments = "Montage VFX pull: shot " + shot + " of " + seq.name;
+    if (!p.name.empty()) comments += " in " + p.name;
+    put("comments", comments);
+    if (m.timecode >= 0 && m.fps.valid()) {
+        pl.timecode = m.timecode;
+        pl.timecodeRate = m.fps;
+        pl.dropFrame = meta("timecode_drop") == "1";
+    }
+    pl.numbered = parseImageSequencePath(uninterpretedPath(m.path), pl.files) && pl.files.frames() > 0;
+}
+
 }  // namespace
 
 std::string vfxShotName(const std::string& pattern, const Project& p, const Sequence& seq, const Clip& c) {
@@ -200,7 +300,7 @@ std::string vfxShotName(const std::string& pattern, const Project& p, const Sequ
 }
 
 bool exportVfxPulls(const Project& p, const Sequence& seq, const std::vector<Id>& clips, const VfxPullOptions& o, std::vector<VfxShot>* out,
-                    const ExportProgress& progress, const std::atomic<bool>* cancel, std::string* error) {
+                    const ExportProgress& progress, const std::atomic<bool>* cancel, std::string* error, const VfxPullResume* resume) {
     auto fail = [&](const std::string& msg) {
         if (error) *error = msg;
         return false;
@@ -246,8 +346,16 @@ bool exportVfxPulls(const Project& p, const Sequence& seq, const std::vector<Id>
         const int64_t cutFirst = int64_t(std::floor(std::min(a, b) / seqFps * mf + 1e-6));
         const int64_t cutLast = std::max<int64_t>(cutFirst, int64_t(std::ceil(std::max(a, b) / seqFps * mf - 1e-6)) - 1);
         const int64_t total = m.duration > 0 ? int64_t(std::floor(m.duration * mf + 1e-6)) : cutLast + 1;
-        const int head = int(std::min<int64_t>(o.handles, cutFirst));
-        const int tail = int(std::clamp<int64_t>(total - 1 - cutLast, 0, o.handles));
+        // (scaled: by the speed at each end of the footage the cut uses, its start's unless the clip plays backwards)
+        int64_t headWant = std::max(0, o.handles), tailWant = headWant;
+        if (o.scaleHandles) {
+            const double atStart = std::fabs(c.speedAt(0)), atEnd = std::fabs(c.speedAt(double(c.duration)));
+            auto scaled = [&](double speed) { return int64_t(std::ceil(double(std::max(0, o.handles)) * std::max(speed, 0.0) - 1e-6)); };
+            headWant = scaled(c.reverse ? atEnd : atStart);
+            tailWant = scaled(c.reverse ? atStart : atEnd);
+        }
+        const int head = int(std::min<int64_t>(headWant, cutFirst));
+        const int tail = int(std::clamp<int64_t>(total - 1 - cutLast, 0, tailWant));
         const int64_t first = cutFirst - head, frames = (cutLast + tail) - first + 1;
         // A sequence at the footage's size and rate holding just those frames, untouched.
         // (a DPX in the footage's own colour space, so log stays log; an EXR in linear light).
@@ -279,6 +387,14 @@ bool exportVfxPulls(const Project& p, const Sequence& seq, const std::vector<Id>
             for (int k = int(n); std::count(used.begin(), used.end(), name); ++k) name = base + "_" + std::to_string(k + 1);
         }
         used.push_back(name);
+        if (resume) {
+            const auto done = std::find_if(resume->finished.begin(), resume->finished.end(), [&](const VfxShot& d) { return d.clip == c.id && d.name == name; });
+            if (done != resume->finished.end()) {
+                shots.push_back(*done);
+                if (progress) progress(double(n + 1) / double(chosen.size()), 0);
+                continue;
+            }
+        }
         VfxShot shot;
         shot.name = name;
         shot.media = m.path;
@@ -299,6 +415,7 @@ bool exportVfxPulls(const Project& p, const Sequence& seq, const std::vector<Id>
         ExportSettings st;
         st.videoCodec = o.format;
         st.audioCodec = "none";
+        st.motionBlur = o.motionBlur;
         st.smartRender = false;
         st.colorSpace = o.colorSpace;
         if (st.colorSpace.empty() && sceneReferredWorking(seq) && o.format != "tiff") {
@@ -314,7 +431,8 @@ bool exportVfxPulls(const Project& p, const Sequence& seq, const std::vector<Id>
         if (st.colorSpace.empty() && o.format == "dpx") st.colorSpace = m.colorOverride.empty() ? m.colorSpace : m.colorOverride;  // log stays log
         st.startNumber = shot.firstFrame;
         const char* ext = o.format == "tiff" ? "tif" : o.format.c_str();
-        st.path = QDir(QString::fromStdString(shot.folder)).filePath(QString::fromStdString(name) + QStringLiteral(".%04d.") + ext).toStdString();
+        // (a pattern: the folder's and the name's own % written %%, so neither is taken for the number)
+        st.path = escapeFramePattern(shot.folder) + "/" + escapeFramePattern(name) + ".%04d." + ext;
         st.in = 0;
         st.out = frames;
         const size_t index = n;
@@ -323,9 +441,16 @@ bool exportVfxPulls(const Project& p, const Sequence& seq, const std::vector<Id>
         };
         if (o.format == "exr") {
             st.exrCompression = o.compression;
-            if (o.sourceLayers || o.mattes) {
-                if (!exrAvailable()) return fail("Layers and mattes in OpenEXR pulls need Montage built with the OpenEXR library");
+            if ((o.sourceLayers || o.mattes) && !exrAvailable())
+                return fail("Layers and mattes in OpenEXR pulls need Montage built with the OpenEXR library");
+            if ((o.clipNegative || o.clipOver) && !exrAvailable())
+                return fail("Clipping OpenEXR pulls' values needs Montage built with the OpenEXR library");
+            if (exrAvailable() && (o.sourceLayers || o.mattes || o.plateMetadata || o.clipNegative || o.clipOver)) {
                 PullLayers pl;
+                pl.metadata = o.plateMetadata;
+                if (o.plateMetadata) plateHeader(p, seq, m, name, pl);
+                pl.clipNegative = o.clipNegative;
+                pl.clipOver = o.clipOver;
                 pl.project = &p;
                 pl.seq = &seq;
                 pl.clip = &c;
@@ -425,16 +550,29 @@ bool exportVfxPulls(const Project& p, const Sequence& seq, const std::vector<Id>
                 shot.overscanHeight = maps.overscanHeight;
             }
         }
+        NukeScriptExtras extras;
+        extras.retime = vfxRetime(seq, c, vfxShotRecord(shot));
+        if (CameraSolve solve; o.camera && clipCameraSolve(c, solve) && solve.fps > 0 && std::fabs(solve.fps - mf) < 1e-3 * mf) {
+            // The solve's frames are at its media times: numbered as the plate numbers the same frames of the footage.
+            const int number = shot.firstFrame + int(std::llround(solve.start * mf) - first);
+            shot.chan = QDir(QString::fromStdString(shot.folder)).filePath(QString::fromStdString(name) + QStringLiteral(".chan")).toStdString();
+            if (!writeNukeChan(solve, shot.chan, number, &why)) return fail(name + ": " + why);
+            QFile f(QString::fromStdString(shot.chan));
+            if (!f.open(QIODevice::ReadOnly)) return fail("Cannot read " + shot.chan);
+            extras.chanPath = shot.chan;
+            extras.chanText = f.readAll().toStdString();
+        }
         if (o.scripts) {
             const std::string returns = o.returns.empty() ? QDir(QString::fromStdString(o.folder)).filePath(QStringLiteral("returns")).toStdString() : o.returns;
             VfxShotRecord r = vfxShotRecord(shot);
             shot.script = QDir(QString::fromStdString(shot.folder)).filePath(QString::fromStdString(name) + QStringLiteral(".nk")).toStdString();
-            const std::string nk = nukeScript(r, vfxVersionPath(returns, o.returnsPattern, r, 1, o.format));
+            const std::string nk = nukeScript(r, vfxVersionPath(returns, o.returnsPattern, r, 1, o.format), extras);
             QFile f(QString::fromStdString(shot.script));
             if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(nk.data(), qint64(nk.size())) != qint64(nk.size()))
                 return fail("Cannot write " + shot.script);
         }
         shots.push_back(shot);
+        if (resume && resume->pulled) resume->pulled(shot);
     }
     // The pull list.
     std::string csv = "Shot,Source File,Source In (s),Source Out (s),Head Handle,Tail Handle,First Frame,Cut In,Cut Out,Last Frame,Folder,Layers,Overscan,Undistort Map,Redistort Map\n";

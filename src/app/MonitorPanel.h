@@ -14,6 +14,7 @@
 #include "render/HdrView.h"
 
 class QLabel;
+template <typename T> class QFutureWatcher;
 class QTimer;
 class QToolButton;
 class QComboBox;
@@ -26,6 +27,11 @@ class LiveFeed;
 class PlaybackController;
 struct Peaks;
 class HdrSurface;
+
+// The words for what the HDR viewer shows (ViewerWidget::hdrShownAs): whether it is asked for and showing, the
+// transfer its surface is described with (Transfer::Linear where nothing is described, as on macOS and Windows), the
+// picture's own transfer and why HDR does not show.
+QString hdrShownAsText(bool wanted, bool showing, montage::Transfer described, montage::Transfer picture, const QString& why);
 
 // Letterboxed frame display with optional safe-area guides.
 class ViewerWidget : public QWidget {
@@ -53,7 +59,16 @@ public:
     // The frame as delivered (code values in `space`), for the out-of-gamut checks: used while it is the picture's.
     void setSignal(const QImage& signal, montage::FrameTime t, const QString& space);
     // The picture as drawn (with the exposure check and focus peaking; at the monitor's size when peaking is), for testing.
+    // Worked out on the spot; painting never waits for peaking (paintedImage).
     QImage shownImage() const;
+    // Focus peaking is worked out off the interface thread: while it is, the monitor goes on showing the last picture
+    // peaked (or, the first time, the picture without peaking), and draws the new one when it is ready (peakingShown).
+    // One is worked out at a time, for the latest picture asked for.
+    bool peakingPending() const { return peakingWatch_ != nullptr; }
+    // The picture the last paint drew, before the display's calibration, for testing.
+    const QImage& paintedImage() const { return painted_; }
+    // Called on the worker's thread before each picture is peaked, for testing (empty: none).
+    static void setPeakingGateForTesting(std::function<void()> gate);
     // That through the display's calibration LUT (app/DisplayCalibration.h), as it reaches the screen.
     QImage drawnImage();
     void setDragSource(bool on) { dragSource_ = on; }
@@ -61,6 +76,15 @@ public:
     void addOverlay(std::function<void(QPainter&, const QRectF&)> paint) { overlays_.push_back(std::move(paint)); }
     QRectF imageRect() const;
     QSize sizeHint() const override { return {480, 270}; }
+    // Zoom (1: the picture fitted to the monitor, 2: twice that) and pan (the picture's centre from the monitor's, in
+    // pixels), from pinching and swiping on a trackpad or touch screen: zooming keeps the picture's pixel under the
+    // fingers where it is, a pan follows the fingers, a swipe moves the picture a quarter of the monitor, and a smart
+    // zoom (double tap) fits it again. Some of the picture always stays in view.
+    double zoom() const { return zoom_; }
+    QPointF pan() const { return pan_; }
+    void zoomAt(const QPointF& at, double factor);
+    void panBy(const QPointF& delta);
+    void fitView();
 
     // Split-screen compare: `reference` on the left of the divider, the
     // picture on the right. Drag the divider to wipe between them.
@@ -98,6 +122,11 @@ public:
     // The nits the HDR viewer shows SDR white at, where the system says; else BT.2408's 203.
     double hdrSdrWhiteNits() const;  // the display's peak over its SDR white, 1 when not showing HDR
     QString hdrStatus() const { return hdrStatus_; }  // why HDR is not showing, when asked for
+    // What the HDR viewer shows its picture as, for the HDR Viewer's menu: on Wayland, from the surface's description,
+    // "PQ", "HLG" or "PQ (converted from HLG)" (an HLG picture where the compositor takes no HLG); elsewhere "HDR";
+    // when it cannot, "SDR: " and why ("SDR: this display does not take HDR"), and "SDR" for an SDR picture; "" while
+    // it is not asked for.
+    QString hdrShownAs() const;
     // The viewer's drawing without the picture (its area transparent), as the HDR surface draws it over the picture.
     QImage overlayImage();
     HdrSurface* hdrSurface() const;
@@ -109,6 +138,7 @@ signals:
     void lookStarted();
     void lookMoved(double dx, double dy);  // since the press
     void lookFinished();
+    void peakingShown();  // a picture peaked off the interface thread is now drawn
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -117,9 +147,13 @@ protected:
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
+    bool event(QEvent* e) override;
 
 private:
     void paintContent(QPainter& p, bool picture);
+    void viewMoved();  // after a zoom or pan
+    double zoom_ = 1;
+    QPointF pan_;
     void updateHdr();
     void dropHdrSurface();
     void refreshOverlay(bool changed);  // false: uploaded only if it differs from the last
@@ -152,6 +186,12 @@ private:
     mutable QImage peaked_;  // exposed_ (or image_) with focus peaking
     mutable qint64 peakedKey_ = -1;
     mutable QString peakedState_;
+    QFutureWatcher<QImage>* peakingWatch_ = nullptr;  // the picture being peaked off the interface thread
+    int peakingTurn_ = 0;                              // how often peaking was turned off (a result from before is not kept)
+    QImage painted_;
+    // The picture peaking is found in for what is shown now, the view it is painted over, and the key of what it peaks.
+    QString peakingWanted(QImage& exposed, QSize& size) const;
+    QImage paintedPicture();  // the overlaid picture to paint now, never waiting for peaking
     bool dragSource_ = false;
     bool lookAround_ = false, looking_ = false;
     std::vector<std::function<void(QPainter&, const QRectF&)>> overlays_;

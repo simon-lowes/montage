@@ -211,28 +211,33 @@ bool matteBox(const std::vector<float>& matte, int W, int H, int& x0, int& y0, i
     return x1 >= 0;
 }
 
+// The offsets a seamless paste of `source` into that area levels it by: img's difference from the source where the
+// matte is not (the area's ring), and the membrane through those values where it is.
+std::vector<float> levelOffsets(const Image& img, int x0, int y0, int w, int h, const std::vector<float>& m, const float* source) {
+    auto src = [&](size_t i, int k) { return source ? source[i * 4 + size_t(k)] : 0.0f; };
+    std::vector<float> v(size_t(w) * h * 4, 0);
+    std::vector<uint8_t> unknown(size_t(w) * h, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = size_t(y) * w + x;
+            if (m[i] > 0) {
+                unknown[i] = 1;
+                continue;
+            }
+            const float* a = img.at(x + x0, y + y0);
+            for (int k = 0; k < 4; ++k) v[i * 4 + size_t(k)] = a[k] - src(i, k);
+        }
+    // An area that touches the frame's edge has no known values there: those sides are left free.
+    membrane(v, unknown, w, h);
+    return v;
+}
+
 // The area (x0, y0) w x h of img, its matte `m` (w x h), replaced by `source` (w x h x 4, RGBA; null for black): copied, or by
 // its gradients levelled to the known pixels round it (Poisson). The area should hold a pixel round the matte.
 void pasteArea(Image& img, int x0, int y0, int w, int h, const std::vector<float>& m, const float* source, bool seamless) {
     auto src = [&](size_t i, int k) { return source ? source[i * 4 + size_t(k)] : 0.0f; };
     std::vector<float> v;
-    std::vector<uint8_t> unknown;
-    if (seamless) {
-        v.assign(size_t(w) * h * 4, 0);
-        unknown.assign(size_t(w) * h, 0);
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                const size_t i = size_t(y) * w + x;
-                if (m[i] > 0) {
-                    unknown[i] = 1;
-                    continue;
-                }
-                const float* a = img.at(x + x0, y + y0);
-                for (int k = 0; k < 4; ++k) v[i * 4 + size_t(k)] = a[k] - src(i, k);
-            }
-        // An area that touches the frame's edge has no known values there: those sides are left free.
-        membrane(v, unknown, w, h);
-    }
+    if (seamless) v = levelOffsets(img, x0, y0, w, h, m, source);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const size_t i = size_t(y) * w + x;
@@ -758,17 +763,31 @@ void fillFromSurround(Image& img, const std::vector<float>& matte) {
 }
 
 void pasteShifted(Image& img, const std::vector<float>& matte, double dx, double dy, bool seamless) {
-    int x0, y0, w, h;
-    std::vector<float> m;
-    if (!cutMatte(matte, img.width, img.height, x0, y0, w, h, m)) return;
-    const std::vector<float> s = shiftedArea(img, x0, y0, w, h, dx, dy);
-    pasteArea(img, x0, y0, w, h, m, s.data(), seamless);
+    PastePlan plan;
+    if (!patchPlan(matte, img.width, img.height, dx, dy, plan)) return;
+    const std::vector<float> s = shiftedArea(img, plan.x0, plan.y0, plan.w, plan.h, dx, dy);
+    pasteArea(img, plan.x0, plan.y0, plan.w, plan.h, plan.matte, s.data(), seamless);
 }
 
 void paintStroke(Image& img, const std::vector<std::array<double, 2>>& points, double radius, double softness, double dx,
                  double dy, bool heal) {
-    const int W = img.width, H = img.height;
-    if (points.empty() || radius <= 0 || W <= 0 || H <= 0) return;
+    PastePlan plan;
+    if (!strokePlan(img.width, img.height, points, radius, softness, dx, dy, plan)) return;
+    const std::vector<float> s = shiftedArea(img, plan.x0, plan.y0, plan.w, plan.h, dx, dy);
+    pasteArea(img, plan.x0, plan.y0, plan.w, plan.h, plan.matte, s.data(), heal);
+}
+
+bool patchPlan(const std::vector<float>& matte, int W, int H, double dx, double dy, PastePlan& out) {
+    out = {};
+    if (!cutMatte(matte, W, H, out.x0, out.y0, out.w, out.h, out.matte)) return false;
+    out.dx = dx, out.dy = dy;
+    return true;
+}
+
+bool strokePlan(int W, int H, const std::vector<std::array<double, 2>>& points, double radius, double softness, double dx, double dy,
+                PastePlan& out) {
+    out = {};
+    if (points.empty() || radius <= 0 || W <= 0 || H <= 0) return false;
     // Only the stroke's box is worked on: as far as its soft edge reaches, and a ring of pixels it leaves alone round
     // that (heal's known boundary).
     const double rr = std::max(0.5, radius), r = rr + (std::clamp(softness, 0.0, 1.0) * rr + 0.5) / 2 + 2;
@@ -776,13 +795,21 @@ void paintStroke(Image& img, const std::vector<std::array<double, 2>>& points, d
     for (const auto& q : points) lx = std::min(lx, q[0]), ly = std::min(ly, q[1]), hx = std::max(hx, q[0]), hy = std::max(hy, q[1]);
     const int x0 = std::max(0, int(std::floor(lx - r))), y0 = std::max(0, int(std::floor(ly - r)));
     const int x1 = std::min(W - 1, int(std::ceil(hx + r))), y1 = std::min(H - 1, int(std::ceil(hy + r)));
-    if (x0 > x1 || y0 > y1) return;
-    const int w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (x0 > x1 || y0 > y1) return false;
+    out.x0 = x0, out.y0 = y0, out.w = x1 - x0 + 1, out.h = y1 - y0 + 1;
     std::vector<std::array<double, 2>> local(points);
     for (auto& q : local) q[0] -= x0, q[1] -= y0;
-    const std::vector<float> m = strokeMatte(local, radius, softness, w, h);
-    const std::vector<float> s = shiftedArea(img, x0, y0, w, h, dx, dy);
-    pasteArea(img, x0, y0, w, h, m, s.data(), heal);
+    out.matte = strokeMatte(local, radius, softness, out.w, out.h);
+    out.dx = dx, out.dy = dy;
+    return true;
+}
+
+void pasteOffsets(const Image& img, PastePlan& plan) {
+    if (plan.w <= 0 || plan.h <= 0 || plan.x0 < 0 || plan.y0 < 0 || plan.x0 + plan.w > img.width || plan.y0 + plan.h > img.height ||
+        plan.matte.size() != size_t(plan.w) * size_t(plan.h))
+        return;
+    const std::vector<float> s = shiftedArea(img, plan.x0, plan.y0, plan.w, plan.h, plan.dx, plan.dy);
+    plan.offsets = levelOffsets(img, plan.x0, plan.y0, plan.w, plan.h, plan.matte, s.data());
 }
 
 std::vector<PaintStroke> paintStrokesFromString(const std::string& s) {

@@ -12,6 +12,7 @@
 #include "core/Model.h"
 #include "media/Image.h"
 #include "render/ColorSpace.h"
+#include "render/FilmScan.h"
 #include "render/VideoDenoise.h"
 
 namespace montage {
@@ -32,6 +33,13 @@ EffectDomain effectDomain(const std::string& type);
 // picture's own curve `transfer`. Steady on Perforations: the frame moved so its perforations sit where they were on the
 // reference frame. Both run where the clip's source frame is read, the lock first.
 void applyFilmNegative(const Effect& e, FrameTime t, Image& img, Transfer transfer);
+// Its settings at t: the film base found in `img` (the frame it runs on), unless set by hand or none is found there.
+NegativeSettings filmNegativeSettings(const Effect& e, FrameTime t, const Image& img, Transfer transfer);
+// Whether its base is found in the frame (else it is set by hand, and the frame is not needed).
+bool filmBaseFound(const Effect& e, FrameTime t);
+// A transfer function as the GPU's shaders know it (the display curves it composites in: gpufilter.frag's and
+// gpucolor.frag's numbers, the Transfer's own), or -1.
+int gpuTransfer(const ColorSpace& space);
 void applyPerfLock(const Effect& e, FrameTime t, Image& img);
 // Dirt Removal and Dust Spot Removal (render/Restoration.h), which need the source frames either side, followed along the
 // motion (either may be missing): run where the clip's source frame is read, through the effect's mask if it has one. Dirt
@@ -57,14 +65,17 @@ struct ColorOp;
 // Luma and Screen Key, its matte shrunk, grown or softened too), and the filters (Gaussian, Directional and Channel
 // Blur, Sharpen, Glow, Vignette, Posterize, Letterbox, Mirror, Mosaic, Chromatic Aberration and Noise), through a
 // drawn mask and an HSL qualifier if it has them, appended to `out` (nothing when the effect is off or changes nothing). False for
-// any other effect or mask (people, Refine Edges, Show Mask), which only the CPU draws; object and depth masks from
-// what their models made (the object's segmentation at the SourceSecondsScope's time, currentDepth()). The mask's
-// shape is drawn for a picture `width` by `height` (0: whether it could be, alone).
+// any other effect or mask (Show Mask), which only the CPU draws; object, people, Cryptomatte and depth masks from
+// what the frame holds (the object's segmentation at the SourceSecondsScope's time, currentPersonMatte(),
+// currentCryptomatteFile(), currentDepth()), bent with currentSurface()'s track. The mask's shape is drawn for a
+// picture `width` by `height` (0: whether it could be, alone). A mask with Refine Edges, and a Keyer whose clean plate
+// is made from the picture itself, are finished from the picture read back when the step runs (ColorOp::prepare).
 bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, int width = 0, int height = 0, double pixelScale = 1);
 // An effect's (or a grade node's) mask in that form, into `op`; false when only the CPU can make it. `showing`: Show
-// Mask is the caller's to draw (a grade node's).
+// Mask is the caller's to draw (a grade node's). `reads`: the step is one the compositor gives the picture to before
+// it runs (ColorOp::prepare: any but a grade graph's Pass), so Refine Edges can be done.
 bool gpuMask(const Effect& e, FrameTime t, gpu::ColorOp& op, int width = 0, int height = 0, double pixelScale = 1,
-             bool showing = false);
+             bool showing = false, bool reads = false);
 
 // The depth of the frame being worked on (media/DepthMap.h), for depth
 // effects and depth qualifiers: set by the compositor for the effects of one
@@ -225,6 +236,11 @@ void refineMatte(std::vector<float>& matte, int w, int h, double expand, double 
 // currentDepth() (selecting nothing without one), an object mask the frame
 // of the media at `sourceSeconds`. Empty when there is no mask.
 std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, double pixelScale, double sourceSeconds = -1);
+// effectMatte finished from its shape and its range of depths (empty without the depth qualifier) made already, as
+// they were made where the frame's depth, people and media were known: the edge refined on `img`, the qualifier on its
+// colours, the range, inverting and opacity (empty when the shape is not img's size).
+std::vector<float> matteFromShape(const Effect& e, FrameTime t, const Image& img, double pixelScale, std::vector<float> shape,
+                                  const std::vector<float>& range);
 
 // Mask edges. Holes and gaps narrower than twice `px` filled (a closing, beyond the frame counting as outside; what
 // it adds feathered by `feather` px, as the shape is, and the shape's own edge kept); and, within `radius` px of the

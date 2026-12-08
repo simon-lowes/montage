@@ -1,11 +1,14 @@
 // montage-cli — headless rendering, probing and project assembly.
 #include <clocale>
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QGuiApplication>
 #include <QImage>
+#include <QSettings>
 #include <QTimer>
 #include <algorithm>
 #include <atomic>
@@ -22,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -84,9 +88,11 @@
 #include "render/ColorSpace.h"
 #include "render/Compositor.h"
 #include "render/GpuCompositor.h"
+#include "render/EncodeFolders.h"
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
 #include "render/SegmentedExport.h"
+#include "render/SelfTest.h"
 
 using namespace montage;
 
@@ -118,6 +124,8 @@ int usage() {
                  "                     [--burn-timecode] [--burn-clip-name] [--burn-text TEXT] [--burn-corner 0-5]\n"
                  "                     [--watermark IMAGE [--watermark-corner 0-5] [--watermark-opacity 0..1]]\n"
                  "                     (corners: 0 top left, 1 top centre, 2 top right, 3-5 bottom)\n"
+                 "  montage-cli encode-folder <folder> --preset NAME -o <output folder> [--settle SECONDS] [--once]\n"
+                 "      (each file that lands in the folder encoded once it stops growing, once each)\n"
                  "  montage-cli farm <folder> submit <project.montage> -o <output> [--name NAME] [--segments N] [render's options]\n"
                  "                     (--segments: split at cuts into N parts that several nodes render, then one joins)\n"
                  "  montage-cli farm <folder> jobs|nodes [--json]\n"
@@ -151,14 +159,21 @@ int usage() {
                  "  montage-cli loudness <media>\n"
                  "  montage-cli edl <project.montage> [-o out.edl]\n"
                  "  montage-cli otio <project.montage> [-o out.otio]\n"
-                 "  montage-cli aaf <project.montage> -o <out.aaf> [--no-picture]   (Pro Tools, Fairlight, Media Composer: audio as\n"
-                 "      WAVs in \"<out> Media\", video tracks linked to the original files)\n"
+                 "  montage-cli aaf <project.montage> -o <out.aaf> [--no-picture] [--bake-automation]   (Pro Tools, Fairlight, Media\n"
+                 "      Composer: audio as WAVs in \"<out> Media\", video tracks linked to the original files; --bake-automation\n"
+                 "      plays each track's volume and its automation into its clips' gain)\n"
                  "      [--avid-media [--drive DIR] [--codec dnxhr_sq] [--handles 30] [--bake]]   (for Media Composer: the media as\n"
                  "      MXF OP-Atom in DIR's \"Avid MediaFiles/MXF/<n>\", the AAF linked to it)\n"
                  "  montage-cli xml <project.montage> [-o out.xml]       (Final Cut Pro 7 XML)\n"
-                 "  montage-cli fcpxml <project.montage> [-o out.fcpxml]\n"
+                 "  montage-cli fcpxml <project.montage> [-o out.fcpxml] [--version 1.15|1.10]\n"
                  "  montage-cli import <timeline.xml|.fcpxml|.otio|.edl> -o <project.montage> [--fps N]\n"
                  "  montage-cli bench <project.montage> [--scale 0.5] [--frames 120] [--gpu]\n"
+                 "  montage-cli selftest [-o report.txt] [--size 3840x2160] [--fps 25] [--seconds 3] [--codecs h264,hevc10,prores,dnxhr,av1]\n"
+                 "                     [--gpu] [--no-playback] [--no-audio] [--audio-host ID] [--audio-device ID] [--buffer N]\n"
+                 "                     [--click [--loop OUT:IN]] [--no-controls] [--deck PORT]... [--tangent-port N]   (the hardware\n"
+                 "                     self-test: 4K playback for each codec, the audio round trip and control surfaces, written to one\n"
+                 "                     report to attach to an issue; --click sends a click out of output OUT (1) to measure the round\n"
+                 "                     trip where a cable brings it back on input IN (1))\n"
                  "  montage-cli transcribe <media> [--model base.en|PATH] [--language auto|en|...] [--translate] [--speakers [N]]\n"
                  "                     [--srt out.srt] [--vtt out.vtt] [--json out.json] [--txt out.txt]\n"
                  "  montage-cli models\n"
@@ -178,10 +193,12 @@ int usage() {
                  "              (Content Credentials: made in Montage, with the project's AI use and its sources' credentials)\n"
                  "  montage-cli convert-voice <speech> --voice sample.wav -o out.wav --consent [--from S] [--to S]\n"
                  "              [--voice-from S] [--voice-to S]   (the speech said again in the sample's voice, as long as it was)\n"
-                 "  montage-cli script [--project <project.montage>] [--press <button> [--set id=value]...] <file.lua|.py> [arg...]\n"
+                 "  montage-cli script [--project <project.montage>] [--press <button> [--set id=value]...] [--install-packages] <file.lua|.py> [arg...]\n"
                  "                                       (a Lua or Python script driving Montage's tools; montage.add_title{text =\n"
                  "                                        \"Hi\"} (Python: montage.add_title(text=\"Hi\")) calls montage_add_title.\n"
-                 "                                        Python is the computer's ($MONTAGE_PYTHON, else python3; 3.8 or later).\n"
+                 "                                        Python is the computer's ($MONTAGE_PYTHON, else python3; 3.8 or later),\n"
+                 "                                        else Montage's own. Packages a Python script names (# /// script)\n"
+                 "                                        go into its own environment with --install-packages.\n"
                  "                                        A script with a panel prints it, or with\n"
                  "                                        --press runs as if that button were pressed, --set filling its controls)\n"
                  "  montage-cli mcp [--live]              (Model Context Protocol server on stdio, for AI agents;\n"
@@ -242,6 +259,32 @@ int cmdProbe(const std::vector<std::string>& args) {
     return 0;
 }
 
+// A file named in UTF-8 (as every name here is, the command line's included) opened as fopen opens it: on Windows
+// through its wide name, which the narrow fopen would read in the ANSI code page.
+FILE* openUtf8(const std::string& path, const char* mode) {
+#ifdef Q_OS_WIN
+    return _wfopen(QString::fromStdString(path).toStdWString().c_str(), QString::fromLatin1(mode).toStdWString().c_str());
+#else
+    return std::fopen(path.c_str(), mode);
+#endif
+}
+
+// The same name as a path the standard library's streams open whole, and a path back as UTF-8.
+std::filesystem::path utf8Path(const std::string& path) {
+#ifdef Q_OS_WIN
+    return std::filesystem::path(QString::fromStdString(path).toStdWString());
+#else
+    return std::filesystem::path(path);
+#endif
+}
+std::string utf8Of(const std::filesystem::path& path) {
+#ifdef Q_OS_WIN
+    return QString::fromStdWString(path.wstring()).toStdString();
+#else
+    return path.string();
+#endif
+}
+
 int cmdNew(const std::vector<std::string>& args) {
     std::string outPath;
     int w = 1920, h = 1080;
@@ -279,7 +322,7 @@ int cmdNew(const std::vector<std::string>& args) {
         MediaItem m;
         m.id = p.newId();
         std::string err;
-        std::string abs = std::filesystem::absolute(f).string();
+        std::string abs = utf8Of(std::filesystem::absolute(utf8Path(f)));
         if (!probeMedia(abs, m, &err)) {
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
@@ -311,7 +354,7 @@ int cmdNew(const std::vector<std::string>& args) {
         at = s->duration();
     }
     std::string err;
-    if (!saveProject(p, std::filesystem::absolute(outPath).string(), &err)) {
+    if (!saveProject(p, utf8Of(std::filesystem::absolute(utf8Path(outPath))), &err)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
         return 1;
     }
@@ -330,7 +373,7 @@ bool load(const std::string& path, Project& p) {
 }
 
 bool writeFile(const std::string& path, const std::string& text) {
-    FILE* f = std::fopen(path.c_str(), "wb");
+    FILE* f = openUtf8(path, "wb");
     if (!f) {
         std::fprintf(stderr, "error: cannot write %s\n", path.c_str());
         return false;
@@ -569,6 +612,66 @@ int cmdRender(const std::vector<std::string>& args) {
         for (const StemFile& f : files) std::printf("Wrote %s\n", f.path.c_str());
     }
     return 0;
+}
+
+// An encode folder (render/EncodeFolders.h): each file that lands in `folder` encoded with a preset into the output
+// folder once it has stopped growing, once each (the ledger in the output folder kept across runs). Runs until stopped,
+// or with --once until nothing is left to encode or still growing.
+int cmdEncodeFolder(const std::vector<std::string>& args) {
+    EncodeFolder f;
+    double settle = 3;
+    bool once = false;
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        if (a == "--preset" && i + 1 < args.size()) f.preset = QString::fromStdString(args[++i]);
+        else if (a == "-o" && i + 1 < args.size()) f.output = QFileInfo(QString::fromStdString(args[++i])).absoluteFilePath();
+        else if (a == "--settle" && i + 1 < args.size()) settle = std::clamp(std::atof(args[++i].c_str()), 0.0, 3600.0);
+        else if (a == "--once") once = true;
+        else if (f.input.isEmpty() && !a.empty() && a[0] != '-') f.input = QFileInfo(QString::fromStdString(a)).absoluteFilePath();
+        else return usage();
+    }
+    if (f.input.isEmpty() || f.output.isEmpty() || f.preset.isEmpty()) return usage();
+    if (!findExportPreset(f.preset.toStdString())) {
+        std::fprintf(stderr, "error: there is no preset \"%s\" (see `montage-cli presets`)\n", f.preset.toUtf8().constData());
+        return 1;
+    }
+    if (!QFileInfo(f.input).isDir()) {
+        std::fprintf(stderr, "error: %s is not a folder\n", f.input.toUtf8().constData());
+        return 1;
+    }
+    std::signal(SIGINT, [](int) { gCancel = true; });
+    EncodeFolderScan scan(f, qint64(settle * 1000));
+    int encoded = 0, failed = 0;
+    const auto clock = [] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    for (bool first = true; !gCancel; first = false) {
+        const std::vector<QString> ready = scan.ready(clock());
+        for (const QString& name : ready) {
+            if (gCancel) break;
+            const QString in = QDir(f.input).filePath(name), out = scan.outputFor(name);
+            std::string err;
+            if (encodeFileWithPreset(in, f.preset, out, &err, [](double p) {
+                    std::fprintf(stderr, "\rEncoding... %5.1f%%", p * 100.0);
+                    std::fflush(stderr);
+                }, &gCancel)) {
+                std::fprintf(stderr, "\r");
+                scan.markDone(name, out);
+                std::printf("Encoded %s to %s\n", in.toUtf8().constData(), out.toUtf8().constData());
+                ++encoded;
+            } else {
+                std::fprintf(stderr, "\nerror: %s: %s\n", in.toUtf8().constData(), err.c_str());
+                scan.letGo(name);
+                ++failed;
+            }
+            std::fflush(stdout);
+        }
+        // (The first look only starts the clock on what is there.)
+        if (once && !first && ready.empty() && scan.waiting() == 0) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(settle > 1 ? 1000 : 200));
+    }
+    std::printf("%d encoded, %d failed\n", encoded, failed);
+    return failed ? 1 : 0;
 }
 
 // The render farm (render/RenderFarm.h): jobs sent, listed, cancelled, retried and removed.
@@ -1148,18 +1251,18 @@ int cmdImport(const std::vector<std::string>& args) {
         } else return usage();
     }
     if (out.empty()) return usage();
-    if (std::filesystem::is_directory(in)) in += "/Info.fcpxml";  // an .fcpxmld bundle
-    std::ifstream f(in, std::ios::binary);
+    if (std::filesystem::is_directory(utf8Path(in))) in += "/Info.fcpxml";  // an .fcpxmld bundle
+    std::ifstream f(utf8Path(in), std::ios::binary);
     if (!f) {
         std::fprintf(stderr, "error: cannot read %s\n", in.c_str());
         return 1;
     }
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     Project p;
-    p.name = std::filesystem::path(in).stem().string();
+    p.name = utf8Of(utf8Path(in).stem());
     const MediaProber prober = [](const std::string& file, MediaItem& m) { return probeMedia(file, m, nullptr); };
-    const std::string ext = std::filesystem::path(in).extension().string();
-    ImportResult r = ext == ".edl"                         ? importEdl(p, text, fps, prober, std::filesystem::path(in).parent_path().string())
+    const std::string ext = utf8Of(utf8Path(in).extension());
+    ImportResult r = ext == ".edl"                         ? importEdl(p, text, fps, prober, utf8Of(utf8Path(in).parent_path()))
                      : ext == ".xml" || ext == ".fcpxml" ? importXmlTimeline(p, text, prober)
                                                          : importOtio(p, text, prober);
     if (!r.ok) {
@@ -1178,9 +1281,10 @@ int cmdImport(const std::vector<std::string>& args) {
 
 int cmdInterchange(const std::vector<std::string>& args, const std::string& format) {
     if (args.empty()) return usage();
-    std::string out;
+    std::string out, version = "1.15";
     for (size_t i = 1; i < args.size(); ++i)
         if (args[i] == "-o" && i + 1 < args.size()) out = args[++i];
+        else if (args[i] == "--version" && i + 1 < args.size()) version = args[++i];
     Project p;
     if (!load(args[0], p)) return 1;
     // Each compositing graph's clip rendered to a file beside the export (standard output: beside the project).
@@ -1192,7 +1296,7 @@ int cmdInterchange(const std::vector<std::string>& args, const std::string& form
     const Sequence& s = *p.active();
     const std::string text = format == "otio"     ? exportOtio(p, s)
                              : format == "xml"    ? exportFcp7Xml(p, s)
-                             : format == "fcpxml" ? exportFcpXml(p, s)
+                             : format == "fcpxml" ? exportFcpXml(p, s, version)
                                                   : exportEdl(p, s);
     if (out.empty()) {
         std::fwrite(text.data(), 1, text.size(), stdout);
@@ -1209,6 +1313,7 @@ int cmdAaf(const std::vector<std::string>& args) {
     for (size_t i = 1; i < args.size(); ++i) {
         if (args[i] == "-o" && i + 1 < args.size()) out = args[++i];
         else if (args[i] == "--no-picture") options.picture = false;
+        else if (args[i] == "--bake-automation") options.bakeAutomation = true;
         else if (args[i] == "--avid-media") options.avid.enabled = true;
         else if (args[i] == "--drive" && i + 1 < args.size()) options.avid.drive = args[++i], mediaOption = true;
         else if (args[i] == "--codec" && i + 1 < args.size()) options.avid.codec = args[++i], mediaOption = true;
@@ -1246,6 +1351,7 @@ int cmdAaf(const std::vector<std::string>& args) {
     if (!r.mediaFolder.empty()) std::printf("Media in %s\n", r.mediaFolder.c_str());
     std::printf("Wrote %s: %d audio tracks, %d clips, %d crossfades, %zu media files; %d video tracks, %d clips, %d dissolves\n",
                 out.c_str(), r.audioTracks, r.clips, r.transitions, r.mediaFiles.size(), r.videoTracks, r.videoClips, r.videoTransitions);
+    if (r.trackLanes) std::printf("%d track volume or pan lanes\n", r.trackLanes);
     return 0;
 }
 
@@ -1294,6 +1400,75 @@ int cmdBench(const std::vector<std::string>& args) {
                     st.lastHwFallback.c_str());
     }
     return 0;
+}
+
+// The hardware self-test (render/SelfTest.h): the report printed and written to a file.
+int cmdSelftest(const std::vector<std::string>& args) {
+    selftest::Options o;
+    o.click = false;  // (a click is heard on whatever the output is: sent only when asked)
+    std::string out = "montage-selftest.txt";
+    // The audio device chosen in the app's Monitoring panel, unless one is named here.
+    {
+        const QSettings st(QSettings::defaultFormat(), QSettings::UserScope, QStringLiteral("Montage"), QStringLiteral("Montage"));
+        const QJsonObject saved = QJsonDocument::fromJson(st.value("monitoring/device").toString().toUtf8()).object();
+        if (!saved.isEmpty()) o.device = audiodev::DeviceSettings::fromJson(saved);
+    }
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        auto next = [&]() -> std::string { return i + 1 < args.size() ? args[++i] : std::string(); };
+        if (a == "-o") out = next();
+        else if (a == "--size") {
+            if (std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height) != 2 || o.width < 16 || o.height < 16) return usage();
+            o.width &= ~1, o.height &= ~1;
+        } else if (a == "--fps") {
+            if (!parseFps(next(), o.fps)) return usage();
+        } else if (a == "--seconds") o.seconds = std::clamp(std::atof(next().c_str()), 0.2, 60.0);
+        else if (a == "--codecs") {
+            o.codecs.clear();
+            std::stringstream list(next());
+            for (std::string c; std::getline(list, c, ',');)
+                if (!c.empty()) o.codecs.push_back(c);
+        } else if (a == "--gpu") o.gpu = true;
+        else if (a == "--no-playback") o.playback = false;
+        else if (a == "--no-audio") o.audio = false;
+        else if (a == "--click") o.click = true;
+        else if (a == "--loop") {
+            if (std::sscanf(next().c_str(), "%d:%d", &o.loopOutput, &o.loopInput) != 2 || o.loopOutput < 1 || o.loopInput < 1) return usage();
+            --o.loopOutput, --o.loopInput;
+        }
+        else if (a == "--no-controls") o.controls = false;
+        else if (a == "--audio-host") {
+            const auto h = audiodev::hostFromId(next());
+            if (!h) return usage();
+            o.device = audiodev::DeviceSettings{};
+            o.device.host = *h;
+        } else if (a == "--audio-device") o.device.output = o.device.input = next();
+        else if (a == "--buffer") o.device.bufferFrames = audiodev::clampBuffer(std::atoi(next().c_str()));
+        else if (a == "--deck") o.decks.push_back(next());
+        else if (a == "--tangent-port") o.tangentPort = std::atoi(next().c_str());
+        else return usage();
+    }
+    std::string why;
+    if (o.gpu && !gpu::initialize(&why)) {
+        std::fprintf(stderr, "No GPU rendering: %s\n", why.c_str());
+        return 1;
+    }
+    std::signal(SIGINT, [](int) { gCancel = true; });
+    const selftest::Report r = selftest::run(
+        o,
+        [](const std::string& step, double f) {
+            std::fprintf(stderr, "\r%-60.60s %3.0f%%", step.c_str(), f * 100);
+            std::fflush(stderr);
+        },
+        &gCancel);
+    std::fprintf(stderr, "\n");
+    std::printf("%s", r.text().c_str());
+    if (!r.write(out, &why)) {
+        std::fprintf(stderr, "error: %s\n", why.c_str());
+        return 1;
+    }
+    std::printf("\nReport written to %s\n", out.c_str());
+    return r.cancelled ? 130 : 0;
 }
 
 #ifdef MONTAGE_WITH_WHISPER
@@ -1384,7 +1559,7 @@ int cmdModels() {
                     videoDepthModel().installed() ? "downloaded" : "");
     std::printf("\nStem separation models (Spleeter for music and Bandit v2 for dialogue, music and effects, the authors' "
                 "releases, for Separate Stems; folder: %s)\n",
-                std::filesystem::path(stemModel(4).directory()).parent_path().string().c_str());
+                utf8Of(utf8Path(stemModel(4).directory()).parent_path()).c_str());
     if (!stemSeparationAvailable()) std::printf("  unavailable: this build has no ONNX Runtime\n");
     else
         for (const int n : {2, 4, 5, 3})
@@ -1573,7 +1748,7 @@ int cmdCaptions(const std::vector<std::string>& args) {
         addTrack(std::move(caps), "Subtitles");
     }
     if (!import.empty()) {
-        FILE* f = std::fopen(import.c_str(), "rb");
+        FILE* f = openUtf8(import, "rb");
         if (!f) {
             std::fprintf(stderr, "error: cannot read %s\n", import.c_str());
             return 1;
@@ -1588,7 +1763,10 @@ int cmdCaptions(const std::vector<std::string>& args) {
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
         }
-        addTrack(std::move(caps), std::filesystem::path(import).stem().string());
+        // (composed, as Qt names a file in the app: macOS hands a program its arguments decomposed, "i" and a
+        // combining accent, and the track would otherwise not match the same name typed or imported in the app)
+        addTrack(std::move(caps),
+                 QString::fromStdString(utf8Of(utf8Path(import).stem())).normalized(QString::NormalizationForm_C).toStdString());
     }
     const CaptionTrack* t = captionTrackFor(s);
     if (!t && !s.captionTracks.empty()) t = &s.captionTracks.front();
@@ -1598,7 +1776,7 @@ int cmdCaptions(const std::vector<std::string>& args) {
     }
     if (save) {
         std::string err;
-        if (!saveProject(p, std::filesystem::absolute(args[0]).string(), &err)) {
+        if (!saveProject(p, utf8Of(std::filesystem::absolute(utf8Path(args[0]))), &err)) {
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
         }
@@ -1637,7 +1815,7 @@ int cmdTranslate(const std::vector<std::string>& args) {
         }
     std::string text;
     {
-        FILE* f = std::fopen(args[0].c_str(), "rb");
+        FILE* f = openUtf8(args[0], "rb");
         if (!f) {
             std::fprintf(stderr, "error: cannot read %s\n", args[0].c_str());
             return 1;
@@ -1681,7 +1859,7 @@ int cmdDraftInterface(const std::vector<std::string>& args) {
         else return usage();
     }
     if (to.empty()) {  // from the file's name: montage_de.ts, montage_pt_BR.ts
-        const std::string stem = std::filesystem::path(args[0]).stem().string();
+        const std::string stem = utf8Of(utf8Path(args[0]).stem());
         if (stem.rfind("montage_", 0) == 0) to = stem.substr(8, 2);
     }
     const auto route = translationRoute("en", to);
@@ -1697,7 +1875,7 @@ int cmdDraftInterface(const std::vector<std::string>& args) {
         }
     std::string ts;
     {
-        std::ifstream f(args[0], std::ios::binary);
+        std::ifstream f(utf8Path(args[0]), std::ios::binary);
         if (!f) {
             std::fprintf(stderr, "error: cannot read %s\n", args[0].c_str());
             return 1;
@@ -1844,8 +2022,8 @@ int cmdStems(const std::vector<std::string>& args) {
                      stemModel(stems).title.c_str());
         return 1;
     }
-    const std::filesystem::path in(args[0]);
-    const std::filesystem::path dir = folder.empty() ? in.parent_path() : std::filesystem::path(folder);
+    const std::filesystem::path in = utf8Path(args[0]);
+    const std::filesystem::path dir = folder.empty() ? in.parent_path() : utf8Path(folder);
     std::error_code ec;
     if (!dir.empty()) std::filesystem::create_directories(dir, ec);
     MediaItem m;
@@ -1853,7 +2031,7 @@ int cmdStems(const std::vector<std::string>& args) {
     if (end <= 0 && probeMedia(args[0], m)) end = m.duration;
     std::vector<std::string> outs;
     for (const std::string& name : stemNames(stems))
-        outs.push_back((dir / (in.stem().string() + " " + stemTitle(name) + ".wav")).string());
+        outs.push_back(utf8Of(dir / utf8Path(utf8Of(in.stem()) + " " + stemTitle(name) + ".wav")));
     std::string err;
     const bool ok = separateStemsToFiles(
         args[0], from, end, {}, stems, outs,
@@ -2001,7 +2179,7 @@ int cmdCloneSpeech(const std::vector<std::string>& args) {
         !cloneSpeechToFit(args[0], voice, kCloneSampleRate, o, speed, 0, false, samples, &err) ||
         !writeClonedSpeechWav(out, samples,
                               "Generated speech (" + std::string(lang->name) + ") in a voice cloned from " +
-                                  std::filesystem::path(sample).filename().string() +
+                                  utf8Of(utf8Path(sample).filename()) +
                                   " with Chatterbox Multilingual in Montage; the speaker's consent was confirmed.",
                               &err)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
@@ -2093,8 +2271,8 @@ int cmdConvertVoice(const std::vector<std::string>& args) {
     if (!voiceSoundFrom(args[0], from, to, speech, &err) || !voiceSampleFrom(sample, voiceFrom, voiceTo, voice, &err) ||
         !convertVoice(speech, kCloneSampleRate, voice, kCloneSampleRate, samples, &err) ||
         !writeClonedSpeechWav(out, samples,
-                              "Speech from " + std::filesystem::path(args[0]).filename().string() + " converted to a voice cloned from " +
-                                  std::filesystem::path(sample).filename().string() +
+                              "Speech from " + utf8Of(utf8Path(args[0]).filename()) + " converted to a voice cloned from " +
+                                  utf8Of(utf8Path(sample).filename()) +
                                   " with Chatterbox in Montage; the speaker's consent was confirmed.",
                               &err)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
@@ -2112,9 +2290,11 @@ int cmdScript(const std::vector<std::string>& args) {
     QString press;
     std::vector<std::pair<QString, QString>> sets;
     QStringList rest;
+    bool install = false;
     for (size_t i = 0; i < args.size(); ++i) {
         if (!file.empty()) rest << QString::fromStdString(args[i]);
         else if ((args[i] == "--project" || args[i] == "-p") && i + 1 < args.size()) project = args[++i];
+        else if (args[i] == "--install-packages") install = true;
         else if (args[i] == "--press" && i + 1 < args.size()) press = QString::fromStdString(args[++i]);
         else if (args[i] == "--set" && i + 1 < args.size()) {
             const QString kv = QString::fromStdString(args[++i]);
@@ -2138,12 +2318,13 @@ int cmdScript(const std::vector<std::string>& args) {
                                  : "error: this build of Montage has no Lua\n");
         return 1;
     }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
+    // (Read through Qt: a name beyond ASCII opens on Windows too.)
+    QFile in(QString::fromStdString(file));
+    if (!in.open(QIODevice::ReadOnly)) {
         std::fprintf(stderr, "error: cannot read %s\n", file.c_str());
         return 1;
     }
-    const std::string code((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string code = in.readAll().toStdString();
     McpServer server;
     ScriptOptions o = toolScriptOptions(server, project.empty() ? QString() : QFileInfo(QString::fromStdString(project)).absoluteFilePath());
     o.args = rest;
@@ -2158,6 +2339,13 @@ int cmdScript(const std::vector<std::string>& args) {
         gCancel = true;
     });
     o.stopped = [] { return gCancel.load(); };
+    // A Python script's packages (its own environment) are installed only when --install-packages says so.
+    o.allowInstall = [install](const QString& name, const QStringList& packages) {
+        if (!install)
+            std::fprintf(stderr, "%s needs packages installed in its own environment: run it again with --install-packages to allow %s\n",
+                         name.toUtf8().constData(), packages.join(QStringLiteral(", ")).toUtf8().constData());
+        return install;
+    };
     // A panel: printed (and the script ends there), or answered as if --press's button were pressed.
     std::optional<PanelSpec> panel;
     bool pressed = false;
@@ -2209,7 +2397,7 @@ int cmdScript(const std::vector<std::string>& args) {
         return true;
     };
     QString err;
-    if (!runScript(QString::fromUtf8(code.data(), qsizetype(code.size())), QString::fromStdString(std::filesystem::path(file).filename().string()), o, &err)) {
+    if (!runScript(QString::fromUtf8(code.data(), qsizetype(code.size())), QString::fromStdString(utf8Of(utf8Path(file).filename())), o, &err)) {
         std::fprintf(stderr, "error: %s\n", err.toUtf8().constData());
         return gCancel ? 130 : 1;
     }
@@ -2238,7 +2426,14 @@ int main(int argc, char** argv) {
     // (Qt takes the C library's locale from the environment; numbers in files must not follow it, as in the app.)
     std::setlocale(LC_NUMERIC, "C");
     initInference();  // (the provider libraries and Tools › AI Models Run On, as the app has them)
+#ifdef Q_OS_WIN
+    // (argv is in the ANSI code page on Windows: the command line's own UTF-16, as the UTF-8 Montage's strings are,
+    // keeps names and arguments beyond it)
+    std::vector<std::string> args;
+    for (const QString& a : QCoreApplication::arguments().mid(1)) args.push_back(a.toStdString());
+#else
     std::vector<std::string> args(argv + 1, argv + argc);
+#endif
     if (args.empty()) return usage();
     std::string cmd = args[0];
     args.erase(args.begin());
@@ -2247,6 +2442,7 @@ int main(int argc, char** argv) {
     if (cmd == "info") return cmdInfo(args);
     if (cmd == "merge") return cmdMerge(args);
     if (cmd == "render") return cmdRender(args);
+    if (cmd == "encode-folder") return cmdEncodeFolder(args);
     if (cmd == "farm") return cmdFarm(args);
     if (cmd == "node") return cmdNode(args);
     if (cmd == "st2110") return cmdSt2110(args);
@@ -2276,6 +2472,7 @@ int main(int argc, char** argv) {
     if (cmd == "loudness") return cmdLoudness(args);
     if (cmd == "upscale") return cmdUpscale(args);
     if (cmd == "bench") return cmdBench(args);
+    if (cmd == "selftest") return cmdSelftest(args);
     if (cmd == "captions") return cmdCaptions(args);
     if (cmd == "translate") return cmdTranslate(args);
     if (cmd == "draft-interface") return cmdDraftInterface(args);

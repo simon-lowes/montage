@@ -25,6 +25,19 @@ option(MONTAGE_WITH_RNNOISE "Voice isolation with RNNoise (BSD, fetched with its
 option(MONTAGE_WITH_THORVG "Lottie animations and SVG graphics with ThorVG (MIT, fetched at configure time)" ON)
 option(MONTAGE_WITH_FDL "ASC Framing Decision Lists (the ASC's libfdl_core, Apache-2.0, with jsoncons, BSL-1.0, fetched at configure time)" ON)
 option(MONTAGE_WITH_LUA "Lua scripting (Lua 5.4, MIT, fetched at configure time)" ON)
+# Montage's own Python for scripts on computers that have none (montage-python, automation/PythonHost.h): built where
+# Python 3's embedding files are found. On by default on Linux only: elsewhere a package would have to ship Python's
+# standard library beside it, which no package does yet.
+if(NOT DEFINED MONTAGE_WITH_EMBEDDED_PYTHON)
+  set(montage_embedded_python_default OFF)
+  if(UNIX AND NOT APPLE)
+    find_package(Python3 3.8 QUIET COMPONENTS Interpreter Development.Embed)
+    if(Python3_Development.Embed_FOUND)
+      set(montage_embedded_python_default ON)
+    endif()
+  endif()
+endif()
+option(MONTAGE_WITH_EMBEDDED_PYTHON "Montage's own Python interpreter for scripts (montage-python), when Python 3's embedding files are found" ${montage_embedded_python_default})
 option(MONTAGE_WITH_PORTAUDIO "ALSA, Core Audio and WASAPI devices for playback and recording (PortAudio, MIT, fetched at configure time); off, Qt Multimedia and JACK remain" ON)
 option(MONTAGE_WITH_LV2 "Host LV2 audio plugins, when lilv is installed" ON)
 option(MONTAGE_WITH_LIBRAW "Camera raw stills (CR3, NEF, ARW, DNG...), when LibRaw 0.20+ is installed" ON)
@@ -48,6 +61,7 @@ option(MONTAGE_WITH_OCIO "OpenColorIO configs and ACES transforms, when OpenColo
 option(MONTAGE_WITH_ONNXRUNTIME "AI object masks (EdgeTAM), when ONNX Runtime 1.16+ is installed (ONNXRUNTIME_ROOT or the usual prefixes)" ON)
 option(MONTAGE_REQUIRE_ONNXRUNTIME "Fail to configure without ONNX Runtime (release builds)" OFF)
 option(MONTAGE_REQUIRE_OPENSSL "Fail to configure without OpenSSL 3 (release builds)" OFF)
+set(MONTAGE_REQUIRE_JXL_VERSION "" CACHE STRING "Fail to configure with a libjxl older than this, or none (release builds)")
 option(MONTAGE_WITH_C2PA "Content Credentials (C2PA), when scripts/build-c2pa.sh has built c2pa-rs (C2PA_ROOT or /opt/c2pa)" ON)
 option(MONTAGE_REQUIRE_C2PA "Fail to configure without the C2PA library (release builds)" OFF)
 
@@ -141,8 +155,8 @@ if(MONTAGE_WITH_OPENEXR)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
   FetchContent_Declare(openexr
     GIT_REPOSITORY https://github.com/AcademySoftwareFoundation/openexr.git
-    # v3.5.2, pinned by its commit (a tag can be moved)
-    GIT_TAG 69b2604fc76e370615438bdc8d2cd95b9349c12e)
+    # v3.5.5, pinned by its commit (a tag can be moved)
+    GIT_TAG 486e238dd28ba6fed22528005b05f9f15bef0cc0)
   FetchContent_MakeAvailable(openexr)
   if(NOT WIN32)
     # zstd marks its API visibility("default") over OpenEXRCore's hidden default, so the executable would export its
@@ -181,6 +195,14 @@ if(MONTAGE_WITH_BMX)
     GIT_TAG 346ba45dfd41f24f7582460caa56c9ef47dd9b4b  # v1.7, pinned by its commit (a tag can be moved)
     GIT_SUBMODULES "")
   FetchContent_MakeAvailable(bmx)
+  # bmx's JPEG XS parser takes codestreams of three components only, so it refuses one with alpha (four, which its
+  # component table already holds room for). Changed here before anything is compiled, once.
+  set(MONTAGE_BMX_JXS ${bmx_SOURCE_DIR}/src/essence_parser/JXSEssenceParser.cpp)
+  file(READ ${MONTAGE_BMX_JXS} MONTAGE_BMX_JXS_TEXT)
+  string(REPLACE "if (m_subDesc.JPEGXSNc != 3)" "if (m_subDesc.JPEGXSNc != 3 && m_subDesc.JPEGXSNc != 4)" MONTAGE_BMX_JXS_NEW "${MONTAGE_BMX_JXS_TEXT}")
+  if(NOT MONTAGE_BMX_JXS_NEW STREQUAL MONTAGE_BMX_JXS_TEXT)
+    file(WRITE ${MONTAGE_BMX_JXS} "${MONTAGE_BMX_JXS_NEW}")
+  endif()
   if(MINGW)
     # libMXF's Windows memory-mapped file guards its copies with MSVC's __try / __except, which GCC lacks.
     target_compile_options(MXF PRIVATE -include ${CMAKE_SOURCE_DIR}/third_party/bmx/mingw-seh.h)
@@ -286,6 +308,25 @@ if(MONTAGE_WITH_LUA)
     target_compile_definitions(montage_lua PRIVATE LUA_USE_LINUX)
     target_link_libraries(montage_lua PRIVATE m ${CMAKE_DL_LIBS})
   endif()
+  if(WIN32)
+    # File names given to Lua are UTF-8 on Windows too: its fopen, remove, rename and getenv go through wide-character
+    # calls (src/automation/LuaUtf8.h, included first in each of its files).
+    set(MONTAGE_LUA_UTF8 ${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.h)
+    target_sources(montage_lua PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.cpp)
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/automation/LuaUtf8.cpp PROPERTIES COMPILE_DEFINITIONS MONTAGE_LUA_UTF8_IMPL)
+    if(MSVC)
+      target_compile_options(montage_lua PRIVATE /FI${MONTAGE_LUA_UTF8})
+    else()
+      target_compile_options(montage_lua PRIVATE "SHELL:-include ${MONTAGE_LUA_UTF8}")
+    endif()
+  endif()
+endif()
+
+if(MONTAGE_WITH_EMBEDDED_PYTHON)
+  find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter Development.Embed)
+  # (Where its standard library is: the interpreter found knows, a library's own built-in idea may not.)
+  execute_process(COMMAND ${Python3_EXECUTABLE} -c "import sys; print(sys.base_prefix)"
+                  OUTPUT_VARIABLE MONTAGE_PYTHON_HOME OUTPUT_STRIP_TRAILING_WHITESPACE)
 endif()
 
 if(MONTAGE_WITH_PORTAUDIO)

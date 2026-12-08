@@ -193,6 +193,9 @@ void noteLoading(const std::string& id, bool loading) {
     h->loading[0] = '\0';
     std::memcpy(h->loading + 1, id.data() + 1, n - 1);
     h->loading[n] = '\0';
+    // (the whole id's length and hash: one longer than the field is told from every other by them)
+    h->loadingBytes = uint32_t(id.size());
+    h->loadingHash = wire::idHash(id.data(), id.size());
     std::atomic_thread_fence(std::memory_order_release);
     h->loading[0] = id[0];
 }
@@ -593,24 +596,38 @@ struct OfxChannel {
     float* at(size_t offsetBytes) const { return reinterpret_cast<float*>(static_cast<char*>(arena->data()) + offsetBytes); }
 };
 
+// What Montage is told of a picture shared as a DMA-BUF.
+void describeHandle(const ofx::gl::DmaBuf& buf, int w, int h, wire::PictureHandle& handle) {
+    handle = wire::PictureHandle{};
+    handle.kind = 1;
+    handle.fourcc = buf.fourcc;
+    handle.stride = buf.stride;
+    handle.offset = buf.offset;
+    handle.modifier = buf.modifier;
+    handle.width = w;
+    handle.height = h;
+    handle.fence = buf.fence >= 0 ? 1 : 0;
+}
+
 // A clip effect's picture drawn into a texture and shared with Montage from the GPU's memory, as a DMA-BUF whose
 // descriptors go to Montage's socket `post` (render/OfxGl.h, render/OfxRemote.h). False where it cannot be: `why`
 // says why, and the picture is rendered as usual and goes through shared memory; or, `failed`, the plug-in failed
 // (`error`).
-bool renderToHandle(const Effect& e, double t, const Image& in, double scale, const ofx::FrameFetch& fetch, const ColorSpace* space,
-                    const std::string& post, wire::PictureHandle& handle, std::string& why, bool& failed, std::string& error) {
+// (From `in`, or where it came as a handle the texture `given`, w x h, which is left alone.)
+bool renderToHandle(const Effect& e, double t, const Image& in, unsigned given, int w, int h, double scale, const ofx::FrameFetch& fetch,
+                    const ColorSpace* space, const std::string& post, wire::PictureHandle& handle, std::string& why, bool& failed,
+                    std::string& error) {
     failed = false;
     if (post.empty()) {
         why = "Montage named no socket for the picture's descriptors";
         return false;
     }
     if (!ofx::gl::exportsDmaBuf(&why) || !ofx::rendersTextures(e, &why)) return false;
-    const int w = in.width, h = in.height;
-    unsigned from = 0, to = 0;
+    unsigned from = given, to = 0;
     ofx::gl::run([&] {
-        from = ofx::gl::makeTexture(w, h);
+        if (!given) from = ofx::gl::makeTexture(w, h);
         to = ofx::gl::makeTexture(w, h, true);
-        if (from) ofx::gl::writeTexture(from, in);
+        if (from && !given) ofx::gl::writeTexture(from, in);
     });
     ofx::gl::DmaBuf buf;
     bool shared = false;
@@ -627,20 +644,160 @@ bool renderToHandle(const Effect& e, double t, const Image& in, double scale, co
     }
     // (The DMA-BUF keeps the picture's memory; Montage has its own descriptors for it now.)
     ofx::gl::run([&] {
-        ofx::gl::destroyTexture(from);
+        if (!given) ofx::gl::destroyTexture(from);
         ofx::gl::destroyTexture(to);
     });
-    if (shared) {
-        handle = wire::PictureHandle{};
-        handle.kind = 1;
-        handle.fourcc = buf.fourcc;
-        handle.stride = buf.stride;
-        handle.offset = buf.offset;
-        handle.modifier = buf.modifier;
-        handle.width = w;
-        handle.height = h;
-        handle.fence = buf.fence >= 0 ? 1 : 0;
+    if (shared) describeHandle(buf, w, h, handle);
+    ofx::gl::closeDmaBuf(buf);
+    return shared;
+}
+
+// A clip effect's picture in, where Montage did not put it in the arena (wire::kInputHandle): asked for as a DMA-BUF,
+// to a socket of this host's, and imported into a float texture of its own (`texture`, w x h, top row first); or,
+// where this host takes none or the one that came cannot be taken, asked for again through the arena (`img`). False
+// when neither came; `why` says why it is not a texture.
+bool askInput(OfxChannel& o, int w, int h, unsigned& texture, Image& img, std::string& why) {
+    texture = 0;
+    auto ask = [&](const std::string& post) {
+        wire::Header* hd = o.chan.h;
+        hd->resultI = wire::InputPicture;
+        hd->resultD = 0;
+        const size_t n = std::min(post.size(), wire::kPayload);
+        std::memcpy(o.chan.payload(), post.data(), n);
+        hd->payloadBytes = n;
+        o.chan.reply(wire::Callback);
+        o.chan.next();
+        return hd->command == wire::CallbackReply && hd->status;
+    };
+    std::lock_guard lock(o.questions);
+    wire::Header* hd = o.chan.h;
+    if (ofx::gl::importsDmaBuf(&why)) {
+        const std::string name = ipc::uniqueName("i");
+        const int post = ofx::gl::openDmaBufPost(name, &why);
+        if (post >= 0 && ask(name)) {
+            if (hd->resultFlags & wire::kPictureHandle) {
+                wire::PictureHandle ph{};
+                if (hd->payloadBytes >= sizeof ph) std::memcpy(&ph, o.chan.payload(), sizeof ph);
+                ofx::gl::DmaBuf buf;
+                const long long from = hd->argI;
+                why = "Montage's picture in is not one this host takes";
+                if (ph.kind == 1 && ph.width == w && ph.height == h && ofx::gl::receiveDmaBuf(post, from, ph.fence != 0, 2000, buf, &why)) {
+                    buf.fourcc = ph.fourcc, buf.stride = ph.stride, buf.offset = ph.offset, buf.modifier = ph.modifier;
+                    buf.width = w, buf.height = h;
+                    if (ofx::gl::dmaBufFits(buf, &why) && ofx::gl::awaitDrawn(buf, &why, 2000))
+                        ofx::gl::run([&] {
+                            const unsigned shared = ofx::gl::importDmaBuf(buf, &why);
+                            if (!shared) return;
+                            texture = ofx::gl::makeTexture(w, h);
+                            if (texture && !ofx::gl::copy(shared, texture, w, h)) {
+                                ofx::gl::destroyTexture(texture);
+                                texture = 0;
+                                why = "Montage's picture in could not be copied";
+                            }
+                            ofx::gl::destroyTexture(shared);
+                        });
+                }
+                ofx::gl::closeDmaBuf(buf);
+                ofx::gl::closeDmaBufPost(post);
+                if (texture) return true;
+            } else {
+                ofx::gl::closeDmaBufPost(post);
+                // (written into the arena after all: Montage could not share it)
+                const size_t off = size_t(hd->argI);
+                if (o.mapArena() && int(hd->argI2) == w && int(hd->argI3) == h && off + size_t(w) * size_t(h) * 16 <= o.arena->size()) {
+                    img = Image(w, h, Image::Uninitialized{});
+                    std::memcpy(img.px.data(), o.at(off), size_t(w) * size_t(h) * 16);
+                    why = "Montage could not share its picture in from the GPU's memory";
+                    return true;
+                }
+                return false;
+            }
+        } else if (post >= 0) {
+            ofx::gl::closeDmaBufPost(post);
+            return false;
+        }
     }
+    // Through the arena.
+    if (!ask({}) || !o.mapArena()) return false;
+    const size_t off = size_t(hd->argI);
+    if (int(hd->argI2) != w || int(hd->argI3) != h || off + size_t(w) * size_t(h) * 16 > o.arena->size()) return false;
+    img = Image(w, h, Image::Uninitialized{});
+    std::memcpy(img.px.data(), o.at(off), size_t(w) * size_t(h) * 16);
+    return true;
+}
+
+// A transition's picture likewise, drawn from its two sides' textures where the plug-in renders with OpenGL.
+bool transitionToHandle(const Effect& e, double t, double progress, const Image& a, const Image& b, int w, int h, double scale, const ColorSpace* space,
+                        const std::string& post, wire::PictureHandle& handle, std::string& why, bool& failed, std::string& error) {
+    failed = false;
+    if (post.empty()) {
+        why = "Montage named no socket for the picture's descriptors";
+        return false;
+    }
+    if (!ofx::gl::exportsDmaBuf(&why) || !ofx::rendersTextures(e, &why, true)) return false;
+    unsigned from = 0, to = 0, out = 0;
+    const Image clear(w, h);  // (a side with no picture: transparent)
+    ofx::gl::run([&] {
+        from = ofx::gl::makeTexture(w, h);
+        to = ofx::gl::makeTexture(w, h);
+        out = ofx::gl::makeTexture(w, h, true);
+        if (from) ofx::gl::writeTexture(from, a.empty() ? clear : a);
+        if (to) ofx::gl::writeTexture(to, b.empty() ? clear : b);
+    });
+    ofx::gl::DmaBuf buf;
+    bool shared = false;
+    if (!from || !to || !out) {
+        why = "no texture could be made for the picture";
+    } else if (!ofx::applyTransitionTexture(e, t, progress, ofx::GlPicture{from, w, h}, ofx::GlPicture{to, w, h}, ofx::GlPicture{out, w, h}, scale,
+                                            &error, space)) {
+        failed = true;
+    } else {
+        ofx::gl::run([&] { shared = ofx::gl::exportDmaBuf(out, w, h, buf, &why); });
+        if (shared && !ofx::gl::sendDmaBuf(post, buf)) {
+            shared = false;
+            why = "the picture's descriptors could not be sent to Montage";
+        }
+    }
+    ofx::gl::run([&] {
+        ofx::gl::destroyTexture(from);
+        ofx::gl::destroyTexture(to);
+        ofx::gl::destroyTexture(out);
+    });
+    if (shared) describeHandle(buf, w, h, handle);
+    ofx::gl::closeDmaBuf(buf);
+    return shared;
+}
+
+// A picture made as usual (a generator's, an effect's through a mask of its own, a transition's or an effect's whose
+// plug-in does not draw into textures) put into a texture here and shared from the GPU's memory in the same way, so
+// that Montage takes it as a texture and not through shared memory.
+bool pictureToHandle(const Image& picture, const std::string& post, wire::PictureHandle& handle, std::string& why) {
+    if (post.empty()) {
+        why = "Montage named no socket for the picture's descriptors";
+        return false;
+    }
+    if (picture.empty()) {
+        why = "there is no picture to share";
+        return false;
+    }
+    if (!ofx::gl::exportsDmaBuf(&why)) return false;
+    const int w = picture.width, h = picture.height;
+    unsigned texture = 0;
+    ofx::gl::DmaBuf buf;
+    bool shared = false;
+    ofx::gl::run([&] {
+        texture = ofx::gl::makeTexture(w, h, true);
+        if (!texture) return;
+        ofx::gl::writeTexture(texture, picture);
+        shared = ofx::gl::exportDmaBuf(texture, w, h, buf, &why);
+    });
+    if (!texture) why = "no texture could be made for the picture";
+    if (shared && !ofx::gl::sendDmaBuf(post, buf)) {
+        shared = false;
+        why = "the picture's descriptors could not be sent to Montage";
+    }
+    ofx::gl::run([&] { ofx::gl::destroyTexture(texture); });
+    if (shared) describeHandle(buf, w, h, handle);
     ofx::gl::closeDmaBuf(buf);
     return shared;
 }
@@ -870,19 +1027,40 @@ void serveOfx(std::shared_ptr<OfxChannel> o) {
                     [&](const std::string& connection, double at, Image& img) { return ask(*o, wire::ResolveInput, at, connection, img); });
             ofx::OwnMaskScope ownMask((flags & wire::kHasMask) ? &mask : nullptr);
             if (kind == 0) {
-                out = picture(0);
+                // The picture in: in the arena, or asked of Montage, as a texture where it shares one.
+                unsigned given = 0;
+                std::string notGiven;
+                bool came = true;
+                if (flags & wire::kInputHandle) came = askInput(*o, w, hh, given, out, notGiven);
+                else out = picture(0);
                 // Shared from the GPU's memory where Montage asks and it can be; else rendered as ever, and why said.
                 bool failed = false;
-                if ((flags & wire::kWantsHandle) && !(flags & wire::kHasMask))
-                    handled = renderToHandle(e, t, out, scale, fetch, space, post, handle, noHandle, failed, error);
-                else if (flags & wire::kWantsHandle) noHandle = "an effect with a mask of its own is not shared as a handle";
-                ok = handled || (!failed && ofx::applyEffect(e, t, out, scale, fetch, &error, space));
+                if (!came) error = "Montage's picture in did not come through";
+                else if ((flags & wire::kWantsHandle) && !(flags & wire::kHasMask))
+                    handled = renderToHandle(e, t, out, given, w, hh, scale, fetch, space, post, handle, noHandle, failed, error);
+                // (one whose OpenGL render failed renders as ever, and that is why its picture was not drawn there)
+                if (failed) noHandle = "its OpenGL render failed: " + error;
+                // (on the CPU from a picture in that came as a texture: read from it here)
+                if (came && !handled && given) ofx::gl::run([&] { ofx::gl::readTexture(given, w, hh, true, out); });
+                if (given) ofx::gl::run([&] { ofx::gl::destroyTexture(given); });
+                ok = came && (handled || ofx::applyEffect(e, t, out, scale, fetch, &error, space));
             } else if (kind == 1) {
                 const Image from = (empties & 1) ? Image() : picture(0);
                 const Image to = (empties & 2) ? Image() : picture(1);
-                ok = ofx::applyTransition(e, t, progress, from, to, out, scale, &error, space);
+                bool failed = false;
+                if (flags & wire::kWantsHandle)
+                    handled = transitionToHandle(e, t, progress, from, to, w, hh, scale, space, post, handle, noHandle, failed, error);
+                if (failed) noHandle = "its OpenGL render failed: " + error;
+                ok = handled || ofx::applyTransition(e, t, progress, from, to, out, scale, &error, space);
             } else {
                 ok = ofx::renderGenerator(e, t, w, hh, scale, out, &error, space);
+            }
+            // A picture not drawn into a texture (a generator's, one through a mask of the effect's own, one whose
+            // plug-in renders without OpenGL) is put into one and shared all the same, where Montage asks.
+            if (ok && !handled && (flags & wire::kWantsHandle)) {
+                std::string cannot;
+                handled = pictureToHandle(out, post, handle, cannot);
+                if (!handled && noHandle.empty()) noHandle = cannot;
             }
             // The picture back, after the inputs (and the mask).
             if (ok && !handled) {

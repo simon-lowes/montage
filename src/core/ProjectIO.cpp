@@ -4,6 +4,7 @@
 #include "ColorGroups.h"
 #include "AdaptiveHdrMetadata.h"
 #include "Surround.h"
+#include "StoredAnalysis.h"
 #include "FilmCount.h"
 #include "Interpretation.h"
 #include "CompositeGraph.h"
@@ -77,21 +78,11 @@ MediaKind kindFrom(const QString& s) {
     return MediaKind::Video;
 }
 
-const char* interpName(Interp i) {
-    switch (i) {
-        case Interp::Linear: return "linear";
-        case Interp::Hold: return "hold";
-        case Interp::Smooth: return "smooth";
-        case Interp::Bezier: return "bezier";
-    }
-    return "linear";
-}
-
+// (Model.h's names; one Montage does not know reads as linear.)
 Interp interpFrom(const QString& s) {
-    if (s == "hold") return Interp::Hold;
-    if (s == "smooth") return Interp::Smooth;
-    if (s == "bezier") return Interp::Bezier;
-    return Interp::Linear;
+    Interp i = Interp::Linear;
+    interpFromName(s.toStdString(), i);
+    return i;
 }
 
 QJsonValue surroundToJson(const SurroundPan& p) {
@@ -392,6 +383,20 @@ QJsonObject clipToJson(const Clip& c) {
     if (c.linkGroup) o["link"] = double(c.linkGroup);
     if (c.colorLabel) o["label"] = c.colorLabel;
     if (!c.role.empty()) o["role"] = qs(c.role);
+    if (!c.foreign.empty()) {
+        QJsonObject f;
+        for (const auto& [k, v] : c.foreign) f[qs(k)] = qs(v);
+        o["foreign"] = f;
+    }
+    if (c.duck) {
+        const DuckLink& d = *c.duck;
+        QJsonArray tracks, keys;
+        for (Id t : d.tracks) tracks.append(double(t));
+        for (const auto& [t, v] : d.keys) keys.append(QJsonArray{double(t), v});
+        o["duck"] = QJsonObject{{"tracks", tracks},       {"amount", d.amountDb},       {"fadeDown", d.fadeDown}, {"fadeUp", d.fadeUp},
+                                {"minPause", d.minPause}, {"minSpeech", d.minSpeech},   {"threshold", d.thresholdDb},
+                                {"transcripts", d.useTranscripts}, {"base", d.base},    {"keys", keys},           {"kept", d.kept}};
+    }
     if (c.blendMode != "normal") o["blend"] = qs(c.blendMode);
     if (!c.generator.empty()) o["generator"] = effectToJson(c.generator);
     if (!c.motion.empty()) o["motion"] = effectToJson(c.motion);
@@ -468,11 +473,30 @@ Clip clipFromJson(const QJsonObject& o) {
     c.tail = std::clamp(o.value("tail").toDouble(0), 0.0, 0.999999);
     c.speed = o.value("speed").toDouble(1.0);
     if (!(c.speed > 0)) c.speed = 1.0;
+    c.speed = std::clamp(c.speed, 1e-4, 1e4);  // (far past what the speed controls offer, 1 % to 10000 %)
     c.reverse = o.value("reverse").toBool(false);
     c.enabled = o.value("enabled").toBool(true);
     c.linkGroup = Id(i64(o.value("link")));
     c.colorLabel = o.value("label").toInt(0);
     c.role = ss(o.value("role"));
+    const QJsonObject foreign = o.value("foreign").toObject();
+    for (auto it = foreign.constBegin(); it != foreign.constEnd(); ++it) c.foreign[it.key().toStdString()] = ss(it.value());
+    if (const QJsonObject d = o.value("duck").toObject(); !d.isEmpty()) {
+        DuckLink link;
+        for (const QJsonValue& t : d.value("tracks").toArray()) link.tracks.push_back(Id(i64(t)));
+        link.amountDb = d.value("amount").toDouble(link.amountDb);
+        link.fadeDown = d.value("fadeDown").toDouble(link.fadeDown);
+        link.fadeUp = d.value("fadeUp").toDouble(link.fadeUp);
+        link.minPause = d.value("minPause").toDouble(link.minPause);
+        link.minSpeech = d.value("minSpeech").toDouble(link.minSpeech);
+        link.thresholdDb = d.value("threshold").toDouble(link.thresholdDb);
+        link.useTranscripts = d.value("transcripts").toBool(true);
+        link.base = d.value("base").toDouble(0);
+        for (const QJsonValue& k : d.value("keys").toArray())
+            if (const QJsonArray pair = k.toArray(); pair.size() == 2) link.keys.emplace_back(FrameTime(i64(pair.at(0))), pair.at(1).toDouble());
+        link.kept = d.value("kept").toInt(0);
+        c.duck = std::move(link);
+    }
     c.blendMode = o.contains("blend") ? ss(o.value("blend")) : "normal";
     c.generator = effectFromJson(o.value("generator"));
     c.motion = effectFromJson(o.value("motion"));
@@ -831,8 +855,10 @@ QJsonObject captionTrackToJson(const CaptionTrack& t) {
         if (!c.colour.empty()) item.append(qs(c.colour));
         items.append(item);
     }
-    return QJsonObject{{"id", double(t.id)},        {"name", qs(t.name)}, {"language", qs(t.language)},
-                       {"visible", t.visible},      {"style", style},     {"captions", items}};
+    QJsonObject o{{"id", double(t.id)},   {"name", qs(t.name)},   {"language", qs(t.language)},
+                  {"visible", t.visible}, {"style", style},       {"captions", items}};
+    if (!t.format.empty()) o["format"] = qs(t.format);
+    return o;
 }
 
 CaptionTrack captionTrackFromJson(const QJsonObject& o) {
@@ -840,6 +866,7 @@ CaptionTrack captionTrackFromJson(const QJsonObject& o) {
     t.id = Id(i64(o.value("id")));
     t.name = ss(o.value("name"));
     t.language = ss(o.value("language"));
+    t.format = ss(o.value("format"));
     t.visible = o.value("visible").toBool(true);
     const QJsonObject so = o.value("style").toObject();
     CaptionStyle& st = t.style;
@@ -1023,6 +1050,7 @@ QJsonObject sequenceToJson(const Sequence& s) {
     if (!s.workingSpace.empty()) o["workingSpace"] = qs(s.workingSpace);
     if (!s.outputTransform.empty()) o["outputTransform"] = qs(s.outputTransform);
     if (s.hdrPeakNits != 1000) o["hdrPeakNits"] = s.hdrPeakNits;
+    if (s.shutterAngle != 180) o["shutterAngle"] = s.shutterAngle;
     if (!s.trimTargets.empty()) {
         QJsonArray targets;
         for (const TrimTarget& tt : s.trimTargets) {
@@ -1104,6 +1132,7 @@ Sequence sequenceFromJson(const QJsonObject& o) {
     s.workingSpace = ss(o.value("workingSpace"));
     s.outputTransform = ss(o.value("outputTransform"));
     s.hdrPeakNits = std::clamp(o.value("hdrPeakNits").toDouble(1000), 100.0, 10000.0);
+    s.shutterAngle = std::clamp(o.value("shutterAngle").toDouble(180), 0.0, 720.0);
     for (const auto& v : o.value("trimTargets").toArray()) {
         const QJsonObject tt = v.toObject();
         TrimTarget target{ss(tt.value("id")), ss(tt.value("name")), ss(tt.value("colorSpace")), std::clamp(tt.value("peakNits").toDouble(100), 100.0, 10000.0),
@@ -1336,6 +1365,13 @@ std::string captionTrackToJsonString(const CaptionTrack& t) {
     return QJsonDocument(captionTrackToJson(t)).toJson(QJsonDocument::Compact).toStdString();
 }
 
+bool captionTrackFromJsonString(const std::string& json, CaptionTrack& out) {
+    const QJsonDocument d = QJsonDocument::fromJson(QByteArray::fromStdString(json));
+    if (!d.isObject()) return false;
+    out = captionTrackFromJson(d.object());
+    return true;
+}
+
 std::string objectMaskToJsonString(const ObjectMask& m) {
     return QJsonDocument(objectMaskToJson(m)).toJson(QJsonDocument::Compact).toStdString();
 }
@@ -1453,6 +1489,8 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
             o["faces"] = QJsonDocument::fromJson(QByteArray::fromStdString(faceIndexToJson(*m.faces))).object();
         if (m.sounds && !m.sounds->samples.empty())
             o["sounds"] = QJsonDocument::fromJson(QByteArray::fromStdString(visualIndexToJson(*m.sounds))).object();
+        if (m.analysis)
+            o["analysis"] = QJsonDocument::fromJson(QByteArray::fromStdString(storedAnalysisToJson(*m.analysis))).object();
         media.append(o);
     }
     root["media"] = media;
@@ -1475,6 +1513,17 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
         QJsonArray folders;
         for (const auto& f : p.watchFolders) folders.append(qs(f));
         root["watchFolders"] = folders;
+    }
+    if (!p.grainProfiles.empty()) {
+        QJsonObject profiles;
+        for (const auto& [name, text] : p.grainProfiles) profiles.insert(qs(name), qs(text));
+        root["grainProfiles"] = profiles;
+    }
+    if (!p.consolidatePresets.empty()) {
+        QJsonObject presets;
+        for (const auto& [name, json] : p.consolidatePresets)
+            presets.insert(qs(name), QJsonDocument::fromJson(QByteArray::fromStdString(json)).object());
+        root["consolidatePresets"] = presets;
     }
     if (!p.script.text.empty()) {
         QJsonArray lines;
@@ -1608,6 +1657,11 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
             if (faceIndexFromJson(QJsonDocument(o.value("faces").toObject()).toJson(QJsonDocument::Compact).toStdString(), f))
                 m.faces = std::make_shared<const FaceIndex>(std::move(f));
         }
+        if (o.contains("analysis")) {
+            StoredAnalysis a;
+            if (storedAnalysisFromJson(QJsonDocument(o.value("analysis").toObject()).toJson(QJsonDocument::Compact).toStdString(), a))
+                m.analysis = std::make_shared<const StoredAnalysis>(std::move(a));
+        }
         m.duration = o.value("duration").toDouble();
         m.width = o.value("width").toInt();
         m.height = o.value("height").toInt();
@@ -1664,6 +1718,18 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         if (!w.toString().trimmed().isEmpty()) p.soundCaptions.push_back(ss(w));
     for (const auto& f : root.value("watchFolders").toArray())
         if (!f.toString().isEmpty()) p.watchFolders.push_back(ss(f));
+    {
+        const QJsonObject profiles = root.value("grainProfiles").toObject();
+        for (auto it = profiles.begin(); it != profiles.end(); ++it)
+            if (!it.key().trimmed().isEmpty() && !it.value().toString().isEmpty()) p.grainProfiles[it.key().toStdString()] = ss(it.value());
+    }
+    {
+        // (projects before Phase 18 have none)
+        const QJsonObject presets = root.value("consolidatePresets").toObject();
+        for (auto it = presets.begin(); it != presets.end(); ++it)
+            if (!it.key().trimmed().isEmpty() && it.value().isObject())
+                p.consolidatePresets[it.key().toStdString()] = QJsonDocument(it.value().toObject()).toJson(QJsonDocument::Compact).toStdString();
+    }
     for (const auto& w : root.value("fillerWords").toArray())
         if (!w.toString().trimmed().isEmpty()) p.fillerWords.push_back(ss(w));
     if (const QJsonObject so = root.value("script").toObject(); !so.isEmpty()) {

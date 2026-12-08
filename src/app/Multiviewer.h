@@ -5,7 +5,9 @@
 // capture folder and the Captures bin as File › Capture records them (growing there as they record), from the
 // reception it is watched by (its feed is not opened again to record it, nor when its recording ends); a tile
 // double-clicked is watched on the Source monitor, where In and Out are marked live and the range cut in. An input
-// whose feed stops is waited for again.
+// whose feed stops is waited for again. A tile clicked is the focused one: while the HDR viewer is on (Playback › HDR
+// Viewer), the focused tile's picture, when its feed is BT.2100 PQ or HLG, is shown on an HDR surface of its own as
+// the light it asks for (as the monitors show HDR), its label, tally and meters drawn over it at SDR white.
 #pragma once
 
 #include <QImage>
@@ -16,6 +18,7 @@
 #include <vector>
 
 #include "core/Model.h"
+#include "render/HdrView.h"
 
 class QCheckBox;
 class QComboBox;
@@ -28,6 +31,7 @@ class QTimer;
 namespace montage {
 
 class EditorState;
+class HdrSurface;
 class LiveFeed;
 class MultiviewTile;
 
@@ -55,7 +59,9 @@ public:
         QString path;            // being or last recorded
         int64_t repeated = 0;    // pictures the recording holds again for frames that did not come
         int opened = 0;          // times its feed was opened (recording an input being watched does not open it again)
+        bool focused = false;    // the focused tile
         Id media = 0;            // its media item, once imported
+        int finishing = 0;       // its recordings ended while the feed is received, still being finished
         QString error;           // why it is not showing
     };
 
@@ -86,6 +92,12 @@ public:
     int onSource() const { return onSource_; }
     // What the Source monitor shows now (one of these inputs' feeds, or another): the tallies follow.
     void sourceShowing(const std::shared_ptr<LiveFeed>& feed);
+    // The focused tile (-1: none; a tile clicked is focused), and the HDR viewer, which shows the focused tile's
+    // PQ or HLG picture as HDR where the build and display can (as the monitors' setHdrViewer).
+    void setFocused(int i);
+    int focused() const { return focused_; }
+    void setHdrViewer(bool on);
+    bool hdrViewer() const { return hdrViewer_; }
     QString statusText() const;
 
     // montage_capture's "multiview".
@@ -109,6 +121,7 @@ private:
     QString nextPath(const QString& label) const;
     bool addInteractive();
     void say(const QString& text);  // in the status line for a few seconds
+    void showFocusedHdr();          // the focused tile's HDR picture made ready (off this thread, one at a time)
 
     EditorState* state_;
     std::vector<std::unique_ptr<Slot>> inputs_;
@@ -124,6 +137,11 @@ private:
     QTimer* timer_;
     int ticks_ = 0;
     qint64 messageUntil_ = 0;
+    int focused_ = -1;
+    bool hdrViewer_ = false;
+    bool hdrConverting_ = false;
+    std::shared_ptr<LiveFeed> hdrFeed_;  // (the feed the focused tile's HDR picture is of)
+    int64_t hdrShown_ = 0;               // (its picture number, LiveFeed::Full::pictures)
 };
 
 // One input's tile: its picture, label, tally, meters and timecode (drawn from Multiviewer::Tile).
@@ -135,19 +153,44 @@ public:
     QCheckBox* chooser() const { return choose_; }
     QColor tally() const;  // red recording, green on the Source monitor, else none (invalid)
     std::function<void()> onOpen;           // double-clicked
+    std::function<void()> onFocus;          // clicked
     std::function<void(QPoint)> onMenu;     // right-clicked, at
     QSize sizeHint() const override { return {320, 200}; }
+    // Where its picture is drawn (its shape kept, within the tile above the label's bar).
+    QRectF pictureRect() const;
+
+    // Its HDR picture (null: none), shown on an HDR surface of its own over the tile while `on` (the HDR viewer on and
+    // the tile focused), the build has the HDR viewer and the display shows HDR; the tile's own drawing over it.
+    void setHdr(montage::HdrPicturePtr picture, bool on);
+    montage::HdrPicturePtr hdrPicture() const { return hdr_; }
+    bool hdrShowing() const;
+    QString hdrStatus() const { return hdrStatus_; }  // why HDR is not showing, when asked for
+    double hdrSdrWhiteNits() const;                   // as ViewerWidget's: the system's, else 203
+    HdrSurface* hdrSurface() const;
+    // The tile's drawing without its picture (that area transparent), as the HDR surface draws it over the picture.
+    QImage overlayImage();
 
 protected:
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
     void contextMenuEvent(QContextMenuEvent*) override;
 
 private:
+    void paintTile(QPainter& p, bool withPicture);
+    void updateHdr();
+    void dropHdrSurface();
+
     Multiviewer::Tile tile_;
     QImage picture_;
     QCheckBox* choose_;
+    montage::HdrPicturePtr hdr_;
+    bool hdrWanted_ = false;
+    QString hdrStatus_;
+    HdrSurface* surface_ = nullptr;  // (owned by its container)
+    QWidget* container_ = nullptr;
+    QImage lastOverlay_;
 };
 
 }  // namespace montage

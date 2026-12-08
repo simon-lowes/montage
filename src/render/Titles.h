@@ -17,6 +17,7 @@
 #include <QTransform>
 #include <array>
 #include <functional>
+#include <memory>
 #include <map>
 #include <optional>
 #include <string>
@@ -66,7 +67,7 @@ void applyTitleStyleSpans(Effect& g, const std::vector<std::pair<QString, std::o
 // The text animations a title has, and their params: textAnimators and textAnimatorParams in core/Effects.h.
 // How much text animation k selects unit i of n at frame t (clip frames; fps for its sweep), from -1 to 1 with its
 // Amount: its range's shape over the units, eased, spread by its random amount.
-double textSelection(const Effect& g, int k, FrameTime t, double fps, FrameTime duration, int i, int n);
+double textSelection(const Effect& g, int k, double t, double fps, FrameTime duration, int i, int n);
 
 // Whether the title needs the styled path: it has runs that change something, a path, text animations or font axes
 // of its own.
@@ -114,7 +115,9 @@ TitleLayerFn titleLayerSource(const Project& p, const Sequence& seq, const Clip&
 // An SVG text element's layout, kept on the title it was made into (its string "svg_text", JSON): the text's own
 // coordinates to the layer's pixels (its transform, the drawing's fit and any turn or slant), each character's x, y,
 // dx, dy and rotate (SVG's per-glyph positions and rotations, x and y unset where the SVG leaves them), text-anchor,
-// and a textPath's path (its data and its own coordinates to the text's) with its startOffset.
+// a textPath's path (its data and its own coordinates to the text's) with its startOffset and its side, the length
+// textLength asks the text to take (by spacing its letters out, or by stretching them too), and how far below the
+// text's y its alphabetic baseline sits (dominant-baseline).
 struct SvgTextLayout {
     QTransform matrix;
     std::vector<std::optional<double>> x, y, rotate;
@@ -124,15 +127,36 @@ struct SvgTextLayout {
     QTransform pathMatrix;
     double start = 0;     // startOffset: along the path (the text's units), or a percentage of it
     bool startPercent = false;
+    bool pathRight = false;  // side="right": set along the path taken backwards
+    double textLength = 0;   // textLength (the text's units), 0 for none
+    bool adjustGlyphs = false;  // lengthAdjust="spacingAndGlyphs": the letters stretched too, not only spaced out
+    double down = 0;  // dominant-baseline: the alphabetic baseline this far below the text's y (the text's units)
+    bool stretch = false;  // textPath method="stretch": each letter's outline bent along the path
+    // writing-mode vertical: set top to bottom, x the column's middle; each letter upright (its box's top at the pen,
+    // the pen moving down by its ascent and descent) or turned a quarter clockwise (its middle on the column, the pen
+    // moving down by its advance). orient: 0 mixed (upright for scripts written upright), 1 upright, 2 turned.
+    bool vertical = false;
+    int orient = 0;
     // The title's Position when it was laid out: moved from there, the text moves with it (output pixels).
     double atX = 0, atY = 0;
-    bool empty() const { return matrix.isIdentity() && x.empty() && y.empty() && rotate.empty() && dx.empty() && dy.empty() && anchor == 0 && path.empty(); }
+    bool empty() const {
+        return matrix.isIdentity() && x.empty() && y.empty() && rotate.empty() && dx.empty() && dy.empty() && anchor == 0 && path.empty() &&
+               textLength == 0 && down == 0 && !stretch && !vertical;
+    }
 };
 std::string svgTextLayoutJson(const SvgTextLayout& l);
 std::optional<SvgTextLayout> parseSvgTextLayout(const std::string& json);
 
 // The title's font axes of its own (params "axis.<tag>", for every character; runs' axes override them).
 std::vector<std::string> titleAxes(const Effect& g);
+
+// A unit of the title's Text Animation (text_anim: a letter, word or line), as characters of one line of its text.
+struct TitleTextUnit {
+    int line = 0, from = 0, len = 0;
+};
+// Which of `units` (in order of line, then start, none overlapping) holds character `from` of line `line`: its index,
+// or -1 (a space between them). Found by a search: a title animated by letter has tens of thousands.
+int titleTextUnitAt(const std::vector<TitleTextUnit>& units, int line, int from);
 
 // One glyph cluster of a styled title as drawn at frame t.
 struct TitleGlyph {
@@ -155,13 +179,22 @@ std::vector<TitleGlyph> titleGlyphs(const Effect& g, FrameTime t, int w, int h, 
 // rest at every time.
 Image renderTitle(const Effect& g, FrameTime t, int w, int h, double scale, FrameTime duration, double fps, const TitlePathFn& path = {},
                   const TitleLayerFn& layer = {});
+// How many times a styled title's text has been laid out so far (tests: with Motion Blur a frame's text is laid out
+// once, not at every time through the shutter, unless its text or its letters' styles change between them).
+long titleLayoutsMade();
+// How many points an SVG's letters bent along their path (method="stretch") have been made of so far (tests: each
+// letter is held to kMostBentPoints, however large it is drawn in the path's terms, and a title's letters together to
+// about kMostBentPointsPerTitle, however many there are).
+long svgBentPoints();
+constexpr int kMostBentPoints = 1 << 16;
+constexpr long kMostBentPointsPerTitle = 1L << 20;
 // One render at a time between frames, without motion blur.
 Image renderTitleAt(const Effect& g, double t, int w, int h, double scale, FrameTime duration, double fps, const TitlePathFn& path = {},
                     const TitleLayerFn& layer = {});
 
 // A styled title's text as one outline, laid out with its runs (no path or animation), lines `lineHeight` apart, for
 // the 3D titles: px output pixels per sequence pixel. Empty when it has no runs.
-QPainterPath styledTextOutline(const Effect& g, FrameTime t, double px, double defaultSize, double lineSpacing);
+QPainterPath styledTextOutline(const Effect& g, double t, double px, double defaultSize, double lineSpacing);
 // The same text a glyph cluster at a time, for depths set letter by letter: each cluster's outline and its place
 // among the letters, letters not spaces, words and lines (-1 for a space), in reading order. `defaultText` is the
 // title's text when it has none set.
@@ -169,7 +202,7 @@ struct TitleCharOutline {
     QPainterPath path;
     int letter = 0, solid = -1, word = -1, line = 0;
 };
-std::vector<TitleCharOutline> titleCharOutlines(const Effect& g, FrameTime t, double px, double defaultSize, double lineSpacing,
+std::vector<TitleCharOutline> titleCharOutlines(const Effect& g, double t, double px, double defaultSize, double lineSpacing,
                                                 const QString& defaultText, int& letters, int& solids, int& words, int& lines);
 
 }  // namespace montage

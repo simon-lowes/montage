@@ -23,6 +23,8 @@
 #include <ImfChannelList.h>
 #include <ImfCompositeDeepScanLine.h>
 #include <ImfCompression.h>
+#include <ImfDoubleAttribute.h>
+#include <ImfFloatAttribute.h>
 #include <ImfDeepFrameBuffer.h>
 #include <ImfDeepScanLineInputFile.h>
 #include <ImfDeepScanLineInputPart.h>
@@ -39,7 +41,9 @@
 #include <ImfInputPart.h>
 #include <ImfMultiPartInputFile.h>
 #include <ImfOutputFile.h>
+#include <ImfRationalAttribute.h>
 #include <ImfStringAttribute.h>
+#include <ImfTimeCodeAttribute.h>
 #include <ImfThreading.h>
 #include <half.h>
 #endif
@@ -48,6 +52,7 @@
 #include "Image.h"
 #include "ImageSequence.h"
 #include "core/Interpretation.h"
+#include "core/Preferences.h"
 
 namespace montage {
 
@@ -220,6 +225,18 @@ bool locate(const Imf::MultiPartInputFile& in, const std::string& layer, Located
     return false;
 }
 
+// A display or data window Montage will hold in memory: not empty, at most 262,144 pixels a side and 268 million in
+// all, worked out in 64 bits. A damaged or hostile header can claim a window of billions of pixels over a file of a
+// few bytes (OpenEXR 3.5.4 read past its buffers compositing deep lines more than about a billion pixels wide), so
+// every window is checked before anything is allocated for it or read into it.
+void checkWindow(const Imath::Box2i& w, const char* what) {
+    const int64_t width = int64_t(w.max.x) - w.min.x + 1, height = int64_t(w.max.y) - w.min.y + 1;
+    if (width < 1 || height < 1) throw std::runtime_error(std::string("its ") + what + " is empty");
+    if (width > (int64_t(1) << 18) || height > (int64_t(1) << 18) || width * height > (int64_t(1) << 28))
+        throw std::runtime_error(std::string("its ") + what + " (" + std::to_string(width) + " by " + std::to_string(height) +
+                                 ") is larger than Montage reads");
+}
+
 // The first deep part of a file, or -1.
 int isDeep(const Imf::MultiPartInputFile& in) {
     for (int p = 0; p < in.parts(); ++p)
@@ -306,6 +323,51 @@ std::string readExrColorInteropId(const std::string& file) {
 #endif
 }
 
+bool readExrAttributes(const std::string& file, std::map<std::string, ExrAttribute>& out, std::string* error) {
+    out.clear();
+#ifdef MONTAGE_WITH_OPENEXR
+    try {
+        Imf::InputFile in(file.c_str(), 1);
+        char buf[64];
+        for (auto it = in.header().begin(); it != in.header().end(); ++it) {
+            ExrAttribute a;
+            const Imf::Attribute& at = it.attribute();
+            a.type = at.typeName();
+            if (const auto* s = dynamic_cast<const Imf::StringAttribute*>(&at)) {
+                a.text = s->value();
+            } else if (const auto* f = dynamic_cast<const Imf::FloatAttribute*>(&at)) {
+                a.number = f->value();
+                std::snprintf(buf, sizeof buf, "%.9g", a.number);
+                a.text = buf;
+            } else if (const auto* d = dynamic_cast<const Imf::DoubleAttribute*>(&at)) {
+                a.number = d->value();
+                std::snprintf(buf, sizeof buf, "%.17g", a.number);
+                a.text = buf;
+            } else if (const auto* i = dynamic_cast<const Imf::IntAttribute*>(&at)) {
+                a.number = i->value();
+                a.text = std::to_string(i->value());
+            } else if (const auto* r = dynamic_cast<const Imf::RationalAttribute*>(&at)) {
+                a.number = double(r->value());
+                a.text = std::to_string(r->value().n) + "/" + std::to_string(r->value().d);
+            } else if (const auto* t = dynamic_cast<const Imf::TimeCodeAttribute*>(&at)) {
+                const Imf::TimeCode& tc = t->value();
+                std::snprintf(buf, sizeof buf, "%02d:%02d:%02d%c%02d", tc.hours(), tc.minutes(), tc.seconds(), tc.dropFrame() ? ';' : ':', tc.frame());
+                a.text = buf;
+            }
+            out[it.name()] = std::move(a);
+        }
+        return true;
+    } catch (const std::exception& e) {
+        if (error) *error = "Cannot read " + file + ": " + e.what();
+        return false;
+    }
+#else
+    (void)file;
+    if (error) *error = "This build of Montage reads OpenEXR headers only with the OpenEXR library";
+    return false;
+#endif
+}
+
 bool readExrInfo(const std::string& file, ExrInfo& out, std::string* error) {
     out = {};
 #ifdef MONTAGE_WITH_OPENEXR
@@ -314,6 +376,8 @@ bool readExrInfo(const std::string& file, ExrInfo& out, std::string* error) {
         Imf::MultiPartInputFile in(file.c_str());
         const Imf::Header& first = in.header(0);
         const Imath::Box2i& dw = first.displayWindow();
+        checkWindow(dw, "display window");
+        for (int p = 0; p < in.parts(); ++p) checkWindow(in.header(p).dataWindow(), "data window");
         out.width = dw.max.x - dw.min.x + 1;
         out.height = dw.max.y - dw.min.y + 1;
         out.pixelAspect = first.pixelAspectRatio() > 0 ? first.pixelAspectRatio() : 1;
@@ -415,6 +479,8 @@ bool readExrLayer(const std::string& file, const std::string& layer, int& width,
         }
         const Imf::Header& h = in.header(l.part);
         const Imath::Box2i disp = in.header(0).displayWindow(), dw = h.dataWindow();
+        checkWindow(disp, "display window");
+        checkWindow(dw, "data window");
         width = disp.max.x - disp.min.x + 1;
         height = disp.max.y - disp.min.y + 1;
         const int dwW = dw.max.x - dw.min.x + 1, dwH = dw.max.y - dw.min.y + 1;
@@ -499,6 +565,7 @@ bool readExrChannels(const std::string& file, int& width, int& height, std::vect
             }
             // The channels in groups, read as floats over the data window.
             const Imath::Box2i dw = h.dataWindow();
+            checkWindow(dw, "data window");
             const int dwW = dw.max.x - dw.min.x + 1, dwH = dw.max.y - dw.min.y + 1;
             std::vector<ExrCopiedLayer> groups;
             std::vector<std::vector<float>> buffers;
@@ -616,6 +683,8 @@ bool readCryptomatte(const std::string& file, const std::string& name, Cryptomat
             throw std::runtime_error("its Cryptomatte is not where its header said");
         const Imf::Header& h = in.header(part);
         const Imath::Box2i disp = in.header(0).displayWindow(), dw = h.dataWindow();
+        checkWindow(disp, "display window");
+        checkWindow(dw, "data window");
         out.width = disp.max.x - disp.min.x + 1;
         out.height = disp.max.y - disp.min.y + 1;
         out.ranks = int(c->channels.size() / 2);
@@ -784,6 +853,48 @@ std::string exrCompressionLabel(const std::string& name) {
     return it == labels.end() ? name : it->second;
 }
 
+#ifdef MONTAGE_WITH_OPENEXR
+namespace {
+
+// An attribute by name: OpenEXR's standard ones with their own types (a value that does not parse is left out), the
+// rest as strings.
+void insertAttribute(Imf::Header& header, const std::string& name, const std::string& value) {
+    static const std::set<std::string> floats{"nominalFocalLength", "tStop", "focus", "shutterAngle", "expTime", "aperture", "isoSpeed",
+                                              "utcOffset", "longitude", "latitude", "altitude", "xDensity", "whiteLuminance",
+                                              "pixelAspectRatio", "screenWindowWidth"};
+    auto number = [&](double& out) {
+        char* end = nullptr;
+        out = std::strtod(value.c_str(), &end);
+        return end != value.c_str() && *end == 0 && std::isfinite(out);
+    };
+    if (floats.count(name)) {
+        if (double d = 0; number(d)) header.insert(name, Imf::FloatAttribute(float(d)));
+    } else if (name == "imageCounter") {
+        if (double d = 0; number(d) && d == std::floor(d) && std::fabs(d) < 2147483647.0) header.insert(name, Imf::IntAttribute(int(d)));
+    } else if (name == "framesPerSecond" || name == "captureRate") {
+        long long n = 0, d = 1;
+        char tail = 0;
+        const int got = std::sscanf(value.c_str(), "%lld/%lld%c", &n, &d, &tail);
+        if ((got == 2 || (got == 1 && value.find('/') == std::string::npos)) && n > 0 && d > 0 && n <= 2147483647 && d <= 4294967295LL)
+            header.insert(name, Imf::RationalAttribute(Imf::Rational(int(n), unsigned(d))));
+    } else if (name == "timeCode") {
+        int hh = 0, mm = 0, ss = 0, ff = 0;
+        char sep = 0, tail = 0;
+        if (std::sscanf(value.c_str(), "%d:%d:%d%c%d%c", &hh, &mm, &ss, &sep, &ff, &tail) == 5 && (sep == ':' || sep == ';' || sep == '.' || sep == ',') &&
+            hh >= 0 && hh < 24 && mm >= 0 && mm < 60 && ss >= 0 && ss < 60 && ff >= 0 && ff < 60) {
+            try {
+                header.insert(name, Imf::TimeCodeAttribute(Imf::TimeCode(hh, mm, ss, ff, sep == ';' || sep == ',')));
+            } catch (const std::exception&) {
+            }
+        }
+    } else {
+        header.insert(name, Imf::StringAttribute(value));
+    }
+}
+
+}  // namespace
+#endif
+
 bool writeExr(const std::string& file, int width, int height, const std::vector<ExrOutLayer>& layers, const std::string& compression,
               const std::map<std::string, std::string>& attributes, std::string* error) {
 #ifdef MONTAGE_WITH_OPENEXR
@@ -797,7 +908,7 @@ bool writeExr(const std::string& file, int width, int height, const std::vector<
         }
         Imf::Header header(width, height);
         header.compression() = c;
-        for (const auto& [k, v] : attributes) header.insert(k, Imf::StringAttribute(v));
+        for (const auto& [k, v] : attributes) insertAttribute(header, k, v);
         // Half channels converted once, kept alive until the file is written.
         std::vector<std::vector<half>> halves;
         halves.reserve(layers.size());
@@ -931,6 +1042,7 @@ bool readAcesContainer(const uint8_t* data, size_t size, AcesContainerInfo& info
         Imf::InputFile file(stream, 1);
         const Imf::Header& header = file.header();
         const Imath::Box2i dw = header.dataWindow();
+        checkWindow(dw, "data window");
         info.width = dw.max.x - dw.min.x + 1;
         info.height = dw.max.y - dw.min.y + 1;
         info.alpha = header.channels().findChannel("A") != nullptr;
@@ -1007,6 +1119,8 @@ bool readDeepExr(const std::string& file, DeepFrame& out, std::string* error, bo
         }
         const Imf::Header& h = in.header(p);
         const Imath::Box2i disp = in.header(0).displayWindow(), dw = h.dataWindow();
+        checkWindow(disp, "display window");
+        checkWindow(dw, "data window");
         const int dwW = dw.max.x - dw.min.x + 1, dwH = dw.max.y - dw.min.y + 1;
         const size_t n = size_t(dwW) * size_t(dwH);
         static const char* names[] = {"Z", "ZBack", "R", "G", "B", "A"};
@@ -1194,6 +1308,7 @@ bool compositeDeepWithOpenExr(const std::vector<std::string>& files, int& width,
             comp.addSource(in.back().get());
         }
         const Imath::Box2i dw = comp.dataWindow();
+        checkWindow(dw, "data window");
         width = dw.max.x - dw.min.x + 1, height = dw.max.y - dw.min.y + 1;
         rgba.assign(size_t(width) * size_t(height) * 4, 0.0f);
         Imf::FrameBuffer fb;
@@ -1217,19 +1332,19 @@ bool compositeDeepWithOpenExr(const std::vector<std::string>& files, int& width,
 
 namespace {
 std::mutex deepMutex;
-// 1 GB, or $MONTAGE_DEEP_CACHE_MB.
-size_t deepBudget = [] {
-    const char* mb = std::getenv("MONTAGE_DEEP_CACHE_MB");
-    const long long v = mb ? std::atoll(mb) : 0;
-    return v > 0 ? size_t(v) << 20 : size_t(1) << 30;
-}();
+// 1 GB, or Preferences' "media/deepCacheMb" ($MONTAGE_DEEP_CACHE_MB): read when the first deep image is held.
+size_t deepBudget = 0;
+size_t deepBudgetNow() {
+    if (deepBudget == 0) deepBudget = size_t(std::max(1, prefs::whole(QStringLiteral("media/deepCacheMb")))) << 20;
+    return deepBudget;
+}
 std::list<std::pair<std::string, std::shared_ptr<const DeepFrame>>> deepRecent;  // newest first
 
 void trimDeep() {
     size_t bytes = 0, kept = 0;
     for (auto it = deepRecent.begin(); it != deepRecent.end(); ++it, ++kept) {
         bytes += it->second->bytes();
-        if (kept >= 1 && bytes > deepBudget) {
+        if (kept >= 1 && bytes > deepBudgetNow()) {
             deepRecent.erase(it, deepRecent.end());
             break;
         }
@@ -1269,7 +1384,7 @@ void setDeepCacheBudget(size_t bytes) {
 
 size_t deepCacheBudget() {
     std::lock_guard<std::mutex> lock(deepMutex);
-    return deepBudget;
+    return deepBudgetNow();
 }
 
 size_t deepCacheBytes() {

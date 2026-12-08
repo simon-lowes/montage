@@ -11,6 +11,7 @@
 
 #include "core/ColorGroups.h"
 #include "core/FilmCount.h"
+#include "core/CompositeGraph.h"
 #include "core/Expression.h"
 #include "core/GradeGraph.h"
 #include "GradeGraph.h"
@@ -587,11 +588,20 @@ void applyRemoveGrain(const Effect& e, FrameTime lt, Image& src, const std::vect
         for (int k = 0; k < 4; ++k) src.px[i * 4 + size_t(k)] += (clean.px[i * 4 + size_t(k)] - src.px[i * 4 + size_t(k)]) * matte[i];
 }
 
+// A transform's settings at clip-local frame lt (or, between frames, at `at`), as geometryFor reads them.
+template <class Read>
+Geometry geometryReading(const Read& P, double mw, double mh, int SW, int SH);
+
 Geometry geometryFor(const Effect& motion, FrameTime lt, double mw, double mh, int SW, int SH) {
+    return geometryReading([&](const char* n, double def) { return motion.p(n, lt, def); }, mw, mh, SW, SH);
+}
+
+template <class Read>
+Geometry geometryReading(const Read& P, double mw, double mh, int SW, int SH) {
     Geometry g;
     g.mw = std::max(1.0, mw);
     g.mh = std::max(1.0, mh);
-    int fit = int(motion.p("fit", lt, 0));
+    int fit = int(P("fit", 0));
     double fx = 1, fy = 1;
     switch (fit) {
         case 0: fx = fy = std::min(SW / g.mw, SH / g.mh); break;
@@ -599,29 +609,28 @@ Geometry geometryFor(const Effect& motion, FrameTime lt, double mw, double mh, i
         case 2: fx = SW / g.mw; fy = SH / g.mh; break;
         default: break;
     }
-    double s = motion.p("scale", lt, 100) / 100.0;
-    g.sx = fx * s * motion.p("scale_x", lt, 100) / 100.0;
-    g.sy = fy * s * motion.p("scale_y", lt, 100) / 100.0;
-    if (motion.p("flip_h", lt) > 0.5) g.sx = -g.sx;
-    if (motion.p("flip_v", lt) > 0.5) g.sy = -g.sy;
-    g.rot = motion.p("rotation", lt) * M_PI / 180.0;
-    g.px = motion.p("pos_x", lt);
-    g.py = motion.p("pos_y", lt);
-    g.ax = motion.p("anchor_x", lt);
-    g.ay = motion.p("anchor_y", lt);
-    g.cl = std::clamp(motion.p("crop_left", lt) / 100.0, 0.0, 1.0);
-    g.cr = std::clamp(motion.p("crop_right", lt) / 100.0, 0.0, 1.0);
-    g.ct = std::clamp(motion.p("crop_top", lt) / 100.0, 0.0, 1.0);
-    g.cb = std::clamp(motion.p("crop_bottom", lt) / 100.0, 0.0, 1.0);
-    g.opacity = std::clamp(motion.p("opacity", lt, 100) / 100.0, 0.0, 1.0);
+    double s = P("scale", 100) / 100.0;
+    g.sx = fx * s * P("scale_x", 100) / 100.0;
+    g.sy = fy * s * P("scale_y", 100) / 100.0;
+    if (P("flip_h", 0) > 0.5) g.sx = -g.sx;
+    if (P("flip_v", 0) > 0.5) g.sy = -g.sy;
+    g.rot = P("rotation", 0) * M_PI / 180.0;
+    g.px = P("pos_x", 0);
+    g.py = P("pos_y", 0);
+    g.ax = P("anchor_x", 0);
+    g.ay = P("anchor_y", 0);
+    g.cl = std::clamp(P("crop_left", 0) / 100.0, 0.0, 1.0);
+    g.cr = std::clamp(P("crop_right", 0) / 100.0, 0.0, 1.0);
+    g.ct = std::clamp(P("crop_top", 0) / 100.0, 0.0, 1.0);
+    g.cb = std::clamp(P("crop_bottom", 0) / 100.0, 0.0, 1.0);
+    g.opacity = std::clamp(P("opacity", 100) / 100.0, 0.0, 1.0);
     return g;
 }
 
-// The clip's transform at clip-local frame lt with its animation presets on top (core/ClipAnimation.h).
-Geometry clipGeometry(const Clip& c, FrameTime lt, double mw, double mh, int SW, int SH, double fps) {
-    Geometry g = geometryFor(c.motion, lt, mw, mh, SW, SH);
+// Its animation presets on top of transform `g` at clip-local time `at`.
+void animated(const Clip& c, double at, double fps, int SW, int SH, Geometry& g) {
     if (hasClipAnimation(c)) {
-        const AnimationPose a = clipAnimationPose(c, double(lt), fps);
+        const AnimationPose a = clipAnimationPose(c, at, fps);
         g.px += a.dx * SW;
         g.py += a.dy * SH;
         g.sx *= a.scale;
@@ -629,7 +638,78 @@ Geometry clipGeometry(const Clip& c, FrameTime lt, double mw, double mh, int SW,
         g.rot += a.rotation * M_PI / 180.0;
         g.opacity = std::clamp(g.opacity * a.opacity, 0.0, 1.0);
     }
+}
+
+// The clip's transform at clip-local frame lt with its animation presets on top (core/ClipAnimation.h).
+Geometry clipGeometry(const Clip& c, FrameTime lt, double mw, double mh, int SW, int SH, double fps) {
+    Geometry g = geometryFor(c.motion, lt, mw, mh, SW, SH);
+    animated(c, double(lt), fps, SW, SH, g);
     return g;
+}
+
+// The same between frames, at clip-local time `at` (exactly clipGeometry's at a whole frame).
+Geometry clipGeometryAt(const Clip& c, double at, double mw, double mh, int SW, int SH, double fps) {
+    if (at == std::floor(at) && std::fabs(at) < 9e15) return clipGeometry(c, FrameTime(at), mw, mh, SW, SH, fps);
+    Geometry g = geometryReading([&](const char* n, double def) { return c.motion.pAt(n, at, def); }, mw, mh, SW, SH);
+    animated(c, at, fps, SW, SH, g);
+    return g;
+}
+
+// Layers placed by their transforms (each time through a transform's shutter counted), for tests.
+std::atomic<uint64_t> gTransformDraws{0};
+
+// The transforms a clip's layer is drawn at through its transform's shutter (Motion Blur on the transform), `g` being
+// its transform at its frame lt (any offset the compositor gave it, as Stereo 3D's, kept at every time): none when its
+// motion blur is off or it does not move or change while the shutter is open, so it is drawn once. The samples are its
+// own number, or (adaptive) one for each output pixel the farthest-moving corner of the layer travels, 2 to 64.
+std::vector<Geometry> shutterGeometries(const Sequence& seq, const Clip& c, FrameTime lt, const Geometry& g, double mw, double mh, double scale) {
+    const Effect& m = c.motion;
+    if (m.empty() || m.p("motion_blur", lt, 0) <= 0.5 || motionBlurOff()) return {};
+    const double open = std::clamp(m.p("shutter", lt, 180), 0.0, 720.0) / 360;
+    if (!(open > 0)) return {};
+    const double phase = std::clamp(m.p("shutter_phase", lt, 0), -360.0, 360.0) / 360;
+    const int SW = seq.width, SH = seq.height;
+    const double fps = seq.fpsValue();
+    const Geometry here = clipGeometry(c, lt, mw, mh, SW, SH, fps);
+    auto at = [&](double f) {  // f across the shutter, 0 to 1
+        Geometry x = clipGeometryAt(c, double(lt) + phase + open * (f - 0.5), mw, mh, SW, SH, fps);
+        x.px += g.px - here.px, x.py += g.py - here.py;
+        return x;
+    };
+    auto same = [](const Geometry& a, const Geometry& b) {
+        return a.sx == b.sx && a.sy == b.sy && a.rot == b.rot && a.px == b.px && a.py == b.py && a.ax == b.ax && a.ay == b.ay && a.cl == b.cl &&
+               a.cr == b.cr && a.ct == b.ct && a.cb == b.cb && a.opacity == b.opacity;
+    };
+    // Where the layer's corners go (output pixels), followed through the shutter.
+    auto corners = [&](const Geometry& x, std::array<std::array<double, 2>, 4>& out) {
+        const double us[2] = {x.mw * x.cl, x.mw * (1 - x.cr)}, vs[2] = {x.mh * x.ct, x.mh * (1 - x.cb)};
+        const double cr = std::cos(x.rot), sr = std::sin(x.rot);
+        for (int k = 0; k < 4; ++k) {
+            const double rx = (us[k & 1] - x.mw / 2 - x.ax) * x.sx, ry = (vs[k >> 1] - x.mh / 2 - x.ay) * x.sy;
+            out[size_t(k)] = {(SW / 2.0 + x.px + rx * cr - ry * sr) * scale, (SH / 2.0 + x.py + rx * sr + ry * cr) * scale};
+        }
+    };
+    constexpr int probes = 16;
+    bool moves = false;
+    double far = 0;
+    std::array<double, 4> travelled{0, 0, 0, 0};
+    std::array<std::array<double, 2>, 4> last;
+    for (int i = 0; i <= probes; ++i) {
+        const Geometry x = at(double(i) / probes);
+        moves = moves || !same(x, g);
+        std::array<std::array<double, 2>, 4> now;
+        corners(x, now);
+        if (i > 0)
+            for (size_t k = 0; k < 4; ++k) travelled[k] += std::hypot(now[k][0] - last[k][0], now[k][1] - last[k][1]);
+        last = now;
+    }
+    if (!moves) return {};
+    for (double d : travelled) far = std::max(far, d);
+    const long fixed = std::lround(m.p("samples", lt, 0));
+    const int n = fixed > 0 ? int(std::clamp<long>(fixed, 2, 64)) : std::clamp(int(std::ceil(far - 1e-6)), 2, 64);
+    std::vector<Geometry> out;
+    for (int i = 0; i < n; ++i) out.push_back(at((i + 0.5) / n));
+    return out;
 }
 
 // Draws `src` (which depicts the media at any resolution) onto a canvas of
@@ -734,9 +814,14 @@ struct ClipSource {
     Image src;
     // Or, when asked to leave it (`deferFrame`), a Shape layer's paints for the GPU to draw (render/ShapeRaster) ...
     std::shared_ptr<const ShapeRaster> shapes;
-    // ... or the decoded frame and the space it is in: nothing ran on it yet.
+    std::shared_ptr<const gpu::SplatLayer> splats;  // ... or a splat clip's capture, worked out for the GPU to sort and blend ...
+    // ... or the decoded frame and the space it is in: nothing ran on it yet but its source stage, if it has one: Film
+    // Negative and Faded Colour Restore, their settings measured from the frame on the CPU, drawn by the GPU (the
+    // uniforms of gpucolor.frag's 27, in the picture's own curve) and the same on the CPU (for a model's view).
     Frame16Ptr frame;
     const ColorSpace* frameSpace = nullptr;
+    std::shared_ptr<const std::vector<float>> sourceUniforms;
+    std::function<void(Image&)> sourceStage;
     // The frame's adaptive HDR metadata (render/AdaptiveHdr.h) when it changes how the frame enters the sequence.
     const AdaptiveHdr* adaptive = nullptr;
     const Effect* sourceCdl = nullptr;  // a CDL applied in the media's own space, before the input transform
@@ -1094,8 +1179,84 @@ TitleLayerFn titleLayerSource(const Project& p, const Sequence& seq, const Clip&
 }
 
 namespace {
+Image trackPicture(const Project& p, const Sequence& seq, size_t m, FrameTime t, const RenderOptions& o, int W, int H,
+                   bool* displayReferred);  // (below)
+thread_local int tTitle3DPictureDepth = 0;
+}  // namespace
+
+// The tracks' pictures a 3D title's faces show (render/Title3D.h): never its own track's, and a step deep at most where
+// such a picture holds a 3D title showing pictures in turn.
+Title3DPictures title3dPictures(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, int w, int h) {
+    Title3DPictures out;
+    if (tTitle3DPictureDepth >= 2) return out;
+    struct Depth {
+        Depth() { ++tTitle3DPictureDepth; }
+        ~Depth() { --tTitle3DPictureDepth; }
+    } depth;
+    const Effect& g = c.generator;
+    const FrameTime lt = t - c.start;
+    const auto own = edit::locate(seq, c.id);
+    auto picture = [&](const char* fill, long kind, const char* track, Image& into) {
+        if (std::lround(g.p(fill, lt, 0)) != kind) return;
+        const int m = int(std::lround(g.p(track, lt, 1))) - 1;
+        if (m < 0 || m >= int(seq.videoTracks.size())) return;
+        if (own && own->track.kind == TrackKind::Video && int(own->track.index) == m) return;
+        into = trackPicture(p, seq, size_t(m), t, o, w, h, nullptr);
+    };
+    picture("face_fill", 2, "face_track", out.front);
+    picture("side_fill", 2, "side_track", out.sides);
+    picture("back_fill", 3, "back_track", out.back);
+    return out;
+}
+
+namespace {
 
 // False when the clip has no picture.
+// Faded Colour Restore's levels: the frame's own (`here`, through the clip's Film Negative if any) with those of the
+// shot's frames either side, measured small, as clipSource restores the print by them (and the GPU's source stage).
+FadeLevels shotFadeLevels(const Sequence& seq, const Clip& c, const MediaItem* m, const std::string& path, const Effect* fade,
+                          const Effect* negative, FrameTime lt, double sec, int w, int h, Transfer ownCurve, const FadeLevels& here) {
+    std::vector<FadeLevels> levels = {here};
+    const int r = std::clamp(int(std::lround(fade->p("frames", lt, 12))), 0, 24);
+    if (m->kind == MediaKind::Video && m->fps.valid() && r > 0) {
+        const double mf = m->fps.toDouble(), sf = seq.fpsValue();
+        const int64_t base = int64_t(std::floor(sec * mf + 1e-6));
+        // (Within the clip: a reel scanned as one file and cut into shots keeps each shot's own levels.)
+        const double a0 = c.sourceFrameAt(c.start) / sf * mf, a1 = c.sourceFrameAt(c.start + std::max<FrameTime>(0, c.duration - 1)) / sf * mf;
+        const int64_t first = int64_t(std::floor(std::min(a0, a1) + 1e-6)), last = int64_t(std::floor(std::max(a0, a1) + 1e-6));
+        // Measured small (the levels need no more), as the frame is made: through the negative, if any.
+        const int sw = std::min(w, 480), sh = std::max(1, int(std::lround(double(h) * sw / std::max(1, w))));
+        std::ostringstream id;
+        id.imbue(std::locale::classic());
+        id << path << '@' << sw << 'x' << sh << "#fade";
+        if (negative)
+            for (const char* k : {"scan", "base_from", "base_r", "base_g", "base_b", "gamma", "exposure"}) id << ':' << negative->p(k, lt);
+        const std::string key = id.str();
+        for (int k = -r; k <= r; ++k) {
+            const int64_t i = base + k;
+            if (k == 0 || i < first || i > last) continue;
+            TileStats st;
+            if (!cachedTileStats(key + '#' + std::to_string(i), st, [&](TileStats& made) {
+                    const double at = (double(i) + 0.25) / mf;
+                    if (at < 0 || at >= m->duration) return false;
+                    Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, sw, sh, false);
+                    if (!nf) return false;
+                    Image f = toImage(*nf);
+                    if (negative) applyFilmNegative(*negative, lt, f, ownCurve);
+                    const FadeLevels l = fadeLevels(f);
+                    for (int c3 = 0; c3 < 3; ++c3) made.mean.insert(made.mean.end(), {l.lo[c3], l.mid[c3], l.hi[c3]});
+                    return true;
+                }) ||
+                st.mean.size() != 9)
+                continue;
+            FadeLevels f;
+            for (int c3 = 0; c3 < 3; ++c3) f.lo[c3] = st.mean[size_t(c3) * 3], f.mid[c3] = st.mean[size_t(c3) * 3 + 1], f.hi[c3] = st.mean[size_t(c3) * 3 + 2];
+            levels.push_back(f);
+        }
+    }
+    return meanFadeLevels(levels);
+}
+
 bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, const Image* below,
                 bool deferFrame, ClipSource& out) {
     // (for OpenFX plugins whose further inputs are connected: the pictures there, made on demand)
@@ -1159,14 +1320,43 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             src = drawShapeRaster(raster);
             return true;
         }
+        // A splat clip the GPU sorts and blends itself (in the values its splats were trained on, the sequence's own when it
+        // is Rec.709 graded display-referred), each splat worked out here as the CPU's renderer works it out.
+        if (deferFrame && c.generator.type == "model3d" && std::lround(c.generator.p("shape", lt, 0)) == 0 && isSplatFile(c.generator.s("file"))) {
+            std::string why;
+            if (currentSceneGrading() || !sameColorSpace(rec709Space(), sequenceColorSpace(seq))) why = "the sequence is graded in another space than Rec.709";
+            else if (std::max(w, h) > gpu::maxTextureSize()) why = "a picture larger than the GPU takes";
+            if (why.empty() && gpu::takesSplats(&why)) {
+                std::shared_ptr<const SplatCloud> cloud;
+                Mat4 place;
+                ModelCamera cam;
+                SplatRenderOptions so;
+                if (splatClipScene(p, seq, c, t, double(w) / SW, cloud, place, cam, so, nullptr, !o.highQuality)) {
+                    auto layer = std::make_shared<gpu::SplatLayer>();
+                    layer->width = std::max(1, w), layer->height = std::max(1, h);
+                    layer->points = so.points, layer->linearColor = cloud->linearColor, layer->opacity = so.opacity;
+                    splatsForBlending(*cloud, place, cam, layer->width, layer->height, so, layer->records, layer->depths, &layer->tiles);
+                    out.splats = std::move(layer);
+                    return true;
+                }
+                // (one that cannot be drawn is the CPU's, which says why)
+            } else {
+                gpu::countSplatsOnCpu(why);
+            }
+        }
         src = c.generator.type == "model3d"     ? renderModelClip(p, seq, c, t, w, h, double(w) / SW, modelLightLayer(p, seq, t, o), nullptr, &modelError,
-                                                                      modelLayerAt(p, seq, o))
+                                                                      modelLayerAt(p, seq, o), !o.highQuality)
               : c.generator.type == "audio_viz" ? renderAudioVisualiser(p, seq, c, t, w, h)
               : c.generator.type == "ograf"   ? ografFrame(c.generator, lt, w, h, SW, SH, c.duration, seq.fpsValue())
               : c.generator.type == "particles" ? renderParticles(c.generator, lt, w, h, SW, SH, seq.fpsValue())
               : c.generator.type == "title" ? renderTitle(c.generator, lt, w, h, double(w) / SW, c.duration, seq.fpsValue(), titlePathSource(p, seq, c, w, h),
                                                           titleLayerSource(p, seq, c, w, h))
-                                              : renderGenerator(c.generator, lt, w, h, double(w) / SW, c.duration, seq.fpsValue());
+              : c.generator.type == "title3d"
+                  ? [&] {
+                        const Title3DPictures pictures = title3dPictures(p, seq, c, t, o, w, h);
+                        return renderTitle3D(c.generator, lt, w, h, double(w) / SW, c.duration, seq.fpsValue(), &pictures);
+                    }()
+                  : renderGenerator(c.generator, lt, w, h, double(w) / SW, c.duration, seq.fpsValue());
         if (!modelError.empty() && o.issues) o.issues->note(modelError);
         // Titles and mattes are authored in SDR: graphics white sits at HDR reference white (graded scene-referred, back
         // through the output transform, so a white title stays white).
@@ -1282,7 +1472,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                 const int sampling = c.timing.empty() ? 0 : int(c.timing.p("sampling", lt, 0));
                 leave = !fetchesFrames && !(sampling > 0 && m->kind == MediaKind::Video) && !denoiseEffect(seq, c) &&
                         !enabledEffect(seq, c, "motion_deblur") && !enabledEffect(seq, c, "motion_blur") && !enabledEffect(seq, c, "deflicker") &&
-                        !enabledEffect(seq, c, "fade_restore") && !enabledEffect(seq, c, "film_negative") && !enabledEffect(seq, c, "perf_lock") &&
+                        !enabledEffect(seq, c, "perf_lock") && (gpuTransfer(pictureColorSpace(*m, path)) >= 0 || (!enabledEffect(seq, c, "fade_restore") && !enabledEffect(seq, c, "film_negative"))) &&
                         !enabledEffect(seq, c, "frame_repair") && !enabledEffect(seq, c, "dirt_removal") && !enabledEffect(seq, c, "dust_spots") &&
                         !enabledEffect(seq, c, "lip_sync") && !upscale && !vr && !sourceStageLooks(c, lt, pictureColorSpace(*m, path), *m);
             }
@@ -1327,6 +1517,34 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             if (leave && !f->half) {  // (half floats: the CPU keeps them)
                 out.frame = f;
                 out.frameSpace = &pictureColorSpace(*m, path);
+                // The source stage: Film Negative, its base found in the frame, then Faded Colour Restore by the levels
+                // of the frame through it and of the shot's frames around it, as below; for the GPU as the settings it
+                // runs them by, in the frame's own curve (one the GPU has: else the CPU makes the source). (Measured on
+                // the frame's pixels as the CPU has them, and on fadeLevels' samples of them alone.)
+                const Effect* negative = enabledEffect(seq, c, "film_negative");
+                const Effect* fade = enabledEffect(seq, c, "fade_restore");
+                if (negative || fade) {
+                    const Transfer ownCurve = out.frameSpace->transfer;
+                    Image picture;
+                    if (fade || filmBaseFound(*negative, lt)) picture = toImage(*f);
+                    std::optional<NegativeSettings> ns;
+                    if (negative) ns = filmNegativeSettings(*negative, lt, picture, ownCurve);
+                    FadeLevels levels;
+                    const double strength = fade ? fade->p("strength", lt, 100) / 100 : 0;
+                    if (fade) {
+                        Image samples = fadeSamples(picture);
+                        if (ns) invertNegative(samples, *ns, ownCurve);
+                        levels = shotFadeLevels(seq, c, m, path, fade, negative, lt, sec, w, h, ownCurve, fadeLevels(samples));
+                    }
+                    auto stage = [ns, fade = fade != nullptr, levels, strength, ownCurve](Image& img) {
+                        if (ns) invertNegative(img, *ns, ownCurve);
+                        if (fade) restoreFade(img, levels, strength);
+                    };
+                    auto q = std::make_shared<std::vector<float>>(64, 0.0f);
+                    sourceStageUniforms(ns ? &*ns : nullptr, fade ? &levels : nullptr, strength, gpuTransfer(*out.frameSpace), q->data());
+                    out.sourceUniforms = std::move(q);
+                    out.sourceStage = stage;
+                }
                 return true;
             }
             src = toImage(*f);
@@ -1488,23 +1706,50 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                     if (nf) into = toImage(*nf);
                     return bool(nf);
                 };
-                if (blur) {
+                // The shutter is open over a share of a sequence frame (centred on it): the source frames the clip
+                // shows over that time, read from its speed and Time Remapping, are those the picture is blurred
+                // through, so footage played fast is blurred over every source frame it passes and slow motion over
+                // a part of one; a frame held is not blurred at all. Frames made in between (Frame Blending, Optical
+                // Flow, AI frames) take the motion between the frames they are made from. (A Motion Blur saved before it
+                // followed the edit, with no follow_edit, is blurred over its shutter in source frames, as it was.)
+                const double open = blur && !motionBlurOff() ? std::clamp(blur->p("shutter", lt, 180), 0.0, 720.0) / 360 : 0;
+                const bool follow = blur && blur->p("follow_edit", lt, 0) > 0.5;
+                double from = -open / 2, to = open / 2;
+                if (follow) {
+                    const double perSeq = mf / seq.fpsValue();  // source frames a sequence frame of source position
+                    const double local = double(t - c.start);
+                    const double here = c.sourceAt(local);
+                    from = (c.sourceAt(local - open / 2) - here) * perSeq, to = (c.sourceAt(local + open / 2) - here) * perSeq;
+                    if (from > to) std::swap(from, to);  // (played backwards)
+                    // (A path past kMotionBlurSpan source frames either side is cut to it.)
+                    if (!std::isfinite(from) || !std::isfinite(to)) from = to = 0;
+                    from = std::clamp(from, -kMotionBlurSpan, kMotionBlurSpan), to = std::clamp(to, -kMotionBlurSpan, kMotionBlurSpan);
+                }
+                const double at = follow && between ? std::clamp(sec * mf - double(base), 0.0, 1.0) : 0.0;
+                if (open > 0 && to - from > 1e-9) {
                     const Image self = decoded.empty() ? src : decoded;
-                    Image prev, next;
-                    int havePrev = -1, haveNext = -1;  // not tried yet
-                    const std::vector<MotionFn> motion = chainedMotion(key, base, {-1, 1}, [&](int64_t i) -> const Image* {
+                    // The frames it runs over: as far as the shutter reaches, at least one either side, and no more
+                    // than kMotionBlurReach (past them the path carries the last step on).
+                    const std::vector<int> offsets = motionBlurOffsets(at, from, to);
+                    const int k0 = offsets.front();
+                    std::map<int64_t, Image> frames;
+                    std::map<int64_t, bool> have;
+                    const std::vector<MotionFn> motion = chainedMotion(key, base, offsets, [&](int64_t i) -> const Image* {
                         if (i == base) return &self;
-                        if (i == base - 1) {
-                            if (havePrev < 0) havePrev = fetch(i, prev);
-                            return havePrev ? &prev : nullptr;
-                        }
-                        if (i == base + 1) {
-                            if (haveNext < 0) haveNext = fetch(i, next);
-                            return haveNext ? &next : nullptr;
-                        }
-                        return nullptr;
+                        auto h = have.find(i);
+                        if (h == have.end()) h = have.emplace(i, fetch(i, frames[i])).first;
+                        return h->second ? &frames[i] : nullptr;
                     });
-                    src = motionBlur(src, motion[0], motion[1], blur->p("shutter", lt, 180) / 360);
+                    const double old = blur->p("shutter", lt, 180) / 360;
+                    if (at == 0 && std::fabs(from + old / 2) < 1e-9 && std::fabs(to - old / 2) < 1e-9) {
+                        // (footage at its own speed and rate: as it was always blurred)
+                        src = motionBlur(src, motion[size_t(-1 - k0)], motion[size_t(-k0)], old);
+                    } else {
+                        std::map<int, MotionFn> flows;
+                        for (size_t i = 0; i < offsets.size() && i < motion.size(); ++i)
+                            if (motion[i]) flows[offsets[i]] = motion[i];
+                        src = motionBlurPath(src, flows, at, from, to);
+                    }
                 }
                 if (flicker) {
                     const int r = std::clamp(int(std::lround(flicker->p("frames", lt, 3))), 1, 12);
@@ -1536,47 +1781,9 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             const Effect* negative = enabledEffect(seq, c, "film_negative");
             const Transfer ownCurve = pictureColorSpace(*m, path).transfer;
             if (negative) applyFilmNegative(*negative, lt, src, ownCurve);
-            if (const Effect* fade = enabledEffect(seq, c, "fade_restore")) {
-                std::vector<FadeLevels> levels = {fadeLevels(src)};
-                const int r = std::clamp(int(std::lround(fade->p("frames", lt, 12))), 0, 24);
-                if (m->kind == MediaKind::Video && m->fps.valid() && r > 0) {
-                    const double mf = m->fps.toDouble(), sf = seq.fpsValue();
-                    const int64_t base = int64_t(std::floor(sec * mf + 1e-6));
-                    // (Within the clip: a reel scanned as one file and cut into shots keeps each shot's own levels.)
-                    const double a0 = c.sourceFrameAt(c.start) / sf * mf, a1 = c.sourceFrameAt(c.start + std::max<FrameTime>(0, c.duration - 1)) / sf * mf;
-                    const int64_t first = int64_t(std::floor(std::min(a0, a1) + 1e-6)), last = int64_t(std::floor(std::max(a0, a1) + 1e-6));
-                    // Measured small (the levels need no more), as the frame is made: through the negative, if any.
-                    const int sw = std::min(w, 480), sh = std::max(1, int(std::lround(double(h) * sw / std::max(1, w))));
-                    std::ostringstream id;
-                    id.imbue(std::locale::classic());
-                    id << path << '@' << sw << 'x' << sh << "#fade";
-                    if (negative)
-                        for (const char* k : {"scan", "base_from", "base_r", "base_g", "base_b", "gamma", "exposure"}) id << ':' << negative->p(k, lt);
-                    const std::string key = id.str();
-                    for (int k = -r; k <= r; ++k) {
-                        const int64_t i = base + k;
-                        if (k == 0 || i < first || i > last) continue;
-                        TileStats st;
-                        if (!cachedTileStats(key + '#' + std::to_string(i), st, [&](TileStats& made) {
-                                const double at = (double(i) + 0.25) / mf;
-                                if (at < 0 || at >= m->duration) return false;
-                                Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, sw, sh, false);
-                                if (!nf) return false;
-                                Image f = toImage(*nf);
-                                if (negative) applyFilmNegative(*negative, lt, f, ownCurve);
-                                const FadeLevels l = fadeLevels(f);
-                                for (int c3 = 0; c3 < 3; ++c3) made.mean.insert(made.mean.end(), {l.lo[c3], l.mid[c3], l.hi[c3]});
-                                return true;
-                            }) ||
-                            st.mean.size() != 9)
-                            continue;
-                        FadeLevels f;
-                        for (int c3 = 0; c3 < 3; ++c3) f.lo[c3] = st.mean[size_t(c3) * 3], f.mid[c3] = st.mean[size_t(c3) * 3 + 1], f.hi[c3] = st.mean[size_t(c3) * 3 + 2];
-                        levels.push_back(f);
-                    }
-                }
-                restoreFade(src, meanFadeLevels(levels), fade->p("strength", lt, 100) / 100);
-            }
+            if (const Effect* fade = enabledEffect(seq, c, "fade_restore"))
+                restoreFade(src, shotFadeLevels(seq, c, m, path, fade, negative, lt, sec, w, h, ownCurve, fadeLevels(src)),
+                            fade->p("strength", lt, 100) / 100);
             if (upscale) {
                 Image big;
                 src = cachedSuperScale(src, outW, outH, ss->p("strength", lt, 100) / 100, big) ? std::move(big)
@@ -1629,6 +1836,15 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
     return !src.empty();
 }
 
+// The models that read a clip's picture for its effects and masks, or what tests put in their place.
+ModelStandIns gStandIns;
+bool depthFindable() { return gStandIns.depth || (depthAvailable() && depthModel().installed()); }
+std::shared_ptr<const DepthMap> depthIn(const Image& shown) { return gStandIns.depth ? gStandIns.depth(shown) : cachedDepth(shown); }
+bool peopleFindable() { return gStandIns.people || (mattingAvailable() && mattingModel().installed()); }
+std::shared_ptr<const ValueMap> peopleIn(const Image& shown) { return gStandIns.people ? gStandIns.people(shown) : cachedPersonMatte(shown); }
+bool facesFindable() { return gStandIns.faces || (faceSearchAvailable() && faceModel().installed()); }
+std::shared_ptr<const std::vector<FaceBox>> facesIn(const Image& shown) { return gStandIns.faces ? gStandIns.faces(shown) : cachedFaces(shown); }
+
 // The rest of a clip's layer from its source: its effects (and grade graph), then its transform onto the canvas.
 Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o, ClipSource& cs) {
     const FrameTime lt = cs.lt;
@@ -1636,6 +1852,7 @@ Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o
     Image& src = cs.src;
     if (cs.frame) {  // (left as decoded)
         src = toImage(*cs.frame);
+        if (cs.sourceStage) cs.sourceStage(src);
         cs.displayReferred = inputTransform(src, *cs.frameSpace, cs.adaptive, seq);
         cs.frame.reset();
     }
@@ -1658,14 +1875,15 @@ Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o
     // The picture's depth, once, for the effects that work by distance.
     std::shared_ptr<const DepthMap> depth;
     // (The clip's analysed depth where it has one, steady through the shot: not of a reframed view or the other eye.)
-    if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsDepth(*e, lt); }))
-        depth = frameDepth(scene ? asShown(src, scene->working) : src, reframed ? std::string() : cs.sourcePath, sourceSeconds);
+    if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsDepth(*e, lt); })) {
+        if (!reframed && !cs.sourcePath.empty() && sourceSeconds >= 0) depth = analysedDepth(cs.sourcePath, sourceSeconds);
+        if (!depth && depthFindable()) depth = depthIn(scene ? asShown(src, scene->working) : src);
+    }
     DepthScope depthScope(depth);
     // And the people in it, for Remove Background and People masks.
     std::shared_ptr<const ValueMap> people;
-    if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsPersonMatte(*e, lt); }) && mattingAvailable() &&
-        mattingModel().installed())
-        people = cachedPersonMatte(scene ? asShown(src, scene->working) : src);
+    if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsPersonMatte(*e, lt); }) && peopleFindable())
+        people = peopleIn(scene ? asShown(src, scene->working) : src);
     PersonScope personScope(people);
     // And the OpenEXR file the frame came from, for Cryptomatte masks.
     CryptomatteScope cryptoScope(std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsCryptomatte(*e, lt); }) ? cs.exrFile : std::string());
@@ -1675,9 +1893,8 @@ Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o
     // (Redact Faces only where its analysis does not reach.)
     if (std::any_of(chain.begin(), chain.end(),
                     [&](const Effect* e) { return e->type == "redact_faces" ? redactNeedsLiveFaces(*e, sourceSeconds) : needsFaces(*e); }) &&
-        faceSearchAvailable() &&
-        faceModel().installed())
-        faces = cachedFaces(scene ? asShown(src, scene->working) : src);
+        facesFindable())
+        faces = facesIn(scene ? asShown(src, scene->working) : src);
     FaceScope faceScope(faces);
     // And its surface track, for masks that bend with it and paint that follows it.
     SurfaceContext surface;
@@ -1745,6 +1962,21 @@ Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o
         }
     // Graded scene-referred, layers are composited in light (dissolves and blend modes mix light).
     if (const SceneGrading* sg = currentSceneGrading()) convertExactly(src, *sg->working, *sg->linear);
+    // Its transform's motion blur: the layer drawn at its transform at each time through the shutter, and the mean kept.
+    const std::vector<Geometry> through = shutterGeometries(seq, c, lt, g, cs.mw, cs.mh, o.scale);
+    gTransformDraws.fetch_add(through.empty() ? 1 : through.size());
+    if (!through.empty()) {
+        Image sum;
+        for (const Geometry& gs : through) {
+            Image one = transformLayer(src, gs, SW, seq.height, o.scale);
+            if (sum.empty()) sum = std::move(one);
+            else
+                for (size_t i = 0; i < sum.px.size(); ++i) sum.px[i] += one.px[i];
+        }
+        const float k = 1.0f / float(through.size());
+        for (float& v : sum.px) v *= k;
+        return sum;
+    }
     if (identityLayer(src, g, SW, seq.height, o.scale)) return std::move(src);  // a full-frame clip: no copy
     return transformLayer(src, g, SW, seq.height, o.scale);
 }
@@ -1971,7 +2203,7 @@ Image transitionLayer(const Project& p, const Sequence& seq, const Track& track,
                       const std::function<void(const Clip&, FrameTime, Image&)>& finish = {}, bool* displayReferred = nullptr) {
     const Clip* A = findClip(track, tr.clipA);
     const Clip* B = findClip(track, tr.clipB);
-    const double u = (double(t - from) + 0.5) / double(std::max<FrameTime>(1, to - from));
+    const double u = std::min(1.0, (double(t - from) + tr.phase) / double(std::max<FrameTime>(1, to - from)));
     bool shown = false;
     auto layerOf = [&](const Clip& c, FrameTime at) {
         bool display = false;
@@ -2128,9 +2360,10 @@ bool canvasToFrame(const Sequence& seq, const Geometry& g, double scale, int X, 
 }
 
 // A clip effect's mask (empty: none) drawn over the clip's own frame and carried onto the canvas, for the effects run
-// where tracks are composited.
+// where tracks are composited: `layer` (null for a mask that does not look at the picture, maskSeesPicture's false)
+// on a canvas LW by LH pixels.
 std::vector<float> effectMaskOnCanvas(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o,
-                                      const Effect& e, const Image& layer, int W, int H) {
+                                      const Effect& e, const Image* layer, int LW, int LH) {
     const FrameTime lt = t - c.start;
     std::vector<float> mask;
     // A mask on the effect is drawn over the clip's own frame, as every effect's is: made there, from the layer seen
@@ -2139,21 +2372,21 @@ std::vector<float> effectMaskOnCanvas(const Project& p, const Sequence& seq, con
     Geometry g;
     if (hasMask(e, lt) && clipGeometry(p, seq, c, t, g)) {
         const double cr = std::cos(g.rot), sn = std::sin(g.rot);
-        const int pw = std::clamp(int(std::lround(g.mw * std::fabs(g.sx) * o.scale)), 1, 4 * W);
-        const int ph = std::clamp(int(std::lround(g.mh * std::fabs(g.sy) * o.scale)), 1, 4 * H);
+        const int pw = std::clamp(int(std::lround(g.mw * std::fabs(g.sx) * o.scale)), 1, 4 * LW);
+        const int ph = std::clamp(int(std::lround(g.mh * std::fabs(g.sy) * o.scale)), 1, 4 * LH);
         Image pic(pw, ph);
         for (int j = 0; j < ph; ++j)
             for (int i = 0; i < pw; ++i) {
                 const double rx = ((i + 0.5) / pw * g.mw - g.mw / 2 - g.ax) * g.sx, ry = ((j + 0.5) / ph * g.mh - g.mh / 2 - g.ay) * g.sy;
                 const int X = int(std::floor((seq.width / 2.0 + g.px + rx * cr - ry * sn) * o.scale));
                 const int Y = int(std::floor((seq.height / 2.0 + g.py + rx * sn + ry * cr) * o.scale));
-                if (X >= 0 && Y >= 0 && X < layer.width && Y < layer.height) std::copy(layer.at(X, Y), layer.at(X, Y) + 4, pic.at(i, j));
+                if (layer && X >= 0 && Y >= 0 && X < LW && Y < LH) std::copy(layer->at(X, Y), layer->at(X, Y) + 4, pic.at(i, j));
             }
         const std::vector<float> m = effectMatte(e, lt, pic, effectPixelScale(c, lt, g.sx, g.mw, pw), c.sourceFrameAt(t) / seq.fpsValue());
         if (m.size() == size_t(pw) * size_t(ph)) {
-            mask.assign(size_t(layer.width) * size_t(layer.height), 0.0f);
-            for (int Y = 0; Y < layer.height; ++Y)
-                for (int X = 0; X < layer.width; ++X) {
+            mask.assign(size_t(LW) * size_t(LH), 0.0f);
+            for (int Y = 0; Y < LH; ++Y)
+                for (int X = 0; X < LW; ++X) {
                     double u, v;
                     if (!canvasToFrame(seq, g, o.scale, X, Y, u, v)) continue;
                     u = u * pw - 0.5, v = v * ph - 0.5;
@@ -2161,12 +2394,22 @@ std::vector<float> effectMaskOnCanvas(const Project& p, const Sequence& seq, con
                     const int i1 = std::min(i0 + 1, pw - 1), j1 = std::min(j0 + 1, ph - 1);
                     const float fu = float(std::clamp(u - i0, 0.0, 1.0)), fv = float(std::clamp(v - j0, 0.0, 1.0));
                     auto at = [&](int i, int j) { return m[size_t(j) * size_t(pw) + size_t(i)]; };
-                    mask[size_t(Y) * size_t(layer.width) + size_t(X)] =
+                    mask[size_t(Y) * size_t(LW) + size_t(X)] =
                         (at(i0, j0) * (1 - fu) + at(i1, j0) * fu) * (1 - fv) + (at(i0, j1) * (1 - fu) + at(i1, j1) * fu) * fv;
                 }
         }
     }
     return mask;
+}
+
+// Whether an effect's mask at a clip's time lt is made from the picture or what is known of the frame, not drawn from
+// its shape alone: its edge settled on the picture's (Refine Edges), its colours qualified, an object's, the people's
+// or a Cryptomatte's, bent with a surface's track, or the frame's depths ranged.
+bool maskSeesPicture(const Effect& e, FrameTime lt) {
+    const int shape = int(std::lround(e.p("mask.shape", lt)));
+    if (shape == 3 || shape == 4 || shape == 7 || (shape > 0 && shape != 6 && e.p("mask.refine", lt) > 0)) return true;  // (maskRefine's)
+    if ((shape == 1 || shape == 2 || shape == 5) && e.p("mask.surface", lt) > 0.5) return true;
+    return e.p("mask.qualify", lt) > 0.5 || e.p("mask.depth", lt) > 0.5;
 }
 
 // Displace by Layer's settings on clip `c` at t, with the edges of the clip's picture on a W x H canvas: false when
@@ -2230,7 +2473,7 @@ void displaceLayer(const Project& p, const Sequence& seq, size_t ti, const Clip&
     if (map.width != layer.width || map.height != layer.height) return;
     if (const SceneGrading* sg = currentSceneGrading()) outputTransform(map, *sg->linear, *sg->display, sg->peakNits, sg->kind, true);
     // (a mask on the effect: moved within it, as it was outside)
-    const std::vector<float> mask = effectMaskOnCanvas(p, seq, c, t, o, *e, layer, W, H);
+    const std::vector<float> mask = effectMaskOnCanvas(p, seq, c, t, o, *e, &layer, layer.width, layer.height);
     const Image before = mask.empty() ? Image() : layer;
     DisplaceSettings ds;
     if (!displaceGeometry(p, seq, c, *e, t, o, layer.width, layer.height, ds)) return;
@@ -2260,7 +2503,7 @@ void replaceSky(const Project& p, const Sequence& seq, size_t ti, const Clip& c,
     shown(sky);
     // A mask on the effect is drawn over the clip's own frame, as every effect's is (so a moved, turned or keyed
     // picture keeps it in place).
-    const std::vector<float> mask = effectMaskOnCanvas(p, seq, c, t, o, *sr, layer, W, H);
+    const std::vector<float> mask = effectMaskOnCanvas(p, seq, c, t, o, *sr, &layer, layer.width, layer.height);
     // The clip's analysed depth carried onto the layer (null: found in the layer, if at all), and the frames either side
     // for a steady sky.
     auto analysedOnLayer = [&](FrameTime at, int w, int h) -> std::shared_ptr<const ValueMap> {
@@ -2336,7 +2579,7 @@ bool isDeepClip(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
     const bool model = c.isGenerator() && c.generator.type == "model3d";  // (already in 3D: a 3D Layer does nothing to it)
     const bool deep = enabledEffect(seq, c, "make_deep") || (!model && enabledEffect(seq, c, "layer_3d")) ||
                       (c.isGenerator() && c.generator.type == "model3d" && c.generator.p("depth_merge", t - c.start, 0) > 0.5) ||
-                      !clipDeepFile(p, seq, c, t).empty();
+                      !clipDeepFile(p, seq, c, t).empty() || title3dInScene(seq, c, t);
     if (flattened) *flattened = deep && enabledEffect(seq, c, "flatten_deep");
     return deep;
 }
@@ -2399,9 +2642,29 @@ DeepFrame clipDeepFrame(const Project& p, const Sequence& seq, size_t ti, const 
         Geometry g;
         if (!clipGeometry(p, seq, c, t, g)) return DeepFrame::blank(W, H);
         Image layer = renderModelClip(p, seq, c, t, W, H, double(W) / seq.width, modelLightLayer(p, seq, t, o), &depth, &error,
-                                      modelLayerAt(p, seq, o));
+                                      modelLayerAt(p, seq, o), !o.highQuality);
         if (!error.empty() && o.issues) o.issues->note(error);
         if (layer.width != W || layer.height != H) return DeepFrame::blank(W, H);
+        intoWorking(layer, rec709Space(), seq, true);
+        f = throughTransform(deepFromFlat(layer.px.data(), W, H, depth.data(), 0), g.opacity);
+    } else if (c.isGenerator() && c.generator.type == "title3d" && !enabledEffect(seq, c, "make_deep") && title3dInScene(seq, c, t)) {
+        // A 3D title standing in the 3D layers' scene: its letters at their depths, through the clip's transform and
+        // opacity.
+        std::vector<float> depth;
+        Geometry g;
+        if (!clipGeometry(p, seq, c, t, g)) return DeepFrame::blank(W, H);
+        const Title3DPictures pictures = title3dPictures(p, seq, c, t, o, W, H);
+        Image layer = renderTitle3DInScene(p, seq, c, t, W, H, double(W) / seq.width, &depth, &pictures);
+        if (layer.width != W || layer.height != H) return DeepFrame::blank(W, H);
+        // (into Rec.709 as a model's picture is, straight then premultiplied again, then into the working space)
+        parallelRows(layer.height, [&](int y0, int y1) {
+            for (int y = y0; y < y1; ++y)
+                for (int x = 0; x < layer.width; ++x) {
+                    float* q = layer.at(x, y);
+                    if (q[3] <= 0) continue;
+                    for (int k = 0; k < 3; ++k) q[k] = float(fromLinear(Transfer::Bt1886, std::max(0.0, double(q[k] / q[3])))) * q[3];
+                }
+        });
         intoWorking(layer, rec709Space(), seq, true);
         f = throughTransform(deepFromFlat(layer.px.data(), W, H, depth.data(), 0), g.opacity);
     } else if (const Effect* l3 = enabledEffect(seq, c, "layer_3d")) {
@@ -2651,6 +2914,7 @@ Image compositeLayer(const Project& p, const Sequence& seq, const Clip& c, Frame
 
 Image renderSequenceFrame(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& opts) {
     ExpressionScope expressions(&p, &seq, nullptr, opts.cancel);  // (core/Expression.h)
+    const MotionBlurOffScope blurOff(!opts.motionBlur);
     // Graded scene-referred (render/ColorSpace.h): clips graded in the working space, layers composited in its light,
     // the frame made for one display (the one asked for, the one a sequence it is in is made for, else its delivery
     // space) and delivered through that display's output transform.
@@ -2777,6 +3041,22 @@ namespace {
 
 // How a clip's layer is drawn on the GPU (render/GpuCompositor.h).
 enum class GpuLayerResult { Drawn, Nothing, Unsupported };
+
+// A picture w by h placed as transformLayer places it (worked out here in double); false for a transparent placement.
+bool gpuPlacement(const Geometry& g, int w, int h, int SW, int SH, double scale, gpu::Placement& pl) {
+    const double u0 = g.mw * g.cl, u1 = g.mw * (1 - g.cr), v0 = g.mh * g.ct, v1 = g.mh * (1 - g.cb);
+    if (g.sx == 0 || g.sy == 0 || g.opacity <= 0 || u1 <= u0 || v1 <= v0) return false;
+    const double cosr = std::cos(g.rot), sinr = std::sin(g.rot);
+    pl.scale = float(scale);
+    pl.opacity = float(g.opacity);
+    pl.axis = std::fabs(sinr) < 1e-9 && cosr > 0 && g.sx > 0 && g.sy > 0;
+    pl.cx = float(SW / 2.0 + g.px), pl.cy = float(SH / 2.0 + g.py), pl.cosr = float(cosr), pl.sinr = float(sinr);
+    pl.sx = float(g.sx), pl.sy = float(g.sy), pl.au = float(g.mw / 2 + g.ax), pl.av = float(g.mh / 2 + g.ay);
+    pl.u0 = float(u0), pl.u1 = float(u1), pl.v0 = float(v0), pl.v1 = float(v1);
+    pl.kx = float(w / g.mw), pl.ky = float(h / g.mh);
+    pl.px = float(std::fabs(g.sx) * scale), pl.py = float(std::fabs(g.sy) * scale);
+    return true;
+}
 
 // Any grade graph's steps on the GPU, as applyGradeGraph takes them: each node's picture and key kept in slots (slot 0
 // the picture coming in; a key of -1 is everywhere), correctors through their keys, mixers pass by pass.
@@ -2999,11 +3279,15 @@ bool runOnSource(const Effect& e) {
            e.type == "stereo_3d" || e.type == "dirt_removal" || e.type == "dust_spots" || e.type == "lip_sync";
 }
 
+// Film Negative and Faded Colour Restore: run at the source, before the input transform (clipSource: on the CPU's
+// picture, or as the GPU's source stage), so the effect chain leaves them alone on either path.
+bool ranAtSourceStage(const Effect& e) { return e.type == "film_negative" || e.type == "fade_restore"; }
+
 // Why a clip's effects keep it on the CPU: the first the GPU has no form for, by name.
 std::string cpuEffectReason(const Clip& c, FrameTime lt) {
     for (const Effect& e : c.effects) {
         std::vector<gpu::ColorOp> ops;
-        if (e.enabled && !runOnSource(e) && !gpuColorOps(e, lt, ops, 0, 0, 1)) {
+        if (e.enabled && !runOnSource(e) && !ranAtSourceStage(e) && !gpuColorOps(e, lt, ops, 0, 0, 1)) {
             // (an OpenFX effect by its plug-in's name)
             if (ofx::PluginDesc d; e.type == "ofx" && ofx::Registry::instance().lookUp(e, d) && !d.label.empty()) return "its effect " + d.label;
             const EffectInfo* info = findEffectInfo(e.type);
@@ -3013,6 +3297,9 @@ std::string cpuEffectReason(const Clip& c, FrameTime lt) {
     return !c.grade.empty() ? "its grade" : "its effects";
 }
 
+GpuLayerResult gpuGraphLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, gpu::Layer& out,
+                             std::string* why);  // (below)
+
 GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, gpu::Layer& out,
                             std::string* why) {
     ExpressionScope expressions(&p, &seq, &c, o.cancel);  // (core/Expression.h)
@@ -3021,7 +3308,7 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
         out = {};
         return GpuLayerResult::Unsupported;
     };
-    if (compositeShown(c)) return cpu("a compositing graph");
+    if (compositeShown(c)) return gpuGraphLayer(p, seq, c, t, o, out, why);
     // An adjustment layer: the canvas beneath it, as drawn on the GPU so far, through its effects.
     const bool adjustment = c.isGenerator() && c.generator.type == "adjustment";
     // Its colour steps, each one the GPU draws (the ones on the source, such as noise reduction, are not). Those the
@@ -3029,7 +3316,7 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
     const FrameTime lt = t - c.start;
     {
         std::vector<gpu::ColorOp> unused;
-        if (!gpuChainOps(seq, c, lt, [](const Effect& e) { return runOnSource(e) || e.type == "aces_gamut_compress"; }, unused, 0, 0, 1))
+        if (!gpuChainOps(seq, c, lt, [](const Effect& e) { return runOnSource(e) || ranAtSourceStage(e) || e.type == "aces_gamut_compress"; }, unused, 0, 0, 1))
             return cpu(cpuEffectReason(c, lt));
     }
     const int SW = seq.width, SH = seq.height;
@@ -3039,30 +3326,85 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
     canvasSize.width = W, canvasSize.height = H;
     if (!clipSource(p, seq, c, t, o, adjustment ? &canvasSize : nullptr, true, cs)) return GpuLayerResult::Nothing;
     CleanPlateScope plateScope(cleanPlateFor(p, seq, c, t, o));  // (a Keyer's plate track, made here as clipLayer makes it)
-    // The clip's analysed depth, for the depth effects and masks (as clipLayer finds it; the still model's would need
-    // the picture here), and the media time, for object masks.
+    // What the models find in the clip's picture, for the effects and masks that work from it, as finishClipLayer has
+    // them: the source's picture is made on the CPU for a model to read (once, and only when one is asked), while the
+    // GPU draws from the decoded frame. An adjustment layer's picture and a Shape layer's are the GPU's alone: theirs
+    // stay on the CPU when a model must read them.
+    const std::vector<const Effect*> chain = gradeChain(seq, c);
+    const bool readable = !adjustment && !cs.shapes && (cs.frame || !cs.src.empty());
+    Image modelPicture;
+    auto shown = [&]() -> const Image& {
+        if (modelPicture.empty()) {
+            if (cs.frame) {
+                modelPicture = toImage(*cs.frame);
+                if (cs.sourceStage) cs.sourceStage(modelPicture);
+                inputTransform(modelPicture, *cs.frameSpace, cs.adaptive, seq);
+            } else {
+                modelPicture = cs.src;
+            }
+            if (const SceneGrading* scene = currentSceneGrading()) modelPicture = asShown(std::move(modelPicture), scene->working);
+        }
+        return modelPicture;
+    };
+    // The clip's analysed depth, for the depth effects and masks (as clipLayer finds it), else the still model's, and
+    // the media time, for object masks.
     std::shared_ptr<const DepthMap> depth;
-    {
-        const std::vector<const Effect*> chain = gradeChain(seq, c);
-        if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsDepth(*e, cs.lt); })) {
-            if (!cs.reframed && !cs.sourcePath.empty() && cs.sourceSeconds >= 0) depth = analysedDepth(cs.sourcePath, cs.sourceSeconds);
-            if (!depth && depthAvailable() && depthModel().installed()) return cpu("its depth, worked out from the picture");
+    if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsDepth(*e, cs.lt); })) {
+        if (!cs.reframed && !cs.sourcePath.empty() && cs.sourceSeconds >= 0) depth = analysedDepth(cs.sourcePath, cs.sourceSeconds);
+        if (!depth && depthFindable()) {
+            if (!readable) return cpu("its depth, worked out from the picture");
+            depth = depthIn(shown());
         }
     }
     DepthScope depthScope(depth);
     SourceSecondsScope sourceTime(cs.sourceSeconds);
+    // The people in it, for People masks.
+    std::shared_ptr<const ValueMap> people;
+    if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsPersonMatte(*e, cs.lt); }) && peopleFindable()) {
+        if (!readable) return cpu("the people in its picture, found on the CPU");
+        people = peopleIn(shown());
+    }
+    PersonScope personScope(people);
+    // The OpenEXR file the frame came from, for Cryptomatte masks.
+    CryptomatteScope cryptoScope(std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsCryptomatte(*e, cs.lt); }) ? cs.exrFile
+                                                                                                                                       : std::string());
+    // The faces, for a Lens Blur focused on the nearest one.
+    TrackedSourceScope trackedSource(cs.sourceMedia, cs.reframed);
+    std::shared_ptr<const std::vector<FaceBox>> faces;
+    if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsFaces(*e); }) && facesFindable()) {
+        if (!readable) return cpu("the faces in its picture, found on the CPU");
+        faces = facesIn(shown());
+    }
+    FaceScope faceScope(faces);
+    // Its surface track, for masks that bend with it.
+    SurfaceContext surface;
+    for (const Effect* e : chain)
+        if (e->enabled && e->type == "surface_track") {
+            surface.track = cachedSurfaceTrack(*e);
+            if (!surface.track) continue;  // (not tracked yet: a later one may be)
+            surface.mediaSeconds = [&c, &seq](FrameTime f) {
+                return c.sourceFrameAt(c.start + std::clamp<FrameTime>(f, 0, std::max<FrameTime>(0, c.duration - 1))) / seq.fpsValue();
+            };
+            break;
+        }
+    SurfaceScope surfaceScope(std::move(surface));
+    modelPicture = {};  // (read; the layer is the GPU's from here)
     int w = 0, h = 0;
     if (adjustment) {
         out.canvas = true;
         w = W, h = H;
     } else if (cs.frame) {
         out.frame = cs.frame;
+        out.sourceUniforms = cs.sourceUniforms;
         out.input = cs.adaptive ? adaptiveConversionLut(*cs.frameSpace, *cs.adaptive, sequenceColorSpace(seq), seq.hdrPeakNits)
                                 : conversionLut(*cs.frameSpace, sequenceColorSpace(seq), seq.hdrPeakNits);
         w = cs.frame->width, h = cs.frame->height;
     } else if (cs.shapes) {
         out.shapes = cs.shapes;
         w = cs.shapes->width, h = cs.shapes->height;
+    } else if (cs.splats) {
+        out.splats = cs.splats;
+        w = cs.splats->width, h = cs.splats->height;
     } else {
         out.image = std::move(cs.src);
         w = out.image.width, h = out.image.height;
@@ -3071,7 +3413,7 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
     // drawn at the picture's size, as finishClipLayer's effects see it, at the time the source was made for.
     const double pixelScale = effectPixelScale(c, cs.lt, cs.g.sx, cs.mw, w);
     auto ranAlready = [&](const Effect& e) {
-        return runOnSource(e) || &e == cs.sourceCdl || &e == cs.sourceRgc ||
+        return runOnSource(e) || ranAtSourceStage(e) || &e == cs.sourceCdl || &e == cs.sourceRgc ||
                std::find(cs.sourceLooks.begin(), cs.sourceLooks.end(), &e) != cs.sourceLooks.end();
     };
     // (An OpenFX plug-in drawn there takes the clip's other frames as clipLayer gives them.)
@@ -3091,9 +3433,23 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
                    ", converted there" + (w != planes->width || h != planes->height ? " and resampled" : "");
         else if (cs.frame) *why = "16-bit RGBA from the decoder";
         else if (cs.shapes) *why = "a Shape layer, drawn there";
+        else if (cs.splats) *why = std::to_string(cs.splats->depths.size()) + " splats, sorted and blended there";
         else *why = "a picture made on the CPU before its effects";
     }
-    // Placed as transformLayer places it (worked out here in double).
+    auto placement = [&](const Geometry& g, gpu::Placement& pl) { return gpuPlacement(g, w, h, SW, SH, o.scale, pl); };
+    // A transform moving through its shutter: the picture placed at each time and the mean kept there (a time at
+    // which it is transparent placed at nothing: it adds nothing to the mean). An adjustment layer's picture is the
+    // canvas beneath it through its effects, placed so too.
+    if (const std::vector<Geometry> through = shutterGeometries(seq, c, cs.lt, cs.g, cs.mw, cs.mh, o.scale); !through.empty()) {
+        out.through.clear();
+        for (const Geometry& gs : through) {
+            gpu::Placement pl;
+            if (!placement(gs, pl)) pl.opacity = 0, pl.u0 = pl.v0 = 1, pl.u1 = pl.v1 = 0;  // (covering nothing)
+            out.through.push_back(pl);
+        }
+        if (why) *why += ", its transform's motion blur through " + std::to_string(through.size()) + " times there";
+        return GpuLayerResult::Drawn;
+    }
     const Geometry& g = cs.g;
     gpu::Placement& pl = out.place;
     Image probe;  // (identityLayer reads the size alone)
@@ -3102,8 +3458,7 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
         pl.full = w == W && h == H;
         return GpuLayerResult::Drawn;
     }
-    const double u0 = g.mw * g.cl, u1 = g.mw * (1 - g.cr), v0 = g.mh * g.ct, v1 = g.mh * (1 - g.cb);
-    if (g.sx == 0 || g.sy == 0 || g.opacity <= 0 || u1 <= u0 || v1 <= v0) {  // (a transparent layer)
+    if (!placement(g, pl)) {  // (a transparent layer)
         out.canvas = false;
         out.frame.reset();
         out.shapes.reset();
@@ -3111,15 +3466,312 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
         out.ops.clear();
         return GpuLayerResult::Drawn;
     }
-    const double cosr = std::cos(g.rot), sinr = std::sin(g.rot);
-    pl.scale = float(o.scale);
-    pl.opacity = float(g.opacity);
-    pl.axis = std::fabs(sinr) < 1e-9 && cosr > 0 && g.sx > 0 && g.sy > 0;
-    pl.cx = float(SW / 2.0 + g.px), pl.cy = float(SH / 2.0 + g.py), pl.cosr = float(cosr), pl.sinr = float(sinr);
-    pl.sx = float(g.sx), pl.sy = float(g.sy), pl.au = float(g.mw / 2 + g.ax), pl.av = float(g.mh / 2 + g.ay);
-    pl.u0 = float(u0), pl.u1 = float(u1), pl.v0 = float(v0), pl.v1 = float(v1);
-    pl.kx = float(w / g.mw), pl.ky = float(h / g.mh);
-    pl.px = float(std::fabs(g.sx) * o.scale), pl.py = float(std::fabs(g.sy) * o.scale);
+    return GpuLayerResult::Drawn;
+}
+
+// A layer made on the CPU, the canvas's size, for the GPU to blend.
+gpu::Layer cpuLayer(Image&& img) {
+    gpu::Layer l;
+    l.image = std::move(img);
+    l.place.full = true;
+    return l;
+}
+
+// A clip's compositing graph (core/CompositeGraph.h) drawn on the GPU, each node as renderCompositeGraph draws it
+// (render/CompositeRender): a node's picture is a layer the frame's size, its inputs' pictures blended as items of its
+// own (a merge's layers, a mask's matte), placed (a transform, a track) and through its effects as colour steps. An
+// input the GPU cannot draw is made on the CPU and uploaded (counted so); a merge by depth, a deep or 3D input, and a
+// node's effect or mask that finds depth, people or faces in the node's picture keep the whole graph on the CPU.
+struct GpuGraph {
+    const Project& p;
+    const Sequence& seq;
+    const Clip& c;
+    FrameTime t, lt;
+    const RenderOptions& o;
+    int SW, SH, W, H;
+    std::string why;  // (why the graph is the CPU's)
+    std::map<int, std::optional<gpu::Layer>> done;
+    std::set<int> rendering;
+    int nodes = 0, inputsOnCpu = 0;
+
+    bool refuse(const std::string& reason) {
+        if (why.empty()) why = reason;
+        return false;
+    }
+    // A transparent picture the frame's size (the CPU's blank()).
+    static gpu::Layer blank() {
+        gpu::Layer l;
+        l.items = std::make_shared<const std::vector<gpu::Item>>();
+        l.place.full = true;
+        return l;
+    }
+    static bool isBlank(const gpu::Layer& l) { return l.items && l.items->empty() && l.ops.empty(); }
+    // A layer as a picture the frame's size, drawn as it is (its own items around it where it is placed otherwise).
+    static gpu::Layer whole(gpu::Layer l) {
+        if (l.place.full && l.place.opacity >= 1 && l.through.empty()) return l;
+        gpu::Item it;
+        it.a = std::move(l);
+        gpu::Layer w;
+        w.items = std::make_shared<const std::vector<gpu::Item>>(std::vector<gpu::Item>{std::move(it)});
+        w.place.full = true;
+        return w;
+    }
+    // Colour steps run on a picture the frame's size.
+    static gpu::Layer withOps(gpu::Layer l, std::vector<gpu::ColorOp>&& ops) {
+        if (ops.empty()) return l;
+        l = whole(std::move(l));
+        for (gpu::ColorOp& op : ops) l.ops.push_back(std::move(op));
+        return l;
+    }
+    // A picture the frame's size moved as transformLayer moves it by `g` (its media the frame).
+    gpu::Layer moved(gpu::Layer l, const Geometry& g) const {
+        Image probe;  // (identityLayer reads the size alone)
+        probe.width = W, probe.height = H;
+        if (identityLayer(probe, g, SW, SH, o.scale)) return l;
+        gpu::Placement pl;
+        if (!gpuPlacement(g, W, H, SW, SH, o.scale, pl)) return blank();
+        l = whole(std::move(l));
+        l.place = pl;
+        return whole(std::move(l));
+    }
+    // The node's effects (from `from`) as colour steps, as runEffects runs them on its picture.
+    bool effects(const std::vector<Effect>& fx, size_t from, std::vector<gpu::ColorOp>& ops) {
+        for (size_t i = from; i < fx.size(); ++i) {
+            const Effect& e = fx[i];
+            if (!e.enabled) continue;
+            if (needsDepth(e, lt) || needsPersonMatte(e, lt) || needsFaces(e)) return refuse("a node's effect that finds depth, people or faces in its picture");
+            if (!gpuColorOps(e, lt, ops, W, H, o.scale)) {
+                const EffectInfo* info = findEffectInfo(e.type);
+                return refuse("a node's effect " + (info ? info->displayName : e.type));
+            }
+        }
+        return true;
+    }
+    // An input node's picture, its own effects run on it whatever its source (a track's too, as the CPU runs them).
+    bool input(const CompositeNode& n, gpu::Layer& out) {
+        if (!inputPicture(n, out)) return false;
+        std::vector<gpu::ColorOp> ops;
+        if (!effects(n.effects, 0, ops)) return false;
+        if (!ops.empty()) out = withOps(std::move(out), std::move(ops));
+        return true;
+    }
+    // An input node's picture before its effects.
+    bool inputPicture(const CompositeNode& n, gpu::Layer& out) {
+        out = blank();
+        const MediaItem* media = n.source == "media" ? p.findMedia(n.media) : nullptr;
+        if (n.source == "track") {
+            if (n.track < 0 || n.track >= int(seq.videoTracks.size())) return true;
+            const Track& track = seq.videoTracks[size_t(n.track)];
+            FrameTime from = 0, to = 0;
+            if (activeTransition(track, t, from, to)) {
+                // (a transition's mix on that track: made on the CPU, as the track shows it)
+                Image img = trackPicture(p, seq, size_t(n.track), t, o, W, H, nullptr);
+                if (img.width == W && img.height == H) {
+                    out = cpuLayer(std::move(img));
+                    ++inputsOnCpu;
+                    gpu::countLayer(false, "a compositing graph's input: a transition on track " + std::to_string(n.track + 1));
+                }
+                return true;
+            }
+            const Clip* shown = clipAt(track, t);
+            if (!shown) return true;
+            return clip(*shown, out);
+        }
+        if (n.source == "media" && n.offset < 0 && double(lt) < -n.offset && media && media->kind != MediaKind::Image) return true;
+        const Clip tc = n.source == "clip" ? Clip() : compositeInputClip(c, n);
+        return clip(n.source == "clip" ? c : tc, out);
+    }
+    // A clip's layer as its track would draw it, the frame's size.
+    bool clip(const Clip& shown, gpu::Layer& out) {
+        out = blank();
+        const bool model = shown.isGenerator() && shown.generator.type == "model3d";
+        if (model || isDeepClip(p, seq, shown, t)) return refuse("a deep or 3D input");
+        if (shown.isGenerator() && shown.generator.type == "adjustment") return true;  // (nothing beneath it here)
+        gpu::Layer l;
+        std::string how;
+        const GpuLayerResult r = gpuClipLayer(p, seq, shown, t, o, l, &how);
+        if (r == GpuLayerResult::Nothing) return true;
+        if (r == GpuLayerResult::Drawn) {
+            gpu::countLayer(true, "\"" + shown.name + "\" in a compositing graph: " + how);
+            out = whole(std::move(l));
+            return true;
+        }
+        Image img = clipLayer(p, seq, shown, t, o, nullptr);
+        if (img.width == W && img.height == H) {
+            out = cpuLayer(std::move(img));
+            ++inputsOnCpu;
+            gpu::countLayer(false, "\"" + shown.name + "\" in a compositing graph: " + how);
+        }
+        return true;
+    }
+    bool render(int key, std::optional<gpu::Layer>& out) {
+        out.reset();
+        if (auto it = done.find(key); it != done.end()) {
+            out = it->second;
+            return true;
+        }
+        const CompositeNode* n = findCompositeNode(c.composite, key);
+        if (!n || rendering.count(key)) return true;  // (no picture: the CPU's missing input)
+        ++nodes;
+        std::vector<std::pair<int, std::optional<gpu::Layer>>> in;
+        rendering.insert(key);
+        std::vector<const CompositeLink*> links;
+        for (const CompositeLink& l : c.composite.links)
+            if (l.to == key) links.push_back(&l);
+        std::sort(links.begin(), links.end(), [](const CompositeLink* a, const CompositeLink* b) { return a->input < b->input; });
+        for (const CompositeLink* l : links) {
+            std::optional<gpu::Layer> x;
+            if (!render(l->from, x)) return false;
+            in.emplace_back(l->input, std::move(x));
+        }
+        rendering.erase(key);
+        auto inputAt = [&](int input) -> const gpu::Layer* {
+            for (const auto& [i, x] : in)
+                if (i == input) return x ? &*x : nullptr;
+            return nullptr;
+        };
+        gpu::Layer made;
+        const gpu::Layer* first = inputAt(0);
+        const Effect* settings = compositeSettings(*n);
+        if (!n->enabled) {
+            made = first ? *first : blank();
+        } else if (n->kind == "input") {
+            if (!input(*n, made)) return false;
+        } else if (n->kind == "merge") {
+            if (n->blend == "depth") return refuse("a merge by depth");
+            const float opacity = float(std::clamp((settings ? settings->p("opacity", lt, 100) : 100) / 100.0, 0.0, 1.0));
+            std::vector<gpu::Item> items;
+            const bool background = !in.empty() && in.front().first == 0 && in.front().second;
+            if (background && !isBlank(*in.front().second)) {
+                gpu::Item it;
+                it.a = whole(*in.front().second);
+                items.push_back(std::move(it));
+            }
+            for (const auto& [input, x] : in) {
+                if (input <= 0 || !x || opacity <= 0 || isBlank(*x)) continue;
+                gpu::Item it;
+                it.a = whole(*x);
+                it.a.place.opacity = opacity;
+                it.blendMode = blendModeIndex(n->blend);
+                items.push_back(std::move(it));
+            }
+            made.items = std::make_shared<const std::vector<gpu::Item>>(std::move(items));
+            made.place.full = true;
+        } else if (n->kind == "mask") {
+            made = first ? *first : blank();
+            const gpu::Layer* matte = inputAt(1);
+            if (settings && settings->enabled && hasMask(*settings, lt)) {
+                if (needsDepth(*settings, lt) || needsPersonMatte(*settings, lt)) return refuse("a mask node's depth or people, found in its picture");
+                gpu::ColorOp cut;
+                cut.kind = gpu::ColorOp::Cut;
+                if (!gpuMask(*settings, lt, cut, W, H, o.scale, true, true)) return refuse("a mask node's mask");
+                std::vector<gpu::ColorOp> ops;
+                ops.push_back(std::move(cut));
+                made = withOps(std::move(made), std::move(ops));
+            }
+            if (matte) {
+                const int how = settings ? int(std::lround(settings->p("matte", lt, 0))) : 0;
+                gpu::Item it;
+                it.a = whole(std::move(made));
+                it.matte = whole(*matte);
+                it.matteLuma = how == 1 || how == 3, it.matteReverse = how >= 2, it.matteClamped = true;
+                made = gpu::Layer();
+                made.items = std::make_shared<const std::vector<gpu::Item>>(std::vector<gpu::Item>{std::move(it)});
+                made.place.full = true;
+            }
+        } else if (n->kind == "track") {
+            made = first ? *first : blank();
+            const Clip* f = edit::clipById(seq, n->follow);
+            if (f && settings) {
+                const int follow = int(std::lround(settings->p("follow", lt, 2)));
+                if (follow == 3) {
+                    // (through the followed clip's Corner Pin, at that clip's own time)
+                    for (const Effect& cp : f->effects)
+                        if (cp.enabled && cp.type == "corner_pin") {
+                            std::vector<gpu::ColorOp> ops;
+                            if (!gpuColorOps(cp, t - f->start, ops, W, H, o.scale)) return refuse("a track node's Corner Pin");
+                            made = withOps(std::move(made), std::move(ops));
+                            break;
+                        }
+                } else {
+                    Geometry now, then;
+                    const FrameTime ref = c.start + FrameTime(std::lround(settings->p("reference", lt, 0)));
+                    if (clipGeometry(p, seq, *f, t, now) && clipGeometry(p, seq, *f, ref, then)) {
+                        // (where the followed anchor was lands where it is now, turned and scaled about it as the clip has been since)
+                        Geometry g;
+                        g.mw = SW, g.mh = SH;
+                        g.ax = then.px, g.ay = then.py, g.px = now.px, g.py = now.py;
+                        if (follow >= 1) g.sx = then.sx != 0 ? now.sx / then.sx : 1, g.sy = then.sy != 0 ? now.sy / then.sy : 1;
+                        if (follow >= 2) g.rot = now.rot - then.rot;
+                        made = moved(std::move(made), g);
+                    }
+                }
+            }
+        } else if (n->kind == "grade" && !n->grade.empty()) {
+            made = first ? *first : blank();
+            // As a clip's grade with colour nodes runs: its effects outside the nodes in order, the nodes where the first of
+            // theirs is.
+            Clip graded;
+            graded.id = n->id;
+            graded.start = c.start;
+            graded.duration = c.duration;
+            graded.effects = n->effects;
+            graded.grade = n->grade;
+            for (const Effect* e : gradeChain(seq, graded))
+                if (needsDepth(*e, lt) || needsPersonMatte(*e, lt) || needsFaces(*e)) return refuse("a node's effect that finds depth, people or faces in its picture");
+            std::vector<gpu::ColorOp> ops;
+            bool ran = false, ok = true;
+            auto runGraph = [&] {
+                if (!ran) ok = ok && gpuGradeOps(seq, graded, lt, [](const Effect&) { return false; }, ops, W, H, o.scale);
+                ran = true;
+            };
+            for (const Effect& e : graded.effects) {
+                if (e.node) runGraph();
+                else if (e.enabled && !effects(std::vector<Effect>{e}, 0, ops)) return false;
+            }
+            runGraph();
+            if (!ok) return refuse("a grade node's colour nodes");
+            made = withOps(std::move(made), std::move(ops));
+        } else {
+            made = first ? *first : blank();
+            size_t from = 0;
+            if (n->kind == "transform") {
+                if (settings) made = moved(std::move(made), geometryFor(*settings, lt, SW, SH, SW, SH));
+                from = 1;
+            }
+            std::vector<gpu::ColorOp> ops;  // (a key's keyers, an effect node's effects, a grade's without colour nodes)
+            if (!effects(n->effects, from, ops)) return false;
+            made = withOps(std::move(made), std::move(ops));
+        }
+        done[key] = made;
+        out = std::move(made);
+        return true;
+    }
+};
+
+GpuLayerResult gpuGraphLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, gpu::Layer& out,
+                             std::string* why) {
+    ExpressionScope expressions(&p, &seq, &c, o.cancel);  // (core/Expression.h)
+    out = {};
+    const CompositeLink* last = compositeLinkInto(c.composite, 0, 0);
+    if (!last) return GpuLayerResult::Nothing;
+    struct Inside {  // (inside it the clip is drawn as it comes, as compositeLayer has it)
+        explicit Inside(Id id) { tCompositing.push_back(id); }
+        ~Inside() { tCompositing.pop_back(); }
+    } inside(c.id);
+    const SourceSecondsScope noMedia(-1);  // (a node's object mask has no media time, as on the CPU)
+    const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
+    GpuGraph g{p, seq, c, t, t - c.start, o, seq.width, seq.height, W, H, {}, {}, {}};
+    std::optional<gpu::Layer> made;
+    if (!g.render(last->from, made)) {
+        if (why) *why = "a compositing graph with " + g.why;
+        return GpuLayerResult::Unsupported;
+    }
+    if (!made) return GpuLayerResult::Nothing;
+    out = GpuGraph::whole(std::move(*made));
+    if (why)
+        *why = "a compositing graph of " + std::to_string(g.nodes) + " nodes, drawn there" +
+               (g.inputsOnCpu ? " (" + std::to_string(g.inputsOnCpu) + " of its inputs made on the CPU)" : std::string());
     return GpuLayerResult::Drawn;
 }
 
@@ -3136,18 +3788,11 @@ bool gpuMixesTransition(const Sequence& seq, const Track& track, const Transitio
     return true;
 }
 
-// A layer made on the CPU, the canvas's size, for the GPU to blend.
-gpu::Layer cpuLayer(Image&& img) {
-    gpu::Layer l;
-    l.image = std::move(img);
-    l.place.full = true;
-    return l;
-}
-
 // The program frame drawn on the GPU where it can be, its layers that it cannot draw made on the CPU: false (counted,
 // with why) when the frame as a whole is for the CPU.
 bool gpuProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& opts, Image* out, QImage* out8) {
     ExpressionScope expressions(&p, &seq, nullptr, opts.cancel);  // (core/Expression.h)
+    const MotionBlurOffScope blurOff(!opts.motionBlur);
     std::string why;
     auto fallback = [](const std::string& reason) {
         gpu::countFallback(reason);
@@ -3192,10 +3837,11 @@ bool gpuProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const R
                 if (enabledEffect(seq, *c, "behind_people")) return fallback("Behind People");
                 if (enabledEffect(seq, *c, "sky_replace")) return fallback("Sky Replacement");
                 if (const Effect* e = enabledEffect(seq, *c, "displace_by_layer")) {
-                    // (drawn there alone, with another track's picture as it is, or its own; not through a mask)
+                    // (drawn there alone, with another track's picture as it is, or its own; through a mask drawn
+                    // from its shape alone)
                     if (tr) return fallback("Displace by Layer in a transition");
-                    if (c->isGenerator() && c->generator.type == "adjustment") return fallback("Displace by Layer on an adjustment layer");
-                    if (hasMask(*e, t - c->start)) return fallback("Displace by Layer through a mask");
+                    if (hasMask(*e, t - c->start) && maskSeesPicture(*e, t - c->start))
+                        return fallback("Displace by Layer through a mask made from the picture");
                     FrameTime mf = 0, mt = 0;
                     if (const int m = std::lround(e->p("source", t - c->start, 0)) == 0 ? matteTrack(seq, ti, *c, *e, t) : -1;
                         m >= 0 && activeTransition(seq.videoTracks[size_t(m)], t, mf, mt))
@@ -3233,7 +3879,7 @@ bool gpuProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const R
             const Clip* top = B ? B : A;
             gpu::Item item;
             item.blendMode = blendModeIndex(top ? top->blendMode : "normal");
-            const double u = (double(t - from) + 0.5) / double(std::max<FrameTime>(1, to - from));
+            const double u = std::min(1.0, (double(t - from) + active->phase) / double(std::max<FrameTime>(1, to - from)));
             const int kind = active->type == "cross_dissolve" ? 0 : gpuTransitionParams(active->type, active->params, u, W, H, item.transitionParams);
             // Smooth Cut: the transition's first frame of A and last of B, each drawn here, morphed along their flow (as
             // transitionLayer does: measured once from the pair, on the CPU, and kept), gpumix.frag's 18.
@@ -3296,7 +3942,8 @@ bool gpuProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const R
                     gpu::Frame part;
                     part.width = W, part.height = H, part.flatten = false, part.part = true;
                     part.items = std::move(frame.items);
-                    if (!gpu::execute(part, &below)) return fallback("the GPU could not draw it");
+                    if (std::string cause; !gpu::execute(part, &below, nullptr, &cause))
+                        return fallback("the GPU could not draw it" + (cause.empty() ? std::string() : ": " + cause));
                     frame.items.clear();
                     gpu::Item canvasItem;
                     canvasItem.a = cpuLayer(Image(below));
@@ -3351,6 +3998,17 @@ bool gpuProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const R
                         q[21] = float(std::min(0.5, reach / std::max(1e-9, std::hypot(ds.down[0], ds.down[1]))));
                         q[22] = across ? 1 : 0, q[23] = down ? 1 : 0;
                         if (ds.turned && !(std::fabs(ds.across[0] * ds.down[1] - ds.across[1] * ds.down[0]) > 1e-9 && q[19] > 0)) item.displace = false;
+                        // (through its mask, drawn on the canvas from its shape alone: four values to a texel)
+                        if (item.displace && hasMask(*e, t - c->start))
+                            if (const std::vector<float> mask = effectMaskOnCanvas(p, seq, *c, t, o, *e, nullptr, W, H);
+                                mask.size() == size_t(W) * size_t(H)) {
+                                item.displaceMaskWidth = (W + 3) / 4;
+                                item.displaceMask.assign(size_t(item.displaceMaskWidth) * 4 * size_t(H), 0.0f);
+                                for (int y = 0; y < H; ++y)
+                                    std::copy(mask.begin() + std::ptrdiff_t(size_t(y) * size_t(W)), mask.begin() + std::ptrdiff_t(size_t(y + 1) * size_t(W)),
+                                              item.displaceMask.begin() + std::ptrdiff_t(size_t(y) * size_t(item.displaceMaskWidth) * 4));
+                                q[24] = 1;
+                            }
                         // (the map's blur: gaussian's passes, as Painterly's)
                         if (const GaussianPlan plan = gaussianPlan(ds.mapBlur / 2); ds.mapBlur > 0 && (plan.byBoxes || !plan.kernel.empty())) {
                             gpu::ColorOp f;
@@ -3398,7 +4056,8 @@ bool gpuProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const R
     const ColorSpace* display = opts.displaySpace.empty() ? nullptr : findColorSpace(opts.displaySpace);
     if (display && !captions) frame.display = conversionLut(trimTargetSpace(seq, {}), *display, trimTargetPeak(seq, {}));
     Image img;
-    if (!gpu::execute(frame, captions || !out8 ? &img : nullptr, captions ? nullptr : out8)) return fallback("the GPU could not draw it");
+    if (std::string cause; !gpu::execute(frame, captions || !out8 ? &img : nullptr, captions ? nullptr : out8, &cause))
+        return fallback("the GPU could not draw it" + (cause.empty() ? std::string() : ": " + cause));
     if (captions) {
         drawCaption(img, *captions, t, &trimTargetSpace(seq, {}));
         if (display) convertColor(img, trimTargetSpace(seq, {}), *display, trimTargetPeak(seq, {}));
@@ -3415,6 +4074,7 @@ bool gpuProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const R
 
 QImage renderProgramFrameRgba8(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o) {
     ExpressionScope expressions(&p, &seq, nullptr, o.cancel);  // (core/Expression.h)
+    ofx::HostFailuresScope failures;  // (a plug-in that failed on the GPU's try is not rendered again on the CPU)
     QImage q;
     if (o.gpu && o.depth == 0 && gpuProgramFrame(p, seq, t, o, nullptr, &q)) return q;
     RenderOptions cpu = o;
@@ -3427,6 +4087,7 @@ QImage renderProgramFrameRgba8(const Project& p, const Sequence& seq, FrameTime 
 
 Image renderProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o) {
     ExpressionScope expressions(&p, &seq, nullptr, o.cancel);  // (core/Expression.h)
+    ofx::HostFailuresScope failures;  // (a plug-in that failed on the GPU's try is not rendered again on the CPU)
     if (o.gpu && o.depth == 0) {
         Image img;
         if (gpuProgramFrame(p, seq, t, o, &img, nullptr)) return img;
@@ -4560,6 +5221,7 @@ void AudioMixer::mix(const Project& p, const Sequence& seq, int64_t start, int f
         }
         nextStart_ = start + frames;
         startTape();
+        const LiveScope live(liveNow_);
         mixInto(p, seq, start, frames, out, trackLevels, 0);
         return;
     }
@@ -4577,6 +5239,7 @@ void AudioMixer::mix(const Project& p, const Sequence& seq, int64_t start, int f
         }
         nextStart_ = start + frames;
         startTape();
+        const LiveScope live(liveNow_);
         mixInto(p, seq, start, frames, full.data(), trackLevels, 0, 0, -1, n);
         // An ambisonic mix heard binaurally (the decoder keeps its state from block to block).
         if (ambisonicLayout(seq.audioLayout) && ambisonicBinaural_) {
@@ -4603,7 +5266,37 @@ void AudioMixer::mixLayout(const Project& p, const Sequence& seq, int64_t start,
     }
     nextStart_ = start + frames;
     startTape();
+    const LiveScope live(liveNow_);
     mixInto(p, seq, start, frames, out, trackLevels, 0, 0, -1, n);
+}
+
+void AudioMixer::mixLive(const Project& p, const Sequence& seq, int64_t at, int frames, float* out, bool layout) {
+    ExpressionScope expressions(&p, &seq);  // (core/Expression.h)
+    plugins::RenderModeScope pluginTiming(nonBlocking_);
+    const int n = layoutChannels(seq.audioLayout);
+    std::vector<float> full;
+    {
+        std::lock_guard lock(m_);
+        // (not a stretch of the programme: its next block starts the effects afresh, as after any stop)
+        nextStart_ = -1;
+        const LiveScope live(liveNow_), only(liveOnly_);
+        TapeOff off(tape_);
+        if (n == 2) {
+            mixInto(p, seq, at, frames, out, nullptr, 0);
+            return;
+        }
+        if (layout) {
+            mixInto(p, seq, at, frames, out, nullptr, 0, 0, -1, n);
+            return;
+        }
+        full.assign(size_t(frames) * size_t(n), 0.0f);
+        mixInto(p, seq, at, frames, full.data(), nullptr, 0, 0, -1, n);
+        if (ambisonicLayout(seq.audioLayout) && ambisonicBinaural_) {
+            binauralFor(monitor_, ambisonicOrder(seq.audioLayout), seq.sampleRate).process(full.data(), frames, out);
+            return;
+        }
+    }
+    downmixToStereo(seq.audioLayout, full.data(), frames, out, seq.downmixCentreDb, seq.downmixSurroundDb);
 }
 
 bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Track& track, int64_t start, int frames,
@@ -5129,9 +5822,11 @@ void AudioMixer::mixInto(const Project& p, const Sequence& seq, int64_t start, i
         const bool dialogueApart = upmix && upmix->p("dialogue_centre", 0, 1) > 0.5 &&
                                    std::any_of(track.clips.begin(), track.clips.end(), [](const Clip& c) { return c.role == "Dialogue"; });
         if (dialogueApart) dialogueBuf.assign(trackBuf.size(), 0.0f);
-        const bool any = mixTrackClips(p, seq, track, start + downstream + trackLat, frames, sr, depth, trackBuf.data(),
-                                       keepsField ? trackField.data() : nullptr, fieldStart, nch,
-                                       dialogueApart ? dialogueBuf.data() : nullptr);
+        bool any = !(liveOnly_ && depth == 0) &&
+                   mixTrackClips(p, seq, track, start + downstream + trackLat, frames, sr, depth, trackBuf.data(),
+                                 keepsField ? trackField.data() : nullptr, fieldStart, nch, dialogueApart ? dialogueBuf.data() : nullptr);
+        // Live sound sent to this strip (a sampler's slot): with its clips, before its inserts.
+        if (depth == 0 && liveNow_ && live_ && live_(track.id, frames, trackBuf.data())) any = true;
         // Track inserts keep running without clips, so reverb and delay tails ring out.
         if (!any && track.effects.empty()) continue;
         if (!track.effects.empty()) {
@@ -5359,5 +6054,10 @@ void AudioMixer::mixInto(const Project& p, const Sequence& seq, int64_t start, i
     const float g = dbToLin(seq.masterVolumeDb);
     for (int i = 0; i < frames * nch; ++i) out[i] = master[size_t(i)] * g;
 }
+
+void setModelStandInsForTesting(ModelStandIns standIns) { gStandIns = std::move(standIns); }
+std::shared_ptr<const std::vector<FaceBox>> facesInPicture(const Image& shown) { return facesIn(shown); }
+
+uint64_t transformLayerDraws() { return gTransformDraws.load(); }
 
 }  // namespace montage

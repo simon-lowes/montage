@@ -29,6 +29,8 @@
 #include <QString>
 #include <QtCore/qfloat16.h>
 #include <algorithm>
+#include <condition_variable>
+#include <limits>
 #include <numeric>
 #include <cmath>
 #include <cstring>
@@ -380,7 +382,17 @@ int openMediaInput(AVFormatContext** fmt, const std::string& decorated) {
         av_dict_free(&o);
         return rc;
     }
-    return avformat_open_input(fmt, path.c_str(), nullptr, nullptr);
+    const int rc = avformat_open_input(fmt, path.c_str(), nullptr, nullptr);
+    // FFmpeg 9.1 claims a JPEG with a Multi-Picture Format or gain-map segment (a camera's preview, an HDR still) as
+    // two pictures at 25 frames a second; Montage reads the gain map itself, so such a JPEG opens as the one still it
+    // is, as earlier FFmpeg opened it.
+    if (rc >= 0 && *fmt && (*fmt)->iformat && (*fmt)->iformat->name && std::strcmp((*fmt)->iformat->name, "jpeg_mpf") == 0) {
+        if (const AVInputFormat* still = av_find_input_format("jpeg_pipe")) {
+            avformat_close_input(fmt);
+            return avformat_open_input(fmt, path.c_str(), still, nullptr);
+        }
+    }
+    return rc;
 }
 
 namespace {
@@ -404,6 +416,19 @@ std::string streamIccColorSpace(const AVStream* st) {
     size_t size = 0;
     if (const uint8_t* d = av_stream_get_side_data(st, AV_PKT_DATA_ICC_PROFILE, &size)) return iccProfileSpace(d, size);
 #endif
+    return {};
+}
+
+// The colour space an ICC profile attached to a Matroska file names: an attachment of the ICC profile's media type,
+// as Montage writes for Adobe RGB ("" without one).
+std::string attachedIccColorSpace(const AVFormatContext* fmt) {
+    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+        const AVStream* st = fmt->streams[i];
+        const AVDictionaryEntry* mime = av_dict_get(st->metadata, "mimetype", nullptr, 0);
+        if (st->codecpar->codec_type == AVMEDIA_TYPE_ATTACHMENT && mime && std::strcmp(mime->value, "application/vnd.iccprofile") == 0 &&
+            st->codecpar->extradata && st->codecpar->extradata_size > 0)
+            return iccProfileSpace(st->codecpar->extradata, size_t(st->codecpar->extradata_size));
+    }
     return {};
 }
 
@@ -890,6 +915,9 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         // of its own; video in MOV and MP4 carries the profile in the stream's colr box).
         if (st->codecpar->color_primaries == AVCOL_PRI_UNSPECIFIED)
             if (const std::string icc = streamIccColorSpace(st); !icc.empty()) m.colorSpace = icc;
+        // (Matroska's, attached to the file)
+        if (st->codecpar->color_primaries == AVCOL_PRI_UNSPECIFIED)
+            if (const std::string icc = attachedIccColorSpace(fmt); !icc.empty()) m.colorSpace = icc;
         // (an AVIF's, where this FFmpeg's probe does not hand on the picture's colour property: read from its meta box)
         if (HeifStillInfo hi; st->codecpar->color_primaries == AVCOL_PRI_UNSPECIFIED && lowerExtension(file) == ".avif" && readHeifStill(file, hi) &&
                               hi.adobeRgb)
@@ -3085,13 +3113,167 @@ bool decodeAudioStereoBlocks(const std::string& path, int sampleRate, size_t blo
             }
         }
     };
-    // A conformed video's sound (Interpret Footage) and chosen channels are made whole, as decodeAudio makes them,
-    // and handed out in blocks.
-    if (Interpretation in; !channels.empty() || (parseInterpretation(path, in) && in.conformed())) {
-        AudioBufferPtr whole = decodeAudio(path, sampleRate, error, cancel, channels);
-        if (!whole) return false;
-        const int64_t skip = std::min<int64_t>(whole->frames(), std::llround(from * sampleRate));
-        give(whole->samples.data() + skip * 2, size_t(whole->frames() - skip));
+    // A conformed video's sound (Interpret Footage) and chosen channels, as decodeAudio makes them, also a block at a
+    // time (nightly 7 Dec: they were made whole first, in two copies).
+    if (Interpretation in; parseInterpretation(path, in) && in.conformed()) {
+        const double k = in.timeScale();  // seconds of the file per second of media time
+        const std::string file = uninterpretedPath(path);
+        if (!in.keepPitch) {
+            // Read as if recorded at sampleRate / k, as decodeAudio reads it: the same samples.
+            const int rate = int(std::clamp(std::llround(sampleRate / k), 1000LL, 1LL << 30));
+            return decodeAudioStereoBlocks(file, rate, block, sink, error, cancel, channels, from * sampleRate / rate);
+        }
+        // Stretched to its new length with its pitch kept, as it is read: the grains decodeAudio's stretch takes, made
+        // from the start (each follows on from the one before) and handed out from `from`.
+        int64_t skip = std::max<int64_t>(0, std::llround(from * sampleRate));
+        SteadyStretch stretch(2, stretchHop(sampleRate), k, [&](const float* stereo, size_t frames) {
+            const size_t drop = size_t(std::min<int64_t>(skip, int64_t(frames)));
+            skip -= int64_t(drop);
+            give(stereo + drop * 2, frames - drop);
+            return !stopped;
+        });
+        if (!decodeAudioStereoBlocks(file, sampleRate, std::max<size_t>(block, 4096),
+                                     [&](const std::vector<float>& s) { return stretch.push(s.data(), s.size() / 2); }, error, cancel, channels))
+            return false;
+        if (cancel && cancel->load()) return false;
+        if (!stopped) stretch.finish();
+        if (!stopped && !out.empty()) sink(out);
+        return !(cancel && cancel->load());
+    }
+    if (!channels.empty()) {
+        // Chosen channels: each audio stream they come from, decoded with its own channels, then routed to stereo, as
+        // decodeAudio routes them.
+        std::vector<int> streams;  // channels per audio stream
+        if (!audioStreamChannels(path, streams, error)) return false;
+        struct Pick {
+            int lane = 0, local = 0;
+        };
+        std::vector<Pick> picks;
+        std::vector<int> lanes;  // the streams to decode (ordinals)
+        for (int ch : channels) {
+            int stream = 0, local = ch;
+            while (stream < int(streams.size()) && local >= streams[size_t(stream)]) local -= streams[size_t(stream++)];
+            if (ch < 0 || stream >= int(streams.size())) {
+                if (error) *error = "The file has no audio channel " + std::to_string(ch + 1);
+                return false;
+            }
+            const auto at = std::find(lanes.begin(), lanes.end(), stream);
+            picks.push_back({int(at - lanes.begin()), local});
+            if (at == lanes.end()) lanes.push_back(stream);
+        }
+        const bool centre = channels.size() == 1;
+        std::vector<float> routed;
+        // `frames` frames routed from each lane's samples (`have` frames there, `count` channels each).
+        auto route = [&](const std::vector<const float*>& rows, const std::vector<int64_t>& have, const std::vector<int>& count, int64_t frames) {
+            routed.assign(size_t(frames) * 2, 0.0f);
+            for (int64_t i = 0; i < frames; ++i)
+                for (size_t k = 0; k < picks.size(); ++k) {
+                    const Pick& p = picks[k];
+                    if (i >= have[size_t(p.lane)]) continue;
+                    const float v = rows[size_t(p.lane)][size_t(i * count[size_t(p.lane)] + p.local)];
+                    if (centre || k % 2 == 0) routed[size_t(i) * 2] += v;
+                    if (centre || k % 2 == 1) routed[size_t(i) * 2 + 1] += v;
+                }
+            give(routed.data(), size_t(frames));
+        };
+        if (lanes.size() == 1) {
+            std::vector<float> samples;
+            int count = 1;
+            const std::function<bool(std::vector<float>&, bool)> drain = [&](std::vector<float>& s, bool last) {
+                const int64_t frames = int64_t(s.size()) / std::max(1, count);
+                route({s.data()}, {frames}, {std::max(1, count)}, frames);
+                s.erase(s.begin(), s.begin() + std::ptrdiff_t(frames * std::max(1, count)));
+                if (last && !stopped && !out.empty()) sink(out);
+                return !stopped;
+            };
+            if (!decodeAudioStream(path, sampleRate, lanes[0], samples, count, error, cancel, nullptr, &drain, from)) return false;
+            return !(cancel && cancel->load());
+        }
+        // From several streams: each decoded on a thread of its own a little ahead, routed as all have come that far
+        // (a shorter one silent past its end, as decodeAudio has it).
+        struct Lane {
+            std::vector<float> samples;
+            int count = 1;
+            bool ended = false, ok = true;
+            std::string error;
+        };
+        std::vector<Lane> lane(lanes.size());
+        std::mutex m;
+        std::condition_variable cv;
+        bool quit = false;
+        const int64_t step = 8192, ahead = step * 4;
+        std::vector<std::thread> threads;
+        for (size_t l = 0; l < lanes.size(); ++l)
+            threads.emplace_back([&, l] {
+                std::vector<float> got;
+                int count = 1;
+                const std::function<bool(std::vector<float>&, bool)> drain = [&](std::vector<float>& s, bool) {
+                    std::unique_lock hold(m);
+                    lane[l].count = std::max(1, count);
+                    lane[l].samples.insert(lane[l].samples.end(), s.begin(), s.end());
+                    s.clear();
+                    cv.notify_all();
+                    cv.wait(hold, [&] { return quit || int64_t(lane[l].samples.size()) / lane[l].count < ahead; });
+                    return !quit;
+                };
+                std::string err;
+                const bool ok = decodeAudioStream(path, sampleRate, lanes[l], got, count, &err, cancel, nullptr, &drain, from);
+                std::lock_guard hold(m);
+                lane[l].ended = true;
+                lane[l].ok = ok;
+                lane[l].error = err;
+                cv.notify_all();
+            });
+        bool ok = true;
+        {
+            std::vector<std::vector<float>> taken(lane.size());
+            std::vector<const float*> rows(lane.size());
+            std::vector<int64_t> have(lane.size());
+            std::vector<int> count(lane.size());
+            std::unique_lock hold(m);
+            for (;;) {
+                // As far as every lane has come, or what is left once all have ended.
+                int64_t n = std::numeric_limits<int64_t>::max(), most = 0;
+                bool all = true, failed = false;
+                for (const Lane& x : lane) {
+                    const int64_t have = int64_t(x.samples.size()) / x.count;
+                    most = std::max(most, have);
+                    failed = failed || (x.ended && !x.ok);
+                    if (!x.ended) n = std::min(n, have), all = false;
+                }
+                if (failed) {
+                    for (const Lane& x : lane)
+                        if (x.ended && !x.ok && error) *error = x.error;
+                    ok = false;
+                    break;
+                }
+                if (all) n = most;
+                if (n < (all ? 1 : step)) {
+                    if (all) break;
+                    cv.wait(hold);
+                    continue;
+                }
+                // (taken out, so that the threads go on while it is routed and handed out)
+                for (size_t l = 0; l < lane.size(); ++l) {
+                    Lane& x = lane[l];
+                    have[l] = std::min<int64_t>(n, int64_t(x.samples.size()) / x.count);
+                    count[l] = x.count;
+                    const auto end = x.samples.begin() + std::ptrdiff_t(have[l] * x.count);
+                    taken[l].assign(x.samples.begin(), end);
+                    x.samples.erase(x.samples.begin(), end);
+                    rows[l] = taken[l].data();
+                }
+                cv.notify_all();
+                hold.unlock();
+                route(rows, have, count, n);
+                hold.lock();
+                if (stopped) break;
+            }
+            quit = true;
+            cv.notify_all();
+        }
+        for (std::thread& t : threads) t.join();
+        if (!ok) return false;
         if (!stopped && !out.empty()) sink(out);
         return !(cancel && cancel->load());
     }

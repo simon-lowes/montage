@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -24,17 +25,24 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QTimer>
+#include <QWindow>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 
+#include "DisplayCalibration.h"
 #include "EditorState.h"
+#include "HdrSurface.h"
 #include "Settings.h"
 #include "Theme.h"
 #include "media/Capture.h"
 #include "media/ImageSequence.h"
+#include "render/ColorSpace.h"
+#include "render/MonitorCalibration.h"
 
 namespace montage {
 
@@ -53,6 +61,9 @@ struct Multiviewer::Slot {
     Id media = 0;
     int64_t notedFrames = -1;
     MultiviewTile* widget = nullptr;
+    // Recordings ended by recordTo and still being finished on the recorder's thread, each true when it ended before
+    // its first second was written (so not yet imported): imported once the recorder says it is finished.
+    std::map<QString, bool> finishing;
 };
 
 namespace {
@@ -94,6 +105,7 @@ void MultiviewTile::show(const Multiviewer::Tile& t, const QImage& picture) {
         choose_->setChecked(t.input.record);
     }
     update();
+    if (surface_) updateHdr();  // (its drawing over the HDR picture follows)
 }
 
 QColor MultiviewTile::tally() const {
@@ -105,18 +117,53 @@ QColor MultiviewTile::tally() const {
 void MultiviewTile::resizeEvent(QResizeEvent*) {
     choose_->adjustSize();
     choose_->move(width() - choose_->width() - 8, 8);
+    if (container_) container_->setGeometry(rect());
+    if (surface_) updateHdr();
+}
+
+QRectF MultiviewTile::pictureRect() const {
+    const int barH = std::max(18, QFontMetrics(theme::monoFont(9)).height() + 4);
+    const QRectF area = QRectF(rect()).adjusted(5, 5, -5, -5 - barH);
+    const QSize own = !picture_.isNull() ? picture_.size() : hdr_ ? QSize(hdr_->width, hdr_->height) : QSize();
+    if (own.isEmpty() || area.isEmpty()) return {};
+    const QSizeF sz = QSizeF(own).scaled(area.size(), Qt::KeepAspectRatio);
+    return QRectF(area.center().x() - sz.width() / 2, area.center().y() - sz.height() / 2, sz.width(), sz.height());
 }
 
 void MultiviewTile::paintEvent(QPaintEvent*) {
     QPainter p(this);
+    paintTile(p, true);
+}
+
+QImage MultiviewTile::overlayImage() {
+    const qreal dpr = devicePixelRatioF();
+    QImage img(QSize(std::max(1, qRound(width() * dpr)), std::max(1, qRound(height() * dpr))), QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(dpr);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    paintTile(p, false);
+    // (the Rec box too, which the HDR surface covers: a click on it is taken by the tile)
+    if (choose_->isVisible()) choose_->render(&p, choose_->pos(), QRegion(), QWidget::DrawChildren);
+    return img;
+}
+
+// The tile drawn: its picture (or, without it, that area left transparent for the HDR surface's picture under it),
+// meters, tally, label and timecode.
+void MultiviewTile::paintTile(QPainter& p, bool withPicture) {
     p.fillRect(rect(), QColor(12, 12, 12));
     const int barH = std::max(18, QFontMetrics(theme::monoFont(9)).height() + 4);
     const QRectF area = QRectF(rect()).adjusted(5, 5, -5, -5 - barH);
-    if (!picture_.isNull()) {
-        const QSizeF sz = QSizeF(picture_.size()).scaled(area.size(), Qt::KeepAspectRatio);
-        const QRectF target(area.center().x() - sz.width() / 2, area.center().y() - sz.height() / 2, sz.width(), sz.height());
-        p.setRenderHint(QPainter::SmoothPixmapTransform);
-        p.drawImage(target, picture_);
+    if (!picture_.isNull() || (!withPicture && hdr_)) {
+        const QRectF target = pictureRect();
+        if (withPicture) {
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            p.drawImage(target, picture_);
+        } else {
+            p.save();
+            p.setCompositionMode(QPainter::CompositionMode_Clear);
+            p.fillRect(target, Qt::transparent);
+            p.restore();
+        }
         // Its sound's meters at the picture's left: green, yellow from -18 dBFS, red from -6.
         const int n = std::min<int>(16, int(tile_.peaks.size()));
         const double w = std::clamp(target.width() / 60, 2.0, 6.0), gap = 1, h = target.height() * 0.7, bottom = target.bottom() - 4;
@@ -145,6 +192,12 @@ void MultiviewTile::paintEvent(QPaintEvent*) {
             p.drawRect(QRectF(rect()).adjusted(5, 5, -5, -5));
         }
     }
+    // The focused tile: a thin white line round its edge.
+    if (tile_.focused) {
+        p.setPen(QPen(QColor(235, 235, 235), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
+    }
     // Its label, and its timecode.
     const QRectF bar(5, height() - 5 - barH, width() - 10, barH);
     p.fillRect(bar, QColor(28, 28, 28));
@@ -160,8 +213,98 @@ void MultiviewTile::paintEvent(QPaintEvent*) {
     p.drawText(bar.adjusted(6, 0, -tcW, 0), Qt::AlignLeft | Qt::AlignVCenter, label);
 }
 
+void MultiviewTile::mousePressEvent(QMouseEvent* e) {
+    // (the Rec box under the HDR surface: the surface hands its clicks to the tile)
+    if (container_ && container_->isVisible() && choose_->isVisible() && choose_->geometry().contains(e->pos()) && e->button() == Qt::LeftButton) {
+        choose_->toggle();
+        return;
+    }
+    if (e->button() == Qt::LeftButton && onFocus) onFocus();
+    QWidget::mousePressEvent(e);
+}
+
 void MultiviewTile::mouseDoubleClickEvent(QMouseEvent*) {
     if (onOpen) onOpen();
+}
+
+void MultiviewTile::setHdr(HdrPicturePtr picture, bool on) {
+    on = on && hdrViewerBuilt();
+    if (!on) picture.reset();
+    if (on == hdrWanted_ && picture == hdr_) return;
+    if (on != hdrWanted_) {
+        hdrWanted_ = on;
+        hdrStatus_.clear();  // (asked again: the display is tried again)
+        if (!on) dropHdrSurface();
+    }
+    hdr_ = std::move(picture);
+    updateHdr();
+}
+
+HdrSurface* MultiviewTile::hdrSurface() const { return surface_; }
+
+bool MultiviewTile::hdrShowing() const {
+#ifdef MONTAGE_HDR_VIEWER
+    return surface_ && container_ && container_->isVisible() && surface_->hdrActive();
+#else
+    return false;
+#endif
+}
+
+double MultiviewTile::hdrSdrWhiteNits() const {
+#ifdef MONTAGE_HDR_VIEWER
+    if (surface_ && surface_->sdrWhiteNits() > 0) return surface_->sdrWhiteNits();
+#endif
+    return 203;
+}
+
+void MultiviewTile::dropHdrSurface() {
+#ifdef MONTAGE_HDR_VIEWER
+    surface_ = nullptr;
+    if (container_) container_->deleteLater();  // (the surface with it)
+    container_ = nullptr;
+    lastOverlay_ = QImage();
+#endif
+}
+
+// As ViewerWidget::updateHdr: the surface made (asked first whether the display shows HDR) when there is an HDR picture
+// to show, shown while it is active, given the picture where the tile draws it and the tile's drawing over it.
+void MultiviewTile::updateHdr() {
+#ifdef MONTAGE_HDR_VIEWER
+    const bool want = hdrWanted_ && hdr_ && isVisible();
+    if (want && !surface_ && hdrStatus_.isEmpty()) {
+        auto* s = new HdrSurface(this);
+        s->setScreen(screen());
+        s->setGeometry(QRect(mapToGlobal(QPoint(0, 0)), size()));
+        QString why;
+        if (!s->probe(&why)) {
+            delete s;
+            hdrStatus_ = why;
+            return;
+        }
+        surface_ = s;
+        container_ = QWidget::createWindowContainer(s, this);
+        container_->setObjectName(QStringLiteral("multiviewHdrSurface"));
+        container_->setGeometry(rect());
+        container_->setFocusPolicy(Qt::NoFocus);
+        connect(s, &HdrSurface::displayChanged, this, [this] {
+            if (surface_ && !surface_->hdrActive()) {
+                hdrStatus_ = surface_->problem().isEmpty() ? Multiviewer::tr("This display does not show HDR") : surface_->problem();
+                dropHdrSurface();
+                update();
+            }
+            updateHdr();
+        });
+    }
+    if (container_) container_->setVisible(want && surface_ && surface_->hdrActive());
+    if (hdrShowing()) {
+        surface_->setPicture(hdr_, pictureRect());
+        QImage img = overlayImage();
+        if (img != lastOverlay_) {  // (unchanged: nothing to upload)
+            lastOverlay_ = img;
+            surface_->setOverlay(img);
+        }
+    }
+#endif
 }
 
 void MultiviewTile::contextMenuEvent(QContextMenuEvent* e) {
@@ -262,6 +405,7 @@ Multiviewer::Tile Multiviewer::tile(int i) const {
     t.running = now.running && now.pictures > 0;
     t.recording = s.recording && !s.ended;
     t.onSource = i == onSource_;
+    t.focused = i == focused_;
     t.timecode = QString::fromStdString(now.timecode);
     t.pictures = now.pictures;
     t.width = now.width, t.height = now.height;
@@ -269,6 +413,7 @@ Multiviewer::Tile Multiviewer::tile(int i) const {
     t.path = s.path;
     if (s.recorder) t.repeated = s.recorder->status().repeated;
     t.opened = s.opened;
+    t.finishing = int(s.finishing.size());
     t.media = s.media;
     t.error = s.error;
     return t;
@@ -285,8 +430,10 @@ QString Multiviewer::nextPath(const QString& label) const {
     name.replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")), QStringLiteral("_"));
     name = name.trimmed().isEmpty() ? tr("Input") : name.trimmed();
     std::set<QString> taken;
-    for (const auto& s : inputs_)
+    for (const auto& s : inputs_) {
         if (!s->path.isEmpty()) taken.insert(s->path);
+        for (const auto& f : s->finishing) taken.insert(f.first);  // (an MXF file is written whole at its end)
+    }
     // (JPEG XS records to MXF, the rest to QuickTime)
     const QString ext = codec_->currentData().toString() == QLatin1String("jpeg_xs") ? QStringLiteral("mxf") : QStringLiteral("mov");
     for (int n = 1;; ++n) {
@@ -305,16 +452,16 @@ bool Multiviewer::startSlot(Slot& s, bool record, QString* error) {
     }
     // A feed being received is recorded, or no longer, from the same reception: nothing is opened again (an SRT
     // caller does not have to call again, and no picture is missed between watching and recording).
-    // (a feed still being opened takes the file once it runs: not waited for, as this thread draws the window)
+    // (never waited for, as this thread draws the window: the file being recorded is finished on the recorder's own
+    // thread, and one not yet imported is imported once onFileFinished says so)
     if (s.recorder && s.recorder->recording() && !s.ended) {
-        const bool running = s.feed->look().running;
         CaptureFile to;
         to.codec = codec_->currentData().toString().toStdString();
         const QString path = record ? nextPath(labelOf(s.input)) : QString();
         to.path = path.toStdString();
         std::string why;
-        if (s.recorder->recordTo(to, &why, running)) {
-            if (s.recording) importSlot(s);  // (a recording shorter than its first fragment, whole now)
+        if (s.recorder->recordTo(to, &why, false)) {
+            if (s.recording && !s.path.isEmpty()) s.finishing[s.path] = !s.media;
             s.recording = record;
             s.error = refused;
             if (record) {
@@ -348,6 +495,9 @@ bool Multiviewer::startSlot(Slot& s, bool record, QString* error) {
         if (error) *error = s.error;
         return false;
     }
+    // (ST 2110-22 decoded smaller for its tile, as JPEG XS can: half its size with up to four inputs, a quarter with
+    // more, unless the input's options say; its recordings have it at full size)
+    if (cs.video.device == "st2110" && !cs.video.options.count("jpegxs_proxy")) cs.video.options["jpegxs_proxy"] = inputs_.size() > 4 ? "quarter" : "half";
     cs.live = s.feed;
     cs.codec = codec_->currentData().toString().toStdString();
     cs.openTimeout = 10;
@@ -378,6 +528,22 @@ bool Multiviewer::startSlot(Slot& s, bool record, QString* error) {
         QMetaObject::invokeMethod(self.data(), [self, id, generation, path, ok, m] {
             if (!self) return;
             Slot* s = self->find(id);
+            if (const auto it = s ? s->finishing.find(path) : std::map<QString, bool>::iterator(); s && it != s->finishing.end()) {
+                // (a recording recordTo ended, finished now: imported if it ended before its first second was written)
+                const bool import = it->second;
+                s->finishing.erase(it);
+                QStringList errors;
+                if (import && ok && QFileInfo::exists(path)) {
+                    const std::vector<Id> ids = self->state_->importFiles({path}, &errors, tr("Captures"));
+                    // (the tile's last recording, when no other has begun since)
+                    if (!ids.empty() && s->path == path && !s->recording) {
+                        s->media = ids.front();
+                        if (const MediaItem* item = self->state_->project().findMedia(s->media)) s->importedPath = QString::fromStdString(mediaFileOnDisk(item->path));
+                    }
+                }
+                emit self->changed();
+                return;
+            }
             if (!s || s->generation != generation || s->path != path) return;
             if (!m.isEmpty()) s->error = m;
             if (!ok && s->recording) {
@@ -462,6 +628,7 @@ bool Multiviewer::addInput(const Input& in, QString* error) {
     s->widget->setObjectName(QStringLiteral("multiviewTile%1").arg(s->id));
     const quint64 id = s->id;
     s->widget->onOpen = [this, id] { setOnSource(indexOf(find(id))); };
+    s->widget->onFocus = [this, id] { setFocused(indexOf(find(id))); };
     s->widget->onMenu = [this, id](QPoint at) {
         QMenu menu(this);
         const int i = indexOf(find(id));
@@ -494,6 +661,12 @@ bool Multiviewer::removeInput(int i) {
     } else if (i < onSource_) {
         --onSource_;
     }
+    if (i == focused_) {
+        focused_ = -1;
+        hdrFeed_.reset(), hdrShown_ = 0;
+    } else if (i < focused_) {
+        --focused_;
+    }
     // (later: the tile's own context menu may be what removes it, its handler still running)
     s->widget->hide();
     s->widget->deleteLater();
@@ -507,7 +680,7 @@ void Multiviewer::clear() {
 }
 
 void Multiviewer::relayout() {
-    while (grid_->count()) grid_->takeAt(0);
+    while (grid_->count()) delete grid_->takeAt(0);  // (the layout's item, not the tile)
     const int n = inputCount();
     const int cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
     for (int i = 0; i < n; ++i) grid_->addWidget(inputs_[size_t(i)]->widget, i / cols, i % cols);
@@ -584,7 +757,17 @@ void Multiviewer::tick() {
         Slot& s = *inputs_[size_t(i)];
         // (a feed that stopped, or never came, waited for again)
         if (s.ended && now >= s.retryAt) startSlot(s, recording_ && s.input.record);
-        s.widget->show(tile(i), s.feed->look().picture);  // (drawn only while the window is shown)
+        const LiveFeed::Now live = s.feed->look();
+        s.widget->show(tile(i), live.picture);  // (drawn only while the window is shown)
+        // The focused tile's HDR picture, while the HDR viewer is on and its feed is PQ or HLG: a newer one made ready.
+        if (i == focused_) {
+            if (!hdrViewer_ || live.hdr.empty() || !isVisible()) {
+                s.widget->setHdr(nullptr, false);
+                hdrFeed_.reset(), hdrShown_ = 0;
+            } else if (!hdrConverting_ && (hdrFeed_ != s.feed || live.pictures > hdrShown_)) {
+                showFocusedHdr();
+            }
+        }
         // The file imported is being written here: said so as it records, so it is followed as growing at once.
         if (note && s.recorder && s.recording && !s.importedPath.isEmpty()) {
             const CaptureStatus st = s.recorder->status();
@@ -596,6 +779,72 @@ void Multiviewer::tick() {
     }
     // (a message said for a few seconds, then how the inputs are)
     if (note && inputCount() && now >= messageUntil_) status_->setText(statusText());
+}
+
+void Multiviewer::setFocused(int i) {
+    if (i < -1 || i >= inputCount()) i = -1;
+    if (i == focused_) return;
+    if (MultiviewTile* old = tileWidget(focused_)) old->setHdr(nullptr, false);
+    focused_ = i;
+    hdrFeed_.reset(), hdrShown_ = 0;
+    for (int k = 0; k < inputCount(); ++k) inputs_[size_t(k)]->widget->show(tile(k), inputs_[size_t(k)]->feed->look().picture);
+    emit changed();
+}
+
+void Multiviewer::setHdrViewer(bool on) {
+    on = on && hdrViewerBuilt();
+    if (on == hdrViewer_) return;
+    hdrViewer_ = on;
+    if (!on) {
+        if (MultiviewTile* t = tileWidget(focused_)) t->setHdr(nullptr, false);
+        hdrFeed_.reset(), hdrShown_ = 0;
+    }
+}
+
+// The focused feed's newest picture at its own size, scaled down only where the tile has fewer pixels than it, as HDR
+// light (through the display's calibration, as the monitors' are), made ready off this thread: as the Source monitor
+// makes a live HDR feed's (MonitorPanel::showLivePicture), a PQ feed's brightest as its HDR metadata states it.
+void Multiviewer::showFocusedHdr() {
+    MultiviewTile* tile = tileWidget(focused_);
+    if (!tile) return;
+    hdrConverting_ = true;
+    const std::shared_ptr<LiveFeed> feed = inputs_[size_t(focused_)]->feed;
+    const qreal dpr = tile->devicePixelRatioF();
+    const QRectF where = tile->pictureRect();
+    const int maxWidth = std::max(64, int(std::ceil((where.isEmpty() ? tile->width() : where.width()) * dpr)));
+    const int maxHeight = std::max(36, int(std::ceil((where.isEmpty() ? tile->height() : where.height()) * dpr)));
+    const std::shared_ptr<const Lut3D> calibration = DisplayCalibration::instance().screenLut(tile->screen(), true);
+    const double white = tile->hdrSdrWhiteNits();
+    const int64_t after = hdrFeed_ == feed ? hdrShown_ : 0;
+    QPointer<Multiviewer> self(this);
+    QThreadPool::globalInstance()->start([self, feed, maxWidth, maxHeight, after, calibration, white] {
+        LiveFeed::Full full = feed->full(maxWidth, maxHeight, after);
+        HdrPicturePtr hdr;
+        if (const ColorSpace* space = full.light.empty() ? nullptr : findColorSpace(full.space)) {
+            auto pic = std::make_shared<HdrPicture>();
+            pic->width = full.light.width;
+            pic->height = full.light.height;
+            // (a PQ feed's peak as its HDR metadata states it, else 1000 nits)
+            const double peak = hdrStatedPeakNits(full.masteringMaxNits, full.maxCll);
+            pic->contentPeak = hdrContentPeak(*space, peak);
+            pic->transfer = space->transfer;
+            pic->mastering = hdrMasteringPrimaries(*space);
+            pic->maxCll = full.maxCll, pic->maxFall = full.maxFall;
+            hdrViewImage(full.light, *space, peak, pic->contentPeak, pic->rgba);  // (rolled off as drawn)
+            if (calibration) calibrateHdrPicture(pic->rgba, pic->width, pic->height, *calibration, white);
+            hdr = std::move(pic);
+        }
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, feed, pictures = full.pictures, hdr] {
+            if (!self) return;
+            self->hdrConverting_ = false;
+            // (another tile focused by now, the viewer off, or no newer picture)
+            MultiviewTile* t = self->tileWidget(self->focused_);
+            if (!t || self->inputs_[size_t(self->focused_)]->feed != feed || !self->hdrViewer_ || pictures <= 0) return;
+            // (a picture that could not be converted is not asked for again at every tick: the next newer one is)
+            self->hdrFeed_ = feed, self->hdrShown_ = pictures;
+            if (hdr) t->setHdr(hdr, true);
+        }, Qt::QueuedConnection);
+    });
 }
 
 void Multiviewer::say(const QString& text) {

@@ -11,6 +11,7 @@
 #include "media/Exr.h"
 #include "render/LightLevel.h"
 #include "render/HrdCheck.h"
+#include "render/CodingRegions.h"
 
 namespace montage {
 
@@ -64,7 +65,9 @@ struct ExportSettings {
     // H.264 and H.265 (x264, x265): a hypothetical reference decoder stated in the stream, as broadcast ingest checks
     // it (render/HrdCheck.h): "cbr" (a constant rate, filler data where the pictures need fewer bits), "vbr" (no more
     // than the rate, at the quality or bit rate asked), or empty (none stated). The HRD's rate is vbvMaxrate (0: the
-    // video bit rate), its buffer vbvBuffer bits (0: a second at the rate).
+    // video bit rate), its buffer vbvBuffer bits (0: a second at the rate). MPEG-2 always states its VBV: these set
+    // it (0 buffer: XDCAM HD422's), and empty is XDCAM HD422's own (exportMpeg2Vbv). AV1 from libaom: its decoder
+    // model stated, the rate kept to (the buffer the level's, AV1 stating no other).
     std::string hrd;
     int64_t vbvMaxrate = 0;
     int64_t vbvBuffer = 0;
@@ -83,6 +86,7 @@ struct ExportSettings {
     FrameTime out = -1;
     bool useProxies = false;
     bool gpu = false;                    // frames drawn on the GPU compositor where it can (render/GpuCompositor.h)
+    bool motionBlur = true;              // off: every motion blur through a shutter left out (plates for a VFX pull)
     bool alpha = false;                  // keep transparency (ProRes 4444 etc.)
     // A stereoscopic sequence's eyes as delivered (render/Stereo.h names): "sbs" side by side at full size (the
     // default), "sbs_half", "tb", "tb_half", or one picture ("left", "right", "anaglyph"). Packed exports carry stereo
@@ -109,6 +113,10 @@ struct ExportSettings {
     // pxr24, b44, b44a, dwaa, dwab, zstd, htj2k256 or htj2k32 (High-Throughput JPEG 2000, lossless); "" = FFmpeg's
     // writer, ZIP in blocks of 16 lines.
     std::string exrCompression;
+    // PNG frames (videoCodec "png"): how hard the compressor works at each, 0 (fastest, largest files) to 9 (slowest,
+    // smallest); every level keeps every value. -1: the encoder's own choice. And 8 or 16 bits a channel.
+    int pngCompression = -1;
+    int pngBits = 8;
     // JPEG XL frames (videoCodec "jxl", written with libjxl): depth "8", "16", "half" or "float" ("" = 16 bits, half
     // floats in linear light), 0 lossless or libjxl's distance (1 visually lossless), its effort (1-9), and alpha
     // written premultiplied rather than straight.
@@ -117,9 +125,11 @@ struct ExportSettings {
     int jxlEffort = 3;
     bool jxlPremultiplied = false;
     // JPEG XS (videoCodec "jpegxs", coded by SVT-JPEG-XS, media/JpegXs.h): bits a pixel, a constant number of bytes each
-    // picture (0 = 5). Its sampling and depth are pixFmt's (yuv422p10le when empty; yuv444p…, gbrp…; 8, 10 or 12 bits);
-    // a .mxf path is MXF (ST 2124) with PCM sound, any other a raw codestream file without.
+    // picture (0 = 5). Its sampling and depth are pixFmt's (yuv422p10le when empty; yuv444p…, gbrp…; 8, 10 or 12 bits;
+    // with `alpha` the format's counterpart with alpha, yuva422p10le…, gbrap…); a .mxf path is MXF (ST 2124) with PCM
+    // sound, any other a raw codestream file without. `jpegXsLossless`: each picture coded losslessly (the rate unused).
     double jpegXsBpp = 0;
+    bool jpegXsLossless = false;
     // More layers in each OpenEXR frame (a VFX pull's source layers and mattes, render/VfxPull.h), written with the
     // OpenEXR library: called with the frame's sequence time and the picture's size, adding to `layers` (the picture is
     // the first, "") and header `attributes`. False stops the export with `error`.
@@ -140,6 +150,15 @@ struct ExportSettings {
     // while it still matches the cut, else before the render) and carried in HEVC and AV1 video on every frame; the
     // same goes beside the file as name.hdr10plus.json, for other codecs and for encoders and checks that read it.
     bool hdr10Plus = false;
+    // Carry Grain as Parameters (AV1 only, render/Av1GrainExport.h): each shot's grain taken out of the picture before
+    // it is encoded and written beside it as AV1 film grain parameters, which the decoder puts back. "measure" (each
+    // shot's measured as Measure Grain does), a grain profile's text (one for every shot), or "" / "off".
+    std::string filmGrain;
+    // Regions Coded Finer (render/CodingRegions.h): faces, a clip's masks or a box given more of the bits, each frame's
+    // passed to the encoder as regions of interest (x264, x265 and VP9 only; VP9 then codes in its real-time mode).
+    // `regionsGiven`, when set, is told each frame's rectangles (from the export's first) as they are given.
+    std::vector<CodingRegion> regions;
+    std::function<void(FrameTime frame, const std::vector<CodedRegion>& given)> regionsGiven;
     // Adaptive HDR metadata (PQ and HLG exports, render/AdaptiveHdr.h): each scene's reference white, headroom and the
     // gain curve to its SDR rendition (its SDR trim, else Montage's own mapping), carried in HEVC and AV1 video on every
     // frame so displays of any headroom tone map it as the grade did.
@@ -234,14 +253,18 @@ struct ExportSettings {
     std::vector<Id> extraCaptions;
     // Content Credentials (media/ContentCredentials.h): the file signed with this certificate chain and key (PEM),
     // saying Montage made it, how AI was used in the range exported, and carrying its sources' own credentials. Empty =
-    // not signed. An export that cannot be signed (a format that cannot hold them, a refused certificate) fails, leaving
-    // no file.
+    // not signed. An export that cannot be signed (a refused certificate) fails, leaving no file. A file that cannot hold
+    // them (MXF, Matroska...) and numbered frames are signed in a manifest beside them. `credentialRedact`: the sources'
+    // assertions that name people are left out of the new manifest.
     std::string credentialCertificate, credentialKey;
     bool credentialAllowAiTraining = false;
+    bool credentialRedact = false;
 };
 
-// Whether an export with these settings can be signed with Content Credentials: a single file of a kind that holds them.
+// Whether an export with these settings can be signed with Content Credentials: in the file, or beside it (not a GIF).
 bool exportCarriesCredentials(const ExportSettings& s);
+// What its credentials are signed for: the file, or its numbered frames' pattern as the export names them.
+std::string exportSignedPath(const ExportSettings& s);
 
 struct ExportPreset {
     std::string name;
@@ -296,10 +319,11 @@ std::string hdr10PlusCarriage(const Sequence& seq, const ExportSettings& s);
 // Whether an export with these settings carries adaptive HDR metadata (PQ or HLG out, HEVC or AV1 video).
 bool adaptiveHdrCarried(const Sequence& seq, const ExportSettings& s);
 
-// An export's name for the files beside it, without the extension (an image sequence's frame number left out).
-std::string exportSidecarStem(const std::string& path);
+// An export's name for the files beside it, without the extension. `frames`: the path is an image sequence's
+// (exportIsImageSequence), whose frame number is left out; a movie's path is its file's name, any % in it its own.
+std::string exportSidecarStem(const std::string& path, bool frames);
 // Where an export's loudness report goes, without the extension: the sidecar stem + ".loudness".
-std::string loudnessReportBase(const std::string& path);
+std::string loudnessReportBase(const std::string& path, bool frames);
 
 // HDR exports measure their light levels as they render (`light`, when given); PQ files to MP4 and MOV carry the
 // measured MaxCLL and MaxFALL. Encoders that state them before the first frame (x265) use the sequence's analysed
@@ -319,6 +343,19 @@ bool exportNeedsHrdCheck(const ExportSettings& s, int copiedFrames);
 
 // An MPEG-2 (XDCAM HD422) export's GOP at `fps`: the one asked for, else 12 frames (15 at 30 and 60 frames a second).
 int exportMpeg2Gop(const ExportSettings& s, Rational fps);
+// The VBV an MPEG-2 export's sequence headers state, as the stream has it: its rate (bits/s, a whole number of 400s,
+// rounded up as the header counts it) and buffer (a whole number of 16,384 bits, rounded down, so the encoder keeps
+// to the buffer stated), and whether every picture's vbv_delay is set (a constant rate) or 0xFFFF (a variable one).
+// From `hrd` ("cbr", "vbr"; vbvMaxrate, else the video bit rate; vbvBuffer, else XDCAM HD422's 17,825,792 bits), and
+// without one XDCAM HD422's: a constant video bit rate (50 Mb/s when none) into that buffer. At a constant rate the
+// buffer is no more than a vbv_delay can wait for it to fill (just under 0.73 s at the rate), and one not stated is cut
+// to that. Not valid when the buffer is under one unit or over `most` (2,880 units, 47,185,920 bits, the largest any
+// profile and level allows, 4:2:2 at high level; less at a constant rate), or the rate is not above 0.
+struct Mpeg2Vbv {
+    bool valid = false, cbr = true;
+    int64_t rate = 0, buffer = 0, most = 0;
+};
+Mpeg2Vbv exportMpeg2Vbv(const ExportSettings& s);
 // The picture an export codes: the chosen size (or the sequence's), each eye's when a stereoscopic sequence's eyes are
 // packed side by side or one above the other, made even.
 void codedPictureSize(const Sequence& seq, const ExportSettings& s, int& width, int& height);
@@ -355,8 +392,9 @@ bool renderClipAudio(const Project& p, const Sequence& seq, Id clip, const std::
 // when it cannot be stamped.
 bool extractClipSound(const Project& p, const Sequence& seq, Id clip, const std::string& path, std::string* error,
                       const ExportProgress& progress = {}, const std::atomic<bool>* cancel = nullptr);
-// What such a WAV is stamped with: the source's timecode at the clip's first frame (its media's start timecode, or
-// midnight without one, plus the clip's in-point; round again past midnight), the recording's timecode rate (its own,
+// What such a WAV is stamped with: the source's timecode at the clip's first sample played (its media's start timecode,
+// or midnight without one, plus the clip's in-point, or for a reversed clip the last sample of its stretch of the
+// source, where its sound begins; round again past midnight), the recording's timecode rate (its own,
 // else its frame rate, else the sequence's), the clip's name as its description and the media's project, scene, take
 // and tape.
 struct BroadcastStamp;

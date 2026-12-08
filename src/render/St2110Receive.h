@@ -25,7 +25,16 @@
 
 #include "render/St2110.h"
 
+namespace montage {
+struct JxsHeader;
+}
+
 namespace montage::st2110 {
+
+// Whether a JPEG XS codestream's header is what an ST 2110-22 stream of format `v` carries in a picture (or a field)
+// `height` rows high: its width and depth, and three components. An SDP names no alpha, so a codestream of four is
+// not taken: a recording that keeps the codestreams as they came is never three components and then four.
+bool jxsCodestreamMatches(const JxsHeader& h, const VideoFormat& v, int height);
 
 // One stream an SDP describes: what it carries and where it arrives (with ST 2022-7, on two paths).
 struct SdpStream {
@@ -125,6 +134,7 @@ struct InputOptions {
     std::string interfaceAddress[2];  // where to join multicast groups on each path ("" as routing chooses), for the
                                       // streams that name none of their own
     int waitMs = 200;                 // how long a frame waits for its sound and ancillary data before going without
+    int jpegXsProxy = 0;              // ST 2110-22: pictures decoded at full size (0), half (1) or a quarter (2) of it
 };
 
 struct InputStats {
@@ -154,6 +164,9 @@ public:
     // Each sound stream's format, in the order their channels come.
     std::vector<AudioFormat> audioStreams() const;
     InputStats stats() const;
+    // ST 2110-22: the size pictures are decoded at from the next codestream on (as InputOptions::jpegXsProxy). Each
+    // frame keeps its codestream as it came, whatever its picture's size.
+    void setJpegXsProxy(int level) { proxy_ = std::clamp(level, 0, 2); }
 
 private:
     struct Stream;
@@ -166,6 +179,8 @@ private:
     };
     void receive(Stream* s, int path);
     void take(Stream& s, const std::vector<uint8_t>& packet);
+    void decodeCoded(Stream* s);
+    static constexpr size_t kCodedHeld = 8;  // ST 2110-22 codestreams waiting to be decoded (four interlaced frames)
     bool ready(const Pending& p, std::chrono::steady_clock::time_point now);
     void build(Pending& p, InputFrame& out);
 
@@ -190,6 +205,7 @@ private:
     std::vector<std::unique_ptr<Stream>> streams_;
     std::vector<std::thread> threads_;
     std::atomic<bool> stop_{false};
+    std::atomic<int> proxy_{0};
     mutable std::mutex m_;
     std::condition_variable cv_;
     std::deque<Pending> pending_;

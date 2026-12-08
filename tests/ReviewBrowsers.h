@@ -52,13 +52,15 @@ inline int freeTcpPort() {
 }
 
 // A port free for TCP and for UDP alike: a review serves its page over TCP and its media over UDP on the same number,
-// and a TCP port the system hands out can be one some other program (a browser's own WebRTC) holds for UDP.
+// and a TCP port the system hands out can be one some other program (a browser's own WebRTC) holds for UDP. Each UDP
+// try shares the port with no one, as the review's own socket does not: a shared bind (Qt's default on Windows, or the
+// address reuse its default asks for on macOS and Linux) succeeds beside a socket that would keep the review's out.
 inline int freeReviewPort() {
     for (int tries = 0; tries < 50; ++tries) {
         const int port = freeTcpPort();
         const auto udpFree = [port](const QHostAddress& at) {
             QUdpSocket udp;
-            return udp.bind(at, quint16(port));
+            return udp.bind(at, quint16(port), QAbstractSocket::DontShareAddress);
         };
         if (udpFree(QHostAddress::AnyIPv4) && udpFree(QHostAddress::LocalHost)) return port;
     }
@@ -416,6 +418,9 @@ struct ReviewRig {
     std::function<std::shared_ptr<const Image>(FrameTime)> picture;
     std::atomic<bool> playing{false};
     std::atomic<int64_t> playhead{100};
+    // The port is picked here and bound only by start(), so something else can take it in between (another rig, a
+    // relay, the system): start() then takes another port and tries again, unless this is turned off to see it fail.
+    bool anotherPortWhenTaken = true;
 
     ReviewRig() {
         settings.address = "https://127.0.0.1:" + std::to_string(freeReviewPort());
@@ -442,8 +447,19 @@ struct ReviewRig {
         cfg.audioChannels = 2;
         // (the HDR picture itself for HDR sequences, as the panel sends it with HDR to browsers on)
         cfg.rec709 = !(settings.hdr && (colorSpace == "rec2100pq" || colorSpace == "rec2100hlg"));
-        scheduler = std::make_unique<output::Scheduler>(review);
-        if (!scheduler->start(review->devices()[0], mode, s, cfg, why)) return false;
+        for (int tries = 0;; ++tries) {
+            std::string failed;
+            scheduler = std::make_unique<output::Scheduler>(review);
+            if (scheduler->start(review->devices()[0], mode, s, cfg, &failed)) break;
+            const bool taken = failed.find("another program has it") != std::string::npos;
+            if (!taken || !anotherPortWhenTaken || tries >= 4) {
+                if (why) *why = failed;
+                return false;
+            }
+            qInfo("Review rig: port %d was taken before the review could bind it (%s); trying another", port(), failed.c_str());
+            settings.address = "https://127.0.0.1:" + std::to_string(freeReviewPort());
+            review->setSettings(settings);
+        }
         scheduler->setAudioSource([](int64_t start, int frames, int channels, float* out) {
             for (int i = 0; i < frames; ++i)
                 for (int c = 0; c < channels; ++c) out[size_t(i) * size_t(channels) + size_t(c)] = 0.25f * float(std::sin(2 * M_PI * 1000 * double(start + i) / 48000));
@@ -526,6 +542,11 @@ public:
         return false;
     }
     QByteArray log() const { return browser_ ? browser_->log() : QByteArray(); }
+    // One of the page's DevTools commands (Emulation.setDeviceMetricsOverride, say).
+    bool call(const QString& method, const QJsonObject& params, std::string* why) {
+        QJsonObject r;
+        return browser_ && browser_->call(method, params, &r, why);
+    }
 
 private:
     std::unique_ptr<HeadlessBrowser> browser_;

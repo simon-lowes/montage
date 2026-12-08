@@ -23,6 +23,7 @@ namespace montage {
 
 class EditorState;
 class LiveLink;
+class ScriptEditor;
 
 // $MONTAGE_SCRIPTS_DIR, else "Scripts" in the app's data folder.
 QString scriptsDirectory();
@@ -65,7 +66,8 @@ public:
     void setPython(bool on);
     bool open(const QString& path);  // into the editor
     bool save(const QString& path);  // the editor's script
-    QPlainTextEdit* editor() const { return editor_; }
+    QPlainTextEdit* editor() const;
+    ScriptEditor* scriptEditor() const { return editor_; }  // (highlighting and completion)
     QString output() const;
     void clearOutput();
 
@@ -84,7 +86,7 @@ private:
 
     EditorState* state_;
     LiveLink* link_;
-    QPlainTextEdit* editor_;
+    ScriptEditor* editor_;
     QPlainTextEdit* output_;
     QPushButton* run_;
     QPushButton* stop_;

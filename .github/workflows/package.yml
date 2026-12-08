@@ -46,10 +46,10 @@ jobs:
       - name: Install dependencies
         # Only the Qt modules Montage uses; the "qt" formula installs all of Qt.
         # FFmpeg itself is built below, from the libraries it uses.
-        run: brew install qtbase qtmultimedia qtshadertools qttools qttranslations opencolorio lilv libraw openjpeg jpeg-xl libmysofa onnxruntime openssl@3 ninja pkgconf x264 x265 libvpx svt-av1 dav1d opus lame srt librist
+        run: brew install qtbase qtmultimedia qtshadertools qttools qttranslations opencolorio lilv libraw openjpeg jpeg-xl libmysofa onnxruntime openssl@3 ninja pkgconf x264 x265 libvpx svt-av1 dav1d opus lame srt librist gnutls
       - name: FFmpeg's libraries (part of its cache key)
         id: ffdeps
-        run: echo "versions=$(brew list --versions x264 x265 libvpx svt-av1 dav1d opus lame openjpeg srt librist | shasum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "versions=$(brew list --versions x264 x265 libvpx svt-av1 dav1d opus lame openjpeg srt librist gnutls | shasum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Cache FFmpeg
         uses: actions/cache@v4
         with:
@@ -82,7 +82,7 @@ jobs:
           scripts/build-svt-jpegxs.sh ~/svt-jpegxs
           echo "MONTAGE_TEST_SVTJPEGXS=$HOME/svt-jpegxs/bin" >> "$GITHUB_ENV"
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)" -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DMONTAGE_REQUIRE_ONNXRUNTIME=ON -DMONTAGE_REQUIRE_OPENSSL=ON -DC2PA_ROOT="$HOME/c2pa" -DMONTAGE_REQUIRE_C2PA=ON -DSVTJPEGXS_ROOT="$HOME/svt-jpegxs" -DMONTAGE_REQUIRE_JPEGXS=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)" -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DMONTAGE_REQUIRE_ONNXRUNTIME=ON -DMONTAGE_REQUIRE_OPENSSL=ON -DMONTAGE_REQUIRE_JXL_VERSION=0.13.0 -DC2PA_ROOT="$HOME/c2pa" -DMONTAGE_REQUIRE_C2PA=ON -DSVTJPEGXS_ROOT="$HOME/svt-jpegxs" -DMONTAGE_REQUIRE_JPEGXS=ON
       - name: Build
         run: cmake --build build
       - name: Cache the AI models
@@ -111,7 +111,49 @@ jobs:
             && echo "MONTAGE_TEST_PRORES_RAW=$f" >> "$GITHUB_ENV" \
             || echo "::warning::Could not fetch the ProRes RAW sample; its decode test will be skipped"
       - name: Test
+        env:
+          MONTAGE_REQUIRE_WHIP_MUXER: "1"  # (the bundled FFmpeg's WHIP sender to Capture's endpoint: fails rather than skips without it)
         run: ctest --test-dir build --output-on-failure
+      # ctest prints a test's lines only when it fails: the macOS-only tests run again here with every line printed, and
+      # the step fails unless each passed (not skipped) and said what it ran.
+      - name: The Audio Unit and AVFoundation tests, seen to run
+        working-directory: build/tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -o pipefail
+          ./test_plugins -v1 hostsAppleAudioUnits appleAudioUnitsInAHost 2>&1 | tee "$RUNNER_TEMP/audio-units.txt"
+          ./test_render -v1 exportsProRes12Bit 2>&1 | tee "$RUNNER_TEMP/avfoundation.txt"
+          status=0
+          for t in hostsAppleAudioUnits appleAudioUnitsInAHost; do
+            grep -q "^PASS   : .*::$t()" "$RUNNER_TEMP/audio-units.txt" || { echo "::error::$t did not pass"; status=1; }
+          done
+          grep -q "^PASS   : .*::exportsProRes12Bit()" "$RUNNER_TEMP/avfoundation.txt" || { echo "::error::exportsProRes12Bit did not pass"; status=1; }
+          grep -q "aufx:lpas:appl: 40 blocks the same from its plug-in host" "$RUNNER_TEMP/audio-units.txt" || { echo "::error::no Audio Unit ran in a host"; status=1; }
+          grep -q "AVFoundation read 2 frames" "$RUNNER_TEMP/avfoundation.txt" || { echo "::error::AVFoundation did not read the file"; status=1; }
+          if grep -h "^SKIP" "$RUNNER_TEMP/audio-units.txt" "$RUNNER_TEMP/avfoundation.txt"; then status=1; fi
+          exit "$status"
+      # The sound timing tests run again with every line printed: where the takes landed, how their blocks were placed
+      # and the priority a child of the feed thread was given, measured on this machine, are in the log (an ADR take
+      # one buffer early was seen only here). The step fails unless each passed (not skipped) and said what it measured.
+      - name: The sound timing tests, seen to run
+        if: ${{ !cancelled() }}  # (measured and printed even when another test failed)
+        working-directory: build/tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          status=0
+          ./test_plugins -v1 takesLandWherePlayedOnABusyDevice childStartedFromTheFeedThreadAtNormalPriority 2>&1 | tee "$RUNNER_TEMP/sound-timing.txt" || status=1
+          ./test_app -v1 recordingThroughTheAudioDevice 2>&1 | tee "$RUNNER_TEMP/adr-timing.txt" || status=1
+          for t in takesLandWherePlayedOnABusyDevice childStartedFromTheFeedThreadAtNormalPriority; do
+            grep -q "^PASS   : .*::$t()" "$RUNNER_TEMP/sound-timing.txt" || { echo "::error::$t did not pass"; status=1; }
+          done
+          grep -q "^PASS   : .*::recordingThroughTheAudioDevice()" "$RUNNER_TEMP/adr-timing.txt" || { echo "::error::recordingThroughTheAudioDevice did not pass"; status=1; }
+          grep -q "Sound timing: 100 takes" "$RUNNER_TEMP/sound-timing.txt" || { echo "::error::the takes' timing was not logged"; status=1; }
+          grep -q "Child priority: started from the feed thread" "$RUNNER_TEMP/sound-timing.txt" || { echo "::error::the child's priority was not logged"; status=1; }
+          grep -q "ADR timing: the take's click" "$RUNNER_TEMP/adr-timing.txt" || { echo "::error::the ADR take's timing was not logged"; status=1; }
+          if grep -h "^SKIP" "$RUNNER_TEMP/sound-timing.txt" "$RUNNER_TEMP/adr-timing.txt"; then status=1; fi
+          exit "$status"
       - name: Package
         run: scripts/package-macos.sh build
       - uses: actions/upload-artifact@v4
@@ -159,7 +201,7 @@ jobs:
           pacboy: >-
             gcc:p cmake:p ninja:p pkgconf:p nasm:p
             qt6-base:p qt6-multimedia:p qt6-shadertools:p qt6-tools:p qt6-translations:p opencolorio:p lilv:p libraw:p openjpeg2:p libjxl:p libmysofa:p onnxruntime:p openssl:p rust:p expat:p
-            x264:p x265:p libvpx:p svt-av1:p dav1d:p opus:p lame:p srt:p librist:p amf-headers:p ffnvcodec-headers:p libvpl:p
+            x264:p x265:p libvpx:p svt-av1:p dav1d:p opus:p lame:p srt:p librist:p gnutls:p amf-headers:p ffnvcodec-headers:p libvpl:p
       - name: The abseil DLLs MSYS2's ONNX Runtime was built with
         # MSYS2 moves to a new abseil (its DLLs named for the release) before rebuilding every package on it; until
         # it rebuilds ONNX Runtime, the release that one needs is put back beside the new one, or nothing starts.
@@ -174,7 +216,7 @@ jobs:
           echo "::warning::ONNX Runtime still needs abseil $lts: its DLLs taken from $pkg"
       - name: FFmpeg's libraries (part of its cache key)
         id: ffdeps
-        run: echo "versions=$(pacman -Q $(printf 'mingw-w64-ucrt-x86_64-%s ' x264 x265 libvpx svt-av1 dav1d opus lame openjpeg2 srt librist amf-headers ffnvcodec-headers libvpl) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "versions=$(pacman -Q $(printf 'mingw-w64-ucrt-x86_64-%s ' x264 x265 libvpx svt-av1 dav1d opus lame openjpeg2 srt librist gnutls amf-headers ffnvcodec-headers libvpl) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Cache FFmpeg
         uses: actions/cache@v4
         with:
@@ -216,7 +258,7 @@ jobs:
           scripts/build-svt-jpegxs.sh "$(cygpath -u "$USERPROFILE")/svt-jpegxs"
           echo "MONTAGE_TEST_SVTJPEGXS=$(cygpath -m "$USERPROFILE")/svt-jpegxs/bin" >> "$GITHUB_ENV"
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMONTAGE_REQUIRE_ONNXRUNTIME=ON -DMONTAGE_REQUIRE_OPENSSL=ON -DC2PA_ROOT="$(cygpath -m "$USERPROFILE")/c2pa" -DMONTAGE_REQUIRE_C2PA=ON -DSVTJPEGXS_ROOT="$(cygpath -m "$USERPROFILE")/svt-jpegxs" -DMONTAGE_REQUIRE_JPEGXS=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMONTAGE_REQUIRE_ONNXRUNTIME=ON -DMONTAGE_REQUIRE_OPENSSL=ON -DMONTAGE_REQUIRE_JXL_VERSION=0.13.0 -DC2PA_ROOT="$(cygpath -m "$USERPROFILE")/c2pa" -DMONTAGE_REQUIRE_C2PA=ON -DSVTJPEGXS_ROOT="$(cygpath -m "$USERPROFILE")/svt-jpegxs" -DMONTAGE_REQUIRE_JPEGXS=ON
       - name: Build
         run: cmake --build build
       - name: Cache the AI models
@@ -233,9 +275,17 @@ jobs:
       - name: Test
         # Qt Test's console output does not reach this log on Windows, so a failing binary is run again writing its
         # results to a file; every failure is printed (and annotated) with where and why, and the log in full is kept.
+        env:
+          MONTAGE_REQUIRE_WHIP_MUXER: "1"  # (the bundled FFmpeg's WHIP sender to Capture's endpoint: fails rather than skips without it)
         run: |
           ctest --test-dir build --output-on-failure || {
-            for t in $(ctest --test-dir build --rerun-failed --show-only=json-v1 | sed -n 's/.*"name" *: *"\(test_[a-z]*\)".*/\1/p' | sort -u); do
+            for t in $(ctest --test-dir build --rerun-failed --show-only=json-v1 | sed -n 's/.*"name" *: *"\(test_[a-z_]*\)".*/\1/p' | sort -u); do
+              # (test_render runs as two parts: each again as its part of the one program)
+              bin=$t part=
+              case $t in
+                test_render) part=rest ;;
+                test_render_review) bin=test_render part=review ;;
+              esac
               # (what failed under ctest itself, which a second run can miss)
               { grep -A3 '^FAIL!' "build/tests/$t-ctest.txt" | tr -d '\r' | awk '/^FAIL!/ { if (m) print m; m = $0; next } /^[ \t]/ { m = m " " $0 } END { if (m) print m }' |
                   while read -r line; do echo "::error title=$t under ctest::$line"; done; } 2>/dev/null || true
@@ -243,7 +293,7 @@ jobs:
                 echo "::error title=$t under ctest::stopped before the end (crashed?); last lines: $(tail -n 3 "build/tests/$t-ctest.txt" 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
               log="build/tests/$t-results.txt"
               code=0
-              (cd build/tests && QT_QPA_PLATFORM=offscreen "./$t.exe" -maxwarnings 0 -o "$t-results.txt,txt") || code=$?
+              (cd build/tests && QT_QPA_PLATFORM=offscreen MONTAGE_TEST_PART=$part "./$bin.exe" -maxwarnings 0 -o "$t-results.txt,txt") || code=$?
               echo "::group::$t (exit code $code)"; cat "$log" 2>/dev/null || echo "no results were written"; echo "::endgroup::"
               { grep -A3 '^FAIL!' "$log" | tr -d '\r' | awk '/^FAIL!/ { if (m) print m; m = $0; next } /^[ \t]/ { m = m " " $0 } END { if (m) print m }' |
                   while read -r line; do echo "::error title=$t::$line"; done; } 2>/dev/null || true
@@ -253,6 +303,29 @@ jobs:
             done
             exit 1
           }
+      # The sound timing tests run again, their results written to files and printed (Qt Test's console output does
+      # not reach this log on Windows): what each measured on this machine is in the log. The step fails unless each
+      # passed (not skipped) and said what it measured.
+      - name: The sound timing tests, seen to run
+        if: ${{ !cancelled() }}  # (measured and printed even when another test failed)
+        working-directory: build/tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          status=0
+          ./test_plugins.exe -v1 -o sound-timing.txt,txt takesLandWherePlayedOnABusyDevice childStartedFromTheFeedThreadAtNormalPriority || status=1
+          ./test_app.exe -v1 -o adr-timing.txt,txt recordingThroughTheAudioDevice || status=1
+          tr -d '\r' < sound-timing.txt 2>/dev/null || echo "no results were written"
+          tr -d '\r' < adr-timing.txt 2>/dev/null || echo "no results were written"
+          for t in takesLandWherePlayedOnABusyDevice childStartedFromTheFeedThreadAtNormalPriority; do
+            grep -q "^PASS   : .*::$t()" sound-timing.txt || { echo "::error::$t did not pass"; status=1; }
+          done
+          grep -q "^PASS   : .*::recordingThroughTheAudioDevice()" adr-timing.txt || { echo "::error::recordingThroughTheAudioDevice did not pass"; status=1; }
+          grep -q "Sound timing: 100 takes" sound-timing.txt || { echo "::error::the takes' timing was not logged"; status=1; }
+          grep -q "Child priority: started from the feed thread" sound-timing.txt || { echo "::error::the child's priority was not logged"; status=1; }
+          grep -q "ADR timing: the take's click" adr-timing.txt || { echo "::error::the ADR take's timing was not logged"; status=1; }
+          if grep -h "^SKIP" sound-timing.txt adr-timing.txt; then status=1; fi
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

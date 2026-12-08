@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <thread>
@@ -321,6 +322,15 @@ Pgroup pgroup(Sampling s, int depth) {
         if (units * perPixelUnit * depth % 8 == 0) return {units * unitPixels, units * perPixelUnit * depth / 8};
 }
 
+size_t jxsvFrameLimit(const VideoFormat& f) {
+    const Pgroup pg = pgroup(f.sampling, f.depth);
+    const double raw = pg.pixels > 0 ? 8.0 * pg.bytes / pg.pixels : 0;
+    const double bits = std::max({24.0, std::isfinite(f.bpp) ? f.bpp : 0.0, raw});
+    // (interlaced, each codestream is a field's: half the frame's lines, so half its bytes)
+    const double lines = f.interlaced ? (f.height + 1) / 2 : f.height;
+    return size_t(std::min(double(f.width) * lines * bits / 8 + 65536, double(JxsvAssembler::kLargestFrame)));
+}
+
 bool videoFormatOk(const VideoFormat& f, std::string* why) {
     auto fail = [&](const std::string& w) {
         if (why) *why = w;
@@ -338,7 +348,7 @@ bool videoFormatOk(const VideoFormat& f, std::string* why) {
     if (double(f.width) * f.height * f.fps.toDouble() > 8192.0 * 4320 * 60)
         return fail("ST 2110 pictures here are at most as many pixels a second as 8192 x 4320 at 60 frames");
     if (f.jpegXs()) {
-        if (f.interlaced) return fail("ST 2110-22's JPEG XS is sent and received here progressive");
+        if (f.interlaced && f.height % 2) return fail("Interlaced JPEG XS needs an even height (a codestream each field)");
         if (f.sampling == Sampling::Ycc422 && f.width % 2) return fail("JPEG XS at 4:2:2 needs an even width");
         if (f.width < 16 || f.height < 16) return fail("JPEG XS pictures here are at least 16 x 16");
         if (!(f.bpp >= 0.5 && f.bpp <= 24)) return fail("JPEG XS is coded here at 0.5 to 24 bits a pixel");
@@ -417,7 +427,7 @@ std::string videoSdp(const VideoFormat& f, const Endpoint& to, int pt, const Sdp
         if (!f.sublevel.empty()) s << "; sublevel=" << f.sublevel;
         s << "; sampling=" << samplingName(f.sampling) << "; width=" << f.width << "; height=" << f.height << "; depth=" << f.depth
           << "; exactframerate=" << rateText(f.fps) << "; colorimetry=" << f.colorimetry << "; TCS=" << f.tcs
-          << "; RANGE=NARROW; SSN=ST2110-22:2022; TP=2110TPW\r\n"
+          << "; RANGE=NARROW; SSN=ST2110-22:2022; TP=2110TPW" << (f.interlaced ? "; interlace" : "") << "\r\n"
           << sdpClock(o);
         return sdpStreams(to, o, to2, "video", pt, s.str(), f.bandwidthKbps);
     }
@@ -1075,7 +1085,9 @@ AncPacket hdrMetadataPacket(const output::Signal& s) {
 
 bool parseHdrMetadata(const AncPacket& p, HdrMetadata& out) {
     if (p.did != 0x41 || p.sdid != 0x0C) return false;
-    out = {};
+    // (read into its own, and only what it states taken: a packet with the light levels alone keeps the mastering
+    // display an earlier one stated, and one cut short or stating neither changes nothing)
+    HdrMetadata got;
     const auto& d = p.data;
     auto u16 = [&](size_t i) { return double(uint32_t(d[i]) << 8 | d[i + 1]); };
     for (size_t i = 0; i + 2 <= d.size();) {
@@ -1086,22 +1098,52 @@ bool parseHdrMetadata(const AncPacket& p, HdrMetadata& out) {
         if (type == 0 && len == 26 && d[b] == 0x89 && d[b + 1] == 0x18) {
             static const int rgb[3] = {1, 2, 0};  // (G B R in, R G B out)
             for (int c = 0; c < 3; ++c) {
-                out.primaries[rgb[c]][0] = u16(b + 2 + size_t(c) * 4) / 50000;
-                out.primaries[rgb[c]][1] = u16(b + 4 + size_t(c) * 4) / 50000;
+                got.primaries[rgb[c]][0] = u16(b + 2 + size_t(c) * 4) / 50000;
+                got.primaries[rgb[c]][1] = u16(b + 4 + size_t(c) * 4) / 50000;
             }
-            out.white[0] = u16(b + 14) / 50000;
-            out.white[1] = u16(b + 16) / 50000;
-            out.maxLuminance = (u16(b + 18) * 65536 + u16(b + 20)) / 10000;
-            out.minLuminance = (u16(b + 22) * 65536 + u16(b + 24)) / 10000;
-            out.display = true;
+            got.white[0] = u16(b + 14) / 50000;
+            got.white[1] = u16(b + 16) / 50000;
+            got.maxLuminance = (u16(b + 18) * 65536 + u16(b + 20)) / 10000;
+            got.minLuminance = (u16(b + 22) * 65536 + u16(b + 24)) / 10000;
+            got.display = true;
         } else if (type == 1 && len == 6 && d[b] == 0x90 && d[b + 1] == 0x04) {
-            out.maxCll = int(u16(b + 2));
-            out.maxFall = int(u16(b + 4));
-            out.lightLevel = true;
+            got.maxCll = int(u16(b + 2));
+            got.maxFall = int(u16(b + 4));
+            got.lightLevel = true;
         }
         i = b + len;
     }
-    return out.display || out.lightLevel;
+    if (got.display) {
+        std::memcpy(out.primaries, got.primaries, sizeof out.primaries);
+        std::memcpy(out.white, got.white, sizeof out.white);
+        out.maxLuminance = got.maxLuminance;
+        out.minLuminance = got.minLuminance;
+        out.display = true;
+    }
+    if (got.lightLevel) {
+        out.maxCll = got.maxCll;
+        out.maxFall = got.maxFall;
+        out.lightLevel = true;
+    }
+    return got.display || got.lightLevel;
+}
+
+FastMetadata hdrItem(const output::Signal& s) {
+    const AncPacket a = hdrMetadataPacket(s);
+    FastMetadata m;
+    m.type = kHdrItemType;
+    m.words.assign((a.data.size() + 3) / 4, 0);
+    for (size_t i = 0; i < a.data.size(); ++i) m.words[i / 4] |= uint32_t(a.data[i]) << (24 - 8 * (i % 4));
+    return m;
+}
+
+bool parseHdrItem(const FastMetadata& m, HdrMetadata& out) {
+    if (m.type != kHdrItemType || m.words.empty()) return false;
+    AncPacket a;
+    a.did = 0x41, a.sdid = 0x0C;
+    for (const uint32_t w : m.words)
+        for (int k = 3; k >= 0; --k) a.data.push_back(uint8_t(w >> (8 * k)));
+    return parseHdrMetadata(a, out);
 }
 
 AncPacket captionPacket(const std::vector<uint8_t>& cdp) {
@@ -1278,6 +1320,8 @@ bool Sender::open(const SenderOptions& o, const VideoFormat& video, const AudioF
     VideoFormat vf = video;
     jxs_.reset();
     codestream_.clear();
+    codestream2_.clear();
+    units2_.clear();
     boxes_.clear();
     units_.clear();
     if (vf.jpegXs() && o.sendVideo) {
@@ -1285,14 +1329,15 @@ bool Sender::open(const SenderOptions& o, const VideoFormat& video, const AudioF
         jxs_ = std::make_unique<Jxs>();
         JxsEncodeSettings es;
         es.width = vf.width;
-        es.height = vf.height;
+        // (interlaced: each field coded on its own, RFC 9134's picture segments)
+        es.height = vf.interlaced ? vf.height / 2 : vf.height;
         es.depth = vf.depth;
         es.sampling = vf.sampling == Sampling::Ycc422 ? JxsSampling::Ycc422 : vf.sampling == Sampling::Ycc444 ? JxsSampling::Ycc444 : JxsSampling::Rgb;
         es.bppNum = int(std::lround(vf.bpp * 1000));
         es.bppDen = 1000;
         es.slices = vf.packetMode == 1;
         if (!jxs_->encoder.open(es, &why)) return fail(why);
-        Raster grey(vf.width, vf.height, vf.sampling, vf.depth);
+        Raster grey(vf.width, es.height, vf.sampling, vf.depth);
         std::fill(grey.samples.begin(), grey.samples.end(), uint16_t(1 << (vf.depth - 1)));
         std::vector<uint8_t> cs;
         std::vector<uint32_t> units;
@@ -1304,9 +1349,9 @@ bool Sender::open(const SenderOptions& o, const VideoFormat& video, const AudioF
         vf.sublevel = withoutSpaces(jxsSublevelName(h.plev));
         boxes_ = jxsvBoxes(vf, h.ppih, h.plev, uint32_t(cs.size()));
         // (ST 2110-22's b=AS: each frame's IP packets, their IPv4, UDP and RTP headers and RFC 9134's, in kilobits a
-        // second, rounded up)
+        // second, rounded up; an interlaced frame is two fields' codestreams)
         const int packets = jxsvPacketCount(boxes_.size(), cs.size(), units, vf.packetMode, o.maxPayload);
-        const double bits = (double(boxes_.size() + cs.size()) + double(packets) * (20 + 8 + 12 + 4)) * 8;
+        const double bits = (double(boxes_.size() + cs.size()) + double(packets) * (20 + 8 + 12 + 4)) * 8 * (vf.interlaced ? 2 : 1);
         vf.bandwidthKbps = int64_t(std::ceil(bits * vf.fps.num / vf.fps.den / 1000));
     }
     s_ = std::make_unique<Sockets>();
@@ -1429,14 +1474,26 @@ bool Sender::send(const Raster& picture, const float* audio, int audioFrames, co
 bool Sender::sendJxs(const Raster& picture, const float* audio, int audioFrames, const output::Timecode* timecode, const std::vector<AncPacket>& anc,
                      const std::atomic<bool>* stop) {
     // Coded before its slot comes (a constant number of bytes, so of packets), then sent as the slot's packets are.
+    // An interlaced frame: each field a codestream of its own, both under the frame's (its first field's) timestamp.
+    const bool fields = video_.interlaced;
     if (o_.sendVideo) {
         if (!jxs_) return false;
         std::string why;
-        if (!jxs_->encoder.encode(jxsPictureOf(picture), codestream_, &units_, &why)) return false;
+        if (fields) {
+            if (!jxs_->encoder.encode(jxsPictureOf(fieldOf(picture, 1)), codestream_, &units_, &why) ||
+                !jxs_->encoder.encode(jxsPictureOf(fieldOf(picture, 2)), codestream2_, &units2_, &why))
+                return false;
+        } else if (!jxs_->encoder.encode(jxsPictureOf(picture), codestream_, &units_, &why)) {
+            return false;
+        }
     }
     const int64_t frame = frames_;
-    return sendFrame([&](int, uint32_t ts, const PacketSink& keep) {
-        return packJxsv(boxes_, codestream_.data(), codestream_.size(), units_, video_.packetMode, frame, ts, rtpVideo_, keep, o_.maxPayload);
+    uint32_t frameTs = 0;
+    return sendFrame([&](int field, uint32_t ts, const PacketSink& keep) {
+        if (field <= 1) frameTs = ts;
+        const std::vector<uint8_t>& cs = field == 2 ? codestream2_ : codestream_;
+        return packJxsv(boxes_, cs.data(), cs.size(), field == 2 ? units2_ : units_, video_.packetMode, frame, fields ? frameTs : ts, rtpVideo_, keep,
+                        o_.maxPayload, fields ? field : 0);
     }, audio, audioFrames, timecode, anc, stop);
 }
 
@@ -1752,16 +1809,19 @@ public:
             if (a.channels > 6) a.packetUs = 125;
         }
         o.sendAudio = o.sendAudio && audioChannels > 0;
-        // (ST 2110-41: each frame's number and time code, the item named in the SDP)
-        if (o.sendMetadata && std::find(o.metadataTypes.begin(), o.metadataTypes.end(), st2110::kFrameItemType) == o.metadataTypes.end())
-            o.metadataTypes.push_back(st2110::kFrameItemType);
+        // (ST 2110-41: each frame's number and time code, and a PQ signal's stated HDR metadata, the items named in the SDP)
+        const bool hdrStated = signal.hdrMetadata && signal.eotf == Eotf::Pq;
+        for (const uint32_t type : {st2110::kFrameItemType, st2110::kHdrItemType})
+            if (o.sendMetadata && (type != st2110::kHdrItemType || hdrStated) &&
+                std::find(o.metadataTypes.begin(), o.metadataTypes.end(), type) == o.metadataTypes.end())
+                o.metadataTypes.push_back(type);
         std::lock_guard lock(m_);
         stop_ = false;
         cdpSequence_ = 0;
         fps_ = mode.fps;
         if (!sender_.open(o, v, a, error)) return false;
-        sender_.setFrameAnc(signal.hdrMetadata && signal.eotf == Eotf::Pq ? std::vector<st2110::AncPacket>{st2110::hdrMetadataPacket(signal)}
-                                                                          : std::vector<st2110::AncPacket>{});
+        sender_.setFrameAnc(hdrStated ? std::vector<st2110::AncPacket>{st2110::hdrMetadataPacket(signal)} : std::vector<st2110::AncPacket>{});
+        hdrItem_ = hdrStated ? std::optional<st2110::FastMetadata>(st2110::hdrItem(signal)) : std::nullopt;
         return true;
     }
     bool send(const VideoFrame& f, const Audio& a) override {
@@ -1773,7 +1833,11 @@ public:
         }
         const float* audio = a.channels > 0 ? a.samples : nullptr;
         const int audioFrames = a.channels > 0 ? a.frames : 0;
-        if (sender_.options().sendMetadata) sender_.setNextMetadata({st2110::frameItem(f.frame, f.timecode)});
+        if (sender_.options().sendMetadata) {
+            std::vector<st2110::FastMetadata> items{st2110::frameItem(f.frame, f.timecode)};
+            if (hdrItem_) items.push_back(*hdrItem_);
+            sender_.setNextMetadata(std::move(items));
+        }
         if (f.format == PixelFormat::V210 || f.format == PixelFormat::Uyvy8)
             return sender_.send(f.data, f.stride, f.format, audio, audioFrames, &f.timecode, anc, &stop_);
         // The 16-bit formats' samples cut to the stream's depth.
@@ -1834,6 +1898,7 @@ private:
     std::atomic<bool> stop_{false};
     uint16_t cdpSequence_ = 0;
     Rational fps_{25, 1};
+    std::optional<st2110::FastMetadata> hdrItem_;
 };
 
 }  // namespace

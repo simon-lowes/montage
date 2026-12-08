@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
 
@@ -466,6 +467,18 @@ namespace {
 
 const std::string kAmfTag = "amf";  // on the effects an AMF gave a clip (replaced by the next one)
 
+// A sequence's file name as an AMF writes it: the number as wide as it is written, a '#' a digit (one for an unpadded
+// number), and the name's own % as they are on disk (a pattern writes them %%).
+std::string hashedFrameName(const std::string& pattern) {
+    const std::string file = QFileInfo(QString::fromStdString(pattern)).fileName().toStdString();
+    size_t at = 0, length = 0;
+    if (!findFrameNumberSpec(file, at, length)) return unescapeFramePattern(file);
+    // (the width as written, at most 18 digits' worth: a name "%2000000000d" asks for no 2 GB of '#')
+    int width = 0;
+    for (size_t i = at + 1; i + 1 < at + length; ++i) width = std::min(18, width * 10 + (file[i] - '0'));
+    return unescapeFramePattern(file.substr(0, at)) + std::string(size_t(std::max(1, width)), '#') + unescapeFramePattern(file.substr(at + length));
+}
+
 // Names a clip goes by, for matching an AMF's clipId: the clip's, its media's, the file's and the tape's.
 std::vector<std::string> clipNames(const Project& p, const Clip& c) {
     std::vector<std::string> names{c.name};
@@ -474,7 +487,7 @@ std::vector<std::string> clipNames(const Project& p, const Clip& c) {
         if (!m->path.empty()) {
             const std::string path = uninterpretedPath(m->path);
             ImageSequence seq;
-            if (parseImageSequencePath(path, seq)) names.push_back(QFileInfo(QString::fromStdString(seq.pattern)).fileName().toStdString());
+            if (parseImageSequencePath(path, seq)) names.push_back(hashedFrameName(seq.pattern));
             else names.push_back(QFileInfo(QString::fromStdString(path)).fileName().toStdString());
         }
         if (auto it = m->metadata.find("tape"); it != m->metadata.end()) names.push_back(it->second);
@@ -665,12 +678,7 @@ bool clipAmf(const Project& p, const Sequence& seq, const Clip& clip, const std:
     const std::string path = uninterpretedPath(m->path);
     ImageSequence frames;
     if (parseImageSequencePath(path, frames)) {
-        // The number as wide as it is written, a '#' a digit (one for an unpadded number).
-        static const QRegularExpression width(QStringLiteral("%0?(\\d*)d"));
-        QString pat = QFileInfo(QString::fromStdString(frames.pattern)).fileName();
-        const auto w = width.match(pat);
-        if (w.hasMatch()) pat.replace(w.capturedStart(), w.capturedLength(), QString(std::max(1, w.captured(1).toInt()), QLatin1Char('#')));
-        a.clipSequence = pat.toStdString();
+        a.clipSequence = hashedFrameName(frames.pattern);
         a.sequenceMin = frames.first;
         a.sequenceMax = frames.last;
     } else if (!path.empty()) {

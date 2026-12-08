@@ -1,0 +1,49 @@
+{
+ "fps": 30,
+ "media": [
+  {
+   "name": "a.mp4",
+   "kind": "video",
+   "duration": 40
+  },
+  {
+   "name": "b.mp4",
+   "kind": "video",
+   "duration": 22.5,
+   "created": "2026-01-01T10:00:00"
+  },
+  {
+   "name": "photo.jpg",
+   "kind": "image"
+  },
+  {
+   "name": "bad-take.mp4",
+   "kind": "video",
+   "duration": 30,
+   "rating": -1
+  },
+  {
+   "name": "c.mp4",
+   "kind": "video",
+   "duration": 65,
+   "audio": false
+  }
+ ],
+ "cut": [
+  [
+   "a.mp4",
+   0,
+   5
+  ],
+  [
+   "b.mp4",
+   2,
+   6
+  ],
+  [
+   "c.mp4",
+   10,
+   14
+  ]
+ ]
+}

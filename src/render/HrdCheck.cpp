@@ -470,6 +470,8 @@ struct Mpeg2Picture {
     size_t start = 0;  // byte where its data begins (its sequence and GOP headers, if any)
     size_t psc = 0;    // byte after its picture start code
     int64_t vbvDelay = -1;
+    double bitRate = 0, buffer = 0;  // what the sequence header before it states
+    bool endsSequence = false;       // a sequence_end_code follows it (the next picture starts a sequence of its own)
     int structure = 3;  // 1 top field, 2 bottom, 3 frame
     bool repeatFirstField = false, topFieldFirst = false;
 };
@@ -505,6 +507,7 @@ void mpeg2Pictures(const uint8_t* d, size_t n, Mpeg2Stream& st, std::vector<Mpeg
             const uint32_t v = uint32_t(d[i + 4]) << 24 | uint32_t(d[i + 5]) << 16 | uint32_t(d[i + 6]) << 8 | d[i + 7];
             const int64_t delay = (v >> 3) & 0xffff;
             p.vbvDelay = delay == 0xffff ? -1 : delay;
+            p.bitRate = st.bitRate, p.buffer = st.buffer;
             out.push_back(p);
             haveStart = false;
         } else if (code == 0xb5 && i + 9 <= n) {
@@ -531,6 +534,8 @@ void mpeg2Pictures(const uint8_t* d, size_t n, Mpeg2Stream& st, std::vector<Mpeg
                 r.u(5);
                 out.back().repeatFirstField = r.flag();
             }
+        } else if (code == 0xb7 && !out.empty()) {
+            out.back().endsSequence = true;
         } else if (code > 0x00 && code <= 0xaf) {
             i += 3;  // (a slice: skipped to its data)
         }
@@ -1115,9 +1120,15 @@ void checkNal(int codec, AVFormatContext* fmt, int v, HrdReport& r, const std::a
         for (size_t idx = 0; idx < set->cpbs.size(); ++idx) {
             const hrd::Cpb& c = set->cpbs[idx];
             if (c.bitRate <= 0 || c.size <= 0) continue;
-            auto delaysOf = [&](const hrd::BufferingPeriod& bp, double& delay, double& sum) {
-                const auto& d = nalSet ? bp.nalDelay : bp.vclDelay;
-                const auto& o = nalSet ? bp.nalOffset : bp.vclOffset;
+            // (C.2.3: a BLA picture without RASL pictures, with irap_cpb_params_present_flag, starts on the alternative
+            // delays, which leave out the pictures that were dropped; a CRA's UseAltCpbParamsFlag is set by external
+            // means and is not modelled)
+            auto altParams = [&](const Unit& u) { return codec == kHevc && u.au.bp.present && u.au.bp.irapCpbParams && (u.type == 17 || u.type == 18); };
+            auto delaysOf = [&](const hrd::BufferingPeriod& bp, bool alt, double& delay, double& sum) {
+                const auto& altD = nalSet ? bp.nalAltDelay : bp.vclAltDelay;
+                const bool useAlt = alt && idx < altD.size();
+                const auto& d = useAlt ? altD : nalSet ? bp.nalDelay : bp.vclDelay;
+                const auto& o = useAlt ? (nalSet ? bp.nalAltOffset : bp.vclAltOffset) : nalSet ? bp.nalOffset : bp.vclOffset;
                 if (idx >= d.size()) return false;
                 delay = double(d[idx]) / 90000.0;
                 sum = double(d[idx] + (idx < o.size() ? o[idx] : 0)) / 90000.0;
@@ -1125,6 +1136,13 @@ void checkNal(int codec, AVFormatContext* fmt, int v, HrdReport& r, const std::a
             };
             double curDelay = c.size / c.bitRate, curSum = curDelay;
             double bpRemoval = 0, prevNonDiscardable = 0;
+            double cpbDelayOffset = 0;  // C.2.3's CpbDelayOffset, in clock ticks: set by each buffering period's picture
+            double lastArrival = 0;     // AuFinalArrivalTime of the access unit before
+            struct Wait {
+                size_t unit;
+                double asked, ready;
+            };
+            std::vector<Wait> waits;  // joins whose buffering period asks for a removal before the buffer allows
             HrdSchedule sched;
             sched.model = nalSet ? "NAL HRD" : "VCL HRD";
             sched.index = int(idx);
@@ -1136,20 +1154,32 @@ void checkNal(int codec, AVFormatContext* fmt, int v, HrdReport& r, const std::a
                 const double tc = s->tick() > 0 ? s->tick() : model.tick();
                 const bool bp = u.au.bp.present || (k == 0);
                 double delay = curDelay, sum = curSum;
-                if (u.au.bp.present) delaysOf(u.au.bp, delay, sum);
+                if (u.au.bp.present) delaysOf(u.au.bp, altParams(u), delay, sum);
                 if (k == 0) {
                     removal[0] = delay;
                     sched.initialDelay = delay;
                 } else if (usePt) {
-                    const double base = bp && codec == kHevc && u.au.bp.concatenation ? 0 : bpRemoval;
                     const int64_t ticks = u.au.pt.cpbRemovalDelay;
                     const hrd::Params* sp = s->active() ? s->active() : p;
                     const double wrap = std::ldexp(1.0, sp->cpbDelayLength);
-                    double t = base + tc * double(ticks);
+                    double t = 0;
                     if (bp && codec == kHevc && u.au.bp.concatenation) {
-                        // (C-10 with concatenation_flag: from the last picture that is not discardable, or as the buffer allows)
-                        t = prevNonDiscardable + tc * double(u.au.bp.auCpbRemovalDelayDeltaMinus1 + 1);
+                        // (C-10 with concatenation_flag) Two candidates, and the later one stands: the delta the
+                        // buffering period gives from the last picture that is not discardable, or the earliest tick
+                        // at which the buffer holds this period's initial delay after the picture before has all
+                        // arrived. No delay offset applies to either.
+                        const double first = prevNonDiscardable + tc * double(u.au.bp.auCpbRemovalDelayDeltaMinus1 + 1);
+                        // (an initial delay rounded up to its 90 kHz unit, as C.2.2 lets an encoder state it, is
+                        // not held against the join: that last unit is left out of the second)
+                        const double second = removal[k - 1] + tc * std::ceil((delay - 1.0 / 90000 + lastArrival - removal[k - 1]) / tc - 1e-9);
+                        t = first;
+                        if (first < second - 1e-9) {
+                            t = second;
+                            waits.push_back({k, first, second});
+                        }
                     } else {
+                        // (C-10, C-11: from the buffering period's first picture, less the offset that period set)
+                        t = bpRemoval + tc * (double(ticks) - (codec == kHevc ? cpbDelayOffset : 0));
                         // (cpb_removal_delay counts modulo 2^length: the next time after the access unit before)
                         while (t <= removal[k - 1] + 1e-9 && wrap * tc < 1e6) t += tc * wrap;
                     }
@@ -1161,6 +1191,13 @@ void checkNal(int codec, AVFormatContext* fmt, int v, HrdReport& r, const std::a
                 if (bp) {
                     bpRemoval = removal[k];
                     curDelay = delay, curSum = sum;
+                    // (after its own removal time is settled: the offset is for the pictures that follow it)
+                    cpbDelayOffset = altParams(u) ? double(u.au.bp.cpbDelayOffset) : 0;
+                }
+                {
+                    // (the arrival schedule, as runCpb reckons it: the second candidate above needs it as it goes)
+                    const double arrives = k == 0 ? 0 : c.cbr ? lastArrival : std::max(lastArrival, removal[k] - (bp ? delay : curSum));
+                    lastArrival = arrives + double(setBits[k]) / c.bitRate;
                 }
                 bpStart[k] = bp;
                 initDelay[k] = delay;
@@ -1170,6 +1207,12 @@ void checkNal(int codec, AVFormatContext* fmt, int v, HrdReport& r, const std::a
             }
             // Run on its own, then its findings joined to the others': each problem says which schedule it is on.
             HrdReport one;
+            for (const Wait& w : waits)
+                addIssue(one, int64_t(w.unit), shown[w.unit], "concatenation",
+                         format("its buffering period joins it %.1f ms after the picture before, but the buffer cannot hold its initial delay until %.1f ms: "
+                                "a decoder waits (the later of the two removal times), so the join is not seamless",
+                                (w.asked - removal[w.unit - 1]) * 1000, (w.ready - removal[w.unit - 1]) * 1000));
+            sched.lastRemoval = removal.empty() ? 0 : removal.back();
             runCpb(one, removal, setBits, shown, bpStart, initDelay, initSum, c.bitRate, c.size, c.cbr, set->lowDelay);
             sched.lowest = one.lowest, sched.highest = one.highest, sched.issueCount = one.issueCount;
             const int at = int(r.schedules.size());
@@ -1199,6 +1242,9 @@ void checkNal(int codec, AVFormatContext* fmt, int v, HrdReport& r, const std::a
     r.checked = true;
 }
 
+void checkMpeg2Sequence(const std::vector<Mpeg2Picture>& pics, const std::vector<int64_t>& shown, size_t pos, double R, double B,
+                        bool progressiveSequence, double frame, HrdReport& r);
+
 void checkMpeg2(AVFormatContext* fmt, int v, HrdReport& r, const std::atomic<bool>* cancel) {
     Mpeg2Stream st;
     std::vector<Mpeg2Picture> pics;
@@ -1224,9 +1270,6 @@ void checkMpeg2(AVFormatContext* fmt, int v, HrdReport& r, const std::atomic<boo
     r.signalled = true;
     r.bitRate = st.bitRate;
     r.bufferBits = st.buffer;
-    bool cbr = true;
-    for (const Mpeg2Picture& p : pics) cbr = cbr && p.vbvDelay >= 0;
-    r.cbr = cbr;
     const AVStream* s = fmt->streams[v];
     const AVRational rate = s->avg_frame_rate.num > 0 ? s->avg_frame_rate : s->r_frame_rate;
     const double frame = rate.num > 0 ? av_q2d(av_inv_q(rate)) : 0.04;
@@ -1237,15 +1280,63 @@ void checkMpeg2(AVFormatContext* fmt, int v, HrdReport& r, const std::atomic<boo
         std::stable_sort(order.begin(), order.end());
         for (size_t i = 0; i < order.size(); ++i) shown[order[i].second] = int64_t(i);
     }
+    // A sequence_end_code ends a sequence: the next starts afresh with its own sequence header, its own rate, buffer and
+    // mode (every vbv_delay set, or every one 0xFFFF), and its first picture waits as its vbv_delay says (or, at a
+    // variable rate, until the buffer is full). Each sequence is checked on its own.
+    std::vector<size_t> starts{0};
+    for (size_t k = 0; k + 1 < pics.size(); ++k)
+        if (pics[k].endsSequence) starts.push_back(k + 1);
+    if (starts.size() == 1) {
+        checkMpeg2Sequence(pics, shown, pos, st.bitRate, st.buffer, st.progressiveSequence, frame, r);
+        return;
+    }
+    int constant = 0;
+    for (size_t q = 0; q < starts.size(); ++q) {
+        const size_t a = starts[q], b = q + 1 < starts.size() ? starts[q + 1] : pics.size();
+        const size_t base = pics[a].start, end = b < pics.size() ? pics[b].start : pos;
+        std::vector<Mpeg2Picture> part(pics.begin() + std::ptrdiff_t(a), pics.begin() + std::ptrdiff_t(b));
+        for (Mpeg2Picture& p : part) p.start -= base, p.psc -= base;
+        const std::vector<int64_t> partShown(shown.begin() + std::ptrdiff_t(a), shown.begin() + std::ptrdiff_t(b));
+        const double R = part[0].bitRate > 0 ? part[0].bitRate : st.bitRate, B = part[0].buffer > 0 ? part[0].buffer : st.buffer;
+        HrdReport one;
+        checkMpeg2Sequence(part, partShown, end - base, R, B, st.progressiveSequence, frame, one);
+        if (q == 0) r.bitRate = R, r.bufferBits = B, r.initialDelay = one.initialDelay, r.cbr = one.cbr;
+        r.cbr = r.cbr && one.cbr;
+        constant += one.cbr ? 1 : 0;
+        r.lowest = std::min(r.lowest, one.lowest), r.highest = std::max(r.highest, one.highest);
+        for (const HrdIssue& i : one.issues) addIssue(r, i.frame + int64_t(a), i.shown, i.kind.c_str(), i.text);
+        r.issueCount += one.issueCount - int64_t(one.issues.size());
+    }
+    r.note = format("%.0f sequences, each checked on its own from its own sequence header: %.0f at a constant rate, %.0f at a variable one",
+                    double(starts.size()), double(constant), double(starts.size()) - constant);
+    r.frames = int64_t(pics.size());
+    r.checked = true;
+}
+
+// One MPEG-2 sequence's pictures (their bytes counted from the sequence's first, `pos` of them in all) through its VBV
+// at rate `R` into buffer `B`.
+void checkMpeg2Sequence(const std::vector<Mpeg2Picture>& pics, const std::vector<int64_t>& shown, size_t pos, double R, double B,
+                        bool progressiveSequence, double frame, HrdReport& r) {
+    bool cbr = true;
+    for (const Mpeg2Picture& p : pics) cbr = cbr && p.vbvDelay >= 0;
+    r.cbr = cbr;
+    // (a sequence states the delay in every picture or in none: one that mixes them is said at its first change, and
+    // checked as a variable rate)
+    for (size_t k = 1; k < pics.size(); ++k)
+        if ((pics[k].vbvDelay >= 0) != (pics[0].vbvDelay >= 0)) {
+            addIssue(r, int64_t(k), shown[k], "mixed",
+                     pics[k].vbvDelay < 0 ? "its vbv_delay is 0xFFFF in a sequence whose pictures before it state theirs"
+                                          : "it states its vbv_delay in a sequence whose pictures before it have 0xFFFF");
+            break;
+        }
     // Removal times one picture's display apart, in decoding order (a field picture half a frame; a repeated field half again).
     const size_t n = pics.size();
     std::vector<double> removal(n);
     auto lasts = [&](const Mpeg2Picture& p) {
         if (p.structure != 3) return frame / 2;
         if (!p.repeatFirstField) return frame;
-        return st.progressiveSequence ? frame * (p.topFieldFirst ? 3 : 2) : frame * 1.5;
+        return progressiveSequence ? frame * (p.topFieldFirst ? 3 : 2) : frame * 1.5;
     };
-    const double R = st.bitRate, B = st.buffer;
     std::vector<double> end(n);  // bits up to the end of each picture's data
     for (size_t k = 0; k < n; ++k) end[k] = k + 1 < n ? double(pics[k + 1].start) * 8 : double(pos) * 8;
     if (cbr) {
@@ -1430,15 +1521,21 @@ Av1Seq parseAv1Sequence(const uint8_t* d, size_t n) {
     return q;
 }
 
-// A frame header's start: whether it is a frame to decode, a key frame, and each operating point's removal time.
+// A frame header's start: whether it is a frame to decode and a key frame. Each operating point's removal time is kept
+// beside it, in one array for the whole stream (a small vector for each of millions of frames is most of the memory).
 struct Av1Frame {
     bool ok = false, showExisting = false, key = false;
-    std::vector<int64_t> removal;  // by operating point; -1 where none is stated
+    uint8_t ops = 0;  // how many removal times it has in that array (the sequence header's operating points)
+    int64_t at = 0;   // where they start
 };
 
-Av1Frame parseAv1Frame(const uint8_t* d, size_t n, const Av1Seq& q, int temporalId, int spatialId) {
+// `removals` gets one time for each operating point, -1 where none is stated.
+Av1Frame parseAv1Frame(const uint8_t* d, size_t n, const Av1Seq& q, int temporalId, int spatialId, std::vector<int64_t>& removals) {
     Av1Frame f;
-    f.removal.assign(q.ops.size(), -1);
+    f.at = int64_t(removals.size());
+    f.ops = uint8_t(std::min<size_t>(q.ops.size(), 32));
+    removals.resize(removals.size() + f.ops, -1);
+    int64_t* removal = removals.data() + f.at;
     nal::Reader r(d, n);
     int type = 0;
     bool show = true, errorResilient = true;
@@ -1465,10 +1562,10 @@ Av1Frame parseAv1Frame(const uint8_t* d, size_t n, const Av1Seq& q, int temporal
     r.u(q.orderHintBits);
     if (!intra && !errorResilient) r.u(3);  // primary_ref_frame
     if (q.modelInfo && r.flag()) {
-        for (size_t op = 0; op < q.ops.size(); ++op) {
+        for (size_t op = 0; op < f.ops; ++op) {
             if (!q.ops[op].model) continue;
             const int idc = q.ops[op].idc;
-            if (idc == 0 || (((idc >> temporalId) & 1) && ((idc >> (spatialId + 8)) & 1))) f.removal[op] = int64_t(r.u(q.removalLength));
+            if (idc == 0 || (((idc >> temporalId) & 1) && ((idc >> (spatialId + 8)) & 1))) removal[op] = int64_t(r.u(q.removalLength));
         }
     }
     f.ok = r.ok;
@@ -1536,12 +1633,31 @@ void checkAv1(AVFormatContext* fmt, int v, HrdReport& r, const std::atomic<bool>
     struct Obu {
         uint8_t type = 0, tid = 0, sid = 0;
         int32_t frame = -1;  // (a frame header's: its place in `headers`)
-        int64_t unit = 0;    // the temporal unit (packet) it is in
-        int64_t whole = 0;   // its bytes, header and all
+        int32_t unit = 0;    // the temporal unit (packet) it is in
+        int32_t whole = 0;   // its bytes, header and all (a packet's size is an int)
     };
     std::vector<Obu> units;
     std::vector<Av1Frame> headers;
+    std::vector<int64_t> removals;  // (the frame headers' removal times)
     std::vector<int64_t> ptsOf;
+    // What is kept is held to a few times the bytes read, past a floor no real stream comes near: a crafted one of
+    // millions of OBUs of two bytes, or of frame headers that each state 32 removal times in a few bytes, would else
+    // take tens of times its size. Each frame header is counted with what running a schedule over it takes later, and
+    // each temporal unit with its display order.
+    constexpr int64_t kKeptFloor = int64_t(64) << 20, kKeptPerByte = 4;
+    constexpr int64_t kGroupBytes = int64_t(sizeof(Av1Group) + 5 * sizeof(double)), kUnitBytes = 4 * int64_t(sizeof(int64_t));
+    int64_t bytesRead = 0;
+    bool tooMany = false;
+    // (a full vector's next block counted as well: while it grows, its old block and its new one, twice the size, are
+    // both held, so what is kept never passes the limit even then)
+    // (a frame header adds up to 32 removal times)
+    auto growing = [](const auto& v, size_t adds) {
+        return v.size() + adds > v.capacity() ? int64_t(std::max<size_t>(v.size() + adds, v.capacity() * 2) * sizeof(v[0])) : int64_t(0);
+    };
+    auto kept = [&] {
+        return int64_t(units.capacity() * sizeof(Obu) + headers.capacity() * sizeof(Av1Frame) + removals.capacity() * sizeof(int64_t)) +
+               growing(units, 1) + growing(headers, 1) + growing(removals, 32) + int64_t(headers.size()) * kGroupBytes + int64_t(ptsOf.size()) * kUnitBytes;
+    };
     Av1Seq running = seq;  // (the sequence header in force as the stream is read)
     bool modelStated = true;
     auto states = [](const Av1Seq& q) {
@@ -1554,11 +1670,18 @@ void checkAv1(AVFormatContext* fmt, int v, HrdReport& r, const std::atomic<bool>
         if (cancel && cancel->load()) break;
         if (pkt->stream_index == v) {
             const int64_t k = int64_t(ptsOf.size());
-            ptsOf.push_back(pkt->pts);
+            bytesRead += pkt->size;
+            if (k >= INT32_MAX) tooMany = true;
+            if (!tooMany) ptsOf.push_back(pkt->pts);
             obus(pkt->data, size_t(pkt->size), [&](int type, int tid, int sid, const uint8_t* p, size_t n, size_t whole) {
+                // (checked by OBU: one packet may hold millions)
+                if (tooMany || kept() > kKeptFloor + kKeptPerByte * bytesRead) {
+                    tooMany = true;
+                    return;
+                }
                 Obu o;
                 o.type = uint8_t(type), o.tid = uint8_t(tid), o.sid = uint8_t(sid);
-                o.unit = k, o.whole = int64_t(whole);
+                o.unit = int32_t(k), o.whole = int32_t(whole);
                 if (type == 1) {
                     const Av1Seq q = parseAv1Sequence(p, n);
                     if (q.valid) {
@@ -1568,10 +1691,14 @@ void checkAv1(AVFormatContext* fmt, int v, HrdReport& r, const std::atomic<bool>
                     }
                 } else if ((type == 3 || type == 6) && headers.size() < size_t(INT32_MAX)) {
                     o.frame = int32_t(headers.size());
-                    headers.push_back(parseAv1Frame(p, n, running, tid, sid));
+                    headers.push_back(parseAv1Frame(p, n, running, tid, sid, removals));
                 }
                 units.push_back(o);
             });
+            if (tooMany) {
+                av_packet_unref(pkt);
+                break;
+            }
             // (a stream that states no model is not read to its end)
             if (k == 0 && !states(seq)) {
                 modelStated = false;
@@ -1597,6 +1724,11 @@ void checkAv1(AVFormatContext* fmt, int v, HrdReport& r, const std::atomic<bool>
     r.model = "decoder model";
     if (!modelStated) {
         r.note = "the stream states no decoder model (AV1's is optional): nothing to check it against";
+        return;
+    }
+    if (tooMany) {
+        r.note = "the stream has too many OBUs for its size to be run through its model here (" + std::to_string(units.size()) +
+                 format(" in its first %.1f MB)", double(bytesRead) / 1e6);
         return;
     }
     std::vector<int64_t> shownOf(ptsOf.size(), 0);
@@ -1638,7 +1770,7 @@ void checkAv1(AVFormatContext* fmt, int v, HrdReport& r, const std::atomic<bool>
                 if (f.ok && !f.showExisting) {
                     inFrame = true;
                     cur.key = f.key;
-                    cur.removal = opIndex < f.removal.size() ? f.removal[opIndex] : -1;
+                    cur.removal = opIndex < f.ops ? removals[size_t(f.at) + opIndex] : -1;
                     cur.unit = o.unit, cur.shown = shownOf[size_t(o.unit)];
                     if (cur.removal < 0) missing = true;
                 }
@@ -1752,7 +1884,21 @@ HrdReport checkHrd(const std::string& path, const std::atomic<bool>* cancel) {
         r.error = "cannot open " + path;
         return r;
     }
-    if (avformat_find_stream_info(fmt, nullptr) < 0) {
+    // (AV1 is read OBU by OBU from its packets, its sequence header in them or the container's: a container whose
+    // video is all AV1 needs no probe, which would only decode frames the check never looks at. With another codec's
+    // video beside it the file is probed as any other, since that stream may be the one checked and needs what the
+    // probe finds: its frame rate, for one.)
+    bool namesAv1 = false, otherVideo = false;
+    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+        if (fmt->streams[i]->codecpar->codec_type != AVMEDIA_TYPE_VIDEO) continue;
+        if (fmt->streams[i]->codecpar->codec_id == kAv1) namesAv1 = true;
+        else otherVideo = true;
+    }
+    namesAv1 = namesAv1 && !otherVideo;
+    // (nor its parser, which FFmpeg 9 runs over IVF: it reads only what the check reads again, and on a crafted stream
+    // logs an error for every packet)
+    if (namesAv1) fmt->flags |= AVFMT_FLAG_NOPARSE;
+    if (!namesAv1 && avformat_find_stream_info(fmt, nullptr) < 0) {
         avformat_close_input(&fmt);
         r.error = "cannot read " + path;
         return r;

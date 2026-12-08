@@ -26,10 +26,24 @@ if(MONTAGE_HAVE_WEBRTC AND TARGET juice)
   target_link_libraries(test_render PRIVATE juice)
   target_compile_definitions(test_render PRIVATE MONTAGE_TEST_TURN)
 endif()
+if(MONTAGE_HAVE_WEBRTC AND TARGET datachannel)
+  # libdatachannel as a WHIP sender of the test's own, which writes its RTP and RTCP by hand
+  target_link_libraries(test_render PRIVATE datachannel)
+  target_compile_definitions(test_render PRIVATE MONTAGE_TEST_RTC)
+endif()
 # (The DCP tests alone take minutes on a slow container: 317 s in the nightly build's in October 2026.) Qt 6.4's
 # watchdog stops a run 300 s after it starts, whichever function it is in, so the run is given as long as ctest gives it.
 # (In CI in November 2026 the run took 641 s on Linux, with the browser review tests through a relay, and 614 s on macOS.)
-set_tests_properties(test_render PROPERTIES TIMEOUT 1500 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=1500000")
+set_tests_properties(test_render PROPERTIES TIMEOUT 1500 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=1500000;MONTAGE_TEST_PART=rest")
+# The live review, relay, WHIP and live package tests run as a part of their own (test_render.cpp's main): they wait in
+# real time on relays, players and the lifetimes they are given, at little work. Run as one, test_render came to 1441 s
+# on macOS on main in December 2026, and to over 1500 on a slower runner; each part comes to about half.
+if(WIN32)
+  add_test(NAME test_render_review COMMAND test_render -o test_render_review-ctest.txt,txt -o -,txt)
+else()
+  add_test(NAME test_render_review COMMAND test_render)
+endif()
+set_tests_properties(test_render_review PROPERTIES TIMEOUT 1500 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=1500000;MONTAGE_TEST_PART=review")
 montage_test(test_media)
 target_link_libraries(test_media PRIVATE Qt6::Network)  # (a free port for the capture tests)
 target_sources(test_media PRIVATE FileAge.cpp)  # (makeOlder: folders' times set back, Windows too)
@@ -42,6 +56,10 @@ endif()
 set_tests_properties(test_media PROPERTIES TIMEOUT 2100)
 target_compile_definitions(test_media PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
                            MONTAGE_TEST_TOOLS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tools")
+if(TARGET montage-python)
+  add_dependencies(test_media montage-python)  # (scripts run in Montage's own Python)
+  target_compile_definitions(test_media PRIVATE MONTAGE_TEST_EMBEDDED_PYTHON="$<TARGET_FILE:montage-python>")
+endif()
 target_compile_definitions(test_core PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 # hls.js (Apache-2.0) and dash.js (BSD-3-Clause), test tools only (never shipped): test_render plays streaming packages
@@ -109,9 +127,13 @@ if(MONTAGE_BUILD_APP)
   montage_copy_runtime(test_app)
   montage_test_command(test_app command)
   add_test(NAME test_app COMMAND ${command})
+  # A function that hangs is stopped by Qt's watchdog after its default 300 s, which names it in the log before ctest's
+  # own limit would stop the whole run without saying where (aHungFunctionIsNamed). (The longest function took 62 s
+  # here in November 2026, a minute of wall-clock time by design; the longest that works the processor, 36 s.)
   set_tests_properties(test_app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1;MONTAGE_RECOVERY_DIR=${CMAKE_CURRENT_BINARY_DIR}/recovery-test" TIMEOUT 900)  # (414 s on a macOS runner in November 2026)
-  add_dependencies(test_app montage_test_plugins montage_test_sidechain montage_test_ofx montage-plugin-probe montage-pluginhost)
+  add_dependencies(test_app montage_test_plugins montage_test_sidechain montage_test_ofx montage-plugin-probe montage-pluginhost montage-cli)
   target_compile_definitions(test_app PRIVATE
+    MONTAGE_CLI="$<TARGET_FILE:montage-cli>"
     MONTAGE_TEST_CLAP_DIR="${CMAKE_CURRENT_BINARY_DIR}/clap"
     MONTAGE_TEST_OFX_DIR="${CMAKE_CURRENT_BINARY_DIR}/ofx"
     MONTAGE_PLUGIN_PROBE="$<TARGET_FILE:montage-plugin-probe>"
@@ -141,6 +163,11 @@ target_compile_definitions(montage_test_hang PRIVATE MONTAGE_TEST_HANG)
 montage_test_clap(montage_test_crash MontageTestCrash crash plugins/test_clap_misbehaving.c)
 target_compile_definitions(montage_test_crash PRIVATE MONTAGE_TEST_CRASH)
 montage_test_clap(montage_test_latency MontageTestLatency latency plugins/test_clap_latency.c)
+# (the same plug-in under ids of 300 bytes that differ in their last byte: long ids blamed and blocked whole)
+montage_test_clap(montage_test_long_a MontageTestLongA longa plugins/test_clap_latency.c)
+target_compile_definitions(montage_test_long_a PRIVATE MONTAGE_TEST_LONG_ID="a")
+montage_test_clap(montage_test_long_b MontageTestLongB longb plugins/test_clap_latency.c)
+target_compile_definitions(montage_test_long_b PRIVATE MONTAGE_TEST_LONG_ID="b")
 montage_test_clap(montage_test_convolver MontageTestConvolver convolver plugins/test_clap_convolver.c)
 montage_test_clap(montage_test_sidechain MontageTestSidechain sidechain plugins/test_clap_sidechain.c)
 if(NOT WIN32 AND NOT APPLE)
@@ -173,12 +200,18 @@ if(TARGET OpenGL::GL AND UNIX AND NOT APPLE)
 endif()
 montage_test_ofx(montage_test_ofx_crash MontageTestOfxCrash crash)
 target_compile_definitions(montage_test_ofx_crash PRIVATE MONTAGE_TEST_OFX_CRASH)
+# (a second binary of the same plug-ins under ids of their own, whose load action misbehaves on request)
+montage_test_ofx(montage_test_ofx_second MontageTestOfxSecond second)
+target_compile_definitions(montage_test_ofx_second PRIVATE MONTAGE_TEST_OFX_SECOND)
 # (on-screen controls and OpenGL renders, in the render tests the GPU job runs)
-add_dependencies(test_render montage_test_ofx montage-plugin-probe)
+add_dependencies(test_render montage_test_ofx montage-plugin-probe montage-pluginhost)
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_OFX_DIR="${CMAKE_CURRENT_BINARY_DIR}/ofx"
-  MONTAGE_PLUGIN_PROBE="$<TARGET_FILE:montage-plugin-probe>")
+  MONTAGE_PLUGIN_PROBE="$<TARGET_FILE:montage-plugin-probe>"
+  MONTAGE_PLUGIN_HOST="$<TARGET_FILE:montage-pluginhost>")
 
 montage_test(test_plugins)
+target_link_libraries(test_plugins PRIVATE Qt6::Network)  # (the hardware self-test's stand-in Tangent hub)
+target_sources(test_plugins PRIVATE Priority.cpp)  # (threads' and children's priorities, said the system's way)
 add_dependencies(test_plugins montage_test_plugins montage_test_hang montage_test_crash montage_test_latency montage_test_sidechain
   montage_test_convolver montage-plugin-probe montage-pluginhost montage_test_ofx montage_test_ofx_crash)
 target_compile_definitions(test_plugins PRIVATE
@@ -186,6 +219,7 @@ target_compile_definitions(test_plugins PRIVATE
   MONTAGE_TEST_OFX_DIR="${CMAKE_CURRENT_BINARY_DIR}/ofx"
   MONTAGE_PLUGIN_PROBE="$<TARGET_FILE:montage-plugin-probe>"
   MONTAGE_PLUGIN_HOST="$<TARGET_FILE:montage-pluginhost>")
+add_dependencies(test_plugins montage_test_long_a montage_test_long_b montage_test_ofx_second)
 
 if(TARGET PkgConfig::LILV)
   # An LV2 gain with latency, as a bundle (shared module + Turtle files).
@@ -237,3 +271,19 @@ set_target_properties(montage_fake_ndi PROPERTIES C_VISIBILITY_PRESET hidden
 add_dependencies(test_render montage_fake_ndi)
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_NDI_DIR="${CMAKE_CURRENT_BINARY_DIR}/ndi"
   MONTAGE_TEST_NDI_LIBRARY="$<TARGET_FILE:montage_fake_ndi>")
+
+# The three largest test programs are each one source of 30,000 to 57,000 lines, and compiling one with full debug
+# information takes up to 6.4 GB (test_media, December 2026). Built at once, with the other jobs Ninja runs beside them,
+# they used up the 16 GB of a CI runner, which then lost contact mid-build. Their debug information is line tables only
+# (a failure's backtrace still names file and line), which takes test_media to 4.0 GB and each about 40% less time, and
+# with Ninja two of them are compiled at a time; everything else still builds beside them. (Other generators ignore job
+# pools.)
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS montage_large_tests=2)
+foreach(large test_media test_render test_app)
+  if(TARGET ${large})
+    set_property(TARGET ${large} PROPERTY JOB_POOL_COMPILE montage_large_tests)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(${large} PRIVATE $<$<CONFIG:RelWithDebInfo>:-g1>)
+    endif()
+  endif()
+endforeach()

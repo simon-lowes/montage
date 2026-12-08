@@ -65,6 +65,10 @@ QJsonObject statusJson(const audiodev::EngineStatus& st) {
                   {"round_trip", st.roundTrip},
                   {"round_trip_measured", st.measured},
                   {"xruns", double(st.xruns)},
+                  {"underruns", double(st.underruns)},
+                  {"inputs_lost", double(st.inputsLost)},
+                  {"mixed_ahead", st.cushion},
+                  {"stand_in", st.standIn},
                   {"rate_changes", st.rateChanges},
                   {"ports", ports},
                   {"clock", QString::fromStdString(st.clock)},
@@ -198,6 +202,13 @@ MonitoringPanel::MonitoringPanel(EditorState* state, PlaybackController* program
     statusTimer_->setInterval(500);
     connect(statusTimer_, &QTimer::timeout, this, &MonitoringPanel::showDeviceStatus);
     statusTimer_->start();
+    // The device going away is said where the user is looking, with what sound goes through now.
+    connect(program_, &PlaybackController::audioDeviceLost, this, [this](const QString& why, const QString& now) {
+        state_->message(now.isEmpty() ? tr("The audio device was lost (%1). Sound now goes through the system's output").arg(why)
+                                      : tr("The audio device was lost (%1). Sound now goes through %2").arg(why, now),
+                        10000);
+        showDeviceStatus();
+    });
 
     // The room: the device, the speaker set and each speaker.
     on_ = new QCheckBox(tr("Monitoring section"), body);
@@ -393,6 +404,13 @@ MonitoringPanel::MonitoringPanel(EditorState* state, PlaybackController* program
     connect(state_, &EditorState::projectChanged, this, &MonitoringPanel::refresh);
     for (QComboBox* c : {driver_, deviceOut_, deviceIn_, deviceRate_, deviceBuffer_, deviceClock_})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, &MonitoringPanel::deviceEdited);
+    // The device chosen again while the system's own stands in for it (it went away): asked for again now, rather than
+    // at the next retry (nightly 27 Nov: choosing it again did nothing).
+    for (QComboBox* c : {deviceOut_, deviceIn_})
+        connect(c, qOverload<int>(&QComboBox::activated), this, [this] {
+            if (refreshing_ || !audiodev::Engine::shared().status().standIn) return;
+            applyDevice(audiodev::Engine::shared().settings());
+        });
     connect(deviceInputs_, qOverload<int>(&QSpinBox::valueChanged), this, &MonitoringPanel::deviceEdited);
     connect(inputNames_, &QLineEdit::editingFinished, this, &MonitoringPanel::deviceEdited);
     connect(measure_, &QPushButton::clicked, this, [this] {
@@ -519,7 +537,14 @@ void MonitoringPanel::refreshDevice() {
 
 void MonitoringPanel::showDeviceStatus() {
     if (!isVisible() && deviceStatus_->text().size() > 0 && sender() == statusTimer_) return;
-    const audiodev::EngineStatus st = audiodev::Engine::shared().status();
+    // (asked every half second: not waited for while another thread opens the device, as the scrub retry's does on a
+    // pool thread through PortAudio's listing of every device; the line says what it said until then)
+    audiodev::EngineStatus st;
+    if (sender() == statusTimer_) {
+        if (!audiodev::Engine::shared().statusIfFree(st)) return;
+    } else {
+        st = audiodev::Engine::shared().status();
+    }
     QString text;
     if (st.host == audiodev::Host::Qt) text = tr("Through the system's devices (Qt Multimedia): their latency is not known");
     else if (!st.open) text = tr("Not open: %1").arg(QString::fromStdString(st.error));
@@ -531,7 +556,10 @@ void MonitoringPanel::showDeviceStatus() {
                    .arg(st.buffer)
                    .arg(ms(st.latency.input), ms(st.latency.output), ms(st.roundTrip), st.measured ? tr("measured") : tr("as reported"))
                    .arg(st.xruns);
+        if (st.underruns > 0) text += tr("; ran out of sound %n time(s)", nullptr, int(std::min<int64_t>(st.underruns, 1000000)));
+        if (st.inputsLost > 0) text += tr("; %n block(s) of input lost", nullptr, int(std::min<int64_t>(st.inputsLost, 1000000)));
         if (st.rateChanges > 0) text += tr("; the rate changed %n time(s)", nullptr, st.rateChanges);
+        if (st.standIn) text = tr("The device chosen is not there (%1). Standing in: %2").arg(QString::fromStdString(st.error), text);
     }
     if (deviceStatus_->text() != text) deviceStatus_->setText(text);
 }

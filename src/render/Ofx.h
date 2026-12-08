@@ -149,6 +149,11 @@ bool isOfxType(const std::string& type);
 // A clip effect running `d`: its identity and one parameter per plugin parameter, at the plugin's defaults.
 Effect makeEffect(Project& p, const PluginDesc& d);
 std::string effectName(const Effect& e);
+// What an on-screen control's answer that came late may still write. `asked`: the effect as it was when the control
+// was sent the pen or key the answer is to; `now`: as it is; `changes`: the parameters and strings the answer sets.
+// `edited` is `now` with those of them that are still as they were when asked (one changed since, by the user, an undo
+// or a later answer, keeps its newer value); false when that leaves nothing to change.
+bool lateAnswer(const Effect& asked, const Effect& now, const Effect& changes, Effect& edited);
 
 // Runs the effect's plugin on `img` (premultiplied RGBA float, rendered at `scale` of full size) at clip frame `t`.
 // `fetch` gives the source at another clip frame for plugins that ask (false: none; the current frame is given).
@@ -221,19 +226,34 @@ struct GlPicture {
     int width = 0, height = 0;
 };
 // Whether `e`'s plug-in, a clip effect's (or, `transition`, a transition's), is given textures (it renders with OpenGL,
-// in this process); `why` says why not.
+// in this process; or in a plug-in host whose pictures come back as handles to the GPU's memory, copied into the
+// compositor's texture: render/OfxRemote.h's renderInto); `why` says why not.
 bool rendersTextures(const Effect& e, std::string* why = nullptr, bool transition = false);
+// While one lives on this thread (a frame's render: the GPU compositor's try, and the CPU's render that follows when
+// that fails), a render in a plug-in host that failed (its host hung or crashed, or the plug-in refused) is not asked
+// of a host again for the same effect, plug-in, time and progress: it fails at once, with the same reason. So a hung
+// host holds the frame for one timeout and uses one restart, not two. Nested ones share the outermost's.
+class HostFailuresScope {
+public:
+    HostFailuresScope();
+    ~HostFailuresScope();
+    HostFailuresScope(const HostFailuresScope&) = delete;
+    HostFailuresScope& operator=(const HostFailuresScope&) = delete;
+};
+
 // applyEffect from `from` into `to` (two textures of one size, in a context sharing with the plug-ins'; what was drawn
 // into `from` finished first). Called from the thread that renders the frame, with its scopes, not the compositor's
 // own. A plug-in that after all does not render them with OpenGL has `from` read back and its picture written into
-// `to` (counted in gpuReadBacks, and it is not given textures again). False (with `error`) as applyEffect: `to` is
-// then not to be used.
+// `to` (counted in gpuReadBacks, and it is not given textures again). A plug-in in a host has `from` read back
+// (counted) and its picture copied into `to` on the GPU where it comes as a handle (counted in gpuTextureRenders), else
+// written into it. False (with `error`) as applyEffect: `to` is then not to be used.
 bool applyEffectTexture(const Effect& e, double t, const GlPicture& from, const GlPicture& to, double scale, const FrameFetch& fetch = {},
                         std::string* error = nullptr, const ColorSpace* working = nullptr);
 // applyTransition likewise, from the two sides `from` and `to` into `out` (three textures of one size).
 bool applyTransitionTexture(const Effect& e, double t, double progress, const GlPicture& from, const GlPicture& to, const GlPicture& out,
                             double scale, std::string* error = nullptr, const ColorSpace* working = nullptr);
-// OpenGL renders read back into memory in this process, and those that went into a texture of the compositor's.
+// OpenGL renders read back into memory in this process (and pictures read back for plug-in hosts), and those that went
+// into a texture of the compositor's (a host's handle copied into it among them).
 int gpuReadBacks();
 int gpuTextureRenders();
 
@@ -285,7 +305,8 @@ public:
     bool draw(const Effect& e, double t, const View& v, Overlay& out);
     enum class Pen { Down, Move, Up };
     // A pen event at view point (vx, vy). True when the plugin took it; `edited` (a copy of `e`) then holds the
-    // parameters it set, keyed at `t` where they are animated, and `changed` says whether it set any.
+    // parameters it set, keyed at `t` where they are animated, and `changed` says whether it set any. (In a host,
+    // `edited` also holds what a late reply set that is still as it was when that reply's event was sent: lateAnswer.)
     bool pen(Pen kind, const Effect& e, double t, const View& v, double vx, double vy, double pressure, Effect& edited, bool& changed);
     // A key (an OfxKeySyms code, and its text) pressed or let go.
     bool key(bool down, int keysym, const std::string& text, const Effect& e, double t, const View& v, Effect& edited, bool& changed);
@@ -297,8 +318,9 @@ public:
     // (in a host) A message is still out: its answer is taken at a later call (a poll repaints for it).
     bool waiting() const;
     // (in a host) What the control set in a reply that came after its deadline and that no pen or key event has handed
-    // on: only those parameters and strings. False when there is none.
-    bool lateEdits(Effect& changes);
+    // on: only those parameters and strings, and in `asked` the effect as that reply's event was sent with it (to give
+    // lateAnswer). False when there is none.
+    bool lateEdits(Effect& changes, Effect* asked = nullptr);
     // Controls in hosts closed with an answer still out are let go as their answers come: true while some still wait
     // (to be asked again a little later, from the GUI thread).
     static bool tidyClosed();

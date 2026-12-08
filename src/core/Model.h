@@ -36,7 +36,26 @@ struct Rational {
 // ---------------------------------------------------------------------------
 // Keyframed parameters
 
-enum class Interp { Linear, Hold, Smooth, Bezier };
+// How a key's value goes over to the next key's: in a straight line, held, smoothly (eased in and out), along Bezier
+// handles, or along one of the easing curves, each easing in (slow away from the key), out (slow into the next key)
+// or both: exponential, logarithmic, sine, circular, back (overshooting), elastic and bounce. An easing is kept as
+// itself (easeCurve gives its formula), not as Bezier handles.
+enum class Interp {
+    Linear, Hold, Smooth, Bezier,
+    ExpoIn, ExpoOut, ExpoInOut, LogIn, LogOut, LogInOut, SineIn, SineOut, SineInOut, CircIn, CircOut, CircInOut,
+    BackIn, BackOut, BackInOut, ElasticIn, ElasticOut, ElasticInOut, BounceIn, BounceOut, BounceInOut
+};
+// Whether an interpolation is one of the easing curves (ExpoIn and after).
+bool isEasing(Interp i);
+// An easing's share of the way from one key to the next at u (0 at the key, 1 at the next; back, elastic and bounce
+// go beyond 0..1 on the way). Linear for the others.
+double easeCurve(Interp i, double u);
+// Interpolations by name, as projects and MCP write them: "linear", "hold", "smooth", "bezier", "expo_in",
+// "log_out", "sine_in_out" ... "bounce_in_out". interpFromName is false for a name it does not know.
+const char* interpName(Interp i);
+bool interpFromName(const std::string& name, Interp& out);
+// Every interpolation, in the order above.
+const std::vector<Interp>& allInterps();
 
 struct Keyframe {
     FrameTime t = 0;          // relative to the start of the owning clip
@@ -152,6 +171,8 @@ struct AdaptiveHdrScene {
     bool operator==(const AdaptiveHdrScene&) const = default;
 };
 
+struct StoredAnalysis;  // core/StoredAnalysis.h
+
 // What a shot of the media shows, in words (render/FootageWords.h), for logging and search.
 struct ShotDescription {
     double start = 0, end = 0;  // media seconds
@@ -222,6 +243,9 @@ struct MediaItem {
     std::vector<std::string> keywords;
     std::map<std::string, std::string> metadata;  // scene, shot, take, camera, description, comment, ...
     std::vector<ShotDescription> shots;            // each shot described (Describe Shots), in order
+    // What Simple mode's background analysis found (core/StoredAnalysis.h): shot changes, liveliness, loudness, beats,
+    // and which analyses were made; null = never analysed so. Shared like the transcript.
+    std::shared_ptr<const StoredAnalysis> analysis;
     std::string created;                           // when it was recorded (ISO 8601, from the file), "" = unknown
     // Its ASC Framing Decision List (render/Fdl.h): the FDL cut down to the context describing it (JSON), "" = none;
     // and the framing decision shown ("" = the default intent's, else the first).
@@ -434,6 +458,19 @@ struct ClipAnimation {
     bool operator==(const ClipAnimation&) const = default;
 };
 
+// Auto Duck kept up to date (media/AutoDuck.h): what a music clip's duck was made from, so that it is made again when
+// the dialogue under it is added, trimmed, moved or muted. `keys` are the volume keyframes it wrote (clip frames and
+// dB): a keyframe of the clip's volume that is not among them was set or moved by hand, and is kept.
+struct DuckLink {
+    std::vector<Id> tracks;  // the dialogue's tracks
+    double amountDb = -15, fadeDown = 0.3, fadeUp = 0.8, minPause = 1.0, minSpeech = 0.2, thresholdDb = -40;
+    bool useTranscripts = true;
+    double base = 0;         // the clip's volume without the duck (dB)
+    std::vector<std::pair<FrameTime, double>> keys;
+    int kept = 0;            // how many keyframes moved by hand the last making kept
+    bool operator==(const DuckLink&) const = default;
+};
+
 struct Clip {
     Id id = 0;
     Id mediaId = 0;              // 0 for generator clips (titles, colour mattes...)
@@ -508,6 +545,11 @@ struct Clip {
     // Trim passes (render/TrimPasses.h): its trim for each of its sequence's targets, by TrimTarget::id (a "trim"
     // effect: lift, gamma, gain, saturation, highlights, mid_detail; keyframable). None: the target as mapped.
     std::map<std::string, Effect> trims;
+    std::optional<DuckLink> duck;  // (sound clips) its Auto Duck, when kept up to date
+    // What an interchange file said of the clip that Montage does not use, by format ("fcpxml": core/FcpXml.cpp's
+    // carried elements and attributes, and the element it was connected to), written back when the clip is exported
+    // in that format again.
+    std::map<std::string, std::string> foreign;
     bool operator==(const Clip&) const = default;
 };
 
@@ -559,6 +601,10 @@ struct Transition {
     Id clipB = 0;               // incoming clip (0 = fade out to nothing)
     FrameTime duration = 15;    // centred on the edit point
     Effect params;              // type-specific parameters (e.g. wipe softness)
+    // Where in a frame its mix is reckoned, in frames from the frame's start: the middle. Not saved: a sequence made
+    // at twice its rate for an interlaced delivery's second fields (render/RateConversion's fieldRateSequence) has
+    // 1, so each field is mixed at its own moment, the second halfway between the first fields either side.
+    double phase = 0.5;
     bool operator==(const Transition&) const = default;
 };
 
@@ -803,6 +849,8 @@ struct Sequence {
     // Stereoscopic 3D: the sequence is made for two eyes (its size is one eye's); each is rendered from stereo footage's
     // own eye, clips' Stereo 3D effect placing them in depth; exports pack the eyes (render/Stereo.h).
     bool stereo3d = false;
+    // The shutter (degrees of a frame) new transforms, Motion Blurs, warps and titles' letters are blurred through.
+    double shutterAngle = 180;
     FrameTime inPoint = -1;   // In / Out marks; both frames are included, -1 = unset
     FrameTime outPoint = -1;
     FrameTime playhead = 0;
@@ -841,6 +889,12 @@ struct Project {
     std::vector<std::string> vocabulary;   // names and terms speech-to-text should expect (core/TranscriptCorrect.h)
     std::vector<std::string> soundCaptions;  // the sounds SDH captions describe (core/SdhCaptions.h); empty = the ready-made list
     std::vector<std::string> watchFolders;  // folders whose arriving media files are imported (app/EditorState)
+    // Grain profiles saved by name (Measure Grain's), each its text (render/GrainMatch.h grainProfileText): what an
+    // export's film grain setting may name (render/Av1GrainExport.h)
+    std::map<std::string, std::string> grainProfiles;
+    // The project's own Consolidate presets (render/ProjectManager.h): by name, each its choices as JSON, over the
+    // user's and the facility's.
+    std::map<std::string, std::string> consolidatePresets;
     ProjectScript script;  // the screenplay and its lined coverage (core/ScriptCut.h)
     // The version this project and a copy of it both started from (core/ProjectMerge.h), as project file JSON; null =
     // none. A copy made for someone keeps it, so the two can be merged later. Shared: undo snapshots copy the pointer.

@@ -421,6 +421,25 @@ struct Input::Stream {
     std::unique_ptr<VideoAssembler> assembler;
     std::unique_ptr<JxsvAssembler> jxsv;  // (ST 2110-22's, and its decoder)
     std::unique_ptr<JxsDecoder> decoder;
+    // (an interlaced stream's first field, decoded, until its second comes under the same timestamp)
+    Raster firstField;
+    bool haveFirst = false;
+    uint32_t firstTs = 0;
+    int64_t firstLost = 0;
+    bool failedSeen = false;  // (the interlaced frame last counted incomplete, by its timestamp)
+    uint32_t failedTs = 0;
+    // (ST 2110-22's codestreams waiting for the decode thread, the stream's lock held; the fields above are that
+    // thread's alone)
+    struct Coded {
+        std::vector<uint8_t> codestream;
+        uint32_t ts = 0;
+        int field = 0;
+        int64_t lost = 0;
+        int concealed = 0;
+        std::chrono::steady_clock::time_point came;
+    };
+    std::deque<Coded> coded;
+    std::condition_variable codedCv;
     std::chrono::steady_clock::time_point last[2];  // when each path last brought a packet
     // Ancillary data and metadata: the latest RTP timestamp this stream brought (the input's lock held).
     bool dataSeen = false;
@@ -440,6 +459,7 @@ bool Input::open(const std::vector<SdpStream>& streams, const InputOptions& o, s
         return false;
     };
     options_ = o;
+    proxy_ = std::clamp(o.jpegXsProxy, 0, 2);
     stop_ = false;
     int channels = 0;
     for (const SdpStream& s : streams) {
@@ -457,8 +477,8 @@ bool Input::open(const std::vector<SdpStream>& streams, const InputOptions& o, s
             if (s.video.jpegXs()) {
                 if (!jpegXsAvailable()) return fail("This build of Montage has no JPEG XS (SVT-JPEG-XS) to receive ST 2110-22 with");
                 st->jxsv = std::make_unique<JxsvAssembler>();
-                // (a frame's packets are kept to the picture the SDP names at 24 bits a pixel, the most coded here)
-                st->jxsv->setFrameLimit(size_t(double(s.video.width) * s.video.height * 3) + 65536);
+                // (a frame's packets are kept to the picture the SDP names, at the most bits a pixel it may be coded at)
+                st->jxsv->setFrameLimit(jxsvFrameLimit(s.video));
                 st->decoder = std::make_unique<JxsDecoder>();
                 frameBytes = double(s.video.width) * s.video.height * s.video.bpp / 8;
             } else {
@@ -505,14 +525,20 @@ bool Input::open(const std::vector<SdpStream>& streams, const InputOptions& o, s
     bool video = false;
     for (const auto& s : streams_) video = video || s->kind == 0;
     if (!video) return fail("The SDP has no video stream (ST 2110-20 or -22)");
-    for (const auto& s : streams_)
+    for (const auto& s : streams_) {
         for (int p = 0; p < (s->sdp.redundant() ? 2 : 1); ++p) threads_.emplace_back([this, st = s.get(), p] { receive(st, p); });
+        if (s->jxsv) threads_.emplace_back([this, st = s.get()] { decodeCoded(st); });
+    }
     return true;
 }
 
 void Input::close() {
     stop_ = true;
     cv_.notify_all();
+    for (const auto& s : streams_) {
+        std::lock_guard lock(s->m);
+        s->codedCv.notify_all();
+    }
     for (std::thread& t : threads_) t.join();
     threads_.clear();
     streams_.clear();
@@ -577,31 +603,95 @@ void Input::receive(Stream* s, int path) {
     }
 }
 
+bool jxsCodestreamMatches(const JxsHeader& h, const VideoFormat& v, int height) {
+    return h.width == v.width && h.height == height && h.depth == v.depth && h.components == 3;
+}
+
+// ST 2110-22's decoding, on a thread of the stream's own: each codestream decoded to the stream's sampling and depth,
+// an interlaced frame's two fields woven into one.
+void Input::decodeCoded(Stream* st) {
+    Stream& s = *st;
+    for (;;) {
+        Stream::Coded c;
+        {
+            std::unique_lock lock(s.m);
+            s.codedCv.wait(lock, [&] { return stop_ || !s.coded.empty(); });
+            if (stop_) return;
+            c = std::move(s.coded.front());
+            s.coded.pop_front();
+        }
+        JxsPicture pic;
+        const JxsSampling s444 = s.sdp.video.sampling == Sampling::Rgb ? JxsSampling::Rgb : JxsSampling::Ycc444;
+        const std::vector<uint8_t>& cs = c.codestream;
+        const JxsSampling want = video_.sampling == Sampling::Ycc422 ? JxsSampling::Ycc422 : s444;
+        // (an interlaced stream: a codestream each field, half the frame's height, the first held until its second)
+        const bool interlaced = video_.interlaced;
+        const int height = interlaced ? video_.height / 2 : video_.height;
+        // (at a proxy size, a side halved or quartered: as the decoder rounds it, a pixel either way)
+        const int proxy = proxy_;
+        s.decoder->setProxy(proxy);
+        auto sized = [&](int got, int full) { return std::abs(got - (full >> proxy)) <= (proxy ? 1 : 0); };
+        // (a codestream of another size or depth than the SDP's, one with alpha, or a field where a frame belongs, is
+        // not decoded at all)
+        JxsHeader h;
+        const bool ok = (c.field != 0) == interlaced && readJxsHeader(cs.data(), cs.size(), h) && jxsCodestreamMatches(h, video_, height) &&
+                        s.decoder->decode(cs.data(), cs.size(), pic, nullptr, s444) && sized(pic.width, video_.width) &&
+                        sized(pic.height, height) && pic.depth == video_.depth && pic.sampling == want && !pic.alpha;
+        if (interlaced && ok && c.field == 1) {
+            s.firstField = rasterOf(pic);
+            s.haveFirst = true;
+            s.firstTs = c.ts;
+            s.firstLost = c.lost;
+            std::lock_guard lock(m_);
+            stats_.concealedSlices += c.concealed;
+            continue;
+        }
+        std::lock_guard lock(m_);
+        // (a second field decoded at another size than its first, the proxy changed between them, is a frame lost too)
+        if (!ok || (interlaced && (!s.haveFirst || s.firstTs != c.ts || s.firstField.width != pic.width || s.firstField.height != pic.height))) {
+            // (a second field without its first is a frame lost: counted once, not again for its first that failed)
+            s.haveFirst = false;
+            const bool counted = interlaced && s.failedSeen && s.failedTs == c.ts;
+            if (!counted) ++stats_.incomplete;
+            s.failedSeen = interlaced, s.failedTs = c.ts;
+            continue;
+        }
+        Raster frame;
+        int64_t lost = c.lost;
+        if (interlaced) {
+            frame = Raster(pic.width, s.firstField.height + pic.height, s.firstField.sampling, s.firstField.depth);
+            weaveField(frame, s.firstField, 1);
+            weaveField(frame, rasterOf(pic), 2);
+            lost += s.firstLost;
+            s.haveFirst = false;
+        } else {
+            frame = rasterOf(pic);
+        }
+        while (pending_.size() >= pendingLimit_) pending_.pop_front(), ++stats_.dropped;
+        // (an interlaced frame's codestreams are its fields': none kept as the frame's)
+        pending_.push_back({std::move(frame), c.ts, lost, c.came, interlaced ? std::vector<uint8_t>() : std::move(c.codestream)});
+        if (lost) ++stats_.incomplete;
+        stats_.concealedSlices += c.concealed;
+        cv_.notify_all();
+    }
+}
+
 void Input::take(Stream& s, const std::vector<uint8_t>& packet) {
     RtpPacket p;
     if (!parseRtp(packet.data(), packet.size(), p)) return;  // (the merger took RTP of the stream's payload type alone)
     if (s.kind == 0 && s.jxsv) {
-        // ST 2110-22: the codestream rebuilt, decoded to the stream's sampling and depth.
+        // ST 2110-22: the codestream rebuilt, and handed to the stream's decode thread (decoding here held up the
+        // packets behind it). A decoder that falls behind loses the oldest frames waiting, not the newest.
         if (!s.jxsv->add(p)) return;
-        JxsPicture pic;
-        const JxsSampling s444 = s.sdp.video.sampling == Sampling::Rgb ? JxsSampling::Rgb : JxsSampling::Ycc444;
-        const std::vector<uint8_t>& cs = s.jxsv->codestream();
-        const JxsSampling want = video_.sampling == Sampling::Ycc422 ? JxsSampling::Ycc422 : s444;
-        // (a codestream of another size or depth than the SDP's is not decoded at all)
-        JxsHeader h;
-        const bool ok = readJxsHeader(cs.data(), cs.size(), h) && h.width == video_.width && h.height == video_.height && h.depth == video_.depth &&
-                        s.decoder->decode(cs.data(), cs.size(), pic, nullptr, s444) && pic.width == video_.width && pic.height == video_.height &&
-                        pic.depth == video_.depth && pic.sampling == want;
-        std::lock_guard lock(m_);
-        if (!ok) {
-            ++stats_.incomplete;
-            return;
+        while (s.coded.size() >= kCodedHeld) {
+            const uint32_t ts = s.coded.front().ts;
+            while (!s.coded.empty() && s.coded.front().ts == ts) s.coded.pop_front();
+            std::lock_guard lock(m_);
+            ++stats_.dropped;
         }
-        while (pending_.size() >= pendingLimit_) pending_.pop_front(), ++stats_.dropped;
-        pending_.push_back({rasterOf(pic), s.jxsv->timestamp(), s.jxsv->lostInFrame(), std::chrono::steady_clock::now(), cs});
-        if (s.jxsv->lostInFrame()) ++stats_.incomplete;
-        stats_.concealedSlices += s.jxsv->concealedSlices();
-        cv_.notify_all();
+        s.coded.push_back({s.jxsv->codestream(), s.jxsv->timestamp(), s.jxsv->field(), s.jxsv->lostInFrame(), s.jxsv->concealedSlices(),
+                           std::chrono::steady_clock::now()});
+        s.codedCv.notify_one();
     } else if (s.kind == 0) {
         if (!s.assembler->add(p)) return;
         std::lock_guard lock(m_);

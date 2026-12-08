@@ -25,6 +25,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <utility>
 
 #include <QFutureWatcher>
@@ -92,6 +93,12 @@ void ViewerWidget::setExposureView(int mode) {
 
 void ViewerWidget::setFocusPeaking(bool on) {
     peaking_ = on;
+    if (!on) {
+        // (turned on again later, no old frame's peaking is shown while the new one is worked out)
+        peaked_ = QImage();
+        peakedKey_ = -1;
+        ++peakingTurn_;  // (and what is being peaked now is not kept when it lands)
+    }
     update();
 }
 
@@ -112,8 +119,9 @@ void ViewerWidget::setPeakingAtMonitorSize(bool on) {
 
 QSize ViewerWidget::peakingSize() const {
     if (!peakingAtMonitorSize_) return image_.size();
-    // The picture's area in device pixels, as it reaches the screen.
-    const QSizeF r = imageRect().size() * devicePixelRatioF();
+    // The picture's area in device pixels, as it reaches the screen (zoomed in, no more than the picture's own).
+    QSizeF r = imageRect().size() * devicePixelRatioF();
+    if (zoom_ > 1) r = r.boundedTo((r / zoom_).expandedTo(QSizeF(image_.size())));
     return QSize(std::max(1, int(std::lround(r.width()))), std::max(1, int(std::lround(r.height()))));
 }
 
@@ -124,23 +132,86 @@ void ViewerWidget::setSignal(const QImage& signal, FrameTime t, const QString& s
     if (exposure_ >= int(ExposureView::OutOfGamut709)) update();
 }
 
+namespace {
+std::mutex peakingGateMutex;
+std::function<void()> peakingGate;
+
+// The picture peaked: found in `image` at `size` (scaled as the monitor draws it), painted over `over` (an exposure check's
+// view of it) when there is one.
+QImage peakedAt(const QImage& image, const QImage& over, QSize size, const QColor& colour, int sensitivity) {
+    auto at = [&](const QImage& img) { return size == img.size() ? img : img.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation); };
+    return focusPeakingView(at(image), colour, sensitivity, over.isNull() ? QImage() : at(over));
+}
+}  // namespace
+
+void ViewerWidget::setPeakingGateForTesting(std::function<void()> gate) {
+    std::lock_guard lock(peakingGateMutex);
+    peakingGate = std::move(gate);
+}
+
+QString ViewerWidget::peakingWanted(QImage& exposed, QSize& size) const {
+    exposed = exposure_ ? exposedImage() : image_;
+    // Peaking is found in the picture itself (not in an exposure check's stripes and bands), at the monitor's size (scaled
+    // as it is drawn) or in its own pixels.
+    size = peakingSize();
+    return QStringLiteral("%1 %2 %3 %4x%5").arg(peakingColour_.name()).arg(peakingSensitivity_).arg(exposure_)
+        .arg(size.width()).arg(size.height());
+}
+
 QImage ViewerWidget::shownImage() const {
     if (!overlaid() || image_.isNull()) return image_;
-    const QImage exposed = exposure_ ? exposedImage() : image_;
+    QImage exposed;
+    QSize size;
+    const QString state = peakingWanted(exposed, size);
     if (!peaking_) return exposed;
-    // Peaking over that, found in the picture itself (not in an exposure check's stripes and bands) at the monitor's size
-    // (scaled as it is drawn) or in its own pixels.
-    const QSize size = peakingSize();
-    const QString state = QStringLiteral("%1 %2 %3 %4x%5").arg(peakingColour_.name()).arg(peakingSensitivity_).arg(exposure_)
-                              .arg(size.width()).arg(size.height());
     if (peakedKey_ != exposed.cacheKey() || peakedState_ != state || peaked_.isNull()) {
-        auto at = [&](const QImage& img) { return size == img.size() ? img : img.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation); };
-        const QImage picture = at(image_);
-        peaked_ = focusPeakingView(picture, peakingColour_, peakingSensitivity_, exposure_ ? at(exposed) : QImage());
+        peaked_ = peakedAt(image_, exposure_ ? exposed : QImage(), size, peakingColour_, peakingSensitivity_);
         peakedKey_ = exposed.cacheKey();
         peakedState_ = state;
     }
     return peaked_;
+}
+
+QImage ViewerWidget::paintedPicture() {
+    if (!overlaid() || image_.isNull()) return image_;
+    QImage exposed;
+    QSize size;
+    const QString state = peakingWanted(exposed, size);
+    if (!peaking_) return exposed;
+    if (peakedKey_ == exposed.cacheKey() && peakedState_ == state && !peaked_.isNull()) return peaked_;
+    if (!peakingWatch_) {
+        // Worked out off the interface thread; one at a time, so frames that came meanwhile are passed over for the latest.
+        peakingWatch_ = new QFutureWatcher<QImage>(this);
+        const qint64 key = exposed.cacheKey();
+        connect(peakingWatch_, &QFutureWatcher<QImage>::finished, this, [this, key, state, turn = peakingTurn_] {
+            const QImage result = peakingWatch_->result();
+            peakingWatch_->deleteLater();
+            peakingWatch_ = nullptr;
+            // Kept unless peaking went off meanwhile, or the picture as it is now was peaked on the spot (shownImage).
+            QImage exposedNow;
+            QSize sizeNow;
+            const QString stateNow = peakingWanted(exposedNow, sizeNow);
+            if (peaking_ && turn == peakingTurn_ && !(peakedKey_ == exposedNow.cacheKey() && peakedState_ == stateNow && !peaked_.isNull())) {
+                peaked_ = result;
+                peakedKey_ = key;
+                peakedState_ = state;
+            }
+            update();  // (and if this was not the latest picture asked for, that one is peaked next)
+            emit peakingShown();
+        });
+        peakingWatch_->setFuture(QtConcurrent::run([image = image_, over = exposure_ ? exposed : QImage(), size,
+                                                    colour = peakingColour_, sensitivity = peakingSensitivity_] {
+            std::function<void()> gate;
+            {
+                std::lock_guard lock(peakingGateMutex);
+                gate = peakingGate;
+            }
+            if (gate) gate();
+            return peakedAt(image, over, size, colour, sensitivity);
+        }));
+    }
+    // Meanwhile the last picture peaked, or the first time the picture without peaking.
+    return peaked_.isNull() ? exposed : peaked_;
 }
 
 QImage ViewerWidget::exposedImage() const {
@@ -232,7 +303,8 @@ void ViewerWidget::paintContent(QPainter& p, bool picture) {
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     if (picture || overlaid()) {
         // (the exposure check and focus peaking are an SDR picture, drawn over HDR too)
-        p.drawImage(r, calibrated_[0].get(overlaid() ? shownImage() : image_, lut));
+        painted_ = overlaid() ? paintedPicture() : image_;
+        p.drawImage(r, calibrated_[0].get(painted_, lut));
     } else {
         // Where the HDR surface's picture shows through.
         p.save();
@@ -302,8 +374,78 @@ double ViewerWidget::dividerX() const {
 
 QRectF ViewerWidget::imageRect() const {
     if (image_.isNull()) return {};
-    QSizeF s = QSizeF(image_.size()).scaled(size(), Qt::KeepAspectRatio);
-    return QRectF((width() - s.width()) / 2, (height() - s.height()) / 2, s.width(), s.height());
+    const QSizeF s = QSizeF(image_.size()).scaled(size(), Qt::KeepAspectRatio) * zoom_;
+    return QRectF((width() - s.width()) / 2 + pan_.x(), (height() - s.height()) / 2 + pan_.y(), s.width(), s.height());
+}
+
+void ViewerWidget::zoomAt(const QPointF& at, double factor) {
+    if (!(factor > 0) || !std::isfinite(factor)) return;
+    const QRectF before = imageRect();
+    const double was = zoom_;
+    zoom_ = std::clamp(zoom_ * factor, 0.1, 32.0);
+    if (before.isEmpty()) return viewMoved();
+    // The picture's point under `at` stays under it.
+    const double k = zoom_ / was;
+    const QPointF centre(width() / 2.0, height() / 2.0);
+    const QPointF oldMid = before.center();
+    pan_ = at + (oldMid - at) * k - centre;
+    viewMoved();
+}
+
+void ViewerWidget::panBy(const QPointF& delta) {
+    pan_ += delta;
+    viewMoved();
+}
+
+void ViewerWidget::fitView() {
+    zoom_ = 1;
+    pan_ = {};
+    viewMoved();
+}
+
+void ViewerWidget::viewMoved() {
+    // At least a little of the picture stays on the monitor.
+    if (!image_.isNull()) {
+        const QSizeF s = QSizeF(image_.size()).scaled(size(), Qt::KeepAspectRatio) * zoom_;
+        const double keep = 32;
+        const double mx = std::max(0.0, (width() + s.width()) / 2 - keep), my = std::max(0.0, (height() + s.height()) / 2 - keep);
+        pan_ = QPointF(std::clamp(pan_.x(), -mx, mx), std::clamp(pan_.y(), -my, my));
+    }
+#ifdef MONTAGE_HDR_VIEWER
+    if (surface_ && hdrPicture_) surface_->setPicture(hdrPicture_, imageRect());
+#endif
+    update();
+}
+
+bool ViewerWidget::event(QEvent* e) {
+    if (e->type() == QEvent::NativeGesture) {
+        auto* g = static_cast<QNativeGestureEvent*>(e);
+        switch (g->gestureType()) {
+            case Qt::ZoomNativeGesture:  // value: the change in scale (0.1 is 10 % bigger)
+                if (!twoUp_) zoomAt(g->position(), std::clamp(1 + g->value(), 0.05, 20.0));
+                break;
+            case Qt::SmartZoomNativeGesture:
+                fitView();
+                break;
+            case Qt::PanNativeGesture:
+                if (!twoUp_) panBy(g->delta());
+                break;
+            case Qt::SwipeNativeGesture:
+                // A swipe with no distance gives its direction (degrees, 0 right and 90 up): a quarter of the monitor.
+                if (twoUp_) break;
+                if (!g->delta().isNull()) panBy(g->delta());
+                else {
+                    const double a = g->value() * M_PI / 180;
+                    panBy(QPointF(std::cos(a) * width() / 4, -std::sin(a) * height() / 4));
+                }
+                break;
+            default:
+                break;
+        }
+        e->accept();
+        return true;
+    }
+    return QWidget::event(e);
 }
 
 void ViewerWidget::setLookAround(bool on) {
@@ -345,6 +487,28 @@ bool ViewerWidget::hdrShowing() const {
 #else
     return false;
 #endif
+}
+
+QString hdrShownAsText(bool wanted, bool showing, Transfer described, Transfer picture, const QString& why) {
+    if (!wanted) return {};
+    if (showing) {
+        if (described == Transfer::Hlg) return ViewerWidget::tr("HLG");
+        if (described == Transfer::Pq)
+            return picture == Transfer::Hlg ? ViewerWidget::tr("PQ (converted from HLG)") : ViewerWidget::tr("PQ");
+        return ViewerWidget::tr("HDR");
+    }
+    // (an SDR picture: no reason; the display's own refusal said as the menu says it; any other reason as it is)
+    if (why.isEmpty()) return ViewerWidget::tr("SDR");
+    if (why == ViewerWidget::tr("This display does not show HDR")) return ViewerWidget::tr("SDR: this display does not take HDR");
+    return ViewerWidget::tr("SDR: %1").arg(why.left(1).toLower() + why.mid(1));
+}
+
+QString ViewerWidget::hdrShownAs() const {
+    Transfer described = Transfer::Linear;
+#ifdef MONTAGE_HDR_VIEWER
+    if (surface_) described = surface_->describedTransfer();
+#endif
+    return hdrShownAsText(hdrWanted_, hdrShowing(), described, hdrPicture_ ? hdrPicture_->transfer : Transfer::Pq, hdrStatus_);
 }
 
 double ViewerWidget::hdrSdrWhiteNits() const {
@@ -404,6 +568,15 @@ void ViewerWidget::updateHdr() {
             if (surface_ || hdrStatus_.isEmpty()) return;
             hdrStatus_.clear();
             updateHdr();
+            // Asked again a moment later, and later still: a Wayland compositor may say what it prefers for the window
+            // on its new output only after the window has entered it, and a window asked to go full screen on another
+            // display gets there only once it has drawn a frame of the new size.
+            for (int later : {500, 2000})
+                QTimer::singleShot(later, this, [this] {
+                    if (surface_ || hdrStatus_.isEmpty()) return;
+                    hdrStatus_.clear();
+                    updateHdr();
+                });
         });
     }
     if (want && !surface_ && hdrStatus_.isEmpty()) {
@@ -1225,7 +1398,7 @@ void MonitorPanel::liveTick() {
 // The feed's newest picture at its own size, scaled down only where the monitor has fewer pixels than it (never below
 // 1280 by 720), made ready off this thread (one at a time: pictures that come meanwhile are passed over). An HDR
 // feed's is HDR light for the HDR viewer while that shows HDR (through the display's calibration, as a sequence's),
-// with its SDR view for everything else.
+// with its SDR view for everything else, a PQ feed's brightest as its HDR metadata states it.
 void MonitorPanel::showLivePicture() {
     liveConverting_ = true;
     const qreal dpr = viewer_->devicePixelRatioF();
@@ -1245,9 +1418,13 @@ void MonitorPanel::showLivePicture() {
                 auto pic = std::make_shared<HdrPicture>();
                 pic->width = full.light.width;
                 pic->height = full.light.height;
-                pic->contentPeak = hdrContentPeak(*space, 1000);
+                // (a PQ feed's peak as its HDR metadata states it, else 1000 nits)
+                const double peak = hdrStatedPeakNits(full.masteringMaxNits, full.maxCll);
+                pic->contentPeak = hdrContentPeak(*space, peak);
                 pic->transfer = space->transfer;
-                hdrViewImage(full.light, *space, 1000, pic->contentPeak, pic->rgba);  // (rolled off as drawn)
+                pic->mastering = hdrMasteringPrimaries(*space);
+                pic->maxCll = full.maxCll, pic->maxFall = full.maxFall;
+                hdrViewImage(full.light, *space, peak, pic->contentPeak, pic->rgba);  // (rolled off as drawn)
                 if (calibration) calibrateHdrPicture(pic->rgba, pic->width, pic->height, *calibration, white);
                 hdr = std::move(pic);
             }

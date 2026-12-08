@@ -14,16 +14,18 @@
 # (--enable-liboapv); its licence goes in that share folder too, and its command-line encoder and decoder (for the
 # APV tests, not packaged) under <stage>/oapv-apps.
 #
-# Needs the external libraries below (Homebrew: x264 x265 libvpx svt-av1 dav1d opus lame openjpeg srt librist nasm;
-# MSYS2 UCRT64: x264 x265 libvpx svt-av1 dav1d opus lame openjpeg2 srt librist nasm amf-headers ffnvcodec-headers libvpl),
-# and git, CMake and Ninja for OpenAPV.
+# Needs the external libraries below (Homebrew: x264 x265 libvpx svt-av1 dav1d opus lame openjpeg srt librist gnutls
+# nasm; MSYS2 UCRT64: x264 x265 libvpx svt-av1 dav1d opus lame openjpeg2 srt librist gnutls nasm amf-headers
+# ffnvcodec-headers libvpl), and git, CMake and Ninja for OpenAPV.
 #
 # The build is GPL-2.0-or-later (--enable-gpl, for x264 and x265) and never --enable-nonfree. Encoders Montage does
-# not offer for Dolby and DTS formats are left out.
+# not offer for Dolby and DTS formats are left out. Its TLS (HTTPS, and the DTLS that the whip muxer, FFmpeg's own
+# WHIP sender, needs) is GnuTLS (LGPL-2.1-or-later) on both systems, in place of the system's own (macOS's Secure
+# Transport has no DTLS, and whether MinGW's headers give Schannel's is not certain); never OpenSSL.
 set -euo pipefail
 
-VERSION=9.0.2
-SHA256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+VERSION=9.1
+SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 OAPV_TAG=v0.2.1.3
 OAPV_COMMIT=390b5605c55ea5723802062a00876d67134f71d9
 PREFIX=${1:?prefix}
@@ -34,10 +36,14 @@ FLAGS=(
   --enable-gpl
   --enable-libx264 --enable-libx265 --enable-libvpx --enable-libsvtav1 --enable-libdav1d --enable-libopus
   --enable-libmp3lame --enable-libopenjpeg --enable-libsrt --enable-librist --enable-liboapv
+  --enable-gnutls
   --disable-encoder=ac3,ac3_fixed,ac3_mf,eac3,dca,truehd,mlp
 )
 case "$(uname -s)" in
-  MINGW* | MSYS*) FLAGS+=(--enable-amf --enable-nvenc --enable-libvpl) ;;
+  MINGW* | MSYS*)
+    # (AMD's, NVIDIA's and Intel's encoders on x64 only: Windows on Arm has none of their hardware)
+    if [ "${MSYSTEM_CARCH:-x86_64}" = x86_64 ]; then FLAGS+=(--enable-amf --enable-nvenc --enable-libvpl); fi
+    ;;
   Darwin)
     FLAGS+=(--enable-videotoolbox --enable-audiotoolbox)
     # LAME has no pkg-config file, and Homebrew's prefix is not on the compiler's own paths.

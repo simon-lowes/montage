@@ -1,5 +1,6 @@
 // Montage — export dialog.
 #include "ExportDialog.h"
+#include "FittedScroll.h"
 #include "Language.h"
 #include "Settings.h"
 
@@ -28,8 +29,11 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <set>
 
 #include "EditorState.h"
+#include "render/Av1GrainExport.h"
+#include "render/CodingRegions.h"
 #include "RenderQueue.h"
 #include "core/AudioDescription.h"
 #include "core/Surround.h"
@@ -57,9 +61,11 @@ const QString kSettingsPreset = QStringLiteral("export/preset");
 bool hasVideo(const ExportSettings& s) { return !s.videoCodec.empty() && s.videoCodec != "none"; }
 bool hasAudio(const ExportSettings& s) { return !s.audioCodec.empty() && s.audioCodec != "none"; }
 
-// Whether an export's video can state an HRD: x264's and x265's (not AVC-Intra, whose class fixes its rate).
+// Whether an export's video can state an HRD: x264's and x265's (not AVC-Intra, whose class fixes its rate),
+// MPEG-2's VBV (which it always states: the row sets it), and libaom's AV1 decoder model.
 bool statesHrd(const ExportSettings& s) {
-    return (s.videoCodec == "libx264" || s.videoCodec == "libx265") && s.profile != "avci100";
+    return ((s.videoCodec == "libx264" || s.videoCodec == "libx265") && s.profile != "avci100") || s.videoCodec == "mpeg2video" ||
+           s.videoCodec == "libaom-av1";
 }
 
 bool usesCrf(const std::string& codec) {
@@ -219,9 +225,9 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     hrd_->addItem(tr("Not stated"), QString());
     hrd_->addItem(tr("Constant bit rate (CBR)"), QStringLiteral("cbr"));
     hrd_->addItem(tr("Variable bit rate (VBR)"), QStringLiteral("vbr"));
-    hrd_->setToolTip(tr("States a buffer model (HRD) in H.264 or H.265 video, as broadcast ingest checks it. Constant: exactly this "
-                        "rate, padded where the pictures need fewer bits. Variable: never more than this rate, at the quality set "
-                        "above. The export is checked against it when it is written."));
+    hrd_->setToolTip(tr("States a buffer model (HRD) in H.264 or H.265 video, AV1's decoder model, or sets MPEG-2's (its VBV), "
+                        "as broadcast ingest checks it. Constant: exactly this rate, padded where the pictures need fewer bits. Variable: never more than this "
+                        "rate, at the quality set above. The export is checked against it when it is written."));
     hrdRate_ = new QSpinBox(form_);
     hrdRate_->setObjectName(QStringLiteral("exportHrdRate"));
     hrdRate_->setRange(100, 800000);
@@ -353,6 +359,13 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     segmentedFields_->setToolTip(tr("Each frame's two halves as its fields, as progressive pictures are carried in 1080i, instead of each field rendered at its own moment"));
     segmentedFields_->setChecked(appSettings().value("export/segmentedFields", false).toBool());
     form->addRow(QString(), segmentedFields_);
+    proResBits_ = new QComboBox(form_);
+    proResBits_->setObjectName(QStringLiteral("exportProResBits"));
+    proResBits_->addItem(tr("12 bits a sample"), 12);
+    proResBits_->addItem(tr("10 bits a sample"), 10);
+    proResBits_->setCurrentIndex(std::max(0, proResBits_->findData(appSettings().value("export/proResBits", 12).toInt())));
+    proResBits_->setToolTip(tr("ProRes 4444 and 4444 XQ hold 12 bits a sample; choose 10 for tools that read no more"));
+    form->addRow(tr("ProRes depth:"), proResBits_);
     connect(interlaced_, &QCheckBox::toggled, this, [this] { updateControls(); });
     {
         auto* row = new QWidget(form_);
@@ -423,6 +436,91 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
                               "Uses Analyse HDR Light Levels' measurements while the cut still matches them, else measures first."));
     hdr10Plus_->setChecked(appSettings().value("export/hdr10Plus", false).toBool());
     form->addRow(QString(), hdr10Plus_);
+    filmGrain_ = new QCheckBox(tr("Carry grain as parameters (AV1)"), form_);
+    filmGrain_->setObjectName(QStringLiteral("exportFilmGrain"));
+    filmGrain_->setToolTip(tr("Each shot's grain measured, as Measure Grain measures it, and taken out of the picture before it is encoded, "
+                              "then written beside it as AV1 film grain parameters, which the player's decoder puts back: the bits go "
+                              "to the picture instead of the grain"));
+    filmGrain_->setChecked(appSettings().value("export/filmGrain", false).toBool());
+    // Which grain: each shot's own, measured, or a profile Measure Grain saved by name (the project's, then the library's).
+    filmGrainProfile_ = new QComboBox(form_);
+    filmGrainProfile_->setObjectName(QStringLiteral("exportFilmGrainProfile"));
+    filmGrainProfile_->setToolTip(tr("The grain carried: each shot's own, measured, or a profile saved by name for every shot"));
+    filmGrainProfile_->addItem(tr("Each shot's own, measured"), QStringLiteral("measure"));
+    {
+        std::set<std::string> listed;
+        for (const auto& [name, text] : state_->project().grainProfiles)
+            if (listed.insert(name).second) filmGrainProfile_->addItem(tr("%1 (this project)").arg(QString::fromStdString(name)), QString::fromStdString(name));
+        for (const auto& [name, text] : userGrainProfiles())
+            if (listed.insert(name).second) filmGrainProfile_->addItem(tr("%1 (library)").arg(QString::fromStdString(name)), QString::fromStdString(name));
+    }
+    {
+        const int was = filmGrainProfile_->findData(appSettings().value("export/filmGrainProfile").toString());
+        if (was > 0) filmGrainProfile_->setCurrentIndex(was);
+    }
+    auto* grainRow = new QHBoxLayout;
+    grainRow->addWidget(filmGrain_);
+    grainRow->addWidget(filmGrainProfile_, 1);
+    form->addRow(QString(), grainRow);
+    connect(filmGrain_, &QCheckBox::toggled, this, [this] { updateControls(); });
+    {
+        // Regions coded finer: faces found in the picture, the clips' masks as they are tracked, and a box, given more
+        // of the bits (the encoder's regions of interest), as remembered from the last export.
+        regions_ = new QCheckBox(tr("Code regions finer"), form_);
+        regions_->setObjectName(QStringLiteral("exportRegions"));
+        regions_->setToolTip(tr("Parts of the picture given more of the bits than the rest, each frame's passed to the encoder: "
+                                "H.264, HEVC and VP9 (VP9 then codes in its real-time mode)"));
+        regionFaces_ = new QCheckBox(tr("Faces"), form_);
+        regionFaces_->setObjectName(QStringLiteral("exportRegionFaces"));
+        regionFaces_->setToolTip(tr("Each face found in the picture, a little larger than the face"));
+        regionMasks_ = new QCheckBox(tr("Clip masks"), form_);
+        regionMasks_->setObjectName(QStringLiteral("exportRegionMasks"));
+        regionMasks_->setToolTip(tr("The bounds of every clip's effect masks, as their keys and trackers move them"));
+        regionBox_ = new QCheckBox(tr("Box"), form_);
+        regionBox_->setObjectName(QStringLiteral("exportRegionBox"));
+        regionBox_->setToolTip(tr("A rectangle of the frame: its left, top, width and height in percent of the frame"));
+        regionStrength_ = new QSpinBox(form_);
+        regionStrength_->setObjectName(QStringLiteral("exportRegionStrength"));
+        regionStrength_->setRange(5, 100);
+        regionStrength_->setSuffix(QStringLiteral(" %"));
+        regionStrength_->setToolTip(tr("How much finer than the rest: at 100 %, a fifth of the encoder's quantiser range"));
+        const char* edgeNames[4] = {"exportRegionLeft", "exportRegionTop", "exportRegionWidth", "exportRegionHeight"};
+        for (int i = 0; i < 4; ++i) {
+            regionBoxEdges_[i] = new QDoubleSpinBox(form_);
+            regionBoxEdges_[i]->setObjectName(QLatin1String(edgeNames[i]));
+            regionBoxEdges_[i]->setRange(i < 2 ? 0 : 1, 100);
+            regionBoxEdges_[i]->setDecimals(1);
+            regionBoxEdges_[i]->setSuffix(QStringLiteral(" %"));
+        }
+        std::vector<CodingRegion> was;
+        codingRegionsFromJson(appSettings().value("export/regions").toString().toStdString(), was);
+        double strength = 0.5;
+        CodingRegion box;
+        box.w = box.h = 0.5, box.x = box.y = 0.25;
+        for (const CodingRegion& r : was) {
+            strength = r.strength;
+            if (r.kind == "faces") regionFaces_->setChecked(true);
+            if (r.kind == "mask") regionMasks_->setChecked(true);
+            if (r.kind == "box") regionBox_->setChecked(true), box = r;
+        }
+        regionStrength_->setValue(int(std::lround(strength * 100)));
+        const double edges[4] = {box.x, box.y, box.w, box.h};
+        for (int i = 0; i < 4; ++i) regionBoxEdges_[i]->setValue(edges[i] * 100);
+        regions_->setChecked(appSettings().value("export/regionsOn", false).toBool());
+        auto* row = new QHBoxLayout;
+        row->addWidget(regions_);
+        row->addWidget(regionStrength_);
+        row->addWidget(regionFaces_);
+        row->addWidget(regionMasks_);
+        row->addStretch(1);
+        form->addRow(QString(), row);
+        auto* boxRow = new QHBoxLayout;
+        boxRow->addWidget(regionBox_);
+        for (QDoubleSpinBox* e : regionBoxEdges_) boxRow->addWidget(e);
+        boxRow->addStretch(1);
+        form->addRow(QString(), boxRow);
+        for (QCheckBox* b : {regions_, regionFaces_, regionMasks_, regionBox_}) connect(b, &QCheckBox::toggled, this, [this] { updateControls(); });
+    }
     adaptiveHdr_ = new QCheckBox(tr("Adaptive HDR metadata (ST 2094-50, any display's headroom)"), form_);
     adaptiveHdr_->setObjectName(QStringLiteral("exportAdaptiveHdr"));
     adaptiveHdr_->setToolTip(tr("Each scene's reference white, headroom and the gain curve to its SDR rendition (the sequence's SDR trim, "
@@ -438,6 +536,22 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     exrCompression_->setToolTip(tr("How OpenEXR frames are compressed: ZIP, PIZ, Zstandard and HTJ2K keep every value; PXR24, B44 and DWA are smaller and lossy"));
     if (exrAvailable()) form->addRow(tr("OpenEXR compression:"), exrCompression_);
     else exrCompression_->hide();
+    // PNG frames: the compression level (every level keeps every value) and the bits a channel.
+    pngCompression_ = new QComboBox(form_);
+    pngCompression_->setObjectName(QStringLiteral("exportPngCompression"));
+    pngCompression_->addItem(tr("Fastest (largest files)"), 1);
+    pngCompression_->addItem(tr("Balanced"), 6);
+    pngCompression_->addItem(tr("Smallest (slowest)"), 9);
+    pngCompression_->addItem(tr("None (not compressed)"), 0);
+    pngCompression_->setCurrentIndex(std::max(0, pngCompression_->findData(appSettings().value("export/pngCompression", 6).toInt())));
+    pngCompression_->setToolTip(tr("How hard PNG frames are compressed: always lossless; a higher level takes longer and makes smaller files"));
+    form->addRow(tr("PNG compression:"), pngCompression_);
+    pngBits_ = new QComboBox(form_);
+    pngBits_->setObjectName(QStringLiteral("exportPngBits"));
+    pngBits_->addItem(tr("8 bits a channel"), 8);
+    pngBits_->addItem(tr("16 bits a channel"), 16);
+    pngBits_->setCurrentIndex(std::max(0, pngBits_->findData(appSettings().value("export/pngBits", 8).toInt())));
+    form->addRow(tr("PNG depth:"), pngBits_);
     jxlQuality_ = new QComboBox(form_);
     jxlQuality_->setObjectName(QStringLiteral("exportJxlQuality"));
     jxlQuality_->addItem(tr("Lossless"), 0.0);
@@ -472,8 +586,10 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     jpegXsRate_->setObjectName(QStringLiteral("exportJpegXsRate"));
     jpegXsRate_->addItem(tr("The preset's"), 0.0);
     for (double bpp : {2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0}) jpegXsRate_->addItem(tr("%1 bits a pixel").arg(bpp), bpp);
+    // (each picture exactly as it was, as many bytes as it takes)
+    jpegXsRate_->addItem(tr("Lossless"), -1.0);
     jpegXsRate_->setCurrentIndex(std::max(0, jpegXsRate_->findData(appSettings().value("export/jpegXsBpp", 0.0).toDouble())));
-    jpegXsRate_->setToolTip(tr("JPEG XS's rate: each picture the same number of bytes, its width times its height times this, over 8"));
+    jpegXsRate_->setToolTip(tr("JPEG XS's rate: each picture the same number of bytes, its width times its height times this, over 8; or lossless, each picture as many bytes as it takes"));
     if (jpegXsAvailable()) form->addRow(tr("JPEG XS:"), jpegXsRate_);
     else jpegXsRate_->hide();
     // A stereoscopic 3D sequence: how its eyes are delivered (render/Stereo.h).
@@ -656,6 +772,11 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         aiTraining_->setToolTip(tr("Unticked, its credentials ask that it not be used to train AI models (CAWG training and mining)"));
         aiTraining_->setChecked(appSettings().value("export/allowAiTraining", false).toBool());
         form->addRow(QString(), aiTraining_);
+        redactCredentials_ = new QCheckBox(tr("Leave out the names of people in the sources' credentials"), form_);
+        redactCredentials_->setObjectName(QStringLiteral("exportRedactCredentials"));
+        redactCredentials_->setToolTip(tr("The sources' assertions that name their authors or signers are redacted from the new credentials"));
+        redactCredentials_->setChecked(appSettings().value("export/redactCredentials", false).toBool());
+        form->addRow(QString(), redactCredentials_);
         connect(credentials_, &QCheckBox::toggled, this, [this] { updateControls(); });
         connect(credentialIdentity_, &QPushButton::clicked, this, [this] { chooseSigningIdentity(); });
         showSigningIdentity();
@@ -685,11 +806,12 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     connect(buttons, &QDialogButtonBox::rejected, this, &ExportDialog::reject);
 
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(form_);
+    auto* scroll = new FittedScroll(form_, this);
+    scroll->setObjectName(QStringLiteral("exportRows"));
+    layout->addWidget(scroll, 1);
     layout->addSpacing(4);
     layout->addWidget(progress_);
     layout->addWidget(eta_);
-    layout->addStretch(1);
     layout->addWidget(buttons);
 
     // Restore the last preset; the path is derived from it in presetChanged().
@@ -919,6 +1041,16 @@ void ExportDialog::updateControls() {
     width_->setEnabled(video && !matchSize_->isChecked());
     height_->setEnabled(video && !matchSize_->isChecked());
     color_->setEnabled(video);
+    // (with a rate change or Content Credentials too: the parameters go in after the one and before the other)
+    filmGrain_->setEnabled(video && (p->settings.videoCodec == "libsvtav1" || p->settings.videoCodec == "libaom-av1" || p->settings.videoCodec == "librav1e"));
+    filmGrainProfile_->setEnabled(filmGrain_->isEnabled() && filmGrain_->isChecked());
+    regions_->setEnabled(video && encoderTakesRegions(p->settings.videoCodec));
+    {
+        const bool on = regions_->isEnabled() && regions_->isChecked();
+        for (QCheckBox* b : {regionFaces_, regionMasks_, regionBox_}) b->setEnabled(on);
+        for (QDoubleSpinBox* e : regionBoxEdges_) e->setEnabled(on && regionBox_->isChecked());
+        regionStrength_->setEnabled(on);
+    }
     {
         // HDR10+ is HDR10's: PQ output only.
         const Sequence* sq = state_ ? state_->sequence() : nullptr;
@@ -930,6 +1062,8 @@ void ExportDialog::updateControls() {
                                  !sceneReferredWorking(*sq) && vc != "exr");
         adaptiveHdr_->setEnabled(video && out && out->hdr() && vc != "exr" && vc != "gif" && vc != "jxl");
         exrCompression_->setEnabled(video && vc == "exr" && exrAvailable());
+        pngCompression_->setEnabled(video && vc == "png");
+        pngBits_->setEnabled(pngCompression_->isEnabled());
         jxlQuality_->setEnabled(video && vc == "jxl" && jxlAvailable());
         jxlDepth_->setEnabled(jxlQuality_->isEnabled());
         jpegXsRate_->setEnabled(video && vc == "jpegxs" && jpegXsAvailable());
@@ -943,6 +1077,10 @@ void ExportDialog::updateControls() {
         const bool states = p && statesHrd(p->settings);
         const QString mode = states ? hrd_->currentData().toString() : QString();
         hrd_->setEnabled(states);
+        // (MPEG-2 always states a VBV: without one set, XDCAM HD422's)
+        const bool mpeg2 = p && p->settings.videoCodec == "mpeg2video";
+        hrd_->setItemText(0, mpeg2 ? tr("XDCAM HD422's own") : tr("Not stated"));
+        hrdBuffer_->setSpecialValueText(mpeg2 ? tr("XDCAM HD422's buffer") : tr("A second's buffer"));
         hrdRate_->setEnabled(!mode.isEmpty());
         hrdBuffer_->setEnabled(!mode.isEmpty());
         quality_->setEnabled(p && usesCrf(p->settings.videoCodec) && mode != QLatin1String("cbr"));
@@ -1009,6 +1147,7 @@ void ExportDialog::updateControls() {
                             nd[0].toDouble() / nd[1].toDouble() < 40;
         interlaced_->setEnabled(video && (vc == "mpeg2video" || vc == "libx264" || vc == "prores_ks" || vc == "ffv1") && d != "as11-dpp" && !fields);
         if (segmentedFields_) segmentedFields_->setEnabled((interlaced_->isEnabled() && interlaced_->isChecked()) || (video && d == "as11-dpp"));
+        if (proResBits_) proResBits_->setEnabled(video && p && vc == "prores_ks" && p->settings.profile.rfind("4444", 0) == 0);
     }
     if (credentials_) {
         ExportSettings would = p ? p->settings : ExportSettings{};
@@ -1016,7 +1155,7 @@ void ExportDialog::updateControls() {
         const bool can = contentCredentialsAvailable() && p && exportCarriesCredentials(would);
         credentials_->setEnabled(can);
         credentials_->setToolTip(!contentCredentialsAvailable() ? tr("This build of Montage cannot sign (no C2PA library)")
-                                 : !can ? tr("Content Credentials cannot go in %1 exports: a single MP4, MOV, WAV, MP3, JPEG, PNG or TIFF file can hold them").arg(ext.toUpper())
+                                 : !can ? tr("Content Credentials cannot go in %1 exports").arg(ext.toUpper())
                                         : tr("A signed record in the file of who made it, with what, and each AI model that "
                                              "generated or changed it, with the credentials its sources carried; checked at "
                                              "contentcredentials.org/verify. Like Premiere's Content Credentials."));
@@ -1025,6 +1164,7 @@ void ExportDialog::updateControls() {
                                                                 : tr("Sign with Content Credentials (not possible here: exported unsigned)"));
         credentialIdentity_->setEnabled(can);
         aiTraining_->setEnabled(can && credentials_->isChecked());
+        redactCredentials_->setEnabled(can && credentials_->isChecked());
     }
     const QString vc = p ? QString::fromStdString(p->settings.videoCodec) : QString();
     const bool intra = vc == "prores_ks" || vc == "dnxhd";
@@ -1079,7 +1219,25 @@ void ExportDialog::updateSummary() {
         const QString hrdMode = statesHrd(s) ? hrd_->currentData().toString() : QString();
         if (usesCrf(s.videoCodec) && hrdMode != QLatin1String("cbr"))
             line += (s.videoCodec == "liboapv" ? tr(", QP %1") : tr(", CRF %1")).arg(quality_->value());
-        if (!hrdMode.isEmpty()) {
+        if (s.videoCodec == "mpeg2video") {
+            // The VBV its sequence headers will state, as they count it (exportMpeg2Vbv).
+            ExportSettings stated = s;
+            stated.hrd = hrdMode.toStdString();
+            stated.vbvMaxrate = int64_t(hrdRate_->value()) * 1000;
+            stated.vbvBuffer = int64_t(hrdBuffer_->value()) * 1000;
+            const Mpeg2Vbv vbv = exportMpeg2Vbv(stated);
+            const QString rate = QString::number(double(vbv.rate) / 1000, 'f', vbv.rate % 1000 ? 1 : 0);
+            const QString buffer = QString::number(double(vbv.buffer) / 1000, 'f', 0);
+            if (!vbv.valid) line += tr(", a VBV buffer MPEG-2 cannot state at this rate (16 to %1 kbit)").arg(vbv.most / 1000);
+            else
+                line += (vbv.cbr ? tr(", a constant %1 kbit/s with its VBV stated (%2 kbit)") : tr(", no more than %1 kbit/s with its VBV stated (%2 kbit)"))
+                            .arg(rate, buffer);
+        } else if (!hrdMode.isEmpty() && s.videoCodec == "libaom-av1") {
+            // (AV1's decoder model states the level's buffer: the rate is the one asked)
+            line += (hrdMode == QLatin1String("cbr") ? tr(", a constant %1 kbit/s with its decoder model stated")
+                                                     : tr(", no more than %1 kbit/s with its decoder model stated"))
+                        .arg(hrdRate_->value());
+        } else if (!hrdMode.isEmpty()) {
             const int buffer = hrdBuffer_->value() > 0 ? hrdBuffer_->value() : hrdRate_->value();
             line += (hrdMode == QLatin1String("cbr") ? tr(", a constant %1 kbit/s with its buffer model stated (%2 kbit)")
                                                      : tr(", no more than %1 kbit/s with its buffer model stated (%2 kbit)"))
@@ -1220,6 +1378,31 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
     settings.setValue("export/allCaptions", allCaptions_->isChecked());
     s.cea608 = cea608_->isEnabled() && cea608_->isChecked();
     settings.setValue("export/cea608", cea608_->isChecked());
+    s.filmGrain = filmGrain_->isEnabled() && filmGrain_->isChecked() ? filmGrainProfile_->currentData().toString().toStdString() : "";
+    // (a name: the profile's text, so the job renders the grain chosen whatever is saved later)
+    if (!s.filmGrain.empty() && !resolveFilmGrainSetting(state_->project(), s.filmGrain)) s.filmGrain = "measure";
+    settings.setValue("export/filmGrain", filmGrain_->isChecked());
+    settings.setValue("export/filmGrainProfile", filmGrainProfile_->currentData().toString());
+    {
+        std::vector<CodingRegion> regions;
+        const double strength = regionStrength_->value() / 100.0;
+        auto with = [&](const char* kind) {
+            CodingRegion r;
+            r.kind = kind, r.strength = strength;
+            return r;
+        };
+        if (regionFaces_->isChecked()) regions.push_back(with("faces"));
+        if (regionMasks_->isChecked()) regions.push_back(with("mask"));
+        if (regionBox_->isChecked()) {
+            CodingRegion r = with("box");
+            r.x = regionBoxEdges_[0]->value() / 100, r.y = regionBoxEdges_[1]->value() / 100;
+            r.w = std::min(regionBoxEdges_[2]->value() / 100, 1 - r.x), r.h = std::min(regionBoxEdges_[3]->value() / 100, 1 - r.y);
+            if (r.w > 0 && r.h > 0) regions.push_back(r);
+        }
+        if (regions_->isEnabled() && regions_->isChecked()) s.regions = regions;
+        settings.setValue("export/regionsOn", regions_->isChecked());
+        settings.setValue("export/regions", QString::fromStdString(codingRegionsToJson(regions)));
+    }
     s.hdr10Plus = hdr10Plus_->isEnabled() && hdr10Plus_->isChecked();
     settings.setValue("export/hdr10Plus", hdr10Plus_->isChecked());
     s.adaptiveHdr = adaptiveHdr_->isEnabled() && adaptiveHdr_->isChecked();
@@ -1229,6 +1412,12 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
         s.exrCompression = c == "zip" ? std::string() : c;  // (ZIP: FFmpeg's writer, as before)
         settings.setValue("export/exrCompression", exrCompression_->currentData());
     }
+    if (pngCompression_->isEnabled()) {
+        s.pngCompression = pngCompression_->currentData().toInt();
+        settings.setValue("export/pngCompression", s.pngCompression);
+        s.pngBits = pngBits_->currentData().toInt();
+        settings.setValue("export/pngBits", s.pngBits);
+    }
     if (jxlQuality_->isEnabled()) {
         s.jxlDistance = jxlQuality_->currentData().toDouble();
         settings.setValue("export/jxlDistance", s.jxlDistance);
@@ -1237,6 +1426,7 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
     }
     if (jpegXsRate_->isEnabled()) {
         if (const double bpp = jpegXsRate_->currentData().toDouble(); bpp > 0) s.jpegXsBpp = bpp;
+        else if (bpp < 0) s.jpegXsLossless = true;
         settings.setValue("export/jpegXsBpp", jpegXsRate_->currentData());
     }
     if (jxlPremultiplied_->isEnabled()) {
@@ -1272,6 +1462,12 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
     settings.setValue("export/interlaced", interlaced_->isChecked());
     s.segmentedFields = segmentedFields_->isEnabled() && segmentedFields_->isChecked();
     settings.setValue("export/segmentedFields", segmentedFields_->isChecked());
+    if (proResBits_->isEnabled()) {
+        // (4:4:4 Y'CbCr at the depth chosen, with alpha where the preset keeps it: 12 bits is Montage's own encoder)
+        const int bits = proResBits_->currentData().toInt();
+        s.pixFmt = std::string(s.alpha ? "yuva444p" : "yuv444p") + (bits == 10 ? "10le" : "12le");
+        settings.setValue("export/proResBits", bits);
+    }
     if (const QStringList r = rate_->currentData().toString().split(QLatin1Char('|')); rate_->isEnabled() && r.size() == 3) {
         s.rateChange = r[0].toStdString();
         const QStringList nd = r[1].split(QLatin1Char('/'));
@@ -1360,9 +1556,11 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
         s.credentialCertificate = signer.certificatePath;
         s.credentialKey = signer.keyPath;
         s.credentialAllowAiTraining = aiTraining_->isChecked();
+        s.credentialRedact = redactCredentials_->isChecked();
     }
     settings.setValue("export/credentials", credentials_->isChecked());
     settings.setValue("export/allowAiTraining", aiTraining_->isChecked());
+    settings.setValue("export/redactCredentials", redactCredentials_->isChecked());
     if (rangeIsInOut()) {
         s.in = in;
         s.out = out;

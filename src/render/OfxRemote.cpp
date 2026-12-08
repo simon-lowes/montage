@@ -1,5 +1,6 @@
 #include "OfxRemote.h"
 
+#include <QCoreApplication>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -7,12 +8,14 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "audio/PluginHostInternal.h"
 #include "core/ProjectIO.h"
 #include "render/ColorSpace.h"
 #include "render/OfxGl.h"
+#include "core/Preferences.h"
 
 namespace montage::ofx::remote {
 
@@ -201,59 +204,180 @@ void notePicture(const PluginDesc& d, bool handle, const std::string& why) {
     gPictures.last = std::move(line);
 }
 
-// Whether the host is asked for a handle; why not, otherwise.
-bool asksForHandle(Kind kind, bool withMask, const Host& host, std::string& why) {
+// Whether the user turned handles off (MONTAGE_GPU_HANDLES=0), the first reason given when they did.
+bool handlesTurnedOff(std::string& why) {
+    // (asked for unless turned off: CI's guest showed the path working on 24 November 2026, where both sides share)
+    if (prefs::toggle(QStringLiteral("playback/gpuHandles"))) return false;
+    const QString by = prefs::overriddenBy(QStringLiteral("playback/gpuHandles"));
+    why = by.isEmpty() ? "handles are turned off (Preferences, Playback)" : "handles are turned off (" + by.toStdString() + ")";
+    return true;
+}
+
+// Whether hosts are asked for handles (the host aside); why not, otherwise.
+bool asksForHandlesNow(std::string& why) {
     auto no = [&](const std::string& reason) {
         why = reason;
         return false;
     };
-    const char* v = std::getenv("MONTAGE_GPU_HANDLES");
-    const std::string asked = v ? v : "";
-    if (asked != "1" && asked != "on") return no("handles are not asked for (MONTAGE_GPU_HANDLES=1 asks)");
+    if (handlesTurnedOff(why)) return false;
     {
         std::lock_guard lock(gPicturesM);
         if (!gHandlesOff.empty()) return no(gHandlesOff);
     }
-    if (kind != Kind::Effect || withMask) return no("only a clip effect's picture, without a mask of its own, is shared as a handle");
-    if (!host.gpu) return no("its plug-in host renders without OpenGL");
     if (gl::servingOpenGl()) return no("OpenGL is busy with the render this picture is for");
     std::string cannot;
     if (!gl::importsDmaBuf(&cannot)) return no(cannot);
     return true;
 }
 
-// The picture a host shares, read from the texture it is imported as: its descriptors are at `post`, sent before the
-// reply. False, with why, when it cannot be taken.
-bool takeHandle(const Host& host, int post, const wire::PictureHandle& ph, int w, int h, Image& out, std::string& why) {
+// Whether the host is asked for a handle; why not, otherwise.
+bool asksForHandle(const Host& host, std::string& why) {
+    if (handlesTurnedOff(why)) return false;
+    if (!host.gpu) {
+        why = "its plug-in host renders without OpenGL";
+        return false;
+    }
+    return asksForHandlesNow(why);
+}
+
+// The texture this thread's render is to go into (renderInto), and whether a handle was copied into it; and the
+// texture its clip effect's picture comes from, where it was not read back (renderInto's `from`).
+thread_local unsigned tInto = 0;
+thread_local bool tInPlace = false;
+thread_local unsigned tFrom = 0;
+// The renders failed in this thread's outermost HostFailuresScope (by what they were), and why.
+thread_local std::map<std::string, std::string>* tFailures = nullptr;
+thread_local int tFailureScopes = 0;
+
+// The picture a host shares, read from the texture it is imported as (or copied from it into `into`, then not read): its descriptors are at `post`, sent before the
+// reply. Its descriptors and its fence are waited for `waitMs` at most (what is left of the render's own wait, so a
+// fence that is slow to signal holds the frame no longer than a slow render would). False, with why, when it cannot be
+// taken.
+bool takeHandle(const Host& host, int post, const wire::PictureHandle& ph, int w, int h, int waitMs, unsigned into, Image& out, std::string& why) {
     if (ph.kind != 1 || ph.width != w || ph.height != h || !host.proc) {
         why = "the plug-in host's handle is not one Montage takes";
         return false;
     }
     gl::DmaBuf buf;
-    if (!gl::receiveDmaBuf(post, host.proc->pid(), ph.fence != 0, 2000, buf, &why)) return false;
+    if (!gl::receiveDmaBuf(post, host.proc->pid(), ph.fence != 0, std::min(waitMs, 2000), buf, &why)) return false;
     buf.fourcc = ph.fourcc;
     buf.stride = ph.stride;
     buf.offset = ph.offset;
     buf.modifier = ph.modifier;
     buf.width = w;
     buf.height = h;
+    // (not the plug-ins' OpenGL thread waits for the host's fence, nor takes a picture its buffer does not hold)
+    if (!gl::dmaBufFits(buf, &why) || !gl::awaitDrawn(buf, &why, waitMs)) {
+        gl::closeDmaBuf(buf);
+        return false;
+    }
     bool ok = false;
     const bool ran = gl::run([&] {
         const unsigned texture = gl::importDmaBuf(buf, &why);
         if (!texture) return;
-        gl::readTexture(texture, w, h, true, out);
+        if (into) {
+            // (into the compositor's texture on the GPU, finished there so that its context draws what was copied)
+            ok = gl::copy(texture, into, w, h);
+            if (ok) gl::finish();
+            else why = "the shared picture could not be copied into the compositor's texture";
+        } else {
+            gl::readTexture(texture, w, h, true, out);
+            ok = !out.empty();
+            if (!ok) why = "the shared picture could not be read";
+        }
         gl::destroyTexture(texture);
-        ok = !out.empty();
-        if (!ok) why = "the shared picture could not be read";
     });
+    if (ran && ok && into) tInPlace = true;
     gl::closeDmaBuf(buf);
     if (!ran) why = "OpenGL for plugins is not running";
     return ran && ok;
 }
 
+// A clip effect's picture in, texture `from` (w x h, RGBA float, top row first), given to the host as a DMA-BUF: copied
+// into a 16-bit float texture on the GPU, exported with a fence for that copy, its descriptors sent to the host's
+// socket `post` and described in `ph`. False, with why.
+bool sendInput(unsigned from, int w, int h, const std::string& post, wire::PictureHandle& ph, std::string& why) {
+    gl::DmaBuf buf;
+    bool shared = false;
+    const bool ran = gl::run([&] {
+        const unsigned half = gl::makeTexture(w, h, true);
+        if (!half) {
+            why = "no texture could be made for the picture in";
+            return;
+        }
+        if (gl::copy(from, half, w, h)) shared = gl::exportDmaBuf(half, w, h, buf, &why);
+        else why = "the picture in could not be copied for sharing";
+        gl::destroyTexture(half);  // (the DMA-BUF keeps its memory)
+    });
+    if (!ran) why = "OpenGL for plugins is not running";
+    if (shared && !gl::sendDmaBuf(post, buf)) {
+        shared = false;
+        why = "the picture in's descriptors could not be sent to the plug-in host";
+    }
+    if (shared) {
+        ph = wire::PictureHandle{};
+        ph.kind = 1, ph.fourcc = buf.fourcc, ph.stride = buf.stride, ph.offset = buf.offset, ph.modifier = buf.modifier;
+        ph.width = w, ph.height = h, ph.fence = buf.fence >= 0 ? 1 : 0;
+    }
+    gl::closeDmaBuf(buf);
+    return shared;
+}
+
 }  // namespace
 
 bool isolated() { return plugins::isolating(); }
+
+bool asksForHandles(std::string* why) {
+    std::string no;
+    if (!(gpuRendering() && gpuAvailable())) no = "plug-in hosts render without OpenGL";
+    else if (asksForHandlesNow(no)) return true;
+    if (why) *why = no;
+    return false;
+}
+
+bool sendsInputHandles(std::string* why) {
+    if (!asksForHandles(why)) return false;
+    std::string no;
+    if (gl::exportsDmaBuf(&no)) return true;
+    if (why) *why = "Montage shares no pictures from the GPU's memory: " + no;
+    return false;
+}
+
+bool renderInto(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
+                const Image* b, unsigned into, const FrameFetch* fetch, std::string* error, const ColorSpace* working, bool* inPlace,
+                unsigned from) {
+    if (inPlace) *inPlace = false;
+    if (!into || w <= 0 || h <= 0) {
+        if (error) *error = "no texture to render into";
+        return false;
+    }
+    struct Into {
+        const unsigned was = tInto, wasFrom = tFrom;
+        Into(unsigned texture, unsigned in) { tInto = texture, tInPlace = false, tFrom = in; }
+        ~Into() { tInto = was, tFrom = wasFrom; }
+    } scope(into, a ? 0u : from);
+    Image out;
+    if (!render(kind, e, d, t, progress, scale, w, h, a, b, out, fetch, error, working)) return false;
+    if (tInPlace) {
+        std::lock_guard lock(gPicturesM);
+        ++gPictures.inPlace;
+        if (inPlace) *inPlace = true;
+        return true;
+    }
+    // (through shared memory after all: written into the texture)
+    if (out.width != w || out.height != h) {
+        if (error) *error = d.label + " gave back a picture of the wrong size";
+        return false;
+    }
+    if (!gl::run([&] {
+            gl::writeTexture(into, out);
+            gl::finish();
+        })) {
+        if (error) *error = d.label + ": its picture could not be written into the compositor's texture";
+        return false;
+    }
+    return true;
+}
 
 PictureStats pictureStats() {
     std::lock_guard lock(gPicturesM);
@@ -276,18 +400,35 @@ void releaseIdle() {
 }
 
 namespace {
+// (`fromTexture`: set when it failed only because the compositor's picture could not be had from its texture, which
+// the CPU's render after it does not need)
 bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
-                  const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working);
+                  const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working, bool& fromTexture);
 }
 
 bool render(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
             const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working) {
+    // (failed already in this frame's HostFailuresScope: not asked again)
+    std::string failedKey;
+    if (tFailures) {
+        char at[64];
+        std::snprintf(at, sizeof at, "%.17g %.17g", t, progress);
+        failedKey = std::to_string(int(kind)) + " " + std::to_string(e.id) + " " + at + " " + d.id;
+        if (const auto it = tFailures->find(failedKey); it != tFailures->end()) {
+            if (error) *error = it->second;
+            return false;
+        }
+    }
     std::string why;
-    if (renderInHost(kind, e, d, t, progress, scale, w, h, a, b, out, fetch, &why, working)) return true;
+    bool fromTexture = false;
+    if (renderInHost(kind, e, d, t, progress, scale, w, h, a, b, out, fetch, &why, working, fromTexture)) return true;
+    // (a failure only the GPU's try can have, its picture in not had from the compositor's texture, is not one the
+    // CPU's render after it would meet: that one is asked, and an export goes on to it)
+    if (tFailures && !fromTexture) (*tFailures)[failedKey] = why;
     // An export's picture would go on without the effect, and the export would say it went well: the export is told
     // and stops, naming the plug-in. Whatever the reason: bypassed since it failed in playback, failed now, or its
     // host would not start. (One the user turned off after it failed is left out knowingly, as an audio plug-in is.)
-    if (renderingForExport() && !pluginHeldBypassed(d.id)) {
+    if (renderingForExport() && !pluginHeldBypassed(d.id) && !fromTexture) {
         const std::string named = d.label + " ";
         noteOfflineFailure(d.label, why.rfind(named, 0) == 0 ? why.substr(named.size()) : "could not render: " + why);
     }
@@ -297,11 +438,41 @@ bool render(Kind kind, const Effect& e, const PluginDesc& d, double t, double pr
 
 namespace {
 bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, double progress, double scale, int w, int h, const Image* a,
-                  const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working) {
+                  const Image* b, Image& out, const FrameFetch* fetch, std::string* error, const ColorSpace* working, bool& fromTexture) {
     if (bypassedNow(e, d)) {
         if (error) *error = d.label + " is bypassed after failing in its plug-in host (Restart brings it back)";
         return false;
     }
+    // (the texture renderInto gave, taken for this render alone: renders the host asks for meanwhile, frames at other
+    // times, are not copied into it)
+    struct Into {
+        const unsigned texture = std::exchange(tInto, 0u);
+        const unsigned from = std::exchange(tFrom, 0u);  // (likewise the texture its picture in comes from)
+        ~Into() { tInto = texture, tFrom = from; }
+    } into;
+    // The picture in from that texture, read back where the host does not take it as a handle (once, and counted).
+    Image readIn;
+    auto readBack = [&]() -> const Image* {
+        if (readIn.empty() && into.from && w > 0 && h > 0) {
+            gl::run([&] { gl::readTexture(into.from, w, h, true, readIn); });
+            if (!readIn.empty()) {
+                std::lock_guard lock(gPicturesM);
+                ++gPictures.inputReadBacks;
+            }
+        }
+        return readIn.empty() ? nullptr : &readIn;
+    };
+    if (kind != Kind::Effect && !a && into.from) a = readBack();
+    // (rendered again through shared memory: its picture in read back from the texture where it was to go as a handle)
+    auto again = [&]() {
+        const Image* in = a ? a : readBack();
+        if (!in && into.from) {
+            if (error) *error = d.label + ": the compositor's picture could not be read back for it";
+            fromTexture = true;
+            return false;
+        }
+        return renderInHost(kind, e, d, t, progress, scale, w, h, in, b, out, fetch, error, working, fromTexture);
+    };
     const std::string key = keyFor(e, d);
     std::string err;
     std::unique_ptr<Link> link = takeLink(key, d.id, &err);
@@ -324,7 +495,6 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
         giveBack(key, std::move(link));
         return false;
     }
-    if (a) std::memcpy(link->at(0), a->px.data(), slot);
     if (b) std::memcpy(link->at(slot), b->px.data(), slot);
     if (withMask) std::memcpy(link->at(size_t(images) * slot), mask->data(), maskBytes);
     const std::string msg = effectToJsonString(baked(e, t)) + std::string(1, '\0') + descriptionsToJson({d}) + std::string(1, '\0') +
@@ -340,19 +510,40 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
     // The picture back as a handle to the GPU's memory where that is asked for and both sides can; through the shared
     // block otherwise, and `viaMemory` says why.
     std::string viaMemory;
-    bool asked = asksForHandle(kind, withMask, *link->host, viaMemory);
+    bool asked = asksForHandle(*link->host, viaMemory);
     if (asked && link->post < 0) {
         link->postName = ipc::uniqueName("h");
         link->post = gl::openDmaBufPost(link->postName, &viaMemory);
         asked = link->post >= 0;
     }
+    // The picture in: as a handle the host asks for (InputPicture), where its picture back is asked for as one and
+    // Montage shares from the GPU's memory; else in the arena, read back first where it came as a texture.
+    std::string noInputHandle;
+    const bool inputByHandle = !a && into.from && asked && gl::exportsDmaBuf(&noInputHandle);
+    if (!a && into.from && !inputByHandle) {
+        if (!(a = readBack())) {
+            if (error) *error = d.label + ": the compositor's picture could not be read back for it";
+            fromTexture = true;
+            giveBack(key, std::move(link));
+            return false;
+        }
+        std::lock_guard lock(gPicturesM);
+        gPictures.lastInput = "read back for its plug-in host: " + (asked ? "Montage shares no pictures from the GPU's memory: " + noInputHandle : viaMemory);
+    }
+    if (a) std::memcpy(link->at(0), a->px.data(), slot);
+    bool inputLost = false;  // (the host asked for the picture in, and it could not be had from the texture)
     if (sendPayload(c, *link->host, asked ? msg + std::string(1, '\0') + link->postName : msg, timeout, &r)) {
         const InputResolver& inputs = currentInputs();
         uint32_t flags = hd->flags & wire::kPayloadInBlob;
         if (fetch && *fetch) flags |= wire::kHasFetch;
         if (inputs) flags |= wire::kHasInputs;
         if (withMask) flags |= wire::kHasMask;
-        if (asked) flags |= wire::kWantsHandle;
+        if (inputByHandle) flags |= wire::kInputHandle;
+        if (asked) {
+            flags |= wire::kWantsHandle;
+            std::lock_guard lock(gPicturesM);
+            ++gPictures.asked;
+        }
         hd->flags = flags;
         hd->resultFlags = 0;
         hd->argI = int64_t(kind);
@@ -369,6 +560,34 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
             const int32_t what = int32_t(ch.h->resultI);
             const double at = ch.h->resultD;
             const std::string connection(wire::payload(ch.base()), size_t(std::min<uint64_t>(ch.h->payloadBytes, wire::kPayload)));
+            ch.h->resultFlags = 0;
+            if (what == wire::InputPicture) {
+                // The picture in, as a handle to the host's socket `connection` where it names one; else (or where
+                // it cannot be shared) read back into the arena's first slot, why said.
+                ch.h->status = 0;
+                if (!inputByHandle) return;
+                wire::PictureHandle ph{};
+                std::string why = connection.empty() ? "its plug-in host takes no picture from the GPU's memory" : std::string();
+                if (!connection.empty() && sendInput(into.from, w, h, connection, ph, why)) {
+                    std::memcpy(wire::payload(ch.base()), &ph, sizeof ph);
+                    ch.h->payloadBytes = sizeof ph;
+                    ch.h->resultFlags = wire::kPictureHandle;
+                    ch.h->argI = int64_t(QCoreApplication::applicationPid());
+                    ch.h->status = 1;
+                    std::lock_guard lock(gPicturesM);
+                    ++gPictures.inputHandles;
+                    gPictures.lastInput = "given to its plug-in host as a DMA-BUF";
+                    return;
+                }
+                const Image* in = readBack();
+                if (!in) return void(inputLost = true);
+                std::memcpy(link->at(0), in->px.data(), slot);
+                ch.h->argI = 0, ch.h->argI2 = w, ch.h->argI3 = h;
+                ch.h->status = 1;
+                std::lock_guard lock(gPicturesM);
+                gPictures.lastInput = "read back for its plug-in host: " + why;
+                return;
+            }
             Image pic;
             bool ok = false;
             if (what == wire::FetchFrame && fetch && *fetch) ok = (*fetch)(at, pic);
@@ -392,6 +611,7 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
         }
         if (!hd->status) {
             if (error) *error = std::string(wire::payload(c.base()), size_t(std::min<uint64_t>(hd->payloadBytes, wire::kPayload)));
+            fromTexture = inputLost;
             giveBack(key, std::move(link));
             return false;
         }
@@ -401,7 +621,9 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
             std::string why = "the plug-in host's handle did not come through";
             const bool described = hd->payloadBytes >= sizeof ph;
             if (described) std::memcpy(&ph, wire::payload(c.base()), sizeof ph);
-            const bool taken = described && takeHandle(*link->host, link->post, ph, w, h, out, why);
+            // (what is left of this render's wait, 5 s at most, and a moment at the least for the descriptors to come)
+            const int waitMs = int(std::clamp<int64_t>((timeout - (ipc::nowUs() - began)) / 1000, 50, 5000));
+            const bool taken = described && takeHandle(*link->host, link->post, ph, w, h, waitMs, into.texture, out, why);
             giveBack(key, std::move(link));
             if (taken) {
                 notePicture(d, true, {});
@@ -412,7 +634,8 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
                 std::lock_guard lock(gPicturesM);
                 gHandlesOff = why.empty() ? std::string("a handle could not be taken") : why;
             }
-            return render(kind, e, d, t, progress, scale, w, h, a, b, out, fetch, error, working);
+            // (by renderInHost, so a failure is told to the export once, by the render() that asked)
+            return again();
         }
         if (asked) {
             viaMemory.assign(wire::payload(c.base()), size_t(std::min<uint64_t>(hd->payloadBytes, wire::kPayload)));
@@ -435,6 +658,22 @@ bool renderInHost(Kind kind, const Effect& e, const PluginDesc& d, double t, dou
     }
     // It crashed or did not answer: bypassed this time, named, and started again for the next render (a few times).
     const std::string how = hostFailed(*link->host, d, bypassKey(e, d), r, timeout);
+    if (asked) {
+        // A host that ended while its picture was to come as a handle: no handle is asked for from now on. One that
+        // crashed has this picture rendered again in a new host, through shared memory (once: nothing is asked of
+        // that one), as the handle may be what it died of; one that hung is not, as the plug-in would most likely
+        // hang there too, holding the frame a second timeout and spending a second restart.
+        const bool hung = r == Result::Timeout;
+        const std::string why = "its plug-in host " + std::string(hung ? "hung" : "ended") + " while the picture was shared as a handle (" + d.label +
+                                " " + how + ")";
+        {
+            std::lock_guard lock(gPicturesM);
+            gHandlesOff = why;
+        }
+        if (logsPictures()) std::fprintf(stderr, "montage gpu: %s: pictures come through shared memory from now on\n", why.c_str());
+        link.reset();
+        if (!hung) return again();
+    }
     if (error) *error = d.label + " " + how;
     return false;
 }
@@ -584,6 +823,7 @@ int Controls::send(uint32_t cmd, const Effect& e, double t, const View& v, const
         // (its last picture stays up; the reply is taken when it comes, or the host is ended as hung)
         pendingCmd_ = sent ? cmd : kPartOut;
         pendingRatio_ = a.pixelRatio;
+        if (sent && (cmd == wire::OfxOverlayPen || cmd == wire::OfxOverlayKey)) pendingAsked_ = e;  // (its late answer's)
         if (pendingCmd_ == wire::OfxOverlayDraw) pendingDraw_ = msg;
         sentUs_ = began;
         if (sent && cmd == wire::OfxOverlayDraw) slowDraws_ = true;
@@ -646,6 +886,7 @@ bool Controls::settle(int64_t waitUs) {
         Effect set;
         bool changed = false;
         if (readEdited(set, changed) && changed) {
+            if (!lateEdits_) lateAsked_ = pendingAsked_;
             for (auto& [key, p] : set.params) late_.params[key] = p;
             for (auto& [key, v] : set.strings) late_.strings[key] = v;
             lateEdits_ = true;
@@ -662,19 +903,24 @@ void Controls::noteBlobOut() {
     sentUs_ = ipc::nowUs();
 }
 
-bool Controls::takeLate(Effect& into) {
+bool Controls::takeLate(const Effect& now, Effect& edited) {
     if (!lateEdits_) return false;
-    for (auto& [key, p] : late_.params) into.params[key] = p;
-    for (auto& [key, v] : late_.strings) into.strings[key] = v;
-    late_ = Effect{};
+    // (only what is still as it was when asked: a parameter set since keeps its newer value)
+    const bool any = lateAnswer(lateAsked_, now, late_, edited);
+    late_ = lateAsked_ = Effect{};
     lateEdits_ = false;
-    return true;
+    return any;
 }
 
-bool Controls::lateEdits(Effect& changes) {
+bool Controls::lateEdits(Effect& changes, Effect* asked) {
     settle();
     changes = Effect{};
-    return takeLate(changes);
+    if (!lateEdits_) return false;
+    changes = std::move(late_);
+    if (asked) *asked = std::move(lateAsked_);
+    late_ = lateAsked_ = Effect{};
+    lateEdits_ = false;
+    return true;
 }
 
 bool Controls::takeImage(double ratio) {
@@ -742,7 +988,7 @@ bool Controls::pen(int kind, const Effect& e, double t, const View& v, double vx
     edited = e;
     changed = false;
     if (!settle(kDeadlineUs)) return false;  // (not responding: the pen is not sent)
-    changed = takeLate(edited);  // (what a late reply set goes first, and with the effect the control is sent)
+    changed = takeLate(e, edited);  // (what a late reply set goes first, and with the effect the control is sent)
     const int r = send(wire::OfxOverlayPen, edited, t, v, [&](void* p) {
         auto* a = static_cast<wire::OverlayArgs*>(p);
         a->pen = kind;
@@ -761,7 +1007,7 @@ bool Controls::key(bool down, int keysym, const std::string& text, const Effect&
     edited = e;
     changed = false;
     if (!settle(kDeadlineUs)) return false;
-    changed = takeLate(edited);
+    changed = takeLate(e, edited);
     const int r = send(wire::OfxOverlayKey, edited, t, v, [&](void* p) {
         auto* a = static_cast<wire::OverlayArgs*>(p);
         a->keysym = keysym;
@@ -782,3 +1028,17 @@ void Controls::focus(bool gained, const Effect& e, double t, const View& v) {
 }
 
 }  // namespace montage::ofx::remote
+
+namespace montage::ofx {
+
+HostFailuresScope::HostFailuresScope() {
+    if (remote::tFailureScopes++ == 0) remote::tFailures = new std::map<std::string, std::string>;
+}
+HostFailuresScope::~HostFailuresScope() {
+    if (--remote::tFailureScopes == 0) {
+        delete remote::tFailures;
+        remote::tFailures = nullptr;
+    }
+}
+
+}  // namespace montage::ofx

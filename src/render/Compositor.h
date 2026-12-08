@@ -2,6 +2,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -13,6 +14,8 @@
 #include "Stereo.h"
 #include "core/Ambisonics.h"
 #include "core/Model.h"
+#include "media/DepthMap.h"
+#include "media/Faces.h"
 #include "media/Image.h"
 
 class QImage;
@@ -67,6 +70,9 @@ struct RenderOptions {
     bool slowEffects = false;
     // Program frames drawn on the GPU (render/GpuCompositor.h) where it can draw them, the CPU otherwise.
     bool gpu = false;
+    // Off: every motion blur through a shutter is left out (render/TemporalFx.h MotionBlurOffScope), nested sequences'
+    // too.
+    bool motionBlur = true;
     RenderIssues* issues = nullptr;               // told when a frame is not rendered in full
     const std::atomic<bool>* cancel = nullptr;    // stops a slow effect part way (the frame is then not final)
 };
@@ -87,6 +93,22 @@ std::vector<bool> hiddenMatteTracks(const Sequence& seq, FrameTime t);
 Image renderProgramFrame(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o);
 // Same as 8-bit RGBA (as toRgba8 makes it), for showing: from the GPU without a float frame in between when o.gpu.
 QImage renderProgramFrameRgba8(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o);
+
+// How many times clips' layers have been placed by their transforms on the CPU since the program started: once a layer,
+// or once each time through its transform's shutter (motion blur on the transform), for tests.
+uint64_t transformLayerDraws();
+
+// For tests, where the models are not installed: what stands in for them on a clip's picture (the people's matte, the
+// still model's depth, the faces), on the CPU's path and the GPU's alike. An unset one is the model itself. Set before
+// frames are rendered, not while.
+struct ModelStandIns {
+    std::function<std::shared_ptr<const ValueMap>(const Image& shown)> people;
+    std::function<std::shared_ptr<const DepthMap>(const Image& shown)> depth;
+    std::function<std::shared_ptr<const std::vector<FaceBox>>(const Image& shown)> faces;
+};
+void setModelStandInsForTesting(ModelStandIns standIns);
+// The faces in a picture as the renderer finds them (YuNet, or what stands in for it in tests); null without the model.
+std::shared_ptr<const std::vector<FaceBox>> facesInPicture(const Image& shown);
 
 // Maps between a clip's own frame (u, v as fractions of its media frame, as
 // masks use) and the sequence frame (pixels) at timeline frame t, following
@@ -183,6 +205,14 @@ public:
     // How mix() lets an ambisonic sequence be heard: binaurally for headphones, or through two virtual cardioids for
     // speakers (the default, as downmixToStereo folds it: exports, stems; playback sets the monitoring choice).
     void setAmbisonicBinaural(bool on) { ambisonicBinaural_ = on; }
+    // Live sound onto a track's strip (a sampler's slot sent there). It is asked for each audio track of the sequence
+    // as the track is mixed (never for a nested sequence's, nor in a latency pre-roll): it adds `frames` stereo samples
+    // to `stereo` and says whether it did. The sound passes the track's inserts, fader, pan, sends and bus as its clips do.
+    using LiveInput = std::function<bool(Id track, int frames, float* stereo)>;
+    void setLiveInput(LiveInput f) { live_ = std::move(f); }
+    // Only the live sound, through the strips, buses and master as they are at sample `at` (stopped: no clip plays):
+    // stereo into `out`, or with `layout` the sequence's own channels. The programme starts afresh after it.
+    void mixLive(const Project& p, const Sequence& seq, int64_t at, int frames, float* out, bool layout = false);
 
     // Dynamics held to another mix's. Recording, the built-in compressors, limiters, gates, de-essers and multiband
     // compressors note how far they turn the sound down (or up) at each sample of a mix; replaying, over the same
@@ -249,6 +279,9 @@ private:
     std::map<std::pair<Id, int64_t>, KeyBuffer> keyBufs_;  // by track and where it is heard from, this block
     int64_t keyBlock_ = 0;  // counts the top-level blocks mixed
     int64_t nextStart_ = -1;  // where the next contiguous block starts
+    LiveInput live_;
+    bool liveNow_ = false;   // (the block being mixed is one that is heard: live sound joins it)
+    bool liveOnly_ = false;  // (mixLive: no clip plays)
     std::map<std::pair<Id, Id>, std::unique_ptr<State>> states_;
     std::mutex m_;
     bool nonBlocking_ = false;
@@ -272,6 +305,11 @@ private:
         GainTape* was;
         explicit TapeOff(GainTape*& t) : tape(t), was(t) { tape = nullptr; }
         ~TapeOff() { tape = was; }
+    };
+    struct LiveScope {  // a flag raised over one mix
+        bool& flag;
+        explicit LiveScope(bool& f) : flag(f) { flag = true; }
+        ~LiveScope() { flag = false; }
     };
     Id skipUpmix_ = 0;  // the Upmix processChain leaves out (mixInto runs it, into the speakers)
     bool offlineProxies_ = false;

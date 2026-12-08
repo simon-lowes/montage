@@ -14,6 +14,23 @@
 #include <optional>
 #include <thread>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "ElasticAudio.h"
 #include "core/TakeLanes.h"
 #include "media/MediaPool.h"
@@ -83,13 +100,102 @@ std::atomic<double> gThrottle{0};
 std::atomic<int64_t> gUnderruns{0};
 std::atomic<uint64_t> gCacheSerial{0};
 
-// A cache file made for one kit (a sound given by a loader): removed with its last user.
-struct OwnedDiskSound : DiskSound {
-    ~OwnedDiskSound() {
-        std::error_code ec;
-        std::filesystem::remove(file, ec);
+// A cache file held open while a kit plays from it, so that no Montage tidying the folder (this one or another
+// sharing it) removes it: on Windows an open file cannot be removed; elsewhere it is held with a shared lock, and
+// tidying removes a file only under an exclusive one. A file made for one kit (a sound given by a loader) is
+// removed with its last user.
+struct HeldDiskSound : DiskSound {
+    std::FILE* hold = nullptr;
+    bool owned = false;
+    ~HeldDiskSound() {
+        if (hold) std::fclose(hold);  // (closed first: Windows removes no open file)
+        if (owned) {
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+        }
     }
 };
+
+#ifdef _WIN32
+// A file opened through a handle no program Montage starts inherits (Lua's os.execute and io.popen, Python and pip go
+// through QProcess, which lets programs inherit the handles marked so; the C library's fopen marks its own), shared to
+// read and write as fopen shares it, its name taken whole (UTF-8).
+std::FILE* openUninherited(const std::string& path, bool write) {
+    const int wide = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+    if (wide <= 0) return nullptr;
+    std::wstring name(size_t(wide), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, name.data(), wide);
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, FALSE};
+    const HANDLE h = CreateFileW(name.c_str(), write ? GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                 write ? CREATE_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return nullptr;
+    const int fd = _open_osfhandle(intptr_t(h), (write ? _O_WRONLY : _O_RDONLY) | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(h);
+        return nullptr;
+    }
+    std::FILE* f = _fdopen(fd, write ? "wb" : "rb");
+    if (!f) _close(fd);
+    return f;
+}
+#endif
+
+// A file opened to read, closed in every program Montage starts: a plug-in host would else keep it (and a cache
+// file's lock) while it runs, and the cache could not be tidied of it.
+std::FILE* openToRead(const std::string& path) {
+#ifndef _WIN32
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    std::FILE* f = fd >= 0 ? ::fdopen(fd, "rb") : nullptr;
+    if (!f && fd >= 0) ::close(fd);
+    return f;
+#else
+    return openUninherited(path, false);
+#endif
+}
+
+// A cache file opened to be written, closed in every program Montage starts as well (nightly 27 Nov: a plug-in host
+// started while a long sound was written kept the file, which could then be neither renamed into place nor tidied).
+std::FILE* openToWrite(const std::string& path) {
+#ifndef _WIN32
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    std::FILE* f = fd >= 0 ? ::fdopen(fd, "wb") : nullptr;
+    if (!f && fd >= 0) ::close(fd);
+    return f;
+#else
+    return openUninherited(path, true);
+#endif
+}
+
+// The file at `path` opened and held (as above); nullptr when it is not there, or was removed while it was opened.
+std::FILE* holdFile(const std::string& path) {
+    std::FILE* f = openToRead(path);
+    if (!f) return nullptr;
+#ifndef _WIN32
+    // (where the file system has no locks, held as well as it can be: open)
+    if (::flock(fileno(f), LOCK_SH) == 0) {
+        // Removed between the open and the lock: what was opened is no longer the file of that name.
+        struct stat held {}, named {};
+        if (::fstat(fileno(f), &held) != 0 || ::stat(path.c_str(), &named) != 0 || held.st_ino != named.st_ino || held.st_dev != named.st_dev) {
+            std::fclose(f);
+            return nullptr;
+        }
+    }
+#endif
+    return f;
+}
+
+// Removes a cache file unless a Montage holds it (it is left then).
+void removeUnheld(const std::filesystem::path& file) {
+    std::error_code ec;
+#ifdef _WIN32
+    std::filesystem::remove(file, ec);  // (refused while any process has it open)
+#else
+    const int fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    if (::flock(fd, LOCK_EX | LOCK_NB) == 0) std::filesystem::remove(file, ec);  // (removed under the lock, then let go)
+    ::close(fd);
+#endif
+}
 
 std::filesystem::path cacheFolder(const StreamOptions& o) {
     std::error_code ec;
@@ -98,27 +204,29 @@ std::filesystem::path cacheFolder(const StreamOptions& o) {
     return dir;
 }
 
-// The cache files this process's kits play from (by path): tidying never takes one of them, and a file asked for
-// again while a kit still plays from it is that kit's.
+// The cache files this process's kits play from (by path): a file asked for again while a kit still plays from it
+// is that kit's.
 std::mutex gCacheM;
 std::map<std::string, std::weak_ptr<const DiskSound>> gCacheInUse;
 
 // A cache folder kept small: the cache files of earlier versions of one source (`sourcePrefix`: their names' start;
 // `keep` the one for the source as it is now), and whatever has not been used for a week (cache files, parts a crash
-// left, kits' own files), are removed; what this process plays from stays.
+// left, kits' own files), are removed; what any Montage plays from stays.
 void tidyCache(const std::filesystem::path& dir, const std::string& sourcePrefix, const std::filesystem::path& keep) {
     std::error_code ec;
     const auto now = std::filesystem::file_time_type::clock::now();
     std::lock_guard<std::mutex> lock(gCacheM);
     for (auto it = gCacheInUse.begin(); it != gCacheInUse.end();) it = it->second.expired() ? gCacheInUse.erase(it) : std::next(it);
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+    // (stepped with an error code: a folder that cannot be read on is left as it is, not thrown out of)
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::filesystem::directory_entry& entry = *it;
         const std::string name = entry.path().filename().string();
         if (name.rfind("sound-", 0) != 0 && name.rfind("kit-", 0) != 0) continue;
         if (entry.path() == keep || gCacheInUse.count(entry.path().string())) continue;
         std::error_code e2;
         const auto used = std::filesystem::last_write_time(entry.path(), e2);
         const bool earlier = !sourcePrefix.empty() && name.rfind(sourcePrefix, 0) == 0 && name.size() > 4 && name.compare(name.size() - 4, 4, ".f32") == 0;
-        if (earlier || (!e2 && now - used > std::chrono::hours(24 * 7))) std::filesystem::remove(entry.path(), e2);
+        if (earlier || (!e2 && now - used > std::chrono::hours(24 * 7))) removeUnheld(entry.path());
     }
 }
 
@@ -138,7 +246,7 @@ AudioBufferPtr readHead(const DiskSound& d, int64_t from, int64_t frames, int ra
     head->sampleRate = rate;
     head->channels = 2;
     head->samples.assign(size_t(std::max<int64_t>(0, frames)) * 2, 0.0f);
-    std::FILE* f = std::fopen(d.file.c_str(), "rb");
+    std::FILE* f = openToRead(d.file);
     if (!f) return nullptr;
     const bool ok = seekFrame(f, from) &&
                     std::fread(head->samples.data(), sizeof(float), head->samples.size(), f) == head->samples.size();
@@ -148,7 +256,7 @@ AudioBufferPtr readHead(const DiskSound& d, int64_t from, int64_t frames, int ra
 
 // A long file decoded in blocks straight into its cache file (kept to be used again while the file is unchanged: named
 // for the source and rate, then for the file as it is, so a changed file's earlier cache file is known and removed).
-std::shared_ptr<const DiskSound> decodeToDisk(const std::string& path, int rate, const StreamOptions& o, std::string* why) {
+std::shared_ptr<const DiskSound> decodeToDisk(const std::string& path, int rate, const StreamOptions& o, std::string* why, int tries = 2) {
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
     if (ec) {
@@ -175,17 +283,18 @@ std::shared_ptr<const DiskSound> decodeToDisk(const std::string& path, int rate,
         tidyCache(dir, source, file);
         return live;
     }
-    auto d = std::make_shared<DiskSound>();
+    auto d = std::make_shared<HeldDiskSound>();
     d->file = file.string();
-    if (const auto have = std::filesystem::file_size(file, ec); !ec && have > 0 && have % 8 == 0) {
-        d->frames = int64_t(have / 8);
-        std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now(), ec);  // (used now)
-        inUse(d);
-        tidyCache(dir, source, file);
-        return d;
-    }
+    if (const auto have = std::filesystem::file_size(file, ec); !ec && have > 0 && have % 8 == 0)
+        if ((d->hold = holdFile(d->file))) {
+            d->frames = int64_t(have / 8);
+            std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now(), ec);  // (used now)
+            inUse(d);
+            tidyCache(dir, source, file);
+            return d;
+        }
     const std::string part = d->file + ".part" + std::to_string(gCacheSerial++);
-    std::FILE* f = std::fopen(part.c_str(), "wb");
+    std::FILE* f = openToWrite(part);
     if (!f) {
         if (why) *why = "cannot write " + part;
         return nullptr;
@@ -207,6 +316,8 @@ std::shared_ptr<const DiskSound> decodeToDisk(const std::string& path, int rate,
         std::filesystem::remove(part, ec);
         return nullptr;
     }
+    // (another Montage, with the source changed again, may have removed it as an earlier version just now: made again)
+    if (!(d->hold = holdFile(d->file))) return tries > 1 ? decodeToDisk(path, rate, o, why, tries - 1) : nullptr;
     d->frames = frames;
     inUse(d);
     tidyCache(dir, source, file);
@@ -215,15 +326,16 @@ std::shared_ptr<const DiskSound> decodeToDisk(const std::string& path, int rate,
 
 // A sound a loader gave, written to a cache file of the kit's own.
 std::shared_ptr<const DiskSound> writeToDisk(const AudioBuffer& stereo, const StreamOptions& o) {
-    auto d = std::make_shared<OwnedDiskSound>();
+    auto d = std::make_shared<HeldDiskSound>();
     d->file = (cacheFolder(o) / ("kit-" + std::to_string(uint64_t(std::chrono::steady_clock::now().time_since_epoch().count())) + "-" +
                                  std::to_string(gCacheSerial++) + ".f32"))
                   .string();
-    std::FILE* f = std::fopen(d->file.c_str(), "wb");
+    std::FILE* f = openToWrite(d->file);
     if (!f) return nullptr;
+    d->owned = true;  // (from here on removed with the kit, or now if it cannot be held)
     const bool ok = writeFloats(f, stereo.samples.data(), stereo.samples.size());
     std::fclose(f);
-    if (!ok) return nullptr;
+    if (!ok || !(d->hold = holdFile(d->file))) return nullptr;
     d->frames = stereo.frames();
     return d;
 }
@@ -383,7 +495,7 @@ struct Engine::Disk {
                 const int64_t n = std::min({int64_t(4096), w.capacity / 4, w.length - f, limit - ahead});
                 if (n <= 0) continue;
                 std::FILE*& file = files[w.disk->file];
-                if (!file) file = std::fopen(w.disk->file.c_str(), "rb");
+                if (!file) file = openToRead(w.disk->file);
                 chunk.assign(size_t(n) * 2, 0.0f);
                 if (file && seekFrame(file, w.fileStart + f)) {
                     const size_t got = std::fread(chunk.data(), sizeof(float), chunk.size(), file);
@@ -535,6 +647,7 @@ void Engine::startVoice(const Event& e, const KitPtr& kit) {
     v.key = e.key;
     v.id = e.id;
     v.choke = st.choke;
+    v.output = st.output;
     v.oneShot = st.oneShot;
     v.step = pitch != 0 ? std::pow(2.0, pitch / 12.0) : 1.0;
     v.gain = float(std::pow(10.0, (st.gainDb + level) / 20.0) * velocity / 127.0);
@@ -578,9 +691,18 @@ void Engine::release(int key, uint64_t id) {
         if (v.key == key && (!id || v.id == id) && !v.oneShot && v.released < 0) v.released = 0;
 }
 
-void Engine::renderVoices(float* out, int frames) {
+void Engine::renderVoices(float* own, int offset, int frames) {
     static const float silence[2] = {0.0f, 0.0f};
     for (Voice& v : voices_) {
+        // Where it is heard: its slot's send, when the render has one for that track.
+        float* out = own;
+        if (v.output)
+            for (int k = 0; k < sendCount_; ++k)
+                if (sends_[k].output == v.output && sends_[k].out) {
+                    out = sends_[k].out;
+                    break;
+                }
+        out += size_t(offset) * 2;
         const Kit::Sound& s = *v.sound;
         const float* src = s.buffer->samples.data();
         const int64_t len = s.end - s.start;
@@ -654,8 +776,12 @@ void Engine::renderVoices(float* out, int frames) {
     std::erase_if(voices_, [](const Voice& v) { return v.pos >= double(v.sound->end - v.sound->start); });
 }
 
-void Engine::render(int64_t start, int frames, float* out) {
+void Engine::render(int64_t start, int frames, float* out) { render(start, frames, out, nullptr, 0); }
+
+void Engine::render(int64_t start, int frames, float* out, const Send* sends, int count) {
     if (frames <= 0) return;
+    sends_ = sends;
+    sendCount_ = sends ? count : 0;
     if (std::unique_lock<std::mutex> lock(kitMutex_, std::try_to_lock);
         lock.owns_lock() && kit_ != pendingKit_ && (!kit_ || retired_.size() < retired_.capacity())) {
         // (the kit let go of is kept for setKit to free, in the room made for it there)
@@ -693,7 +819,7 @@ void Engine::render(int64_t start, int frames, float* out) {
             else release(e.key, e.id);
         }
         const int64_t next = used < due_.size() ? std::min(dueAt(due_[used]), end) : end;
-        renderVoices(out + size_t(done) * 2, int(next - start - done));
+        renderVoices(out, done, int(next - start - done));
         done = int(next - start);
     }
     // Events left for a later block (all of them were due at or after its end).

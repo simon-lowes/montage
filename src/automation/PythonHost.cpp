@@ -1,14 +1,23 @@
 #include "PythonHost.h"
 
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <algorithm>
+#include <map>
+#include <mutex>
 
 #include "ScriptHost.h"
+#include "core/Preferences.h"
 
 namespace montage {
 
@@ -435,35 +444,240 @@ QString usablePython(const QString& exe) {
 
 }  // namespace
 
-QString pythonInterpreter() {
-    static const QString found = [] {
-        // (One named is the one used: not another behind the user's back when it is not usable.)
-        const QString env = qEnvironmentVariable("MONTAGE_PYTHON");
-        if (!env.isEmpty()) return usablePython(QFileInfo(env).isAbsolute() ? env : QStandardPaths::findExecutable(env));
-        QStringList names{QStringLiteral("python3"), QStringLiteral("python")};
+QString embeddedPython() {
+    const QString env = qEnvironmentVariable("MONTAGE_EMBEDDED_PYTHON");
+    if (!env.isEmpty()) return QFileInfo(env).isExecutable() ? env : QString();
+    if (!QCoreApplication::instance()) return {};
 #ifdef Q_OS_WIN
-        names << QStringLiteral("py");  // (the launcher, when python.exe is only the Store's alias)
-#endif
-        for (const QString& n : names) {
-#ifdef Q_OS_MACOS
-            // (An app opened from the Finder has a short PATH: Homebrew's and python.org's Python before the system's
-            // /usr/bin/python3, which may only offer to install the developer tools.)
-            QString exe = QStandardPaths::findExecutable(n, {QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin")});
-            if (exe.isEmpty()) exe = QStandardPaths::findExecutable(n);
+    const QString exe = QCoreApplication::applicationDirPath() + QStringLiteral("/montage-python.exe");
 #else
-            const QString exe = QStandardPaths::findExecutable(n);
+    const QString exe = QCoreApplication::applicationDirPath() + QStringLiteral("/montage-python");
 #endif
-            if (exe.isEmpty()) continue;
-            if (const QString real = usablePython(exe); !real.isEmpty()) return real;
-        }
-        return QString();
-    }();
-    return found;
+    return QFileInfo(exe).isExecutable() ? exe : QString();
+}
+
+namespace {
+
+QString findPython(const QString& setting) {
+    // Montage's own, when asked for by name.
+    if (setting.compare(QLatin1String("builtin"), Qt::CaseInsensitive) == 0) {
+        const QString own = embeddedPython();
+        return own.isEmpty() ? QString() : usablePython(own);
+    }
+    // (One named is the one used: not another behind the user's back when it is not usable.)
+    if (!setting.isEmpty()) return usablePython(QFileInfo(setting).isAbsolute() ? setting : QStandardPaths::findExecutable(setting));
+    QStringList names{QStringLiteral("python3"), QStringLiteral("python")};
+#ifdef Q_OS_WIN
+    names << QStringLiteral("py");  // (the launcher, when python.exe is only the Store's alias)
+#endif
+    for (const QString& n : names) {
+#ifdef Q_OS_MACOS
+        // (An app opened from the Finder has a short PATH: Homebrew's and python.org's Python before the system's
+        // /usr/bin/python3, which may only offer to install the developer tools.)
+        QString exe = QStandardPaths::findExecutable(n, {QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin")});
+        if (exe.isEmpty()) exe = QStandardPaths::findExecutable(n);
+#else
+        const QString exe = QStandardPaths::findExecutable(n);
+#endif
+        if (exe.isEmpty()) continue;
+        if (const QString real = usablePython(exe); !real.isEmpty()) return real;
+    }
+    // None on the computer: Montage's own, when it has one.
+    const QString own = embeddedPython();
+    return own.isEmpty() ? QString() : usablePython(own);
+}
+
+}  // namespace
+
+QString pythonInterpreter() {
+    // (Looked for once for each setting, PATH and Montage's own Python: each look starts programs.)
+    static std::mutex m;
+    static std::map<QString, QString> found;
+    const QString setting = prefs::text(QStringLiteral("programs/python"));
+    const QString key = setting + QLatin1Char('\n') + qEnvironmentVariable("PATH") + QLatin1Char('\n') + embeddedPython();
+    std::lock_guard lock(m);
+    if (auto it = found.find(key); it != found.end()) return it->second;
+    return found[key] = findPython(setting);
+}
+
+bool pythonIsBuiltin() {
+    const QString exe = pythonInterpreter(), own = embeddedPython();
+    return !exe.isEmpty() && !own.isEmpty() && QFileInfo(exe).canonicalFilePath() == QFileInfo(own).canonicalFilePath();
 }
 
 bool pythonAvailable() { return !pythonInterpreter().isEmpty(); }
 
 bool isPythonScript(const QString& name) { return name.endsWith(QLatin1String(".py"), Qt::CaseInsensitive); }
+
+QStringList scriptRequirements(const QString& code) {
+    // The script's metadata block (PEP 723): "# /// script" to "# ///", each line a comment holding TOML.
+    static const QRegularExpression block(QStringLiteral("(?m)^# /// script\\r?$\\n((?:^#(?:| .*)\\r?$\\n)+)^# ///\\r?$"));
+    const QRegularExpressionMatch m = block.match(code);
+    if (!m.hasMatch()) return {};
+    QString toml;
+    for (QString line : m.captured(1).split(QLatin1Char('\n'))) {
+        if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
+        if (line.isEmpty()) continue;
+        toml += line.mid(line.startsWith(QLatin1String("# ")) ? 2 : 1) + QLatin1Char('\n');
+    }
+    // Its "dependencies": an array of strings (which may hold "[" and "]" themselves, and comments between them), a key
+    // of the block itself (one under a table such as [tool.x] is that tool's own).
+    static const QRegularExpression table(QStringLiteral("(?m)^\\s*\\["));
+    if (const QRegularExpressionMatch t = table.match(toml); t.hasMatch()) toml.truncate(t.capturedStart());
+    static const QRegularExpression key(QStringLiteral("(?m)^\\s*dependencies\\s*=\\s*\\["));
+    const QRegularExpressionMatch k = key.match(toml);
+    if (!k.hasMatch()) return {};
+    QStringList out;
+    for (qsizetype i = k.capturedEnd(); i < toml.size(); ++i) {
+        const QChar c = toml[i];
+        if (c == QLatin1Char(']')) break;
+        if (c == QLatin1Char('#')) {
+            while (i < toml.size() && toml[i] != QLatin1Char('\n')) ++i;
+        } else if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
+            QString text;
+            for (++i; i < toml.size() && toml[i] != c; ++i) {
+                if (c == QLatin1Char('"') && toml[i] == QLatin1Char('\\') && i + 1 < toml.size()) ++i;
+                text += toml[i];
+            }
+            if (!text.trimmed().isEmpty()) out << text.trimmed();
+        }
+    }
+    return out;
+}
+
+bool pythonRequirementValid(const QString& requirement) {
+    // A requirement as PEP 508 writes one: a project name, its extras, then version specifiers or "@ <url>", and an
+    // environment marker. Never one of pip's options ("-e", "--index-url=...") or a bare path.
+    static const QString name = QStringLiteral("[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?");
+    static const QString op = QStringLiteral("(?:~=|===|==|!=|<=|>=|<|>)\\s*[A-Za-z0-9_.*+!-]+");
+    static const QString marker = QStringLiteral(";[A-Za-z0-9_.'\" <>=!~(),-]*");
+    static const QRegularExpression valid(QStringLiteral("^%1\\s*(?:\\[\\s*(?:%1(?:\\s*,\\s*%1)*)?\\s*\\])?\\s*"
+                                                         "(?:@\\s*[A-Za-z][A-Za-z0-9+.-]*:\\S+(?:\\s+%3)?"
+                                                         "|(?:\\(?\\s*%2(?:\\s*,\\s*%2)*\\s*\\)?)?\\s*(?:%3)?)$")
+                                              .arg(name, op, marker));
+    return requirement.size() <= 2000 && valid.match(requirement).hasMatch();
+}
+
+QString scriptEnvironmentFolder(const QString& name, const QString& file) {
+    QString base = qEnvironmentVariable("MONTAGE_SCRIPT_ENVS");
+    if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/Script Environments");
+    // Keyed by the script's file (or its name, for one not saved): its name kept readable, a hash keeping them apart.
+    const QString id = file.isEmpty() ? name : QFileInfo(file).absoluteFilePath();
+    QString readable = QFileInfo(name).completeBaseName();
+    readable.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")), QStringLiteral("_"));
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex().left(12));
+    return base + QLatin1Char('/') + readable.left(40) + QLatin1Char('-') + hash;
+}
+
+namespace {
+
+// An environment's own Python, where its venv put it ("" when there is none): Scripts\python.exe for the Windows
+// Python, bin/python.exe for MSYS2's, bin/python elsewhere.
+QString environmentPython(const QString& folder) {
+#ifdef Q_OS_WIN
+    const QStringList places{QStringLiteral("/Scripts/python.exe"), QStringLiteral("/bin/python.exe"), QStringLiteral("/bin/python3.exe")};
+#else
+    const QStringList places{QStringLiteral("/bin/python"), QStringLiteral("/bin/python3")};
+#endif
+    for (const QString& p : places)
+        if (QFileInfo(folder + p).isFile()) return folder + p;
+    return {};
+}
+
+// Runs `exe args` to its end, what it writes going to the script's output, with the host kept alive and Stop heard.
+bool runStep(const QString& exe, const QStringList& args, const ScriptOptions& o, QString* why) {
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    // (What venv and pip write as UTF-8, as it is read, not in the console's code page on Windows.)
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("PYTHONUTF8"), QStringLiteral("1"));
+    env.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+    p.setProcessEnvironment(env);
+    p.start(exe, args);
+    if (!p.waitForStarted(10000)) return *why = QStringLiteral("%1 could not start: %2").arg(QFileInfo(exe).fileName(), p.errorString()), false;
+    p.closeWriteChannel();
+    QByteArray held;
+    auto show = [&](bool all) {
+        held += p.readAll();
+        for (qsizetype nl; (nl = held.indexOf('\n')) >= 0;) {
+            const QString line = QString::fromUtf8(held.left(nl)).remove(QLatin1Char('\r'));
+            held.remove(0, nl + 1);
+            if (o.print && !line.isEmpty()) o.print(line);
+        }
+        if (all && !held.trimmed().isEmpty() && o.print) o.print(QString::fromUtf8(held).trimmed());
+    };
+    while (p.state() != QProcess::NotRunning) {
+        if (o.stopped && o.stopped()) {
+            p.kill();
+            p.waitForFinished(5000);
+            return *why = QStringLiteral("Stopped"), false;
+        }
+        if (o.tick) o.tick();
+        p.waitForReadyRead(20);
+        show(false);
+    }
+    show(true);
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0)
+        return *why = QStringLiteral("%1 %2 ended with exit code %3").arg(QFileInfo(exe).fileName(), args.mid(0, 3).join(QLatin1Char(' '))).arg(p.exitCode()), false;
+    return true;
+}
+
+// The Python of the script's own environment, made with `python -m venv` and with `needs` installed into it when it
+// first needs them (and the host has allowed it); empty with why when it cannot be had.
+QString environmentFor(const QString& python, const QStringList& needs, const QString& name, const ScriptOptions& o, QString* why) {
+    for (const QString& n : needs)
+        if (!pythonRequirementValid(n)) {
+            *why = QStringLiteral("%1 names \"%2\" as a package it needs, which is not a package's name (with any version it needs)").arg(name, n);
+            return {};
+        }
+    const QString folder = scriptEnvironmentFolder(name, o.file);
+    const QString record = folder + QStringLiteral("/montage-environment.json");
+    QJsonObject kept;
+    if (QFile f(record); f.open(QIODevice::ReadOnly)) kept = QJsonDocument::fromJson(f.readAll()).object();
+    QString exe = environmentPython(folder);
+    // (Made by another Python than the one used now, or no longer there: made again.)
+    const bool usable = !exe.isEmpty() && QFileInfo(exe).isExecutable() && kept.value("python").toString() == python;
+    QStringList installed;
+    if (usable)
+        for (const QJsonValue& v : kept.value("installed").toArray()) installed << v.toString();
+    QStringList missing;
+    for (const QString& n : needs)
+        if (!installed.contains(n)) missing << n;
+    if (usable && missing.isEmpty()) return exe;
+    if (!o.allowInstall || !o.allowInstall(name, missing)) {
+        *why = QStringLiteral("%1 needs Python packages not yet installed in its own environment: %2 (allow them to be installed to run it)")
+                   .arg(name, missing.join(QStringLiteral(", ")));
+        return {};
+    }
+    if (!usable) {
+        QDir(folder).removeRecursively();
+        if (o.print) o.print(QStringLiteral("Making %1's own Python environment in %2…").arg(name, QDir::toNativeSeparators(folder)));
+        if (!QDir().mkpath(QFileInfo(folder).path()) || !runStep(python, {QStringLiteral("-m"), QStringLiteral("venv"), folder}, o, why)) {
+            QDir(folder).removeRecursively();
+            return {};
+        }
+        exe = environmentPython(folder);
+        if (exe.isEmpty()) {
+            *why = QStringLiteral("python -m venv made %1 with no Python in it").arg(QDir::toNativeSeparators(folder));
+            QDir(folder).removeRecursively();
+            return {};
+        }
+    }
+    if (o.print) o.print(QStringLiteral("Installing %1…").arg(missing.join(QStringLiteral(", "))));
+    if (!runStep(exe, QStringList{QStringLiteral("-m"), QStringLiteral("pip"), QStringLiteral("install"), QStringLiteral("--disable-pip-version-check"), QStringLiteral("--no-input"),
+                             QStringLiteral("--")} + missing, o,
+                 why))
+        return {};
+    installed += missing;
+    QSaveFile f(record);
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QJsonDocument(QJsonObject{{"python", python}, {"installed", QJsonArray::fromStringList(installed)}}).toJson());
+        f.commit();
+    }
+    return exe;
+}
+
+}  // namespace
 
 bool runPythonScript(const QString& code, const QString& name, const ScriptOptions& options, QString* error) {
     auto fail = [error](const QString& e) {
@@ -472,9 +686,16 @@ bool runPythonScript(const QString& code, const QString& name, const ScriptOptio
     };
     const QString exe = pythonInterpreter();
     if (exe.isEmpty()) return fail(QStringLiteral("No Python 3.8 or later was found: install one, or set MONTAGE_PYTHON to it"));
+    // A script that names packages it needs runs in an environment of its own, with them installed there only.
+    QString python = exe;
+    if (const QStringList needs = scriptRequirements(code); !needs.isEmpty()) {
+        QString why;
+        python = environmentFor(exe, needs, name, options, &why);
+        if (python.isEmpty()) return fail(why);
+    }
     QProcess proc;
     // (-u: nothing held back; -X utf8: text as UTF-8 whatever the locale)
-    proc.start(exe, {QStringLiteral("-u"), QStringLiteral("-X"), QStringLiteral("utf8"), QStringLiteral("-c"),
+    proc.start(python, {QStringLiteral("-u"), QStringLiteral("-X"), QStringLiteral("utf8"), QStringLiteral("-c"),
                      QStringLiteral("import sys\n"
                                     // (Not the working directory's modules in place of the standard ones.)
                                     "if sys.path[:1] == ['']: del sys.path[0]\n"

@@ -8,8 +8,10 @@
 #include "media/ContentCredentials.h"
 #include "media/Jxl.h"
 #include "media/Av2.h"
+#include "render/Av1GrainExport.h"
 #include "media/JpegXs.h"
 #include "media/ProResEncoder.h"
+#include "media/ImageSequence.h"
 #include "render/ProRes.h"
 #include "render/SegmentedExport.h"
 #include "render/ExportScaler.h"
@@ -141,6 +143,7 @@ AVPixelFormat defaultPixFmt(const ExportSettings& s, const std::string& c) {
     if (c == "liboapv") return s.alpha ? AV_PIX_FMT_YUVA444P12LE : s.profile == "4444" ? AV_PIX_FMT_YUV444P12LE : AV_PIX_FMT_YUV422P10LE;
     if (c == "mjpeg") return AV_PIX_FMT_YUVJ420P;
     if (c == "libvpx-vp9" && s.alpha) return AV_PIX_FMT_YUVA420P;
+    if (c == "png" && s.pngBits == 16 && s.videoCodec == "png") return s.alpha ? AV_PIX_FMT_RGBA64BE : AV_PIX_FMT_RGB48BE;
     if (c == "png") return s.alpha ? AV_PIX_FMT_RGBA : AV_PIX_FMT_RGB24;
     if (c == "tiff") return AV_PIX_FMT_RGB48LE;
     if (c == "exr") return s.alpha ? AV_PIX_FMT_GBRAPF32LE : AV_PIX_FMT_GBRPF32LE;
@@ -492,9 +495,10 @@ std::vector<ExportPreset> makePresets(bool everyBuild) {
             a.settings.alpha = true;
             v.push_back(a);
         }
-        if (everyBuild || jpegXsAvailable()) {
+        if (everyBuild || (jpegXsAvailable() && broadcastMxfAvailable())) {
             // JPEG XS (SVT-JPEG-XS, media/JpegXs.h): a light intra codec at a constant number of bytes a picture, in MXF
-            // (ST 2124) with 24-bit sound; the rate is its bits a pixel.
+            // (ST 2124, written through bmx: not offered in a build without it) with 24-bit sound; the rate is its bits
+            // a pixel.
             ExportPreset x = preset("JPEG XS 4:2:2 10-bit (MXF)", "mxf", "Light intra-frame mezzanine at 5 bits a pixel, for live production and contribution",
                                     "jpegxs", "pcm_s24le", 0, "", "", "yuv422p10le");
             x.settings.jpegXsBpp = 5;
@@ -834,7 +838,8 @@ void addChapters(AVFormatContext* oc, const Sequence& seq, FrameTime in, FrameTi
 // ---- Smart rendering --------------------------------------------------------------------------------------------
 // Frames that are one untouched clip of footage already in the export's intra-frame codec (ProRes, DNxHR) are
 // copied from the source file instead of being decoded and encoded again, as Premiere's and Final Cut's smart
-// rendering do: faster, and exactly the original pictures.
+// rendering do: faster, and exactly the original pictures. ProRes 4444 and 4444 XQ at 12 bits too (the export
+// Montage's own encoder codes): any 4444 or 4444 XQ source of the same flavour is 12-bit pictures, whoever coded it.
 
 bool isIntraCodec(const std::string& encoder) { return encoder == "prores_ks" || encoder == "dnxhd"; }
 
@@ -890,16 +895,18 @@ namespace {
 
 class SmartRenderer {
 public:
-    // `profile` is the export's ProRes or DNxHR profile option ("hq", "4444", "dnxhr_sq"...).
+    // `profile` is the export's ProRes or DNxHR profile option ("hq", "4444", "dnxhr_sq"...). The pictures the export
+    // makes are those its stream says (`vst`'s parameters: for 12-bit ProRes the encoder context is only raw pictures).
     SmartRenderer(const Project& p, const Sequence& seq, const ColorSpace& seqSpace, AVCodecContext* vctx, AVStream* vst, bool alpha,
                   const std::string& profile)
-        : p_(p), seq_(seq), seqSpace_(seqSpace), vctx_(vctx), vst_(vst), alpha_(alpha) {
+        : p_(p), seq_(seq), seqSpace_(seqSpace), vctx_(vctx), vst_(vst), alpha_(alpha), codec_(vst->codecpar->codec_id),
+          format_(vst->codecpar->format) {
         // The FourCC a ProRes flavour is stored under, and DNxHR's profile numbers.
         static const std::map<std::string, uint32_t> prores{{"proxy", MKTAG('a', 'p', 'c', 'o')}, {"lt", MKTAG('a', 'p', 'c', 's')},
                                                             {"standard", MKTAG('a', 'p', 'c', 'n')}, {"hq", MKTAG('a', 'p', 'c', 'h')},
                                                             {"4444", MKTAG('a', 'p', '4', 'h')}, {"4444xq", MKTAG('a', 'p', '4', 'x')}};
         static const std::map<std::string, int> dnxhr{{"dnxhr_lb", 1}, {"dnxhr_sq", 2}, {"dnxhr_hq", 3}, {"dnxhr_hqx", 4}, {"dnxhr_444", 5}};
-        if (vctx->codec_id == AV_CODEC_ID_PRORES) {
+        if (codec_ == AV_CODEC_ID_PRORES) {
             auto it = prores.find(profile.empty() ? "hq" : profile);
             tag_ = it != prores.end() ? it->second : 0;
         } else {
@@ -965,8 +972,8 @@ private:
         const AVRational rate = st->avg_frame_rate.num > 0 ? st->avg_frame_rate : st->r_frame_rate;
         const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(AVPixelFormat(par->format));
         // The same pictures the encoder would make: codec, size, sampling, rate, progressive, the same flavour.
-        const bool same = par->codec_id == vctx_->codec_id && par->width == vctx_->width && par->height == vctx_->height &&
-                          par->format == vctx_->pix_fmt && av_cmp_q(rate, vctx_->framerate) == 0 &&
+        const bool same = par->codec_id == codec_ && par->width == vctx_->width && par->height == vctx_->height &&
+                          par->format == format_ && av_cmp_q(rate, vctx_->framerate) == 0 &&
                           (par->field_order == AV_FIELD_PROGRESSIVE || par->field_order == AV_FIELD_UNKNOWN) &&
                           (alpha_ || !(d && (d->flags & AV_PIX_FMT_FLAG_ALPHA))) && sameFlavour(*par);
         if (!same || seq_.width != par->width || seq_.height != par->height) return nullptr;
@@ -981,7 +988,7 @@ private:
 
     // ProRes and DNxHR come in flavours (Proxy, LT, 422, HQ, 4444; SQ, HQ, HQX, 444): only the same one may mix.
     bool sameFlavour(const AVCodecParameters& par) const {
-        if (vctx_->codec_id == AV_CODEC_ID_PRORES) return tag_ && par.codec_tag == tag_;
+        if (codec_ == AV_CODEC_ID_PRORES) return tag_ && par.codec_tag == tag_;
         return profile_ >= 0 && par.profile == profile_;
     }
 
@@ -1011,6 +1018,8 @@ private:
     AVCodecContext* vctx_;
     AVStream* vst_;
     bool alpha_;
+    AVCodecID codec_;
+    int format_;
     std::map<Id, Source> sources_;
     AVPacket* pkt_ = nullptr;
     int copied_ = 0;
@@ -1026,9 +1035,10 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         return false;
     };
     // A plug-in that fails in its host while this renders stops the export, naming it (audio/PluginHost.h). Only one
-    // this export's own mixers meet: this thread is marked as an export's while it renders.
+    // this export's own mixers meet: this thread is marked as an export's while it renders, and the failures counted
+    // are this export's own (another export running beside it stops for its own only).
     const plugins::ExportScope exporting;
-    const uint64_t pluginFailures = plugins::offlineFailureSerial();
+    const uint64_t pluginFailures = exporting.failures();
     FrameTime in = s.in >= 0 ? s.in : 0;
     FrameTime out = s.out >= 0 ? s.out : seq.duration();
     if (seq.duration() > 0) out = std::min(out, seq.duration());  // nothing past the end of the cut
@@ -1056,6 +1066,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     const bool imageSequence = exportIsImageSequence(s);
     const bool floatFrames = s.videoCodec == "exr";
     // JPEG XL frames written with libjxl (media/Jxl.h), in the delivery's own encoding, float and alpha kept.
+    if (s.videoCodec == "png" && (s.pngCompression < -1 || s.pngCompression > 9)) return fail("A PNG compression level is 0 (fastest) to 9 (smallest)");
+    if (s.videoCodec == "png" && s.pngBits != 8 && s.pngBits != 16) return fail("PNG frames have 8 or 16 bits a channel");
     const bool jxlFrames = s.videoCodec == "jxl";
     if (jxlFrames && wantVideo && !jxlAvailable()) return fail("This build of Montage writes no JPEG XL (libjxl)");
     if (jxlFrames && !s.jxlDepth.empty() && s.jxlDepth != "8" && s.jxlDepth != "16" && s.jxlDepth != "half" && s.jxlDepth != "float")
@@ -1093,15 +1105,24 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     AVPixelFormat jxsFormat = AV_PIX_FMT_YUV422P10LE;
     if (jxsOut) {
         if (!jpegXsAvailable()) return fail("This build of Montage writes no JPEG XS (SVT-JPEG-XS)");
+        // (each format without alpha, and its counterpart with alpha: yuv422p10le and yuva422p10le)
+        const AVPixelFormat ok[] = {AV_PIX_FMT_YUV422P,    AV_PIX_FMT_YUV422P10LE, AV_PIX_FMT_YUV422P12LE, AV_PIX_FMT_YUV444P, AV_PIX_FMT_YUV444P10LE,
+                                    AV_PIX_FMT_YUV444P12LE, AV_PIX_FMT_GBRP,       AV_PIX_FMT_GBRP10LE,    AV_PIX_FMT_GBRP12LE};
+        const AVPixelFormat withAlpha[] = {AV_PIX_FMT_YUVA422P, AV_PIX_FMT_YUVA422P10LE, AV_PIX_FMT_YUVA422P12LE,
+                                           AV_PIX_FMT_YUVA444P, AV_PIX_FMT_YUVA444P10LE, AV_PIX_FMT_YUVA444P12LE,
+                                           AV_PIX_FMT_GBRAP,    AV_PIX_FMT_GBRAP10LE,    AV_PIX_FMT_GBRAP12LE};
         if (!s.pixFmt.empty()) {
             jxsFormat = av_get_pix_fmt(s.pixFmt.c_str());
-            const AVPixelFormat ok[] = {AV_PIX_FMT_YUV422P,    AV_PIX_FMT_YUV422P10LE, AV_PIX_FMT_YUV422P12LE, AV_PIX_FMT_YUV444P, AV_PIX_FMT_YUV444P10LE,
-                                        AV_PIX_FMT_YUV444P12LE, AV_PIX_FMT_GBRP,       AV_PIX_FMT_GBRP10LE,    AV_PIX_FMT_GBRP12LE};
-            if (std::find(std::begin(ok), std::end(ok), jxsFormat) == std::end(ok))
-                return fail("JPEG XS is written as 4:2:2 or 4:4:4 Y'CbCr, or R'G'B', at 8, 10 or 12 bits (yuv422p10le, yuv444p12le, gbrp12le...)");
+            if (const auto at = std::find(std::begin(withAlpha), std::end(withAlpha), jxsFormat); at != std::end(withAlpha)) {
+                if (!s.alpha) return fail("A JPEG XS format with alpha is written with alpha kept: ask for alpha, or choose the format without it");
+                jxsFormat = ok[at - std::begin(withAlpha)];
+            } else if (std::find(std::begin(ok), std::end(ok), jxsFormat) == std::end(ok)) {
+                return fail("JPEG XS is written as 4:2:2 or 4:4:4 Y'CbCr, or R'G'B', at 8, 10 or 12 bits, with alpha or without (yuv422p10le, yuva444p12le, gbrp12le...)");
+            }
         }
+        if (s.alpha) jxsFormat = withAlpha[std::find(std::begin(ok), std::end(ok), jxsFormat) - std::begin(ok)];
         if (s.jpegXsBpp < 0 || s.jpegXsBpp > 24) return fail("A JPEG XS rate is up to 24 bits a pixel");
-        if (s.alpha || interlacedOut) return fail("JPEG XS is written without alpha or fields");
+        if (interlacedOut) return fail("JPEG XS is written without fields");
         if (s.cea608 || s.embedCaptions) return fail("JPEG XS is written without embedded captions: burn them in, or deliver them beside the file");
         if (s.adaptiveHdr) return fail("JPEG XS is written without adaptive HDR metadata");
         if (s.twoPass || s.pass != 0) return fail("JPEG XS is written in one pass");
@@ -1129,11 +1150,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     std::string outPath = s.path;
     if (imageSequence) {
         if (wantAudio) return fail("An image sequence has no sound: choose no audio codec");
-        if (outPath.find('%') == std::string::npos) {
-            const size_t slash = outPath.find_last_of("/\\"), dot = outPath.find_last_of('.');
-            const size_t at = dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : outPath.size();
-            outPath.insert(at, "_%06d");
-        }
+        // (its own frame number, else one before the extension; any other % the names' own: ImageSequence.h)
+        outPath = exportFramePattern(outPath);
     }
     Output o;
     int rc = avformat_alloc_output_context2(&o.oc, nullptr, imageSequence ? "image2" : av2Out || jxsOut ? "null" : s.format.empty() ? nullptr : s.format.c_str(),
@@ -1252,7 +1270,9 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         o.vctx->colorspace = tags.matrix;
         o.vctx->color_range = c == "mjpeg" ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
         // (Raw pictures for spatial video are only copied: frames in flight on many threads would just hold memory.)
-        o.vctx->thread_count = spatial ? 1 : 0;
+        // (12-bit ProRes too: Montage's own encoder has its own threads, and with frames in flight here a picture
+        // would come out after the copied ones that follow it)
+        o.vctx->thread_count = spatial || ownProRes ? 1 : 0;
         // Smart rendering interleaves copied packets with encoded ones, so the encoder must not hold frames back.
         if (s.smartRender && isIntraCodec(c)) o.vctx->thread_type = FF_THREAD_SLICE;
         // One pass of two (x264 and x265): the first at constant quality, measuring; the second at the bitrate.
@@ -1271,6 +1291,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             o.vctx->flags |= AV_CODEC_FLAG_INTERLACED_DCT | AV_CODEC_FLAG_INTERLACED_ME;
             o.vctx->field_order = AV_FIELD_TT;
         }
+        // PNG frames: how hard the compressor works (every level is lossless).
+        if (s.videoCodec == "png" && s.pngCompression >= 0) o.vctx->compression_level = s.pngCompression;
         AVDictionary* opts = nullptr;
         const bool hwEncoder = hasSuffix(c, "_videotoolbox") || hasSuffix(c, "_nvenc") || hasSuffix(c, "_qsv") ||
                                hasSuffix(c, "_amf") || hasSuffix(c, "_mf");
@@ -1294,11 +1316,20 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             o.vctx->gop_size = 1;
         } else if (c == "mpeg2video") {
             // XDCAM HD422: 4:2:2 MPEG-2 at a constant 50 Mb/s, a long GOP of 12 (15 at 30 and 60 frames a second), two
-            // B-frames, 10-bit DC precision, as Sony's discs and broadcasters' ingest expect.
-            const int64_t rate = s.videoBitrate > 0 ? s.videoBitrate : 50000000;
-            o.vctx->bit_rate = o.vctx->rc_min_rate = o.vctx->rc_max_rate = rate;
-            o.vctx->rc_buffer_size = 17825792;
-            o.vctx->rc_initial_buffer_occupancy = s.vbvInit > 0 ? int(std::clamp(s.vbvInit, 0.05, 1.0) * 17825792) : 17825792;
+            // B-frames, 10-bit DC precision, as Sony's discs and broadcasters' ingest expect. A stated VBV (`hrd`) sets
+            // the rate and buffer the sequence headers give: at a constant rate every picture's vbv_delay is set; at a
+            // variable one (0xFFFF) the rate is the most it may arrive at, the pictures coded under it.
+            const Mpeg2Vbv vbv = exportMpeg2Vbv(s);
+            if (!vbv.valid) {
+                av_dict_free(&opts);
+                return fail("An MPEG-2 VBV buffer is 16,384 to " + std::to_string(vbv.most) + " bits at this rate (" +
+                            std::to_string(vbv.buffer) + " asked), at a rate over 0");
+            }
+            o.vctx->rc_max_rate = vbv.rate;
+            o.vctx->rc_min_rate = vbv.cbr ? vbv.rate : 0;
+            o.vctx->bit_rate = vbv.cbr ? vbv.rate : std::min<int64_t>(s.videoBitrate > 0 ? s.videoBitrate : vbv.rate * 3 / 4, vbv.rate);
+            o.vctx->rc_buffer_size = int(vbv.buffer);
+            o.vctx->rc_initial_buffer_occupancy = s.vbvInit > 0 ? int(std::clamp(s.vbvInit, 0.05, 1.0) * double(vbv.buffer)) : int(vbv.buffer);
             o.vctx->gop_size = exportMpeg2Gop(s, dseq.fps);
             o.vctx->max_b_frames = 2;
             o.vctx->intra_dc_precision = 2;
@@ -1377,8 +1408,34 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                 o.vctx->bit_rate = 0;
             }
             av_dict_set(&opts, "row-mt", "1", 0);
-            av_dict_set(&opts, "deadline", s.preset.empty() ? "good" : s.preset.c_str(), 0);
-            av_dict_set(&opts, "cpu-used", "4", 0);
+            if (!s.regions.empty()) {
+                // (libvpx takes VP9's regions in its real-time mode only, at speed 5 or more, its own adaptive
+                // quantisation off)
+                av_dict_set(&opts, "deadline", "realtime", 0);
+                av_dict_set(&opts, "cpu-used", "5", 0);
+                av_dict_set(&opts, "aq-mode", "0", 0);
+            } else {
+                av_dict_set(&opts, "deadline", s.preset.empty() ? "good" : s.preset.c_str(), 0);
+                av_dict_set(&opts, "cpu-used", "4", 0);
+            }
+        } else if (c == "libaom-av1" && (s.hrd == "cbr" || s.hrd == "vbr")) {
+            // libaom with a stated HRD: AV1's decoder model in its sequence header (timing and decoder model info,
+            // each operating point's buffer delays) and in every frame header (its removal time), at the rate asked:
+            // exactly it at a constant rate, never more at a variable one. The buffer is the level's (AV1 states no
+            // other), which the rate is held under.
+            const int64_t rate = s.vbvMaxrate > 0 ? s.vbvMaxrate : s.videoBitrate;
+            if (rate <= 0) {
+                av_dict_free(&opts);
+                return fail("AV1's decoder model needs a rate: set the HRD rate or a video bit rate");
+            }
+            const bool cbr = s.hrd == "cbr";
+            o.vctx->rc_max_rate = rate;
+            o.vctx->rc_min_rate = cbr ? rate : 0;
+            o.vctx->bit_rate = cbr ? rate : std::min<int64_t>(s.videoBitrate > 0 ? s.videoBitrate : rate * 3 / 4, rate);
+            o.vctx->rc_buffer_size = int(std::min<int64_t>(s.vbvBuffer > 0 ? s.vbvBuffer : rate, INT_MAX));
+            av_dict_set(&opts, "aom-params", "timing-info=model", 0);
+            av_dict_set(&opts, "row-mt", "1", 0);
+            if (!s.preset.empty()) av_dict_set(&opts, "cpu-used", s.preset.c_str(), 0);
         } else if (c == "libsvtav1") {
             if (s.videoBitrate <= 0) av_dict_set_int(&opts, "crf", s.crf, 0);
             av_dict_set(&opts, "preset", s.preset.empty() ? "8" : s.preset.c_str(), 0);
@@ -1885,8 +1942,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     // Smart rendering of long-GOP video (render/LongGopCopy.h): planned before the header, which carries the copied
     // sources' parameter sets. Only where nothing would change the source's pictures for the whole export, as below.
     std::unique_ptr<LongGopCopier> longGop;
-    if (wantVideo && s.smartRender && o.vctx && !o.spatial && !av2Out && !o.prores && !floatFrames && W == seq.width && H == seq.height && !seq.stereo3d && !s.useProxies &&
-        !s.burnInCaptions && !s.cea608 && !s.burnIn.any() && !s.alpha && !wantHdr10 && !wantAdaptive && sameColorSpace(outSpace, seqSpace) &&
+    if (wantVideo && s.smartRender && s.regions.empty() && o.vctx && !o.spatial && !av2Out && !o.prores && !floatFrames && W == seq.width && H == seq.height &&
+        !seq.stereo3d && !s.useProxies && !s.burnInCaptions && !s.cea608 && !s.burnIn.any() && !s.alpha && !wantHdr10 && !wantAdaptive && sameColorSpace(outSpace, seqSpace) &&
         !trim && !sceneReferredWorking(seq) && !conv.active() && s.profile != "avci100") {
         LongGopEncoder lge;
         lge.preset = s.preset;
@@ -1940,6 +1997,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         xs.encode.height = H;
         xs.encode.depth = d->comp[0].depth;
         xs.encode.sampling = (d->flags & AV_PIX_FMT_FLAG_RGB) ? JxsSampling::Rgb : d->log2_chroma_w ? JxsSampling::Ycc422 : JxsSampling::Ycc444;
+        xs.encode.alpha = (d->flags & AV_PIX_FMT_FLAG_ALPHA) != 0;
+        xs.encode.lossless = s.jpegXsLossless;
         const double bpp = s.jpegXsBpp > 0 ? s.jpegXsBpp : 5.0;
         xs.encode.bppNum = int(std::lround(bpp * 1000));
         xs.encode.bppDen = 1000;
@@ -1962,6 +2021,20 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         if (!o.jxsPicture) return fail("Out of memory");
         if (!o.jxs->open(s.path, xs, &o.jxsError)) return fail(o.jxsError);
         opened = true;  // (removed if the export fails after the writer has finished it)
+    }
+    // Matroska has no place in a track for an ICC profile: Adobe RGB's goes in as an attachment of the ICC profile's
+    // media type, after every track is made (WebM takes no attachments).
+    if (outSpace.primaries == Primaries::AdobeRgb && o.vst && std::strcmp(o.oc->oformat->name, "matroska") == 0) {
+        const QByteArray icc = QColorSpace(QColorSpace::AdobeRgb).iccProfile();
+        if (AVStream* att = icc.isEmpty() ? nullptr : avformat_new_stream(o.oc, nullptr)) {
+            att->codecpar->codec_type = AVMEDIA_TYPE_ATTACHMENT;
+            att->codecpar->extradata = static_cast<uint8_t*>(av_mallocz(size_t(icc.size()) + AV_INPUT_BUFFER_PADDING_SIZE));
+            if (!att->codecpar->extradata) return fail("Out of memory");
+            std::memcpy(att->codecpar->extradata, icc.constData(), size_t(icc.size()));
+            att->codecpar->extradata_size = int(icc.size());
+            av_dict_set(&att->metadata, "filename", "AdobeRGB1998.icc", 0);
+            av_dict_set(&att->metadata, "mimetype", "application/vnd.iccprofile", 0);
+        }
     }
     if ((rc = avformat_write_header(o.oc, nullptr)) < 0) return fail("Cannot write header: " + averr(rc));
     o.headerWritten = true;
@@ -2296,6 +2369,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     ro.highQuality = true;
     ro.useProxies = s.useProxies;
     ro.gpu = s.gpu;
+    ro.motionBlur = s.motionBlur;
     // Graded scene-referred, the frames are made for the space delivered, through its own output transform (a trim
     // pass's target's, its trim after it; a scene-referred one gets the working space's light).
     const bool sceneGraded = sceneReferredWorking(seq);
@@ -2313,7 +2387,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     ro.cancel = cancel;
     // Smart rendering: only where nothing would change the source's pictures for the whole export.
     std::unique_ptr<SmartRenderer> smart;
-    if (wantVideo && s.smartRender && o.vctx && !av2Out && isIntraCodec(o.vctx->codec ? o.vctx->codec->name : "") && W == seq.width && H == seq.height && !seq.stereo3d &&
+    if (wantVideo && s.smartRender && o.vctx && !av2Out && (o.prores || isIntraCodec(o.vctx->codec ? o.vctx->codec->name : "")) && W == seq.width && H == seq.height &&
+        !seq.stereo3d &&
         !s.useProxies && !s.burnInCaptions && !s.cea608 && !interlacedOut && !s.burnIn.any() && sameColorSpace(outSpace, seqSpace) && !trim && !sceneGraded &&
         !conv.active())
         smart = std::make_unique<SmartRenderer>(p, seq, seqSpace, o.vctx, o.vst, s.alpha, s.profile);
@@ -2346,6 +2421,24 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         AVFrameSideData* sd = av_frame_new_side_data(o.vframe, AV_FRAME_DATA_A53_CC, cc.size());
         if (!sd) return false;
         std::memcpy(sd->data, cc.data(), cc.size());
+        return true;
+    };
+    // Regions coded finer: each frame's rectangles as the encoder's regions of interest (faces found in the frame as
+    // delivered).
+    auto attachRegions = [&](FrameTime f, FrameTime rel, const Image* shown) {
+        if (s.regions.empty()) return true;
+        av_frame_remove_side_data(o.vframe, AV_FRAME_DATA_REGIONS_OF_INTEREST);
+        const std::vector<CodedRegion> given = codedRegionsAt(p, seq, s.regions, f, W, H, shown, stereoView);
+        if (s.regionsGiven && s.pass != 1) s.regionsGiven(rel, given);
+        if (given.empty()) return true;
+        AVFrameSideData* sd = av_frame_new_side_data(o.vframe, AV_FRAME_DATA_REGIONS_OF_INTEREST, given.size() * sizeof(AVRegionOfInterest));
+        if (!sd) return false;
+        auto* r = reinterpret_cast<AVRegionOfInterest*>(sd->data);
+        for (size_t i = 0; i < given.size(); ++i) {
+            r[i].self_size = sizeof(AVRegionOfInterest);
+            r[i].top = given[i].top, r[i].bottom = given[i].bottom, r[i].left = given[i].left, r[i].right = given[i].right;
+            r[i].qoffset = av_make_q(int(std::lround(given[i].qoffset * 10000)), 10000);
+        }
         return true;
     };
     const bool burns = (s.burnInCaptions && captions) || s.burnIn.any();
@@ -2558,8 +2651,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     } freeSecond{secondField};
     for (FrameTime f = din; f < dout; ++f) {
         if (cancel && cancel->load()) return fail("Export cancelled");
-        if (plugins::offlineFailureSerial() != pluginFailures)
-            return fail("Export stopped because the plug-in " + plugins::lastOfflineFailure());
+        if (exporting.failures() != pluginFailures) return fail("Export stopped because the plug-in " + exporting.lastFailure());
         if (!writeCaptions(f + 1)) return fail("Writing captions failed");
         int longGopCopied = 0;
         std::string longGopError;
@@ -2686,7 +2778,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             }
             o.vframe->pts = f - din;
             if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | AV_FRAME_FLAG_TOP_FIELD_FIRST;
-            if (!attach608(f - din)) return fail("Out of memory");
+            if (!attach608(f - din) || !attachRegions(f, f - din, &img)) return fail("Out of memory");
             if (longGop) {
                 if (!longGop->encode(o.vframe, f - din, &longGopError)) return fail(longGopError);
             } else {
@@ -2812,7 +2904,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     // The HDR10+ metadata beside the file too (named after it, an image sequence's frame number left out). The video
     // is done by now: a JSON that cannot be written is warned about, never a reason to lose the export.
     if (!hdr10.empty()) {
-        const std::string stem = exportSidecarStem(s.path);
+        const std::string stem = exportSidecarStem(s.path, exportIsImageSequence(s));
         std::string e;
         if (!writeHdr10PlusJson(stem + ".hdr10plus.json", hdr10, din, dout, &e)) qWarning("Dynamic HDR metadata JSON not written beside %s: %s", s.path.c_str(), e.c_str());
     }
@@ -2840,7 +2932,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             spec.peakCeiling = s.peakCeiling;
         }
         spec.leqmLimit = s.leqmLimit;
-        const std::string base = loudnessReportBase(s.path);
+        const std::string base = loudnessReportBase(s.path, exportIsImageSequence(s));
         std::string e;
         if (!writeLoudnessCsv(base + ".csv", d, spec, seq, &e) || !writeLoudnessPdf(base + ".pdf", d, spec, seq, &e))
             qWarning("Loudness report not written beside %s: %s", s.path.c_str(), e.c_str());
@@ -2852,18 +2944,25 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
 
 }  // namespace
 
-std::string exportSidecarStem(const std::string& path) {
+std::string exportSidecarStem(const std::string& path, bool frames) {
     const size_t slash = path.find_last_of("/\\"), dot = path.find_last_of('.');
     std::string stem = path.substr(0, dot != std::string::npos && (slash == std::string::npos || dot > slash) ? dot : path.size());
-    if (const size_t pct = stem.find('%'); pct != std::string::npos && (slash == std::string::npos || pct > slash)) {
-        size_t cut = pct;
-        if (cut > 0 && (stem[cut - 1] == '_' || stem[cut - 1] == '.' || stem[cut - 1] == '-')) --cut;
-        stem.erase(cut);
-    }
-    return stem;
+    // A movie's name is its file's as it is, whatever % it holds ("Sale 20%discount.mov").
+    if (!frames) return stem;
+    // An image sequence's pattern (its name has a frame number of its own, ImageSequence.h): cut at the number, and its
+    // folder's and name's own % as they are on disk. Any other path is a file's name as it is.
+    bool numbered = false;
+    stem = numberedFramePattern(stem, numbered);
+    if (!numbered) return stem;
+    const size_t name = stem.find_last_of("/\\") == std::string::npos ? 0 : stem.find_last_of("/\\") + 1;
+    size_t at = 0, length = 0;
+    if (!findFrameNumberSpec(stem.substr(name), at, length)) return unescapeFramePattern(stem);
+    size_t cut = name + at;
+    if (cut > name && (stem[cut - 1] == '_' || stem[cut - 1] == '.' || stem[cut - 1] == '-')) --cut;
+    return unescapeFramePattern(stem.substr(0, cut));
 }
 
-std::string loudnessReportBase(const std::string& path) { return exportSidecarStem(path) + ".loudness"; }
+std::string loudnessReportBase(const std::string& path, bool frames) { return exportSidecarStem(path, frames) + ".loudness"; }
 
 std::string hdr10PlusCarriage(const Sequence& seq, const ExportSettings& s) {
     const std::string& c = s.videoCodec;
@@ -2928,8 +3027,11 @@ std::string exportAudioLayout(const std::string& layout, const std::string& code
         if (codec.rfind("pcm_", 0) == 0) return layout;
         return codec == "aac" || codec == "libfdk_aac" || codec == "aac_at" ? "ambix" : "stereo";
     }
-    if (exportCodecCarries(codec, layout)) return layout;
     const std::string ear = earLevelLayout(layout);
+    // FFmpeg's own AAC (from 9.1) writes the overhead layouts other than 5.1.2 through a program config element,
+    // which players may not place: those fold to the ear level, as earlier FFmpeg exported them.
+    const bool unreadable = codec == "aac" && ear != layout && layout != "5.1.2";
+    if (!unreadable && exportCodecCarries(codec, layout)) return layout;
     if (codec == "eac3" && (layout == "7.1" || ear == "7.1")) return "7.1";  // (in two substreams, render/Ac3.h)
     if (ear != layout && exportCodecCarries(codec, ear)) return ear;
     if (layoutChannels(layout) > 6 && exportCodecCarries(codec, "5.1")) return "5.1";
@@ -2945,9 +3047,14 @@ bool containerCarriesStreams(const std::string& path) {
 }
 
 bool exportCarriesCredentials(const ExportSettings& s) {
-    // One file of a kind that holds them (not numbered frames, nor a GIF).
-    static const std::set<std::string> frames{"png", "tiff", "exr", "dpx", "jxl", "gif"};
-    return contentCredentialsFormat(s.path) && !frames.count(s.videoCodec);
+    // In a file of a kind that holds them; beside any other file and beside numbered frames (media/ContentCredentials.h);
+    // not a GIF.
+    return !s.path.empty() && s.videoCodec != "gif";
+}
+
+std::string exportSignedPath(const ExportSettings& s) {
+    // (numbered frames as exportImpl names them: the path's own number, or one put before the extension)
+    return exportIsImageSequence(s) ? exportFramePattern(s.path) : s.path;
 }
 
 namespace {
@@ -3198,6 +3305,7 @@ bool exportInTwoPasses(const Project& p, const Sequence& seq, const ExportSettin
     first.credentialKey.clear();
     first.smartRender = false;
     first.hdr10Plus = first.adaptiveHdr = false;  // (measured for the second)
+    first.regionsGiven = {};                      // (told once, by the second)
     struct Remove {
         QStringList files;
         ~Remove() {
@@ -3224,6 +3332,23 @@ bool exportInTwoPasses(const Project& p, const Sequence& seq, const ExportSettin
 }  // namespace
 
 int exportMpeg2Gop(const ExportSettings& s, Rational fps) { return s.gop > 0 ? s.gop : std::lround(fps.toDouble()) % 25 == 0 ? 12 : 15; }
+
+Mpeg2Vbv exportMpeg2Vbv(const ExportSettings& s) {
+    constexpr int64_t kXdcamBuffer = 17825792, kUnit = 16384;
+    Mpeg2Vbv v;
+    const bool stated = s.hrd == "cbr" || s.hrd == "vbr";
+    v.cbr = s.hrd != "vbr";
+    const int64_t rate = stated && s.vbvMaxrate > 0 ? s.vbvMaxrate : s.videoBitrate > 0 ? s.videoBitrate : 50000000;
+    const int64_t buffer = stated && s.vbvBuffer > 0 ? s.vbvBuffer : kXdcamBuffer;
+    v.rate = (rate + 399) / 400 * 400;
+    // (at a constant rate a picture's vbv_delay, 16 bits of a 90 kHz clock below 0xFFFF, must reach a full buffer:
+    // FFmpeg's encoder writes 0xFFFF, a variable rate's mark, into every picture of a longer one)
+    v.most = 2880 * kUnit;
+    if (v.cbr && v.rate > 0) v.most = std::min<int64_t>(v.most, (v.rate * 0xFFFF / 90000 + 1) / kUnit * kUnit);
+    v.buffer = (stated && s.vbvBuffer > 0 ? buffer : std::min(buffer, v.most)) / kUnit * kUnit;
+    v.valid = rate > 0 && v.buffer >= kUnit && v.buffer <= v.most;
+    return v;
+}
 
 void codedPictureSize(const Sequence& seq, const ExportSettings& s, int& W, int& H) {
     StereoView view = StereoView::Left;
@@ -3252,6 +3377,28 @@ namespace {
 bool exportSequenceOnce(const Project& p, const Sequence& seq, const ExportSettings& s, const ExportProgress& progress,
                         const std::atomic<bool>* cancel, std::string* error, std::string* encoderUsed, int* smartRendered,
                         LightLevels* light, bool* keptUnsigned) {
+    if (!s.regions.empty()) {
+        // (regions coded finer: refused before anything is rendered where the encoder cannot take them)
+        std::string why;
+        if (!checkCodingRegions(s.regions, &why)) {
+        } else if (!encoderTakesRegions(s.videoCodec)) {
+            why = "Regions coded finer go to H.264 (x264), HEVC (x265) or VP9 only";
+        } else if (const std::string skipped = presetSkipsRegions(s.videoCodec, s.preset); !skipped.empty()) {
+            why = skipped;
+        } else if (seq.stereo3d && s.stereo == "mv") {
+            why = "Regions coded finer cannot go in spatial video (MV-HEVC)";
+        } else if (s.interlaced) {
+            why = "Regions coded finer cannot be coded interlaced";
+        } else if (!s.rateChange.empty()) {
+            why = "Regions coded finer cannot go with a frame rate change";
+        } else if (!s.mxfDelivery.empty() || s.profile == "avci100") {
+            why = "Regions coded finer cannot go in this kind of file";
+        }
+        if (!why.empty()) {
+            if (error) *error = why;
+            return false;
+        }
+    }
     if (s.twoPass && s.pass == 0) return exportInTwoPasses(p, seq, s, progress, cancel, error, encoderUsed, smartRendered, light, keptUnsigned);
     if (!s.mxfDelivery.empty()) {
         if (keptUnsigned) *keptUnsigned = false;
@@ -3285,13 +3432,13 @@ bool exportSequenceOnce(const Project& p, const Sequence& seq, const ExportSetti
     // Smart rendering that cannot go on as planned (HEVC copied as hvc1 whose footage is not found where it was): made
     // again, encoded whole.
     const plugins::ExportScope exporting;
-    const uint64_t pluginFailures = plugins::offlineFailureSerial();
+    const uint64_t pluginFailures = exporting.failures();
     auto exportOnce = [&](const Sequence& q, const ExportSettings& st) {
         bool again = false;
         if (exportImpl(p, q, st, progress, cancel, error, opened, encoderUsed, smartRendered, light, &again)) {
             // (the last blocks, after the last check)
-            if (plugins::offlineFailureSerial() == pluginFailures) return true;
-            if (error) *error = "Export stopped because the plug-in " + plugins::lastOfflineFailure();
+            if (exporting.failures() == pluginFailures) return true;
+            if (error) *error = "Export stopped because the plug-in " + exporting.lastFailure();
             return false;
         }
         if (!again || (cancel && cancel->load())) return false;
@@ -3349,8 +3496,9 @@ bool exportSequenceOnce(const Project& p, const Sequence& seq, const ExportSetti
         CredentialOptions o;
         o.allowAiTraining = s.credentialAllowAiTraining;
         o.sources = made.sources;
+        o.redact = s.credentialRedact;
         std::string why;
-        if (!signContentCredentials(s.path, made, {s.credentialCertificate, s.credentialKey, {}}, o, &why)) {
+        if (!signContentCredentials(exportSignedPath(s), made, {s.credentialCertificate, s.credentialKey, {}}, o, &why)) {
             // The render is kept (it may have taken hours), unsigned, and said to be: it can be signed again later.
             if (error) *error = "Could not sign it with Content Credentials (" + why + "); the export is kept, unsigned, at " + s.path;
             if (keptUnsigned) *keptUnsigned = true;
@@ -3364,14 +3512,19 @@ bool exportSequenceOnce(const Project& p, const Sequence& seq, const ExportSetti
 
 bool exportNeedsHrdCheck(const ExportSettings& s, int copiedFrames) {
     const std::string& c = s.videoCodec;
-    if (!s.hrdCheck || (c != "libx264" && c != "libx265" && c != "mpeg2video")) return false;
-    if (s.profile == "avci100" || s.path.find('%') != std::string::npos) return false;  // (intra only; image sequences)
+    if (!s.hrdCheck || (c != "libx264" && c != "libx265" && c != "mpeg2video" && c != "libaom-av1")) return false;
+    if (s.profile == "avci100" || exportIsImageSequence(s)) return false;  // (intra only; image sequences)
     return copiedFrames > 0 || s.hrd == "cbr" || s.hrd == "vbr";
 }
 
 bool exportSequence(const Project& p, const Sequence& seq, const ExportSettings& s, const ExportProgress& progress,
                     const std::atomic<bool>* cancel, std::string* error, std::string* encoderUsed, int* smartRendered,
                     LightLevels* light, bool* keptUnsigned, HrdReport* hrd) {
+    // (grain carried as parameters: the cleaned sequence exported through here, then its frame headers written again)
+    if (exportCarriesGrain(s)) {
+        if (smartRendered) *smartRendered = 0;
+        return exportCarryingGrain(p, seq, s, progress, cancel, error, encoderUsed, light, keptUnsigned, nullptr, hrd);
+    }
     // (the outermost call checks: two passes export again through here)
     static thread_local int depth = 0;
     int copied = 0;
@@ -3700,7 +3853,11 @@ BroadcastStamp clipSoundStamp(const Project& p, const Sequence& seq, const Clip&
     const MediaItem* m = p.findMedia(c.mediaId);
     // The source's timecode where the clip starts: its media's start (midnight without one) plus the clip's offset.
     // Samples since midnight: past 24:00:00 it goes round.
-    st.seconds = std::fmod(std::max(0.0, (m && m->timecode >= 0 ? m->timecode : 0.0) + c.sourceAt(0) / seq.fpsValue()), 86400.0);
+    // A reversed clip's sound begins with the last sample of its stretch of the source and runs back from there: its
+    // stamp is that sample's time (one sample of the clip's speed before the stretch's end), not its first frame's.
+    double first = c.sourceAt(0) / seq.fpsValue();
+    if (c.reverse) first = (double(c.sourceIn) + double(c.duration) * c.speed) / seq.fpsValue() - c.speed / double(std::max(1, seq.sampleRate));
+    st.seconds = std::fmod(std::max(0.0, (m && m->timecode >= 0 ? m->timecode : 0.0) + first), 86400.0);
     st.timecodeRate = m && m->fps.valid() ? m->fps : seq.fps;
     st.description = c.name;
     if (m) {
@@ -3867,8 +4024,8 @@ bool exportStill(const Project& p, const Sequence& seq, FrameTime t, const std::
         if (!stillRendition(seq, "", sro, sdrSpace, sdrPeak, error)) return false;
         if (sdrSpace->hdr()) sro.displaySpace = rec709Space().id, sdrSpace = &rec709Space();
         Image sdr = renderProgramFrame(p, seq, t, sro);
-        // A gain map's base says Rec.709 or Display P3: a trim to other primaries goes into Rec.709.
-        if (sdrSpace->primaries != Primaries::Bt709 && sdrSpace->primaries != Primaries::P3D65) {
+        // A gain map's base says Rec.709, Display P3 or Adobe RGB: a trim to other primaries goes into Rec.709.
+        if (sdrSpace->primaries != Primaries::Bt709 && sdrSpace->primaries != Primaries::P3D65 && !gainMapBaseIsAdobeRgb(*sdrSpace)) {
             convertColor(sdr, *sdrSpace, rec709Space(), sdrPeak);
             sdrSpace = &rec709Space();
         }

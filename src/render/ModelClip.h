@@ -33,15 +33,19 @@ bool modelClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameT
                     const std::function<Image(int track, FrameTime at)>& trackLayerAt = {});
 
 // The same for a clip of Gaussian splats: the cloud showing at t, where it is placed, the camera and how it is drawn.
+// `draft`: the clip's While Editing setting thins the splats or draws their centres (a delivery never asks for it).
 bool splatClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, double scale,
                     std::shared_ptr<const SplatCloud>& cloud, Mat4& place, ModelCamera& camera, SplatRenderOptions& options,
-                    std::string* error = nullptr);
+                    std::string* error = nullptr, bool draft = false);
+// What a splat clip's cleaning settings keep at its frame `lt` (its crop box among them; the draft share not).
+SplatFilter splatClipFilter(const Clip& c, FrameTime lt);
 
 // The clip's picture (premultiplied, in Rec.709 as other generators draw) and the depth of what is drawn (in front of
 // the camera: pixels for its own camera, the scene's units for a solved or a file's one; 0 where nothing), w x h.
 Image renderModelClip(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, int w, int h, double scale,
                       const std::function<Image(int track)>& trackLayer, std::vector<float>* depth = nullptr,
-                      std::string* error = nullptr, const std::function<Image(int track, FrameTime at)>& trackLayerAt = {});
+                      std::string* error = nullptr, const std::function<Image(int track, FrameTime at)>& trackLayerAt = {},
+                      bool draft = false);
 
 // The video track whose solved camera the clip uses at t (-1: none): its "camera_track" (1-based), else the nearest
 // track below it whose clip at t carries a solve.
@@ -76,8 +80,14 @@ std::shared_ptr<const ModelTexture> pictureTexture(const Image& layer, const Seq
 ModelLight settingsLight(const Effect& g, FrameTime lt, const std::array<double, 3>& mid, double size, float* ambient = nullptr);
 
 // The models placed in the scene solved on `footage` (on video track `track`): each model clip seen through that
-// solve, as it stands at its first frame, one mesh a material, then each 3D layer's card seen through it (for
+// solve, as it stands at its first frame, one mesh a material, then each 3D layer's card seen through it, then each
+// 3D title over it placed in the scene by its own camera (its letters in one mesh, coloured corner by corner; for
 // writeSolveUsda).
 std::vector<SolvedSceneMesh> solvedSceneModels(const Project& p, const Sequence& seq, size_t track, const Clip& footage);
+// A 3D title's points, normals, triangles and colours written at its frames hold about this many corners in all (summed
+// over the frames): past it they are written at every other frame, then every fourth, and so on (its transform still
+// at every frame). Tests may set another (0: this one again).
+constexpr long kMostSampledCorners = 1L << 22;
+void setMostSampledCornersForTesting(long corners);
 
 }  // namespace montage

@@ -38,10 +38,12 @@
 // and the warps and stylizers of render/StyleFx and render/VideoFx, what is the same over the frame worked out on the CPU:
 //   26 a warp, each pixel bilinear from where it says (p[1].x): 0 Wave Warp, 1 Twirl, 2 Spherize, 3 Ripple, 4 Turbulent
 //      Displace (its noise made here by the CPU's hash), 5 Motion Tile (wrapped), 6 Camera Shake, 7 Corner Pin (p[2..4] the
-//      inverse map's rows, transparent outside)
+//      inverse map's rows, transparent outside), 8 Lens Distortion (p[2] the centre, the half diagonal and the amount;
+//      transparent where it reaches past the picture)
 //   27 Find Edges, 28 Emboss, 29 Halftone, 30 Duotone, 31 VHS (the table each row's shift, tearing and scanline), 32 Tilt-Shift's
 //      last step (the picture, orig, towards its blur by the distance from the band, and the saturation)
 //   33 Mesh Warp and Grid Warp (render/MeshWarp's drawWarp): the mesh's triangles, listed by the tiles they reach, in the table
+//      (with motion blur, a pass a sample through the shutter, each kept as the mean of those so far)
 // and 34 Depth Map and Depth Fog (each pixel towards the table's colour by its w, from the frame's depth); Light Rays
 // (35 the light above the threshold, 36 a pass along the lines to the centre, 37 added to the picture; with Shadows
 // Block Rays, 40 the small copy of what blocks them and 41 the light let through) and 38 Lens Flare;
@@ -56,6 +58,11 @@
 // smear along the flow.
 // 56 a Shape layer's paints (render/ShapeRaster): each pixel's tile's commands, each path's coverage from its backdrop and
 // lines, its paint laid down over what is below, groups through their opacity; p[1].x the tiles across.
+// 54 ACES Gamut Compress (render/Gamut's AcesGamutCompressor), on the working space's light in AP1: p[1].x the curve, p[1].y
+// 1 to take compressed colours back out; p[2..4].xyz into AP1 by rows, p[5..7].xyz back.
+// 73 and above are gpueffects.frag's (the compositor draws those modes with it).
+// 72 Gaussian splats blended (render/SplatRender): a linear cloud's colour (p[1].x set) brought to display values under
+// its coverage, and the whole the layer's opacity (p[1].y) of that.
 // Lens Blur (Depth) (render/LensBlur's lensBlur, its plan worked out on the CPU from the depth; the state, S, twice the
 // layer's width: what is laid down so far, premultiplied in light, on the left, and on the right its coverage and
 // whether the pixel keeps its own value): 58 the picture in light with highlights lifted (left) and each pixel's
@@ -319,7 +326,8 @@ float smoothstepFx(float a, float b, float x) {
     const float u = clamp((x - a) / (b - a), 0.0, 1.0);
     return u * u * (3.0 - 2.0 * u);
 }
-// Halftone's dot: 1 inside it, for the cell round (x, y) on the grid turned by (c, s).
+// Halftone's dot: 1 inside it, for the cell round (x, y) on the grid turned by (c, s), and the most of the eight round
+// it whose dots reach (x, y) (a dark cell's dot is wider than the cell: drawn into its neighbours round, as on the CPU).
 // (a place within 1/1000 of a cell of the screen's lines is taken as on them, as on the CPU: at 45 degrees -x * s + y * c is
 // exactly 0 on the diagonal, which fused multiply-adds turn into a tiny value either side of it, and with it the cell)
 float onScreenLine(float u) {
@@ -329,13 +337,21 @@ float onScreenLine(float u) {
 float halftoneDot(ivec2 size, float x, float y, float c, float s, int channel) {
     const float cell = p[1].x;
     const float u = onScreenLine((x * c + y * s) / cell), v = onScreenLine((-x * s + y * c) / cell);
-    const float cu = floor(u) + 0.5, cv = floor(v) + 0.5;
-    const vec4 at = sampleEdge(size, (cu * c - cv * s) * cell, (cu * s + cv * c) * cell, 1);
-    const float a = at.a > 0.0 ? at.a : 1.0;
-    const float tone = clamp((channel < 0 ? lumaOf(at) : at[channel]) / a, 0.0, 1.0);
-    const float r = cell * sqrt((1.0 - tone) / 3.14159265358979);
-    const float d = length(vec2(u - cu, v - cv)) * cell;
-    return smoothstepFx(r + 0.5, r - 0.5, d);
+    const float reach = cell * sqrt(1.0 / 3.14159265358979) + 0.5;  // (the widest dot's soft edge)
+    float most = 0.0;
+    for (int k = 0; k < 9; ++k) {
+        // (its own cell first, then the neighbours whose widest dot could reach it)
+        const int o = k == 0 ? 4 : (k <= 4 ? k - 1 : k);
+        const float cu = floor(u) + float(o % 3 - 1) + 0.5, cv = floor(v) + float(o / 3 - 1) + 0.5;
+        const float d = length(vec2(u - cu, v - cv)) * cell;
+        if (k > 0 && !(d < reach)) continue;
+        const vec4 at = sampleEdge(size, (cu * c - cv * s) * cell, (cu * s + cv * c) * cell, 1);
+        const float a = at.a > 0.0 ? at.a : 1.0;
+        const float tone = clamp((channel < 0 ? lumaOf(at) : at[channel]) / a, 0.0, 1.0);
+        const float r = cell * sqrt((1.0 - tone) / 3.14159265358979);
+        most = max(most, smoothstepFx(r + 0.5, r - 0.5, d));
+    }
+    return most;
 }
 
 // The table's i-th texel, its rows read as one run.
@@ -344,13 +360,16 @@ vec4 tableTexel(int i) {
     return texelFetch(table, ivec2(i % w, i / w), 0);
 }
 // render/MeshWarp's drawWarp sample: bilinear, clamped to the picture's edge.
-vec4 warpSample(ivec2 size, float x, float y) {
+vec4 warpSample(ivec2 size, float x, float y, bool fromOrig) {
     x = clamp(x - 0.5, 0.0, float(size.x - 1));
     y = clamp(y - 0.5, 0.0, float(size.y - 1));
     const int x0 = min(int(x), size.x - 1), y0 = min(int(y), size.y - 1), x1 = min(x0 + 1, size.x - 1), y1 = min(y0 + 1, size.y - 1);
     const float fx = x - float(x0), fy = y - float(y0);
-    const vec4 a = texelFetch(srcTex, ivec2(x0, y0), 0), b = texelFetch(srcTex, ivec2(x1, y0), 0);
-    const vec4 c = texelFetch(srcTex, ivec2(x0, y1), 0), e = texelFetch(srcTex, ivec2(x1, y1), 0);
+    // (from the pass before, or from the picture as the effect began)
+    const vec4 a = fromOrig ? texelFetch(orig, ivec2(x0, y0), 0) : texelFetch(srcTex, ivec2(x0, y0), 0);
+    const vec4 b = fromOrig ? texelFetch(orig, ivec2(x1, y0), 0) : texelFetch(srcTex, ivec2(x1, y0), 0);
+    const vec4 c = fromOrig ? texelFetch(orig, ivec2(x0, y1), 0) : texelFetch(srcTex, ivec2(x0, y1), 0);
+    const vec4 e = fromOrig ? texelFetch(orig, ivec2(x1, y1), 0) : texelFetch(srcTex, ivec2(x1, y1), 0);
     const vec4 top = a + (b - a) * fx, bottom = c + (e - c) * fx;
     return top + (bottom - top) * fy;
 }
@@ -445,11 +464,50 @@ vec3 glareLight(int gx, int gy, int f, float threshold) {
 // Lens Blur's weight of a pixel's layers (bin0 in x, the nearer one's share in y) for layer k.
 float lbWeight(vec4 b, int k) { return int(b.x) == k ? 1.0 - b.y : int(b.x) + 1 == k ? b.y : 0.0; }
 
+// ACES's reference gamut compression's distance curve (render/Gamut's compressDistance, its power 1.2).
+float rgcDistance(float dist, float lim, float thr, bool inverse) {
+    if (dist < thr) return dist;
+    const float pwr = 1.2;
+    const float scl = (lim - thr) / pow(pow((1.0 - thr) / (lim - thr), -pwr) - 1.0, 1.0 / pwr);
+    const float nd = (dist - thr) / scl, q = pow(nd, pwr);
+    if (!inverse) return thr + scl * nd / pow(1.0 + q, 1.0 / pwr);
+    if (dist >= thr + scl) return dist;  // (beyond what the forward curve reaches)
+    return thr + scl * pow(-(q / (q - 1.0)), 1.0 / pwr);
+}
+
 void main() {
     const ivec2 xy = ivec2(gl_FragCoord.xy);
     const ivec2 size = textureSize(srcTex, 0);
     const int mode = int(p[0].x);
     const vec4 px = texelFetch(srcTex, xy, 0);
+    if (mode == 72) {
+        vec4 c = px;
+        if (p[1].x > 0.5 && c.a > 0.0) {
+            const float cover = c.a;
+            for (int k = 0; k < 3; ++k) {
+                const float v = max(0.0, min(1.0, c[k] / cover));
+                c[k] = (v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055) * cover;
+            }
+        }
+        fragColor = c * p[1].y;
+        return;
+    }
+    if (mode == 54) {
+        if (px.a <= 0.0) {
+            fragColor = px;
+            return;
+        }
+        const int tf = int(p[1].x);
+        const vec3 l = linearOf(tf, px.rgb / px.a);
+        vec3 c = vec3(dot(p[2].xyz, l), dot(p[3].xyz, l), dot(p[4].xyz, l));
+        const float ach = max(c.r, max(c.g, c.b));
+        if (ach != 0.0) {
+            const vec3 lim = vec3(1.147, 1.264, 1.312), thr = vec3(0.815, 0.803, 0.880);
+            for (int k = 0; k < 3; ++k) c[k] = ach - rgcDistance((ach - c[k]) / abs(ach), lim[k], thr[k], p[1].y > 0.5) * abs(ach);
+        }
+        fragColor = vec4(codeOf(tf, vec3(dot(p[5].xyz, c), dot(p[6].xyz, c), dot(p[7].xyz, c))) * px.a, px.a);
+        return;
+    }
     if (mode == 1) {
         const int r = int(p[1].x);
         const bool column = p[1].y > 0.5;
@@ -699,6 +757,17 @@ void main() {
             sx = u * float(size.x);
             sy = v * float(size.y);
             edge = 0;
+        } else if (kind == 8) {
+            // (render/VideoFx's Lens Distortion: positive barrel, negative pincushion)
+            const float cx = p[2].x, cy = p[2].y, norm = p[2].z, nx = (x - cx) / norm, ny = (y - cy) / norm;
+            const float f = 1.0 + p[2].w * 0.5 * (nx * nx + ny * ny);
+            sx = cx + nx * f * norm;
+            sy = cy + ny * f * norm;
+            if (!(sx >= 0.0 && sy >= 0.0 && sx <= float(size.x) && sy <= float(size.y))) {
+                fragColor = vec4(0.0);
+                return;
+            }
+            edge = 0;
         }
         fragColor = sampleEdge(size, sx, sy, edge);
         return;
@@ -809,8 +878,10 @@ void main() {
         // the pixels it owns by the CPU's rule over those before it. p[1] the tile's size, the tiles across, where the
         // triangles start in the table; the table each tile's list (its start and length) at the tile's index, the lists,
         // then each triangle in 6 texels (edges k: A, B and the vertex P they are worked out from; the values at the
-        // vertices with which edges' pixels it owns, by bit; its vertices at rest)
+        // vertices with which edges' pixels it owns, by bit; its vertices at rest). Through the shutter (p[1].w), each
+        // sample drawn from the picture as the warp began and laid over the mean of the p[2].x drawn before it (extra).
         const int tile = int(p[1].x), tris = int(p[1].z);
+        const bool fromOrig = p[1].w > 0.5;
         const ivec2 tc = xy / tile;
         const vec4 list = tableTexel(tc.y * int(p[1].y) + tc.x);
         const int first = int(list.x), n = int(list.y);
@@ -830,9 +901,10 @@ void main() {
             }
             if (!inside) continue;
             const vec4 r01 = tableTexel(at + 4), r2 = tableTexel(at + 5);
-            const vec4 s = warpSample(size, l.x * r01.x + l.y * r01.z + l.z * r2.x, l.x * r01.y + l.y * r01.w + l.z * r2.y);
+            const vec4 s = warpSample(size, l.x * r01.x + l.y * r01.z + l.z * r2.x, l.x * r01.y + l.y * r01.w + l.z * r2.y, fromOrig);
             o = s + o * (1.0 - s.a);
         }
+        if (p[2].x > 0.0) o = mix(texelFetch(extra, xy, 0), o, 1.0 / (p[2].x + 1.0));
         fragColor = o;
         return;
     }
@@ -1470,8 +1542,11 @@ void main() {
             const int ox = int(p[2].y), oy = int(p[2].z), w = int(p[2].w), h = int(p[3].x), halfW = int(p[3].y);
             vec4 c = vec4(0.0);
             float a = 0.0;
-            for (int yy = 2 * y; yy < min(h, 2 * y + 2); ++yy)
-                for (int x2 = 2 * xx; x2 < min(w, 2 * xx + 2); ++x2) {
+            // (over the two by two below, by constant bounds: Direct3D's HLSL would unroll it, and cannot by these)
+            for (int dy = 0; dy < 2; ++dy)
+                for (int dx = 0; dx < 2; ++dx) {
+                    const int yy = 2 * y + dy, x2 = 2 * xx + dx;
+                    if (yy >= h || x2 >= w) continue;
                     const ivec2 at = ivec2(ox + x2, oy + yy);
                     const float ai = fromS ? texelFetch(extra, at + ivec2(halfW, 0), 0).x : texelFetch(srcTex, at + ivec2(halfW, 0), 0).x;
                     if (ai <= 0.0) continue;
@@ -1617,7 +1692,7 @@ void main() {
         if (mode == 69) {
             // Focus Breathing: the picture scaled about its centre by p[2].x, the edges held
             const float cx = float(size.x) / 2.0, cy = float(size.y) / 2.0, k = p[2].x;
-            fragColor = warpSample(size, cx + (float(x) + 0.5 - cx) / k, cy + (float(y) + 0.5 - cy) / k);
+            fragColor = warpSample(size, cx + (float(x) + 0.5 - cx) / k, cy + (float(y) + 0.5 - cy) / k, false);
             return;
         }
     }

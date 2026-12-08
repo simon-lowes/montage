@@ -11,7 +11,15 @@
 // MONTAGE_GPU_LOG=1 prints why frames fall back and how each layer was drawn. Where it draws with OpenGL its context
 // shares its textures with the OpenFX plug-ins' (render/OfxGl.h), so that a plug-in rendering with OpenGL draws from
 // and into the compositor's own textures (TextureStep); MONTAGE_GPU_SHARE=off keeps the two apart.
+//
+// Texture memory: every texture the compositor makes is counted (Stats::textureBytes) against a budget, half the
+// card's memory where the device says how much it has (Vulkan's device-local heaps; OpenGL's memory-info extensions),
+// or MONTAGE_GPU_MEMORY megabytes. A frame that would hold more than the budget is not drawn on the GPU (and not tried
+// again while nothing about it changes); where no budget is known, nothing is refused. Between frames it keeps the
+// textures the last frame used, and of the others up to 768 MB (or the budget, if less) for a few frames; when no frame
+// has been drawn for 10 s, it lets them go.
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -37,6 +45,8 @@ int maxTextureSize();      // the widest picture it takes (0 without a GPU)
 bool takesPlanes();        // it converts decoded Y′CbCr planes itself (Frame16::planes)
 bool takesShaders(const std::string& key = {});  // it compiles shader steps (ShaderStep) while running (that one, too)
 bool sharesOpenGl();       // it runs texture steps (TextureStep): its OpenGL textures are the OpenFX plug-ins' context's too
+bool takesSplats(std::string* why = nullptr);  // it sorts and blends Gaussian splats (Layer::splats): it has compute
+size_t textureBudget();    // the most texture memory a frame may hold, bytes (0: no budget known, nothing is refused)
 void shutdown();           // (before the application goes; initialize() again is allowed)
 
 // A colour step written in GLSL at run time (render/Ocio's OpenColorIO transforms, from OCIO's own GPU shaders):
@@ -77,11 +87,12 @@ struct ColorOp {
     // (ChromaKey, LumaKey and ScreenKey change the alpha too: render/Processing's keyers, gpucolor.frag's 18 to 20;
     // a ScreenKey whose params[10] or [11] are set has its matte shrunk or grown and blurred by passes of its own, and
     // one with a clean plate, made on the CPU, reads it from `plate`.)
-    // (Shader runs `shader` on the picture, without a mask; Texture runs `textureStep` from the picture into the next.)
+    // (Shader runs `shader` on the picture, without a mask; Texture runs `textureStep` from the picture into the next.
+    // Cut keeps the picture only within its mask, the picture times the mask: a compositing graph's mask node.)
     // (Filter runs gpufilter.frag's `passes` in turn, each on the picture the one before made, with the picture the
     // filter began with beside it: the blurs, Sharpen, Glow and the other effects that read beyond their own pixel. A
     // filter with a mask is marked before and mixed after, as a grade node is.)
-    enum Kind { Lut, ColorCorrect, Curves, HueCurves, Cdl, Invert, BlackWhite, HueSat, Levels, Mark, Mix, Store, Load, Pass, ChromaKey, LumaKey, ScreenKey, Shader, Filter, Texture } kind = Lut;
+    enum Kind { Lut, ColorCorrect, Curves, HueCurves, Cdl, Invert, BlackWhite, HueSat, Levels, Mark, Mix, Store, Load, Pass, ChromaKey, LumaKey, ScreenKey, Shader, Filter, Texture, Cut } kind = Lut;
     struct FilterPass {
         int mode = 0;           // gpufilter.frag's
         float params[60] = {};  // its p[1..15]
@@ -116,11 +127,32 @@ struct ColorOp {
     std::vector<float> mask;
     float maskParams[12] = {};
     std::vector<float> plate;  // ScreenKey: its clean plate (RGBA, the layer's size), or none
+    // A step finished from the picture as it is when the step runs (a mask's edge settled on the picture's own, a
+    // Keyer's plate made from the picture itself): the picture is read back (premultiplied float, the layer's size;
+    // a Mix's is the picture marked) and given to `prepare` with a copy of this step to complete (its mask, its
+    // plate), on the thread that asked for the frame. False: the frame is not drawn on the GPU.
+    std::function<bool(const Image& picture, ColorOp& op)> prepare;
+};
+
+// A splat clip's capture, worked out for blending on the CPU (render/SplatRender's splatsForBlending, whose arithmetic
+// it is): an entry for each 16-pixel tile a splat reaches, sorted by depth on the GPU by a stable radix sort in compute
+// passes (equal depths in the cloud's order) and then by tile, each tile's pixels blended front to back through its
+// entries in a compute pass as the CPU blends them; or with `points`, each pixel the nearest centre's colour. Its
+// buffers are counted against the texture budget: a capture they would take past it is drawn in batches of splats,
+// nearest first, the blend carried from batch to batch.
+struct SplatLayer {
+    int width = 0, height = 0;
+    std::vector<float> records;  // 12 floats a splat, as splatsForBlending makes them
+    std::vector<float> depths;   // a float a splat
+    std::vector<int32_t> tiles;  // (Gaussians) 4 a splat: the 16-pixel tiles it reaches, as splatsForBlending gives them
+    bool points = false;
+    bool linearColor = false;    // (its blend brought to display values under its coverage)
+    float opacity = 1;
 };
 
 // Where a layer goes on the canvas (render/Compositor's Geometry, worked out on the CPU).
 struct Placement {
-    bool full = false;  // the picture is the canvas's size already, drawn as it is
+    bool full = false;  // the picture is the canvas's size already, drawn as it is (faded by `opacity` below 1)
     float scale = 1, opacity = 1;
     bool axis = true;
     float cx = 0, cy = 0, cosr = 1, sinr = 0;  // centre (sequence pixels), rotation
@@ -129,14 +161,26 @@ struct Placement {
     float kx = 1, ky = 1, px = 1, py = 1;      // image pixels per media pixel; output pixels per media pixel
 };
 
+struct Item;
+
 struct Layer {
     bool canvas = false;                 // an adjustment layer's: the canvas as drawn so far, at the canvas's size ...
     Frame16Ptr frame;                    // or a decoded frame, RGBA or Y′CbCr planes (premultiplied on the GPU) ...
     std::shared_ptr<const Lut3D> input;  // ... and its input transform, if any
+    // ... and its source stage before it (Film Negative, Faded Colour Restore) on the frame's straight code values: the
+    // 64 uniforms of gpucolor.frag's 27 (render/FilmScan's sourceStageUniforms); or none
+    std::shared_ptr<const std::vector<float>> sourceUniforms;
     Image image;                         // or a picture made on the CPU (premultiplied, working space)
     std::shared_ptr<const ShapeRaster> shapes;  // or a Shape layer's paints, drawn here (gpufilter.frag's 56) at their size
+    std::shared_ptr<const SplatLayer> splats;   // or a splat clip's capture, sorted and blended here at its size
+    // ... or a picture drawn here first from items of its own, blended in turn onto a transparent canvas the frame's
+    // size as the frame's items are (a compositing graph's node: render/Compositor's gpuGraphLayer)
+    std::shared_ptr<const std::vector<Item>> items;
     std::vector<ColorOp> ops;
     Placement place;
+    // Its transform's motion blur: the picture placed at each of these (times through the shutter) and the mean
+    // kept, as the CPU's finishClipLayer keeps it (empty: placed once, at `place`).
+    std::vector<Placement> through;
 };
 
 struct Item {
@@ -157,13 +201,18 @@ struct Item {
     // luma, or the reverse (render/Compositor's applyTrackMatte).
     std::optional<Layer> matte;
     bool matteLuma = false, matteReverse = false;
+    bool matteClamped = false;  // (its alpha taken within 0..1: a compositing graph's mask node, render/CompositeRender)
     // Displace by Layer (render/PaintFx's displaceByMap, before the track matte): the clip, placed on the canvas, moved
     // by the channels of a map, another track's picture (displaceMap, placed at the canvas's size) or its own
-    // (displaceSelf), through displaceBlur's filters first; gpumix.frag's 31 with displaceParams.
+    // (displaceSelf), through displaceBlur's filters first; gpumix.frag's 31 with displaceParams. Through the effect's
+    // mask (displaceParams[24] 1), moved within it as it was outside: the mask on the canvas, four of its values to an
+    // RGBA texel, in rows displaceMaskWidth texels wide.
     bool displace = false, displaceSelf = false;
     std::optional<Layer> displaceMap;
     std::vector<ColorOp> displaceBlur;
-    float displaceParams[24] = {};
+    float displaceParams[25] = {};
+    std::vector<float> displaceMask;
+    int displaceMaskWidth = 0;
     int blendMode = 0;       // render/Processing's blendModeIndex
 };
 
@@ -176,8 +225,8 @@ struct Frame {
 };
 
 // Draws the frame into `out` (premultiplied float) or `out8` (8-bit RGBA, as toRgba8 gives). False when the GPU
-// could not, so the caller renders on the CPU.
-bool execute(const Frame& frame, Image* out, QImage* out8 = nullptr);
+// could not (`why`, where it knows: the texture budget), so the caller renders on the CPU.
+bool execute(const Frame& frame, Image* out, QImage* out8 = nullptr, std::string* why = nullptr);
 
 struct Stats {
     long gpuFrames = 0, cpuFrames = 0;  // frames asked of the GPU path: drawn there, or fallen back
@@ -185,8 +234,21 @@ struct Stats {
     long filterPasses = 0, mixPasses = 0;  // passes of filters (gpufilter.frag) and of transitions and mattes (gpumix.frag)
     long shaderBuilds = 0;                 // shader steps built (ShaderStep, once a key), since resetStats
     long shapeLayers = 0;                  // Shape layers drawn on the GPU (Layer::shapes)
+    long blurredLayers = 0, blurPlacements = 0;  // layers drawn with their transform's motion blur, and their placements
     long textureSteps = 0;                 // texture steps run (TextureStep: plug-ins drawing into the compositor's textures)
+    // Splat layers sorted and blended on the GPU (Layer::splats), their splats, and the batches they took (one a
+    // layer within the budget); and why the last splat clip was drawn on the CPU instead (countSplatsOnCpu).
+    long splatLayers = 0, splatsDrawn = 0, splatBatches = 0;
+    std::string lastSplatFallback;
+    long pictureReadBacks = 0;             // pictures read back part way through a layer, for steps finished from them (ColorOp::prepare)
     long texturesMade = 0;                 // textures made for frames, since resetStats (one kept from an earlier frame and lent again is not made)
+    // Texture memory by the compositor's own count, in bytes: every texture it holds after the last frame (those lent
+    // to frames and kept for later ones, LUTs, filters' tables kept on the GPU, shader steps' tables; not decoders'
+    // frames mapped or copied by render/GpuHardware, which the frame cache's cap on kept frames bounds), the most a
+    // frame held at once since resetStats, the filters' tables among them (Aperture Glare's spectra and twiddles: gone
+    // a few frames after the last frame drawn with them), and the budget (0: none known).
+    size_t textureBytes = 0, textureBytesPeak = 0, tableBytes = 0, textureBudget = 0;
+    long overBudget = 0;  // frames not drawn because they would have held more than the budget, since resetStats
     std::string lastFallback;
     std::string lastCpuLayer;  // the last layer made on the CPU, and why (as MONTAGE_GPU_LOG says it)
     // Hardware-decoded frames (render/GpuHardware): drawn from the decoding device's memory (hwGpuCopies of them
@@ -210,7 +272,14 @@ void refuseHardwareFramesForTesting(bool refuse);
 // Tests: how many bytes of textures the last frame did not use are kept for later ones (0: the compositor's own
 // budget).
 void setTextureBudgetForTesting(size_t bytes);
+// Tests: the budget itself (0: the device's own again).
+void setTextureLimitForTesting(size_t bytes);
+// Tests: how long no frame is drawn before the textures kept for later frames are let go, ms (0: 10 s again).
+void setIdleReleaseForTesting(int ms);
 void countFallback(const std::string& why);  // (render/Compositor's bookkeeping)
+void countSplatsOnCpu(const std::string& why);  // (a splat clip drawn on the CPU, and why: logged with MONTAGE_GPU_LOG)
+// Tests: splats refused as on a device without compute (false), or taken again.
+void setSplatsForTesting(bool take);
 void countLayer(bool onGpu, const std::string& how = {});  // (and with MONTAGE_GPU_LOG, says how it was drawn)
 
 }  // namespace gpu

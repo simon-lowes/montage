@@ -7,6 +7,7 @@
 #include <QString>
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -17,6 +18,7 @@
 #include "core/TranscriptCorrect.h"
 #include "Decoder.h"
 #include "Diarizer.h"
+#include "core/Preferences.h"
 
 namespace montage {
 
@@ -35,7 +37,7 @@ const std::vector<WhisperModel>& whisperModels() {
 }
 
 std::string whisperModelsDirectory() {
-    if (const char* env = std::getenv("MONTAGE_WHISPER_MODELS"); env && *env) return env;
+    if (const QString chosen = prefs::text(QStringLiteral("models/speech")); !chosen.isEmpty()) return chosen.toStdString();
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (dir.isEmpty()) dir = QDir::homePath() + "/.montage";
     return (dir + "/whisper-models").toStdString();
@@ -49,11 +51,104 @@ std::string whisperModelPath(const std::string& nameOrPath) {
 }
 
 std::string whisperModelUrl(const std::string& name) {
-    // $MONTAGE_WHISPER_MODEL_URL replaces the download folder (a mirror, or file:// in tests).
+    // Preferences' "models/speechDownloads" ($MONTAGE_WHISPER_MODEL_URL) replaces the download folder (a mirror, or
+    // file:// in tests).
     std::string base = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
-    if (const char* env = std::getenv("MONTAGE_WHISPER_MODEL_URL"); env && *env) base = env;
+    if (const QString chosen = prefs::text(QStringLiteral("models/speechDownloads")); !chosen.isEmpty()) base = chosen.toStdString();
     if (!base.empty() && base.back() == '/') base.pop_back();
     return base + "/ggml-" + name + ".bin";
+}
+
+const ModelPack& transcriptionModel() {
+    static const ModelPack pack = [] {
+        ModelPack p;
+        p.id = "transcription-base";
+        p.title = "speech model";
+        p.licence = "MIT";
+        p.directoryEnv = "MONTAGE_TRANSCRIPTION_MODEL";
+        p.urlEnv = "MONTAGE_TRANSCRIPTION_MODEL_URL";
+        p.files = {
+            {"ggml-base.bin",
+             "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin",
+             "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", 147951465},
+        };
+        return p;
+    }();
+    return pack;
+}
+
+namespace {
+
+// Whether `path` is the pack's file: checked against its SHA-256 (a file of the same size from another address is not
+// trusted), once for each file as it is (its size and when it was written), not at every look. Given `later`, the
+// check is not waited for: until it has been made (on a thread of its own), false, and `later` is called once it has.
+bool sameModelFile(const std::string& path, const ModelFile& f, const std::function<void()>* later = nullptr) {
+    // (never destroyed: a check on its own thread may still be running as Montage quits)
+    static auto& lock = *new std::mutex;
+    static auto& checked = *new std::map<std::string, std::pair<QString, bool>>;  // path -> (size:written, verified)
+    static auto& checking = *new std::map<std::string, std::pair<QString, std::vector<std::function<void()>>>>;  // path -> (stamp, to call)
+    const QFileInfo fi(QString::fromStdString(path));
+    if (fi.size() != f.bytes) return false;
+    const QString stamp = QString::number(fi.size()) + QLatin1Char(':') + QString::number(fi.lastModified().toMSecsSinceEpoch());
+    {
+        std::lock_guard l(lock);
+        if (const auto it = checked.find(path); it != checked.end() && it->second.first == stamp) return it->second.second;
+        if (later) {
+            auto [it, fresh] = checking.try_emplace(path);
+            if (!fresh && it->second.first == stamp) {
+                if (*later) it->second.second.push_back(*later);
+                return false;
+            }
+            it->second.first = stamp;
+            it->second.second.clear();
+            if (*later) it->second.second.push_back(*later);
+            std::thread([path, f, stamp] {
+                const bool ok = modelFileVerified(path, f);
+                std::vector<std::function<void()>> call;
+                {
+                    std::lock_guard l(lock);
+                    checked[path] = {stamp, ok};
+                    if (const auto it = checking.find(path); it != checking.end() && it->second.first == stamp) {
+                        call = std::move(it->second.second);
+                        checking.erase(it);
+                    }
+                }
+                for (const auto& c : call) c();
+            }).detach();
+            return false;
+        }
+    }
+    const bool ok = modelFileVerified(path, f);
+    std::lock_guard l(lock);
+    checked[path] = {stamp, ok};
+    return ok;
+}
+
+}  // namespace
+
+std::string transcriptionModelPath() {
+    const ModelPack& pack = transcriptionModel();
+    if (pack.installed()) return pack.path(pack.files[0]);
+    // The same model downloaded by the Transcribe dialog, whose address can be changed in Preferences.
+    const std::string other = whisperModelPath("base");
+    if (!other.empty() && sameModelFile(other, pack.files[0])) return other;
+    return {};
+}
+
+std::string transcriptionModelPathChecked(const std::function<void()>& checked) {
+    const ModelPack& pack = transcriptionModel();
+    if (pack.installed()) return pack.path(pack.files[0]);
+    const std::string other = whisperModelPath("base");
+    if (!other.empty() && sameModelFile(other, pack.files[0], &checked)) return other;
+    return {};
+}
+
+bool transcriberAvailable() {
+#ifdef MONTAGE_WITH_WHISPER
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool isWhisperModelFile(const std::string& path) {

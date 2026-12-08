@@ -135,6 +135,10 @@ struct Raster {
     const uint16_t* row(int r) const { return samples.data() + size_t(r) * size_t(rowSamples()); }
     bool operator==(const Raster& o) const = default;
 };
+// An interlaced frame's field (1: its first, the rows 0, 2, 4...; 2: its second, the rows 1, 3, 5...) as a raster of
+// half its height, and a field woven back into its frame's rows.
+Raster fieldOf(const Raster& frame, int field);
+void weaveField(Raster& frame, const Raster& field, int which);
 // A pixel group: the fewest pixels whose samples fill whole bytes (RFC 4175 and ST 2110-20's table).
 struct Pgroup {
     int pixels = 2, bytes = 5;
@@ -153,23 +157,29 @@ Raster rasterOf(const JxsPicture& p);
 // The boxes RFC 9134 puts before each codestream (ISO/IEC 21122-3's): the video support box (the stream's maximum bit
 // rate, frame rate, sampling, profile and level) and the colour specification box (the format's CICP code points).
 std::vector<uint8_t> jxsvBoxes(const VideoFormat& f, uint16_t ppih, uint16_t plev, uint32_t codestreamBytes);
-// One frame (progressive) as RFC 9134's packets: `boxes`, then the codestream (as JxsEncoder makes it; `units` its
-// header's and each slice's bytes, for the slice packetization mode), each packet a 4-byte payload header and at most
-// `maxPayload` bytes, every packet of a packetization unit as long but its last; `frameCount` the F counter's frame.
+// One frame as RFC 9134's packets (or with `field` 1 or 2 an interlaced frame's field, each field a codestream of its
+// own, sent under the frame's timestamp and F count, its last packet marked): `boxes`, then the codestream (as
+// JxsEncoder makes it; `units` its header's and each slice's bytes, for the slice packetization mode), each packet a
+// 4-byte payload header and at most `maxPayload` bytes, every packet of a packetization unit as long but its last;
+// `frameCount` the F counter's frame.
 bool packJxsv(const std::vector<uint8_t>& boxes, const uint8_t* codestream, size_t size, const std::vector<uint32_t>& units, int packetMode,
-              int64_t frameCount, uint32_t timestamp, RtpState& rtp, const PacketSink& send, int maxPayload = 1200);
+              int64_t frameCount, uint32_t timestamp, RtpState& rtp, const PacketSink& send, int maxPayload = 1200, int field = 0);
+// The most bytes a frame of a JPEG XS format's packets may come to (JxsvAssembler::setFrameLimit): its picture at the
+// bits a pixel its SDP names, at the bits of the picture uncompressed (a sender may code that many: 36 for 4:4:4 at 12
+// bits), or at 24, whichever is most, and the boxes before it.
+size_t jxsvFrameLimit(const VideoFormat& f);
 // Packets a frame of `size` bytes makes (`units` its slices', in the slice mode).
 int jxsvPacketCount(size_t boxBytes, size_t size, const std::vector<uint32_t>& units, int packetMode, int maxPayload = 1200);
 // Rebuilds codestreams from RFC 9134 packets. A frame missing packets keeps what came: the slices they carried are
 // taken from the frame before (the same bytes each frame, at a constant bit rate), so a lost packet damages only the
 // lines of its slices; without a frame before to take them from, the frame is passed over. A frame is held to
-// `frameLimit` bytes of packets (by default the largest picture taken here at 24 bits a pixel): what a sender puts
-// under one timestamp past that is dropped as it comes, and the frame passed over.
+// `frameLimit` bytes of packets (by default the largest picture taken here, uncompressed at 4:4:4 and 12 bits): what
+// a sender puts under one timestamp past that is dropped as it comes, and the frame passed over.
 class JxsvAssembler {
 public:
     JxsvAssembler() = default;
-    static constexpr size_t kLargestFrame = size_t(8192) * 4320 * 3 + 65536;
-    static constexpr size_t kMostParts = 300000;  // (packets a frame: the largest in packets of 512 bytes, and more)
+    static constexpr size_t kLargestFrame = size_t(8192) * 4320 * 9 / 2 + 65536;
+    static constexpr size_t kMostParts = 400000;  // (packets a frame: the largest in packets of 512 bytes, and more)
     void setFrameLimit(size_t bytes) { limit_ = std::clamp<size_t>(bytes, 4096, kLargestFrame); }
     size_t frameLimit() const { return limit_; }
     size_t heldBytes() const { return bytes_; }  // of the frame being built
@@ -177,11 +187,17 @@ public:
     bool add(const RtpPacket& p);
     const std::vector<uint8_t>& codestream() const { return done_; }
     uint32_t timestamp() const { return doneTimestamp_; }
+    // Which picture it was: 0 a frame, 1 or 2 an interlaced frame's first or second field (each its own codestream,
+    // under the frame's timestamp; a field's missing slices are taken from the field before, the other one).
+    int field() const { return doneField_; }
     int64_t lost() const { return lost_; }            // packets missing by their sequence numbers
     int64_t lostInFrame() const { return doneLost_; } // packets missing from the frame last completed (0: whole)
     int concealedSlices() const { return doneConcealed_; }  // its slices taken from the frame before
     int64_t passedOver() const { return passedOver_; }      // frames too damaged to rebuild
     int packetMode() const { return mode_; }
+    // The bytes held: the frame being built and the last one completed (which a later frame's missing slices are
+    // taken from), each once.
+    size_t keptBytes() const { return bytes_ + done_.capacity(); }
 
 private:
     struct Part {
@@ -193,13 +209,13 @@ private:
     size_t limit_ = kLargestFrame, bytes_ = 0;  // (the frame being built: its packets' bytes, and the most it may hold)
     bool over_ = false;                         // (it went past that: nothing more of it is kept)
     uint32_t timestamp_ = 0, doneTimestamp_ = 0;
+    int field_ = 0, doneField_ = 0;
     bool started_ = false;
     int mode_ = 0;
     int64_t lastSeq_ = -1, lost_ = 0, frameLost_ = 0, doneLost_ = 0, passedOver_ = 0;
     int doneConcealed_ = 0;
-    // The frame before: its codestream, where its slices start (and its end), its boxes' bytes, a full packet's
-    // payload, and its packets.
-    std::vector<uint8_t> prev_;
+    // The frame before (done_, the last frame completed): where its slices start (and its end), its boxes' bytes,
+    // and a full packet's payload.
     std::vector<size_t> prevSlices_;
     size_t prevBoxes_ = 0, unit_ = 0;
     std::vector<uint8_t> done_;
@@ -300,6 +316,10 @@ std::vector<FastMetadata> segmentObject(uint32_t type, const uint8_t* data, size
 constexpr uint32_t kFrameItemType = 0x3FF4D0;
 FastMetadata frameItem(int64_t frame, const output::Timecode& tc);
 bool parseFrameItem(const FastMetadata& m, int64_t& frame, output::Timecode* tc = nullptr);
+// And the item they put with each frame of a PQ signal whose HDR metadata is stated (an experimental type too): the
+// user data words of its ST 2108-1 packet (hdrMetadataPacket), four bytes a word, big-endian, zeros after the last.
+// A receiver that takes the frames' fast metadata but not their ancillary data has the mastering peak from it.
+constexpr uint32_t kHdrItemType = 0x3FF4D1;
 // And back: the object's words from a stream's items of `type` in the order they came (the segments from offset 0 to
 // the one with K set, each where the one before ended); false while it is not whole.
 bool joinObject(const std::vector<FastMetadata>& items, uint32_t type, std::vector<uint32_t>& out);
@@ -330,7 +350,9 @@ bool parseAtc(const AncPacket& p, output::Timecode& out, AtcType* type = nullptr
 // 60p).
 std::vector<AncPacket> timecodePackets(const output::Timecode& tc, Rational fps, int field);
 // ST 2108-1 static HDR metadata (DID 41h, SDID 0Ch): the mastering display (ST 2086: its primaries, D65 white, peak and
-// minimum) and the content light levels, as HEVC's SEI messages carry them; and back (primaries R, G, B: x, y).
+// minimum) and the content light levels, as HEVC's SEI messages carry them; and back (primaries R, G, B: x, y). Read
+// back into `out`, a packet changes only what it states (one with the light levels alone keeps the mastering display
+// an earlier one gave); one cut short, or stating neither, changes nothing and gives false.
 AncPacket hdrMetadataPacket(const output::Signal& s);
 struct HdrMetadata {
     double primaries[3][2] = {}, white[2] = {};
@@ -339,6 +361,9 @@ struct HdrMetadata {
     bool display = false, lightLevel = false;
 };
 bool parseHdrMetadata(const AncPacket& p, HdrMetadata& out);
+// (kHdrItemType's item, and back)
+FastMetadata hdrItem(const output::Signal& s);
+bool parseHdrItem(const FastMetadata& m, HdrMetadata& out);
 // CEA-608/708 captions: a CDP (core/Cea708.h's captionCdp) in DID 61h, SDID 01h.
 AncPacket captionPacket(const std::vector<uint8_t>& cdp);
 
@@ -443,6 +468,8 @@ private:
     std::unique_ptr<Jxs> jxs_;
     std::vector<uint8_t> codestream_, boxes_;
     std::vector<uint32_t> units_;
+    std::vector<uint8_t> codestream2_;  // (an interlaced frame's second field's, and its slices)
+    std::vector<uint32_t> units2_;
     bool sendJxs(const Raster& picture, const float* audio, int audioFrames, const output::Timecode* timecode,
                  const std::vector<AncPacket>& anc, const std::atomic<bool>* stop);
     std::string clock_, source_, source2_;
