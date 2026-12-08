@@ -34,6 +34,7 @@ private:
 
 struct Biquad {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+    bool unity = true;  // (b0 1, b1 a1, b2 a2: passes the sound unchanged)
     double z1[2] = {0, 0}, z2[2] = {0, 0};
     void peaking(double fs, double f0, double q, double db);
     // Shelves: Q 0.707 rises without overshoot (the cookbook's slope S = 1); more makes a bump either side.
@@ -46,6 +47,17 @@ struct Biquad {
     // The filter's gain at `hz`, in dB.
     double responseDb(double fs, double hz) const;
     float process(int ch, float x) {
+        if (unity) {
+            // Numerator and denominator the same (a bell or shelf at 0 dB): the input as it is, and what is left of
+            // the state of an earlier setting dies away by the poles alone. Worked out in full, b1 * x - a1 * y leaves
+            // the rounding of b1 * x wherever a compiler fuses it into one multiply-add (Apple's arm64 does), so a band
+            // at rest would not hand the sound back sample for sample.
+            const double was = z1[ch];
+            const double y = double(x) + was;
+            z1[ch] = z2[ch] - a1 * was;
+            z2[ch] = -a2 * was;
+            return float(y);
+        }
         const double y = b0 * x + z1[ch];
         z1[ch] = b1 * x - a1 * y + z2[ch];
         z2[ch] = b2 * x - a2 * y;

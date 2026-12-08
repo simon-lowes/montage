@@ -67,6 +67,7 @@ void Biquad::set(double nb0, double nb1, double nb2, double a0, double na1, doub
     b2 = nb2 / a0;
     a1 = na1 / a0;
     a2 = na2 / a0;
+    unity = b0 == 1 && b1 == a1 && b2 == a2;
 }
 
 void Biquad::peaking(double fs, double f0, double q, double db) {
