@@ -15240,6 +15240,127 @@ private slots:
         QVERIFY(r.value("structuredContent").toObject().value("nodes").toArray().isEmpty());
     }
 
+    void gradeNodeKindsOverMcp() {
+        // Over MCP: a splitter and combiner, two nodes made a compound and listed inside it, saved to a file and put into
+        // another clip, expanded; a matte from a bin item into a node's key and as the clip's alpha; a node's colour
+        // space; and a colour group's pre-clip grade converted to nodes and added to.
+        Project q = makeDefaultProject();
+        for (int i = 0; i < 2; ++i) {
+            Clip c = makeGeneratorClip(q, "color", 30);
+            c.start = i * 30;
+            c.effects = {makeEffect(q, "curves"), makeEffect(q, "color_correct")};
+            edit::overwrite(q, *q.active(), {TrackKind::Video, 0}, c);
+        }
+        MediaItem m;
+        m.id = q.newId();
+        m.kind = MediaKind::Image;
+        m.name = "Sky matte";
+        m.path = "/nowhere/sky.png";
+        m.width = 64, m.height = 36;
+        m.hasVideo = true;
+        q.media.push_back(m);
+        const double id = double(q.active()->videoTracks[0].clips[0].id), otherId = double(q.active()->videoTracks[0].clips[1].id);
+        Id group = 0;
+        QVERIFY(edit::makeColorGroup(q, *q.active(), {Id(otherId)}, "Exterior", &group).ok);
+        findColorGroup(*q.active(), group)->pre = {makeEffect(q, "color_correct")};
+        const QString project = QString::fromStdString(path("node-kinds.montage"));
+        QVERIFY(saveProject(q, project.toStdString()));
+        McpServer server;
+        auto call = [&](const char* tool, const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", tool}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        auto nodes = [&](QJsonObject args) {
+            args["project"] = project;
+            if (!args.contains("group")) args["clip"] = id;
+            return call("montage_grade_nodes", args);
+        };
+        auto node = [](const QJsonObject& graph, int key) {
+            for (const QJsonValue v : graph.value("nodes").toArray())
+                if (v.toObject().value("key").toInt() == key) return v.toObject();
+            return QJsonObject();
+        };
+        QJsonObject r = nodes({{"action", "convert"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        // Nodes 1 (curves) and 2 (colour correction) as one compound, listed inside it.
+        r = nodes({{"action", "compound"}, {"keys", QJsonArray{1, 2}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const int comp = r.value("structuredContent").toObject().value("created").toInt();
+        QJsonObject g = r.value("structuredContent").toObject();
+        QCOMPARE(g.value("nodes").toArray().size(), 1);
+        QCOMPARE(node(g, comp).value("kind").toString(), QString("compound"));
+        QCOMPARE(node(g, comp).value("inside").toObject().value("nodes").toArray().size(), 2);
+        // A node at the end of its inside, by its scope.
+        r = nodes({{"action", "add"}, {"scope", comp}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(node(r.value("structuredContent").toObject(), comp).value("inside").toObject().value("nodes").toArray().size(), 3);
+        // Saved to a file and put into the other clip.
+        const QString file = QString::fromStdString(path("look.json"));
+        r = nodes({{"action", "save_compound"}, {"node", comp}, {"path", file}, {"name", "Look"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QVERIFY(QFile::exists(file));
+        r = call("montage_grade_nodes", {{"project", project}, {"clip", otherId}, {"action", "insert_compound"}, {"path", file}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const int put = r.value("structuredContent").toObject().value("created").toInt();
+        QCOMPARE(node(r.value("structuredContent").toObject(), put).value("kind").toString(), QString("compound"));
+        QVERIFY(nodes({{"action", "insert_compound"}, {"path", QString::fromStdString(path("missing.json"))}}).value("isError").toBool());
+        // Expanded: its three nodes back in the clip's own graph.
+        r = nodes({{"action", "expand"}, {"node", comp}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(r.value("structuredContent").toObject().value("nodes").toArray().size(), 3);
+        // A splitter and combiner in Y′CbCr after node 2: five nodes more, the correctors taking the splitter's outputs.
+        r = nodes({{"action", "splitter"}, {"anchor", 2}, {"channels", "ycbcr"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const int split = r.value("structuredContent").toObject().value("created").toInt();
+        g = r.value("structuredContent").toObject();
+        QCOMPARE(g.value("nodes").toArray().size(), 8);
+        QCOMPARE(node(g, split).value("channels").toString(), QString("ycbcr"));
+        int outputs = 0;
+        for (const QJsonValue v : g.value("links").toArray())
+            if (v.toObject().value("from").toInt() == split) outputs |= 1 << v.toObject().value("output").toInt();
+        QCOMPARE(outputs, 7);
+        QVERIFY(nodes({{"action", "splitter"}, {"channels", "hsv"}}).value("isError").toBool());
+        r = nodes({{"action", "set"}, {"node", split}, {"channels", "rgb"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(node(r.value("structuredContent").toObject(), split).value("channels").toString(), QString("rgb"));
+        // A matte into node 1's key, then as the clip's alpha; node 1 working in ACEScct.
+        r = nodes({{"action", "matte"}, {"node", 1}, {"media", double(m.id)}, {"channel", "alpha"}, {"offset", 5}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const int matte = r.value("structuredContent").toObject().value("created").toInt();
+        const QJsonObject mo = node(r.value("structuredContent").toObject(), matte).value("matte").toObject();
+        QCOMPARE(qint64(mo.value("media").toDouble()), qint64(m.id));
+        QCOMPARE(mo.value("channel").toString(), QString("alpha"));
+        QCOMPARE(mo.value("offset").toDouble(), 5.0);
+        QVERIFY(nodes({{"action", "matte"}, {"node", 1}, {"media", 123456789.0}}).value("isError").toBool());
+        r = nodes({{"action", "alpha"}, {"node", matte}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(r.value("structuredContent").toObject().value("alpha").toInt(), matte);
+        r = nodes({{"action", "space"}, {"node", 1}, {"space", "ACEScct"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(node(r.value("structuredContent").toObject(), 1).value("space").toString(), QString("ACEScct"));
+        QVERIFY(nodes({{"action", "space"}, {"node", 1}, {"space", "Nowhere"}}).value("isError").toBool());
+        // The group's pre-clip grade: converted, a parallel node added; its post-clip grade untouched.
+        r = nodes({{"group", double(group)}, {"action", "convert"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(r.value("structuredContent").toObject().value("nodes").toArray().size(), 1);
+        r = nodes({{"group", double(group)}, {"action", "add"}, {"how", "parallel"}, {"anchor", 1}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(r.value("structuredContent").toObject().value("nodes").toArray().size(), 3);
+        r = nodes({{"group", double(group)}, {"stage", "post"}, {"action", "list"}});
+        QVERIFY(r.value("structuredContent").toObject().value("nodes").toArray().isEmpty());
+        QVERIFY(nodes({{"group", 987654321.0}, {"action", "list"}}).value("isError").toBool());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        QCOMPARE(findColorGroup(*back.active(), group)->preGrade.nodes.size(), size_t(3));
+        const Clip& c = back.active()->videoTracks[0].clips[0];
+        QCOMPARE(gradeLinkInto(c.grade, 0, 1)->from, matte);
+        QCOMPARE(gradeNodeSpace(c.effects, 1), std::string("ACEScct"));
+    }
+
     void compositeGraphOverMcp() {
         Project q = makeDefaultProject();
         q.active()->width = 320, q.active()->height = 180;

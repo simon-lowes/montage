@@ -3406,10 +3406,23 @@ void McpServer::Impl::addTools() {
         "as montage_add_effect's, which limit the node to a window, qualifier or depth); move_effect (effect `effect` into "
         "corrector `node`, 0 out of the graph); share (corrector `node` as a shared node `name`, one change seen by every "
         "clip using it); use_shared (shared node `shared` added after the clip's last node); unshare (`node` keeps a copy); "
-        "rename_shared, remove_shared (`shared`: one no clip uses); flatten (back to an effect stack). Add effects to a "
-        "node with montage_add_effect's `node` or `shared`.",
+        "rename_shared, remove_shared (`shared`: one no clip uses); flatten (back to an effect stack); splitter (after "
+        "`anchor`, a splitter into `channels` rgb or ycbcr, a corrector for each channel and a combiner joining them); "
+        "compound (the nodes `keys` as one compound node, with a graph of its own); expand (compound `node` back into its "
+        "graph); save_compound (compound `node` to the file `path`, named `name`); insert_compound (the compound saved at "
+        "`path` after `anchor`); matte (bin item `media`'s luma, or its alpha with `channel` alpha, `offset` frames in, "
+        "as corrector `node`'s key: an external matte); alpha (node `node`'s key as the clip's alpha, 0 its own alpha); "
+        "space (corrector `node` works in colour space `space`, an Apply In choice, or Working space). `scope`: the "
+        "compound whose inside add, splitter, insert_compound, connect and disconnect work in (0 the graph itself); "
+        "connect's `output`: which of a splitter's three pictures. `group` (a colour group's id) edits the group's "
+        "pre-clip grade, or with `stage` post its post-clip grade, instead of a clip's. Add effects to a node with "
+        "montage_add_effect's `node` or `shared`.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
-            "action":{"type":"string","enum":["list","convert","add","key_mixer","remove","connect","disconnect","set","move_effect","share","use_shared","unshare","rename_shared","remove_shared","flatten"]},
+            "action":{"type":"string","enum":["list","convert","add","key_mixer","remove","connect","disconnect","set","move_effect","share","use_shared","unshare","rename_shared","remove_shared","flatten","splitter","compound","expand","save_compound","insert_compound","matte","alpha","space"]},
+            "group":{"type":"number"},"stage":{"type":"string","enum":["pre","post"]},"scope":{"type":"integer"},
+            "output":{"type":"integer"},"channels":{"type":"string","enum":["rgb","ycbcr"]},"path":{"type":"string"},
+            "media":{"type":"number"},"channel":{"type":"string","enum":["luma","alpha"]},"offset":{"type":"number"},
+            "space":{"type":"string"},
             "node":{"type":"integer"},"anchor":{"type":"integer"},"how":{"type":"string","enum":["serial","parallel","layer","outside"]},
             "keys":{"type":"array","items":{"type":"integer"}},"from":{"type":"integer"},"to":{"type":"integer"},
             "input":{"type":"integer"},"key":{"type":"boolean"},"label":{"type":"string"},"enabled":{"type":"boolean"},
@@ -3429,13 +3442,29 @@ void McpServer::Impl::addTools() {
                 return jsonId(a.value("shared"));
             };
             Id id = 0;
-            const bool needsClip = action != "rename_shared" && action != "remove_shared" && !(action == "list" && !a.contains("clip"));
-            if (needsClip) {
+            const ColorGroup* group = nullptr;
+            const bool needsClip = action != "rename_shared" && action != "remove_shared" && !(action == "list" && !a.contains("clip") && !a.contains("group"));
+            if (needsClip && a.contains("group")) {
+                group = findColorGroup(s, jsonId(a.value("group")));
+                if (!group) throw ArgError{"No such colour group (see montage_color_group)"};
+                const QString stage = str(a, "stage", "pre");
+                if (stage != "pre" && stage != "post") throw ArgError{"\"stage\" is pre or post"};
+                id = stage == "post" ? group->postId : group->id;
+            } else if (needsClip) {
                 const Clip& c = clipArg(l, a);
                 const auto loc = edit::locate(s, c.id);
                 if (!loc || loc->track.kind != TrackKind::Video) throw ArgError{"Colour nodes are a picture clip's"};
                 id = c.id;
             }
+            // The graph and effects edited: the clip's, or the group's pre- or post-clip grade.
+            auto graphOf = [&]() -> std::pair<const GradeGraph*, const std::vector<Effect>*> {
+                if (const Clip* c = edit::clipById(s, id)) return {&c->grade, &c->effects};
+                for (const ColorGroup& g : s.colorGroups) {
+                    if (g.id == id) return {&g.preGrade, &g.pre};
+                    if (g.postId == id) return {&g.postGrade, &g.post};
+                }
+                return {nullptr, nullptr};
+            };
             edit::Result r;
             int made = 0;
             Id madeShared = 0;
@@ -3446,7 +3475,39 @@ void McpServer::Impl::addTools() {
                 const edit::NodeHow h = how == "parallel" ? edit::NodeHow::Parallel : how == "layer" ? edit::NodeHow::Layer
                                       : how == "outside" ? edit::NodeHow::Outside : edit::NodeHow::Serial;
                 if (how != "serial" && h == edit::NodeHow::Serial) throw ArgError{"\"how\" is serial, parallel, layer or outside"};
-                r = edit::addGradeNode(l.project, s, id, h, a.value("anchor").toInt(), &made);
+                r = edit::addGradeNode(l.project, s, id, h, a.value("anchor").toInt(), &made, a.value("scope").toInt());
+            } else if (action == "splitter") {
+                r = edit::addSplitterCombiner(l.project, s, id, str(a, "channels", "rgb").toStdString(), a.value("anchor").toInt(), &made,
+                                              a.value("scope").toInt());
+            } else if (action == "compound") {
+                std::vector<int> keys;
+                for (const QJsonValue& v : a.value("keys").toArray()) keys.push_back(v.toInt());
+                r = edit::makeCompound(s, id, keys, &made);
+            } else if (action == "expand") {
+                r = edit::expandCompound(s, id, nodeArg());
+            } else if (action == "save_compound") {
+                const int key = nodeArg();
+                const auto [g, fx] = graphOf();
+                const std::string json = g ? compoundToJson(s, *g, *fx, key, str(a, "name").toStdString()) : std::string();
+                if (json.empty()) throw ArgError{"No compound node with that key (see action list)"};
+                QFile f(need(a, "path"));
+                if (!f.open(QIODevice::WriteOnly) || f.write(QByteArray::fromStdString(json)) != qint64(json.size()))
+                    return fail(QStringLiteral("Could not write %1").arg(f.fileName()));
+            } else if (action == "insert_compound") {
+                QFile f(need(a, "path"));
+                if (!f.open(QIODevice::ReadOnly)) return fail(QStringLiteral("Could not read %1").arg(f.fileName()));
+                SavedCompound saved;
+                std::string why;
+                if (!compoundFromJson(f.readAll().toStdString(), saved, &why)) return fail(QString::fromStdString(why));
+                r = edit::insertCompound(l.project, s, id, saved, a.value("anchor").toInt(), &made, a.value("scope").toInt());
+            } else if (action == "matte") {
+                if (!a.value("media").isDouble()) throw ArgError{"\"media\" must be a bin item's id"};
+                r = edit::addMatteNode(l.project, s, id, nodeArg(), jsonId(a.value("media")), str(a, "channel", "luma").toStdString(),
+                                       a.value("offset").toDouble(), &made);
+            } else if (action == "alpha") {
+                r = edit::setGradeAlpha(s, id, a.value("node").toInt());
+            } else if (action == "space") {
+                r = edit::setGradeNodeSpace(l.project, s, id, nodeArg(), str(a, "space", "Working space").toStdString());
             } else if (action == "key_mixer") {
                 std::vector<int> keys;
                 for (const QJsonValue& v : a.value("keys").toArray()) keys.push_back(v.toInt());
@@ -3454,12 +3515,15 @@ void McpServer::Impl::addTools() {
             } else if (action == "remove") {
                 r = edit::removeGradeNode(l.project, s, id, nodeArg());
             } else if (action == "connect") {
-                r = edit::connectGradeNodes(s, id, {a.value("from").toInt(), a.value("to").toInt(), a.value("input").toInt(), a.value("key").toBool()});
+                r = edit::connectGradeNodes(s, id,
+                                            {a.value("from").toInt(), a.value("to").toInt(), a.value("input").toInt(), a.value("key").toBool(),
+                                             a.value("output").toInt()},
+                                            a.value("scope").toInt());
             } else if (action == "disconnect") {
-                r = edit::disconnectGradeNodes(s, id, nodeArg("to"), a.value("input").toInt());
+                r = edit::disconnectGradeNodes(s, id, nodeArg("to"), a.value("input").toInt(), a.value("scope").toInt());
             } else if (action == "set") {
                 const int key = nodeArg();
-                const GradeNode* n = findGradeNode(edit::clipById(s, id)->grade, key);
+                const GradeNode* n = graphOf().first ? findGradeNode(*graphOf().first, key) : nullptr;
                 if (!n) throw ArgError{"No such node (see action list)"};
                 GradeNode changed = *n;
                 if (a.contains("label")) changed.label = str(a, "label").toStdString();
@@ -3470,6 +3534,16 @@ void McpServer::Impl::addTools() {
                     if (n->kind != "layer") throw ArgError{"Blend modes are a layer mixer's"};
                     changed.blend.clear();
                     for (const QJsonValue& v : a.value("blend").toArray()) changed.blend.push_back(v.toString().toStdString());
+                }
+                if (a.contains("channels")) {
+                    if (n->kind != "splitter" && n->kind != "combiner") throw ArgError{"Channels are a splitter's or combiner's"};
+                    changed.mode = str(a, "channels").toStdString();
+                }
+                if (a.contains("media") || a.contains("channel") || a.contains("offset")) {
+                    if (n->kind != "matte") throw ArgError{"Media, channel and offset are a matte's"};
+                    if (a.contains("media")) changed.media = jsonId(a.value("media"));
+                    if (a.contains("channel")) changed.channel = str(a, "channel").toStdString();
+                    if (a.contains("offset")) changed.offset = a.value("offset").toDouble();
                 }
                 r = edit::setGradeNode(s, id, changed);
                 if (!r.ok && !r.error.empty()) throw ArgError{QString::fromStdString(r.error)};
@@ -3512,44 +3586,61 @@ void McpServer::Impl::addTools() {
             QJsonObject out;
             QStringList lines;
             if (id) {
-                const Clip& c = *edit::clipById(s, id);
-                QJsonArray nodes, links, outside;
-                for (const GradeNode& n : c.grade.nodes) {
-                    QJsonObject o{{"key", n.key}, {"kind", QString::fromStdString(n.kind)}, {"name", QString::fromStdString(gradeNodeName(n))},
-                                  {"enabled", n.enabled}, {"x", n.x}, {"y", n.y}};
-                    if (n.shared) o["shared"] = double(n.shared);
-                    if (n.kind == "layer") {
-                        QJsonArray blend;
-                        for (const std::string& b : n.blend) blend.append(QString::fromStdString(b));
-                        o["blend"] = blend;
-                    }
-                    if (n.kind == "corrector") {
-                        const std::vector<const Effect*> fx = gradeNodeEffects(s, c, n.key);
-                        o["effects"] = effectsJson(fx);
-                        if (const Effect* st = gradeNodeSettings(c, n.key)) {
-                            QJsonObject settings;
-                            for (const auto& [name, prm] : st->params) settings[QString::fromStdString(name)] = prm.value;
-                            o["settings"] = settings;
+                const auto [grade, effects] = graphOf();
+                // A graph's nodes and links (a compound's inside under its node, its lines indented).
+                std::function<QJsonObject(const GradeGraph&, int)> listGraph = [&](const GradeGraph& g, int depth) {
+                    QJsonArray nodes, links;
+                    const QString indent(depth * 2, ' ');
+                    for (const GradeNode& n : g.nodes) {
+                        QJsonObject o{{"key", n.key}, {"kind", QString::fromStdString(n.kind)}, {"name", QString::fromStdString(gradeNodeName(n))},
+                                      {"enabled", n.enabled}, {"x", n.x}, {"y", n.y}};
+                        if (n.shared) o["shared"] = double(n.shared);
+                        if (n.kind == "layer") {
+                            QJsonArray blend;
+                            for (const std::string& b : n.blend) blend.append(QString::fromStdString(b));
+                            o["blend"] = blend;
                         }
-                        QStringList names;
-                        for (const Effect* e : fx) names << QString::fromStdString(findEffectInfo(e->type) ? findEffectInfo(e->type)->displayName : e->type);
-                        lines << QStringLiteral("%1 (%2)%3: %4").arg(QString::fromStdString(gradeNodeName(n))).arg(n.key)
-                                     .arg(n.enabled ? "" : " off").arg(names.isEmpty() ? QStringLiteral("empty") : names.join(", "));
-                    } else {
-                        lines << QStringLiteral("%1 (%2)").arg(QString::fromStdString(gradeNodeName(n))).arg(n.key);
+                        if (n.kind == "splitter" || n.kind == "combiner") o["channels"] = QString::fromStdString(gradeChannels(n));
+                        if (n.kind == "matte")
+                            o["matte"] = QJsonObject{{"media", double(n.media)}, {"channel", QString::fromStdString(n.channel.empty() ? "luma" : n.channel)},
+                                                     {"offset", n.offset}};
+                        if (n.kind == "corrector") {
+                            const std::vector<const Effect*> fx = gradeNodeEffects(s, *grade, *effects, n.key);
+                            o["effects"] = effectsJson(fx);
+                            if (const Effect* st = gradeNodeSettings(*effects, n.key)) {
+                                QJsonObject settings;
+                                for (const auto& [name, prm] : st->params) settings[QString::fromStdString(name)] = prm.value;
+                                o["settings"] = settings;
+                            }
+                            const std::string space = gradeNodeSpace(*effects, n.key);
+                            if (!space.empty()) o["space"] = QString::fromStdString(space);
+                            QStringList names;
+                            for (const Effect* e : fx) names << QString::fromStdString(findEffectInfo(e->type) ? findEffectInfo(e->type)->displayName : e->type);
+                            lines << QStringLiteral("%1%2 (%3)%4%5: %6").arg(indent).arg(QString::fromStdString(gradeNodeName(n))).arg(n.key)
+                                         .arg(n.enabled ? "" : " off").arg(space.empty() ? QString() : QStringLiteral(" in %1").arg(QString::fromStdString(space)))
+                                         .arg(names.isEmpty() ? QStringLiteral("empty") : names.join(", "));
+                        } else {
+                            lines << QStringLiteral("%1%2 (%3)").arg(indent).arg(QString::fromStdString(gradeNodeName(n))).arg(n.key);
+                        }
+                        if (n.kind == "compound") o["inside"] = listGraph(n.inner, depth + 1);
+                        nodes.append(o);
                     }
-                    nodes.append(o);
-                }
-                for (const GradeLink& k : c.grade.links)
-                    links.append(QJsonObject{{"from", k.from}, {"to", k.to}, {"input", k.input}, {"key", k.key}});
+                    for (const GradeLink& k : g.links) {
+                        QJsonObject o{{"from", k.from}, {"to", k.to}, {"input", k.input}, {"key", k.key}};
+                        if (k.output) o["output"] = k.output;
+                        links.append(o);
+                    }
+                    QJsonArray order;
+                    for (int k : gradeOrder(g)) order.append(k);
+                    return QJsonObject{{"nodes", nodes}, {"links", links}, {"order", order}};
+                };
+                out = listGraph(*grade, 0);
                 std::vector<const Effect*> rest;
-                for (const Effect& e : c.effects)
-                    if (!e.node || c.grade.empty()) rest.push_back(&e);
-                out = QJsonObject{{"nodes", nodes}, {"links", links}, {"outside", effectsJson(rest)}};
-                QJsonArray order;
-                for (int k : gradeOrder(c.grade)) order.append(k);
-                out["order"] = order;
-                if (c.grade.empty()) lines << QStringLiteral("No nodes: the clip's effects run as a stack (action convert)");
+                for (const Effect& e : *effects)
+                    if (!e.node || grade->empty()) rest.push_back(&e);
+                out["outside"] = effectsJson(rest);
+                if (const GradeLink* alpha = gradeLinkInto(*grade, 0, 1)) out["alpha"] = alpha->from;
+                if (grade->empty()) lines << QStringLiteral("No nodes: the effects run as a stack (action convert)");
             }
             QJsonArray shared;
             for (const SharedNode& n : s.sharedNodes) {
