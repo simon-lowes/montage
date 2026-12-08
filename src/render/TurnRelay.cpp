@@ -835,7 +835,7 @@ struct RelayBridge::Impl {
                 continue;
             auto known = std::find_if(toTry.begin(), toTry.end(), [&](const auto& t) { return t.first == r.unsure; });
             if (known == toTry.end()) toTry.emplace_back(r.unsure, r);
-            else if (known->second.tried && !r.tried) known->second = r;  // (like the asking's own sending, where it still waits)
+            else if (known->second.tried && !r.tried) known->second = r;  // (the asking's own sending, where it still waits)
         }
         for (const auto& [unsure, model] : toTry) tryNamed(unsure, model);
         if (allocated && at >= expiresAt)
@@ -950,9 +950,9 @@ struct RelayBridge::Impl {
         }
         return out;
     }
-    // The nonces that weigh most (the first named of those) tried beside the asking, each in a sending of its own like
-    // `model`, while fewer than kNoncesTried sendings under tried nonces wait unanswered, within kNoncesEachSending for
-    // each step of the asking's sending so far.
+    // The nonces that weigh most (the first named of those) tried beside the asking, each in a sending of its own made
+    // from `model`, while fewer than kNoncesTried sendings under tried nonces wait unanswered, within kNoncesEachSending
+    // for each step of the asking's sending so far.
     void tryNamed(const std::shared_ptr<Unsigned>& unsureOf, const Request& model) {
         Unsigned& unsure = *unsureOf;
         int steps = 1;
