@@ -106,6 +106,7 @@
 #include "AutoMixDialog.h"
 #include "LicencesDialog.h"
 #include "SelfTestDialog.h"
+#include "render/ScopeGrade.h"
 #include "render/TrimPasses.h"
 #include "render/SelfTest.h"
 #include "CaptionsPanel.h"
@@ -183,6 +184,7 @@
 #include "SoundLibraryPanel.h"
 #include "media/SoundLibrary.h"
 #include "MediaBinModel.h"
+#include "ScopeGrading.h"
 #include "ScopesWidget.h"
 #include "render/Gamut.h"
 #include "LinkMediaDialog.h"
@@ -7235,6 +7237,130 @@ private slots:
         QCOMPARE(v.paintedImage(), c);
         setOpen(true);
         QTRY_COMPARE(v.paintedImage(), focusPeakingView(c, red, 1));
+    }
+
+    void dragPrimariesOnTheScopes() {
+        EditorState state;
+        state.newProject();
+        {
+            Project& p = state.mutableProject();
+            QVERIFY(edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 60)).ok);
+            state.notifyChanged();
+        }
+        const Id id = trackAt(*state.sequence(), {TrackKind::Video, 0})->clips[0].id;
+        state.setPlayhead(10);
+        QVERIFY(!state.canUndo());
+        ScopesWidget scopes;
+        scopes.resize(640, 420);
+        scopes.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&scopes));
+        ScopeGrading grading(&state, &scopes);
+        QCOMPARE(grading.targetClip(), id);  // (the shot at the playhead)
+        auto colorCorrects = [&] {
+            std::vector<Effect> out;
+            for (const Effect& e : edit::clipById(*state.sequence(), id)->effects)
+                if (e.type == "color_correct") out.push_back(e);
+            return out;
+        };
+        // The parade, of a frame whose red reads 0.8.
+        scopes.setMode(ScopesWidget::Mode::Parade);
+        QImage frame(160, 90, QImage::Format_RGB32);
+        frame.fill(qRgb(204, 128, 64));
+        scopes.setFrame(frame, 10);
+        QTRY_VERIFY(scopes.hasSignal());
+        // Where the red panel is, and the heights of levels 0.8 and 0.9 on it.
+        int x0 = -1, x1 = -1;
+        for (int x = 0; x < scopes.width(); ++x) {
+            const auto at = scopes.scopePointAt(QPoint(x, scopes.height() / 2));
+            if (at.kind != ScopesWidget::ScopePoint::Level || at.channel != 0) continue;
+            if (x0 < 0) x0 = x;
+            x1 = x;
+        }
+        QVERIFY(x0 >= 0 && x1 > x0 + 20);
+        const int x = (x0 + x1) / 2;
+        auto heightOf = [&](double level, double& read) {
+            int best = -1;
+            for (int y = 0; y < scopes.height(); ++y) {
+                const auto at = scopes.scopePointAt(QPoint(x, y));
+                if (at.kind == ScopesWidget::ScopePoint::Level && (best < 0 || std::fabs(at.level - level) < std::fabs(read - level)))
+                    best = y, read = at.level;
+            }
+            return best;
+        };
+        double from = 0, to = 0;
+        const int y80 = heightOf(0.8, from), y90 = heightOf(0.9, to);
+        QVERIFY(std::fabs(from - 0.8) < 0.01 && std::fabs(to - 0.9) < 0.01 && y90 < y80);
+        QTest::mousePress(&scopes, Qt::LeftButton, {}, QPoint(x, y80));
+        QTest::mouseMove(&scopes, QPoint(x + 30, (y80 + y90) / 2));
+        QTest::mouseMove(&scopes, QPoint(x + 5, y90));
+        QTest::mouseRelease(&scopes, Qt::LeftButton, {}, QPoint(x + 5, y90));
+        // The clip was given a Color Correct, its red gain moved by what the trace moved, one undo step.
+        std::vector<Effect> cc = colorCorrects();
+        QCOMPARE(cc.size(), size_t(1));
+        QVERIFY2(std::fabs(cc[0].p("gain_r", 0, 1) - to / from) < 1e-3, qPrintable(QString::number(cc[0].p("gain_r", 0, 1))));
+        QCOMPARE(cc[0].p("gain_g", 0, 1), 1.0);
+        QVERIFY(state.canUndo());
+        state.undo();
+        QVERIFY(colorCorrects().empty());
+        QVERIFY(!state.canUndo());
+        state.redo();
+        QCOMPARE(colorCorrects().size(), size_t(1));
+
+        // Given up with Escape: nothing changes.
+        const Project before = state.project();
+        QTest::mousePress(&scopes, Qt::LeftButton, {}, QPoint(x, y80));
+        QTest::mouseMove(&scopes, QPoint(x, y90));
+        QVERIFY(!(state.project() == before));  // (seen as it is dragged)
+        QTest::keyClick(&scopes, Qt::Key_Escape);
+        QTest::mouseRelease(&scopes, Qt::LeftButton, {}, QPoint(x, y90));
+        QVERIFY(state.project() == before);
+
+        // The vectorscope: a grey mid-tone dragged towards red turns the gamma wheel towards it, onto the chroma.
+        scopes.setMode(ScopesWidget::Mode::Vectorscope);
+        frame.fill(qRgb(128, 128, 128));
+        scopes.setFrame(frame, 11);
+        QTRY_VERIFY(scopes.lumaNearChroma({0, 0}) > 0.49 && scopes.lumaNearChroma({0, 0}) < 0.51);
+        QPoint centre;
+        double nearest = 1;
+        for (int y = 0; y < scopes.height(); ++y)
+            for (int x2 = 0; x2 < scopes.width(); ++x2) {
+                const auto at = scopes.scopePointAt(QPoint(x2, y));
+                const double d = std::hypot(at.cbcr.x(), at.cbcr.y());
+                if (at.kind == ScopesWidget::ScopePoint::Chroma && d < nearest) nearest = d, centre = QPoint(x2, y);
+            }
+        QVERIFY(nearest < 0.01);
+        const QPoint towardsRed = centre + QPoint(-6, -20);
+        const QPointF chroma = scopes.scopePointAt(towardsRed).cbcr;
+        QVERIFY(chroma.y() > 0.03);
+        const double gammaR = colorCorrects()[0].p("gamma_r", 0);
+        QTest::mousePress(&scopes, Qt::LeftButton, {}, centre);
+        QTest::mouseMove(&scopes, towardsRed);
+        QTest::mouseRelease(&scopes, Qt::LeftButton, {}, towardsRed);
+        cc = colorCorrects();
+        QCOMPARE(cc.size(), size_t(1));  // (the same Color Correct)
+        QVERIFY(cc[0].p("gamma_r", 0) > gammaR && cc[0].p("gamma_b", 0) < 0);
+        // The pixel that read the colour pressed now reads the colour let go at.
+        {
+            const double k709[3] = {0.2126, 0.7152, 0.0722};
+            Effect before1 = cc[0];
+            before1.params["gamma_r"] = gammaR, before1.params["gamma_g"] = 0.0, before1.params["gamma_b"] = 0.0;
+            const double grey = scopes.lumaNearChroma({0, 0});
+            double seen[3], in[3], out[3];
+            rgbOfYCbCr(k709, grey, 0, 0, seen);
+            // (the input that read grey before the drag, found as the grade did)
+            for (double& v : in) v = grey;
+            for (int i = 0; i < 40; ++i) {
+                gradePixel(before1, 10, in, out);
+                for (int c = 0; c < 3; ++c) in[c] += seen[c] - out[c];
+            }
+            gradePixel(cc[0], 10, in, out);
+            const double cb = (out[2] - (k709[0] * out[0] + k709[1] * out[1] + k709[2] * out[2])) / 1.8556;
+            const double cr = (out[0] - (k709[0] * out[0] + k709[1] * out[1] + k709[2] * out[2])) / 1.5748;
+            QVERIFY2(std::fabs(cb - chroma.x()) < 2e-3 && std::fabs(cr - chroma.y()) < 2e-3,
+                     qPrintable(QString("%1 %2 / %3 %4").arg(cb).arg(cr).arg(chroma.x()).arg(chroma.y())));
+        }
+        state.undo();
+        QCOMPARE(colorCorrects()[0].p("gamma_r", 0), gammaR);
     }
 
     void gamutScopeAndChecks() {

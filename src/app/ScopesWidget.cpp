@@ -6,8 +6,10 @@
 
 #include <QComboBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QVBoxLayout>
@@ -150,11 +152,47 @@ QFont scopeFont(const QFont& base) {
     return f;
 }
 
+// The waveform's or parade's plot in `area`, and its panels' width and the gap between them (false: too small to draw).
+bool levelPlot(const QFont& font, const QRect& area, bool parade, QRectF& plot, int& panelW, int& gap) {
+    const QFontMetrics fm(font);
+    const int labelW = fm.horizontalAdvance(QStringLiteral("100")) + 6;
+    const int pad = fm.height() / 2 + 1;
+    plot = QRectF(area.left() + labelW, area.top() + pad, area.width() - labelW - 2, area.height() - 2 * pad);
+    if (plot.width() < 10 || plot.height() < 10) return false;
+    const int panels = parade ? 3 : 1;
+    gap = parade ? 6 : 0;
+    panelW = (int(plot.width()) - gap * (panels - 1)) / panels;
+    return true;
+}
+
+// The vectorscope's disc in `area`: its centre, radius and side (false: too small to draw).
+bool vectorDisc(const QFont& font, const QRect& area, QPointF& c, double& r, int& side) {
+    const QFontMetrics fm(font);
+    const double labelPad = fm.height() + 4;
+    side = int(std::min(area.width(), area.height()) - 2 * labelPad);
+    if (side < 30) return false;
+    c = QPointF(std::round(area.left() + area.width() / 2.0), std::round(area.top() + area.height() / 2.0));
+    r = side / 2.0;
+    return true;
+}
+
+// All four: waveform and parade above, vectorscope and histogram below.
+void quadCells(const QRect& area, QRect cells[4]) {
+    const int w2 = area.width() / 2, h2 = area.height() / 2;
+    cells[0] = QRect(area.left(), area.top(), w2 - 3, h2 - 3);
+    cells[1] = QRect(area.left() + w2 + 3, area.top(), area.width() - w2 - 3, h2 - 3);
+    cells[2] = QRect(area.left(), area.top() + h2 + 3, w2 - 3, area.height() - h2 - 3);
+    cells[3] = QRect(area.left() + w2 + 3, area.top() + h2 + 3, area.width() - w2 - 3, area.height() - h2 - 3);
+}
+
 }  // namespace
 
 ScopesWidget::ScopesWidget(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_OpaquePaintEvent);
     access::describe(this, {QAccessible::Graphic, [this] { return tr("Scopes"); }, {}, [this] { return summary(); }});
+    setToolTip(tr("Drag a trace up or down to grade it: lift in the shadows, gamma in the mid-tones, gain in the highlights\n"
+                  "(the waveform moves all three channels, a parade panel its own); drag on the vectorscope to move the colour\n"
+                  "wheel of the colours pressed. Escape gives a drag up."));
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
@@ -599,6 +637,102 @@ void ScopesWidget::analyzeChromaticity() {
 }
 
 // ---------------------------------------------------------------------------
+// Grading by dragging on the traces
+
+ScopesWidget::ScopePoint ScopesWidget::scopePointAt(const QPoint& pos) const {
+    ScopePoint out;
+    QRect cell = scopeArea();
+    Mode m = mode_;
+    const QImage* trace = &trace_;
+    if (mode_ == Mode::Quad) {
+        QRect cells[4];
+        quadCells(cell, cells);
+        int i = 0;
+        while (i < 3 && !cells[i].contains(pos)) ++i;
+        if (i == 3) return out;
+        cell = cells[i];
+        m = i == 0 ? Mode::Waveform : i == 1 ? Mode::Parade : Mode::Vectorscope;
+        trace = &quad_[size_t(i)];
+    }
+    const QFont f = scopeFont(font());
+    if (m == Mode::Waveform || m == Mode::Parade) {
+        const bool parade = m == Mode::Parade;
+        QRectF plot;
+        int panelW = 0, gap = 0;
+        if (!levelPlot(f, cell, parade, plot, panelW, gap) || pos.x() < plot.left() || pos.x() > plot.right()) return out;
+        // (the rows drawn: an HDR range shows the levels up to its top)
+        const int rows = trace->isNull() ? 256 : std::max(2, trace->height());
+        out.kind = ScopePoint::Level;
+        out.channel = parade ? std::clamp(int((pos.x() - plot.left()) / (panelW + gap)), 0, 2) : -1;
+        out.level = std::clamp((plot.bottom() - pos.y()) / plot.height(), 0.0, 1.0) * (rows - 1) / 255.0;
+    } else if (m == Mode::Vectorscope) {
+        QPointF c;
+        double r = 0;
+        int side = 0;
+        if (!vectorDisc(f, cell, c, r, side)) return out;
+        out.kind = ScopePoint::Chroma;
+        out.cbcr = QPointF((pos.x() - c.x()) / r * kVectorRange, -(pos.y() - c.y()) / r * kVectorRange);
+    }
+    return out;
+}
+
+void ScopesWidget::lumaWeights(double w[3]) const {
+    w[0] = lumaR_ / 65536.0, w[1] = lumaG_ / 65536.0, w[2] = lumaB_ / 65536.0;
+}
+
+double ScopesWidget::lumaNearChroma(const QPointF& cbcr) const {
+    std::vector<float> near;
+    constexpr float kNear = 0.03f;
+    for (int y = 0; y < small_.height(); ++y) {
+        const auto* line = reinterpret_cast<const QRgb*>(small_.constScanLine(y));
+        for (int x = 0; x < small_.width(); ++x) {
+            const float r = qRed(line[x]) / 255.0f, g = qGreen(line[x]) / 255.0f, b = qBlue(line[x]) / 255.0f;
+            const CbCr v = cbcr709(r, g, b);
+            if (std::hypot(v.cb - float(cbcr.x()), v.cr - float(cbcr.y())) < kNear) near.push_back(0.2126f * r + 0.7152f * g + 0.0722f * b);
+        }
+    }
+    if (near.empty()) return 0.5;
+    std::nth_element(near.begin(), near.begin() + near.size() / 2, near.end());
+    return near[near.size() / 2];
+}
+
+void ScopesWidget::mousePressEvent(QMouseEvent* e) {
+    const ScopePoint at = e->button() == Qt::LeftButton && haveData_ ? scopePointAt(e->position().toPoint()) : ScopePoint{};
+    if (at.kind == ScopePoint::None) return QWidget::mousePressEvent(e);
+    setFocus(Qt::MouseFocusReason);  // (Escape gives the drag up)
+    dragging_ = true;
+    dragPos_ = e->position().toPoint();
+    dragFrom_ = at;
+    dragLuma_ = at.kind == ScopePoint::Chroma ? lumaNearChroma(at.cbcr) : at.level;
+    emit gradeDragStarted();
+}
+
+void ScopesWidget::mouseMoveEvent(QMouseEvent* e) {
+    if (!dragging_) return QWidget::mouseMoveEvent(e);
+    const QPoint pos = e->position().toPoint();
+    if (dragFrom_.kind == ScopePoint::Level) {
+        // (up and down the trace pressed, wherever across it the pointer is)
+        const ScopePoint to = scopePointAt(QPoint(dragPos_.x(), pos.y()));
+        if (to.kind == ScopePoint::Level) emit levelDragged(dragFrom_.channel, dragFrom_.level, to.level);
+    } else {
+        const ScopePoint to = scopePointAt(pos);
+        if (to.kind == ScopePoint::Chroma) emit chromaDragged(dragLuma_, dragFrom_.cbcr, to.cbcr);
+    }
+}
+
+void ScopesWidget::mouseReleaseEvent(QMouseEvent* e) {
+    if (!dragging_ || e->button() != Qt::LeftButton) return QWidget::mouseReleaseEvent(e);
+    dragging_ = false;
+    emit gradeDragEnded(true);
+}
+
+void ScopesWidget::keyPressEvent(QKeyEvent* e) {
+    if (!dragging_ || e->key() != Qt::Key_Escape) return QWidget::keyPressEvent(e);
+    dragging_ = false;
+    emit gradeDragEnded(false);
+}
+
+// ---------------------------------------------------------------------------
 // Painting
 
 QRect ScopesWidget::scopeArea() const {
@@ -630,11 +764,8 @@ void ScopesWidget::paintEvent(QPaintEvent*) {
     case Mode::Histogram: paintHistogram(p, area); break;
     case Mode::Chromaticity: paintChromaticity(p, area); break;
     case Mode::Quad: {
-        // Waveform and parade above, vectorscope and histogram below.
-        const int w2 = area.width() / 2, h2 = area.height() / 2;
-        const QRect cells[4] = {QRect(area.left(), area.top(), w2 - 3, h2 - 3), QRect(area.left() + w2 + 3, area.top(), area.width() - w2 - 3, h2 - 3),
-                                QRect(area.left(), area.top() + h2 + 3, w2 - 3, area.height() - h2 - 3),
-                                QRect(area.left() + w2 + 3, area.top() + h2 + 3, area.width() - w2 - 3, area.height() - h2 - 3)};
+        QRect cells[4];
+        quadCells(area, cells);
         const QImage single = trace_;
         for (int i = 0; i < 3; ++i) {
             trace_ = quad_[size_t(i)];
@@ -711,16 +842,11 @@ void ScopesWidget::paintLevelGraticule(QPainter& p, const QRectF& plot, bool lab
 }
 
 void ScopesWidget::paintWaveform(QPainter& p, const QRect& area, bool parade) {
-    const QFontMetrics fm(p.font());
-    const int labelW = fm.horizontalAdvance(QStringLiteral("100")) + 6;
-    const int pad = fm.height() / 2 + 1;
-    const QRectF plot(area.left() + labelW, area.top() + pad, area.width() - labelW - 2, area.height() - 2 * pad);
-    if (plot.width() < 10 || plot.height() < 10)
+    QRectF plot;
+    int panelW = 0, gap = 0;
+    if (!levelPlot(p.font(), area, parade, plot, panelW, gap))
         return;
-
     const int panels = parade ? 3 : 1;
-    const int gap = parade ? 6 : 0;
-    const int panelW = (int(plot.width()) - gap * (panels - 1)) / panels;
     // Each level is a bin centred on its graticule position (an HDR range shows fewer than all 256).
     const int rows = trace_.isNull() ? 256 : std::max(2, trace_.height());
     const double binH = plot.height() / double(rows - 1);
@@ -752,12 +878,11 @@ void ScopesWidget::paintWaveform(QPainter& p, const QRect& area, bool parade) {
 
 void ScopesWidget::paintVectorscope(QPainter& p, const QRect& area) {
     const QFontMetrics fm(p.font());
-    const double labelPad = fm.height() + 4;
-    const int side = int(std::min(area.width(), area.height()) - 2 * labelPad);
-    if (side < 30)
+    QPointF c;
+    double r = 0;
+    int side = 0;
+    if (!vectorDisc(p.font(), area, c, r, side))
         return;
-    const QPointF c(std::round(area.left() + area.width() / 2.0), std::round(area.top() + area.height() / 2.0));
-    const double r = side / 2.0;
     const QPointF topLeft(c.x() - side / 2, c.y() - side / 2);
 
     p.save();

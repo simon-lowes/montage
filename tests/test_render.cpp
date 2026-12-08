@@ -177,6 +177,7 @@
 #include "core/ScriptCut.h"
 #include "render/AutoTrims.h"
 #include "render/TrimPasses.h"
+#include "render/ScopeGrade.h"
 #include "render/RoomTone.h"
 #include "render/Ocio.h"
 #include "audio/PluginHost.h"
@@ -9388,6 +9389,79 @@ colorspaces:
         QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
         const Image plain = renderProgramFrame(p, s, 5, o);
         QVERIFY(std::fabs(plain.at(16, 9)[1] * 0.5f - before.at(16, 9)[1]) < 0.01f);
+    }
+
+    void scopeDragSolve() {
+        const double k709[3] = {0.2126, 0.7152, 0.0722};
+        auto graded = [](const Effect& e, double v, int ch) {
+            const double in[3] = {v, v, v};
+            double out[3];
+            gradePixel(e, 0, in, out);
+            return ch < 0 ? 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2] : out[ch];
+        };
+        // A neutral Color Correct: the red trace at 0.8 dragged to 0.9 is gain, red's, 1.125; the pixel reads 0.9.
+        Effect e = makeEffect("color_correct", 1);
+        ScopeRange used = ScopeRange::Lift;
+        QVERIFY(solveLevelDrag(e, 0, 0, 0.8, 0.9, k709, &used));
+        QVERIFY(used == ScopeRange::Gain);
+        QVERIFY2(std::fabs(e.p("gain_r", 0, 1) - 1.125) < 1e-4, qPrintable(QString::number(e.p("gain_r", 0, 1))));
+        QCOMPARE(e.p("gain_g", 0, 1), 1.0);
+        QCOMPARE(e.p("gain", 0, 1), 1.0);
+        QVERIFY(std::fabs(graded(e, 0.8, 0) - 0.9) < 1e-4 && std::fabs(graded(e, 0.8, 1) - 0.8) < 1e-4);
+        // Lift picked low (0.2 to 0.3: lift 0.125), gamma in the middle (0.5 to 0.6).
+        e = makeEffect("color_correct", 1);
+        QVERIFY(solveLevelDrag(e, 0, 2, 0.2, 0.3, k709, &used));
+        QVERIFY(used == ScopeRange::Lift);
+        QVERIFY(std::fabs(e.p("lift_b", 0) - 0.125) < 1e-4);
+        QVERIFY(solveLevelDrag(e, 0, 1, 0.5, 0.6, k709, &used));
+        QVERIFY(used == ScopeRange::Gamma);
+        QVERIFY(std::fabs(e.p("gamma_g", 0) - std::log2(std::log(0.5) / std::log(0.6))) < 1e-4);
+        QVERIFY(std::fabs(graded(e, 0.5, 1) - 0.6) < 1e-4);
+        // The luma waveform drags the master controls.
+        e = makeEffect("color_correct", 1);
+        QVERIFY(solveLevelDrag(e, 0, -1, 0.8, 0.9, k709));
+        QVERIFY(std::fabs(e.p("gain", 0, 1) - 1.125) < 1e-4 && e.p("gain_r", 0, 1) == 1.0);
+        // With other controls already moved (lift, gamma, saturation), the pixel at the level pressed lands where
+        // the drag let go; a keyframed control gets a key at the frame.
+        e = makeEffect("color_correct", 1);
+        e.params["lift"] = 0.05;
+        e.params["gamma_r"] = 0.2;
+        e.params["saturation"] = 1.4;
+        e.params["gain_r"].addKey(0, 1.0);
+        e.params["gain_r"].addKey(20, 1.0);
+        const double seen = graded(e, 0.7, 0);
+        QVERIFY(seen > 2.0 / 3);
+        QVERIFY(solveLevelDrag(e, 10, 0, seen, seen - 0.08, k709));
+        {
+            const double in[3] = {0.7, 0.7, 0.7};
+            double out[3];
+            gradePixel(e, 10, in, out);
+            QVERIFY2(std::fabs(out[0] - (seen - 0.08)) < 1e-3, qPrintable(QString::number(out[0])));
+        }
+        QCOMPARE(e.params.at("gain_r").keys.size(), size_t(3));
+        // Out of reach: gain stops at its limit, and the drag says so.
+        e = makeEffect("color_correct", 1);
+        QVERIFY(!solveLevelDrag(e, 0, 0, 0.7, 50, k709));
+        QCOMPARE(e.p("gain_r", 0, 1), 4.0);
+
+        // The vectorscope: a grey mid-tone dragged towards red moves the gamma wheel, the pixel lands on the chroma.
+        e = makeEffect("color_correct", 1);
+        const double from[2] = {0, 0}, to[2] = {-0.02, 0.06};
+        QVERIFY(solveChromaDrag(e, 0, 0.5, from, to, k709, &used));
+        QVERIFY(used == ScopeRange::Gamma);
+        QVERIFY(e.p("gamma_r", 0) > 0 && e.p("gamma_b", 0) < 0);
+        double want[3];
+        rgbOfYCbCr(k709, 0.5, to[0], to[1], want);
+        {
+            const double in[3] = {0.5, 0.5, 0.5};
+            double out[3];
+            gradePixel(e, 0, in, out);
+            for (int i = 0; i < 3; ++i) QVERIFY2(std::fabs(out[i] - want[i]) < 1e-3, qPrintable(QString("%1 %2").arg(out[i]).arg(want[i])));
+        }
+        // A highlight moves the gain wheel.
+        e = makeEffect("color_correct", 1);
+        QVERIFY(solveChromaDrag(e, 0, 0.8, from, to, k709, &used));
+        QVERIFY(used == ScopeRange::Gain && e.p("gain_r", 0, 1) > 1 && e.p("gamma_r", 0) == 0);
     }
 
     void autoTrimsFromTheMaster() {

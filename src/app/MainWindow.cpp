@@ -248,6 +248,7 @@ extern "C" {
 #include "PlaybackController.h"
 #include "PluginFailureBar.h"
 #include "PluginManagerDialog.h"
+#include "ScopeGrading.h"
 #include "ScopesWidget.h"
 #include "SpellUi.h"
 #include "SequenceSettingsDialog.h"
@@ -627,6 +628,7 @@ void MainWindow::buildPanels() {
     connect(effects_, &EffectsBrowser::previewEnded, this, [this] { program_->setPicturePreview(nullptr); });
     inspector_ = new InspectorWidget(state_, this);
     scopes_ = new ScopesWidget(this);
+    new ScopeGrading(state_, scopes_, this);  // (dragging on the traces grades)
     // The selected clip's Crosstalk shown moving the primaries on the chromaticity scope.
     auto showCrosstalk = [this] {
         std::vector<std::pair<QPointF, QPointF>> moves;
