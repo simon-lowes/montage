@@ -75,8 +75,8 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "-N")) noCalibration = true;
     }
     if (*env("MONTAGE_TEST_PROBE_LOG"))
-        if (FILE* f = std::fopen(env("MONTAGE_TEST_PROBE_LOG"), "a")) {
-            std::fprintf(f, "%s\n", line.c_str());
+        if (FILE* f = std::fopen(env("MONTAGE_TEST_PROBE_LOG"), "ab")) {
+            std::fprintf(f, "%s\n", line.c_str());  // (binary, so Windows writes no \r before it)
             std::fclose(f);
         }
     const std::string mode = env("MONTAGE_TEST_PROBE_MODE");
