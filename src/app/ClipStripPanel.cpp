@@ -480,9 +480,23 @@ void ClipStripPanel::rebuild() {
             h.addData(QByteArray::fromStdString("|" + m->path + "|" + m->proxyPath + "|" + m->colorOverride + "|" + m->sdrExpand));
         for (const SharedNode& n : sharedNodesUsed(*s, *clip))
             for (const Effect& e : n.effects) h.addData(QByteArray::fromStdString(effectToJsonString(e)));
-        for (const ColorGroup* g : colorGroupsOf(*s, *clip))  // (its groups' grades)
+        for (const ColorGroup* g : colorGroupsOf(*s, *clip)) {  // (its groups' grades, in nodes or not)
             for (const auto* chain : {&g->pre, &g->post})
                 for (const Effect& e : *chain) h.addData(QByteArray::fromStdString("|g" + effectToJsonString(e)));
+            for (const GradeGraph* graph : {&g->preGrade, &g->postGrade})
+                if (!graph->empty()) h.addData(QByteArray::fromStdString("|gn" + gradeGraphToJsonString(*graph)));
+        }
+        // (the files its matte nodes read)
+        auto mattes = [&](const GradeGraph& graph) {
+            forEachGradeNode(graph, [&](const GradeNode& n) {
+                if (const MediaItem* m = n.kind == "matte" ? state_->project().findMedia(n.media) : nullptr) h.addData(QByteArray::fromStdString("|m" + m->path));
+            });
+        };
+        mattes(clip->grade);
+        for (const ColorGroup* g : colorGroupsOf(*s, *clip)) {
+            mattes(g->preGrade);
+            mattes(g->postGrade);
+        }
         h.addData(QStringLiteral("|%1|%2|%3x%4|%5").arg(s->id).arg(c.track).arg(s->width).arg(s->height).arg(QString::fromStdString(s->colorSpace)).toUtf8());
         const QString key = QString::fromLatin1(h.result().toHex());
         keys_.insert(c.id, key);

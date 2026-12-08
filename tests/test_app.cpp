@@ -11018,6 +11018,145 @@ private slots:
         state()->setSelection({}, false);
     }
 
+    void nodesPanelCompoundsMattesAndGroups() {
+        loadDemo();
+        const Id red = clipNamed(*state()->sequence(), "Red")->id, blue = clipNamed(*state()->sequence(), "Blue")->id;
+        QVERIFY(state()->edit("Grade", [&](Project& p, Sequence& s) {
+            edit::clipById(s, red)->effects = {makeEffect(p, "color_correct"), makeEffect(p, "curves"), makeEffect(p, "hue_sat")};
+            return true;
+        }));
+        auto* dock = win_->findChild<QDockWidget*>("nodes");
+        QVERIFY(dock);
+        dock->setFloating(true);
+        dock->resize(900, 360);
+        dock->show();
+        auto* panel = win_->findChild<GradeNodePanel*>();
+        QVERIFY(panel);
+        state()->setSelection({red}, false);
+        QApplication::processEvents();
+        auto clip = [&](Id id) { return edit::clipById(*state()->sequence(), id); };
+        QVERIFY(panel->convert());
+        QCOMPARE(clip(red)->grade.nodes.size(), size_t(3));
+        // Each node's picture, drawn in the background: the red clip's.
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->thumbnailsPending() && panel->thumbnails().size() == 3, 30000);
+        const QImage first = panel->thumbnails().at(1);
+        QVERIFY(!first.isNull());
+        const QColor shown = first.pixelColor(first.width() / 2, first.height() / 2);
+        QVERIFY2(shown.red() > 150 && shown.blue() < 60, qPrintable(shown.name()));
+
+        // Node 2 picked, node 3 picked as well (Ctrl+click): the two made one compound node, one undo step.
+        panel->selectNode(2);
+        QTest::mouseClick(panel->canvas(), Qt::LeftButton, Qt::ControlModifier, panel->nodeCentre(3).toPoint());
+        QCOMPARE(panel->pickedNodes(), (std::set<int>{2, 3}));
+        QVERIFY(panel->makeCompound());
+        const int comp = panel->selectedNode();
+        QCOMPARE(findGradeNode(clip(red)->grade, comp)->kind, std::string("compound"));
+        QCOMPARE(clip(red)->grade.nodes.size(), size_t(2));
+        state()->undo();
+        QCOMPARE(clip(red)->grade.nodes.size(), size_t(3));
+        state()->redo();
+        QCOMPARE(clip(red)->grade.nodes.size(), size_t(2));
+        // Double-click opens it; a node added inside it is one undo step; Up goes back with the compound picked.
+        QApplication::processEvents();
+        QTest::mouseDClick(panel->canvas(), Qt::LeftButton, {}, panel->nodeCentre(comp).toPoint());
+        QCOMPARE(panel->openCompound(), comp);
+        QCOMPARE(panel->shownGraph()->nodes.size(), size_t(2));
+        panel->selectNode(3);
+        QVERIFY(panel->addNode(edit::NodeHow::Serial));
+        QCOMPARE(gradeScope(clip(red)->grade, comp)->nodes.size(), size_t(3));
+        state()->undo();
+        QCOMPARE(gradeScope(clip(red)->grade, comp)->nodes.size(), size_t(2));
+        QCOMPARE(panel->openCompound(), comp);
+        QVERIFY(!panel->canvas()->grab().isNull());  // (drawn inside: In, Out, its nodes)
+        QTest::mouseClick(panel->findChild<QToolButton*>("gradeUp"), Qt::LeftButton);
+        QCOMPARE(panel->openCompound(), 0);
+        QCOMPARE(panel->selectedNode(), comp);
+        // Saved and put into the Blue clip.
+        const QString file = dir_.filePath("look.json");
+        QVERIFY(panel->saveSelectedCompound("Look", file));
+        state()->setSelection({blue}, false);
+        QApplication::processEvents();
+        QVERIFY(panel->insertCompound(file));
+        QCOMPARE(findGradeNode(clip(blue)->grade, panel->selectedNode())->kind, std::string("compound"));
+        QVERIFY(!panel->insertCompound(dir_.filePath("missing.json")));
+
+        // A splitter and combiner after node 1 of the Red clip.
+        state()->setSelection({red}, false);
+        QApplication::processEvents();
+        panel->selectNode(1);
+        QVERIFY(panel->addSplitter("ycbcr"));
+        int split = 0;
+        for (const GradeNode& n : clip(red)->grade.nodes)
+            if (n.kind == "splitter") split = n.key;
+        QVERIFY(split);
+        QCOMPARE(gradeChannels(*findGradeNode(clip(red)->grade, split)), std::string("ycbcr"));
+        QCOMPARE(panel->selectedNode(), split + 1);
+
+        // A matte from the bin into node 1's key; node 1's key dragged into the output's alpha.
+        QImage matte(32, 18, QImage::Format_RGB32);
+        matte.fill(Qt::white);
+        const QString png = dir_.filePath("matte.png");
+        QVERIFY(matte.save(png));
+        Id media = 0;
+        QVERIFY(state()->edit("Import", [&](Project& p, Sequence&) {
+            MediaItem m;
+            if (!probeMedia(png.toStdString(), m)) return false;
+            m.id = p.newId();
+            media = m.id;
+            p.media.push_back(m);
+            return true;
+        }));
+        panel->selectNode(1);
+        QVERIFY(panel->addMatte(media));
+        const GradeLink* key = gradeLinkInto(clip(red)->grade, 1, 1);
+        QVERIFY(key && key->key && findGradeNode(clip(red)->grade, key->from)->kind == "matte");
+        QApplication::processEvents();
+        const QPoint keyOut = panel->portPoint(1, true, 0, true).toPoint(), alphaIn = panel->portPoint(0, false, 1, true).toPoint();
+        QTest::mousePress(panel->canvas(), Qt::LeftButton, {}, keyOut);
+        QMouseEvent m(QEvent::MouseMove, alphaIn, panel->canvas()->mapToGlobal(alphaIn), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(panel->canvas(), &m);
+        QTest::mouseRelease(panel->canvas(), Qt::LeftButton, {}, alphaIn);
+        const GradeLink* alpha = gradeLinkInto(clip(red)->grade, 0, 1);
+        QVERIFY(alpha && alpha->from == 1 && alpha->key);
+        panel->selectNode(1);
+        QVERIFY(panel->setAlphaFromSelected(false));
+        QVERIFY(!gradeLinkInto(clip(red)->grade, 0, 1));
+
+        // The Red clip in a colour group: its pre-clip grade shown and converted, a parallel node added, the clip's own
+        // graph untouched; and back to the clip's.
+        Id group = 0;
+        QVERIFY(state()->edit("Group", [&](Project& p, Sequence& s) {
+            if (!edit::makeColorGroup(p, s, {red}, "Day", &group).ok) return false;
+            findColorGroup(s, group)->pre = {makeEffect(p, "color_correct")};
+            return true;
+        }));
+        QApplication::processEvents();
+        auto* target = panel->findChild<QComboBox*>("gradeTarget");
+        QVERIFY(target && target->isVisibleTo(panel));
+        const GradeGraph own = clip(red)->grade;
+        panel->setTarget(GradeNodePanel::Target::GroupPre);
+        QCOMPARE(panel->owner(), group);
+        QVERIFY(panel->convert());
+        QVERIFY(panel->addNode(edit::NodeHow::Parallel));
+        QCOMPARE(findColorGroup(*state()->sequence(), group)->preGrade.nodes.size(), size_t(3));
+        QCOMPARE(clip(red)->grade, own);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->thumbnailsPending() && panel->thumbnails().size() == 3, 30000);
+        QApplication::processEvents();
+        // The Inspector lists the group's nodes' effects under their names.
+        auto* inspector = win_->findChild<InspectorWidget*>();
+        auto listed = [&] {
+            for (QLabel* l : inspector->findChildren<QLabel*>())
+                if (l->text().contains("Node 1 (Pre-Clip Node)")) return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(listed(), 5000);
+        panel->setTarget(GradeNodePanel::Target::Clip);
+        QCOMPARE(panel->owner(), red);
+        dock->setFloating(false);
+        dock->hide();
+        state()->setSelection({}, false);
+    }
+
     void compositePanelEditsTheGraph() {
         loadDemo();
         const Id red = clipNamed(*state()->sequence(), "Red")->id;
