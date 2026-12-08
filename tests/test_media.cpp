@@ -224,6 +224,7 @@
 #include "media/DeepImage.h"
 #include "media/Model3D.h"
 #include "media/Usd.h"
+#include "UsdStageDiff.h"
 #include "core/Zip.h"
 #include "render/Layer3D.h"
 #include "render/Title3D.h"
@@ -44370,6 +44371,234 @@ private slots:
         Model cat;
         QVERIFY2(loadModel(sd + "texture-cat-plane.usdz", cat, &err), err.c_str());
         QVERIFY(cat.textures.size() == 1 && cat.textures[0].levels[0].width > 16 && cat.materials.at(0).baseTexture == 0);
+    }
+
+    void usdCompositionArcs() {
+        // A stage whose prims inherit and specialize class prims (in its layer stack, and across references: the
+        // referencing layer's class is stronger than what a reference brings for an inherit, and weaker than
+        // everything for a specialize), with variants, a payload and sublayer and reference time offsets, composes to
+        // the same prims, attributes and relationships as its twin flattened by hand by USD's rules; so does a stage
+        // with a layer's relocate and a prim's.
+        const std::string dir = MONTAGE_TEST_DATA_DIR "/usd-arcs/";
+        auto notesOf = [](const usd::Stage& s) {
+            QStringList l;
+            for (const std::string& n : s.notes) l << QString::fromStdString(n);
+            return l.join("; ");
+        };
+        const std::pair<const char*, const char*> twins[] = {{"arcs.usda", "arcs-flat.usda"}, {"arcs-relocates.usda", "arcs-relocates-flat.usda"}};
+        for (const auto& [arcs, flat] : twins) {
+            usd::Stage a, b;
+            std::string err;
+            QVERIFY2(usd::openStage(dir + arcs, a, &err), err.c_str());
+            QVERIFY2(usd::openStage(dir + flat, b, &err), err.c_str());
+            QVERIFY2(a.notes.empty() && b.notes.empty(), qPrintable(notesOf(a) + " | " + notesOf(b)));
+            const QString diff = testing::usdStageDifference(a, b);
+            QVERIFY2(diff.isEmpty(), qPrintable(QString(arcs) + ": " + diff));
+            // As models: every node where the flattened twin puts it, at its rest and through the animation, and the
+            // same triangles in the same places.
+            Model ma, mb;
+            QVERIFY2(loadModel(dir + arcs, ma, &err), err.c_str());
+            QVERIFY2(loadModel(dir + flat, mb, &err), err.c_str());
+            auto paths = [](const Model& m) {
+                std::map<std::string, int> out;
+                std::function<void(int, const std::string&)> walk = [&](int n, const std::string& at) {
+                    const std::string here = at + "/" + m.nodes[size_t(n)].name;
+                    out[here] = n;
+                    for (const int c : m.nodes[size_t(n)].children) walk(c, here);
+                };
+                for (const int r : m.roots) walk(r, "");
+                return out;
+            };
+            const auto na = paths(ma), nb = paths(mb);
+            QCOMPARE(na.size(), nb.size());
+            QVERIFY(na.size() >= 5);
+            QCOMPARE(ma.triangles(), mb.triangles());
+            QCOMPARE(ma.animations.size(), mb.animations.size());
+            for (const double sec : {-1.0, 0.0, 0.7, 1.2, 2.0}) {
+                const ModelPose pa = poseModel(ma, sec < 0 ? -1 : 0, std::max(0.0, sec)), pb = poseModel(mb, sec < 0 ? -1 : 0, std::max(0.0, sec));
+                for (const auto& [name, n] : na) {
+                    QVERIFY2(nb.count(name), name.c_str());
+                    for (int e = 0; e < 16; ++e)
+                        QVERIFY2(std::fabs(pa.world.at(size_t(n))[size_t(e)] - pb.world.at(size_t(nb.at(name)))[size_t(e)]) < 1e-9,
+                                 qPrintable(QString("%1 at %2 s").arg(name.c_str()).arg(sec)));
+                }
+                const PosedTriangles ta = posedTriangles(ma, pa), tb = posedTriangles(mb, pb);
+                QCOMPARE(ta.positions.size(), tb.positions.size());
+                std::multiset<std::array<long, 3>> ca, cb;  // (corners, as the nodes' order may differ)
+                for (size_t i = 0; i + 2 < ta.positions.size(); i += 3) {
+                    ca.insert({std::lround(ta.positions[i] * 1e4), std::lround(ta.positions[i + 1] * 1e4), std::lround(ta.positions[i + 2] * 1e4)});
+                    cb.insert({std::lround(tb.positions[i] * 1e4), std::lround(tb.positions[i + 1] * 1e4), std::lround(tb.positions[i + 2] * 1e4)});
+                }
+                QVERIFY(ca == cb);
+            }
+        }
+        // The cases that tell the arcs apart, read where they show: the referencing layer's class override beats the
+        // referenced asset's own opinion through an inherit (TreeB's height, Gold's tint) but not through a
+        // specialize (Metal keeps its tint and takes the override's roughness); the relocated arm is gone from its
+        // old place, and the path into it moved with it.
+        usd::Stage s;
+        std::string err;
+        QVERIFY2(usd::openStage(dir + "arcs.usda", s, &err), err.c_str());
+        auto number = [&](const char* prim, const char* attr, size_t i = 0) {
+            const usd::Prim* p = s.prim(prim);
+            const usd::Attribute* a = p ? p->attribute(attr) : nullptr;
+            return a ? a->value.number(i, -1) : -1;
+        };
+        QCOMPARE(number("/World/TreeB", "height"), 5.0);
+        QCOMPARE(number("/World/TreeB", "xformOp:scale"), 2.0);
+        QCOMPARE(number("/World/TreeB", "girth"), 2.0);
+        QCOMPARE(number("/World/TreeA", "xformOp:translate"), 1.0);
+        QCOMPARE(number("/Looks/Gold", "tint", 1), 0.0);
+        QCOMPARE(number("/Looks/Metal", "tint", 1), double(0.8f));
+        QCOMPARE(number("/Looks/Metal", "roughness"), double(0.9f));
+        QVERIFY(s.prim("/World/TreeB")->inherits == std::vector<std::string>{"/_class_Tree"});
+        QVERIFY(s.prim("/Looks/Metal")->specializes == std::vector<std::string>{"/Looks/Base"});
+        QVERIFY(s.prim("/_class_Tree")->specifier == usd::Prim::Specifier::Class);
+        usd::Stage r;
+        QVERIFY2(usd::openStage(dir + "arcs-relocates.usda", r, &err), err.c_str());
+        QVERIFY(!r.prim("/Char/Rig/Arm") && r.prim("/Char/Arm/Hand") && !r.prim("/Char2/Rig/Leg") && r.prim("/Char2/Leg"));
+        QVERIFY(*r.prim("/Char/Arm/Hand")->relationship("montage:skin") == std::vector<std::string>{"/Char/Arm/Skin"});
+
+        // Arcs made to do harm: a prim inheriting itself, classes inheriting and specializing each other in loops, a
+        // relocate into itself and one from nowhere: read at once, each noted, the rest composed.
+        writeTextFile(path("loops.usda"), "#usda 1.0\n(\n    relocates = {\n        </A>: </A/B>,\n        </Nowhere>: </C>\n    }\n)\n"
+                                          "def \"A\" (\n    inherits = </A>\n)\n{\n}\n"
+                                          "class \"C1\" (\n    inherits = </C2>\n)\n{\n    float x = 1\n}\n"
+                                          "class \"C2\" (\n    inherits = </C1>\n)\n{\n    float y = 2\n}\n"
+                                          "def \"D\" (\n    inherits = </C1>\n    specializes = </S1>\n)\n{\n}\n"
+                                          "class \"S1\" (\n    specializes = </S2>\n)\n{\n    float s = 1\n}\n"
+                                          "class \"S2\" (\n    specializes = </S1>\n)\n{\n    float t = 2\n}\n"
+                                          "def \"E\" (\n    specializes = </E/F>\n)\n{\n    def \"F\"\n    {\n    }\n}\n");
+        usd::Stage loops;
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY2(usd::openStage(path("loops.usda"), loops, &err), err.c_str());
+        QVERIFY(clock.elapsed() < 10000);
+        const usd::Prim* d = loops.prim("/D");
+        QVERIFY(d && d->attribute("x") && d->attribute("y") && d->attribute("s") && d->attribute("t"));
+        QVERIFY(loops.prim("/A") && loops.prim("/E/F"));
+        auto noted = [&](const char* what) {
+            return std::any_of(loops.notes.begin(), loops.notes.end(), [&](const std::string& n) { return n.find(what) != std::string::npos; });
+        };
+        QVERIFY2(noted("loop at /C") && noted("loop at /S") && noted("/A takes opinions from /A") && noted("/E specializes /E/F") &&
+                     noted("relocate from /A to /A/B") && noted("Nothing to relocate at /Nowhere"),
+                 qPrintable(notesOf(loops)));
+    }
+
+    void usdLayersKeptWhenWritten() {
+        // A stage with a sublayer, references, a payload, variants, inherits, specializes, relocates and a texture,
+        // read and written again with its layers kept: the written root still names its sublayer and its arcs, every
+        // layer it reaches is written as USDA beside it with its own arcs, the texture copied, and it composes to the
+        // same stage (assets compared by their bytes), as files and packed in a USDZ.
+        const std::string dir = MONTAGE_TEST_DATA_DIR "/usd-arcs/";
+        auto join = [](const std::vector<std::string>& v) {
+            QStringList l;
+            for (const std::string& n : v) l << QString::fromStdString(n);
+            return l.join("; ");
+        };
+        auto raw = [](const std::string& file, usd::Layer& l) {
+            QFile f(QString::fromStdString(file));
+            std::string err;
+            return f.open(QIODevice::ReadOnly) && usd::parseLayer(f.readAll().toStdString(), l, &err);
+        };
+        for (const char* name : {"arcs.usda", "arcs-relocates.usda"}) {
+            const std::string out = path((std::string("kept-") + name).c_str());
+            std::vector<std::string> notes;
+            std::string err;
+            QVERIFY2(usd::writeStageLayers(dir + name, out, &notes, &err), err.c_str());
+            QVERIFY2(notes.empty(), qPrintable(join(notes)));
+            usd::Stage a, b;
+            QVERIFY2(usd::openStage(dir + name, a, &err), err.c_str());
+            QVERIFY2(usd::openStage(out, b, &err), err.c_str());
+            QVERIFY2(b.notes.empty(), qPrintable(join(b.notes)));
+            const QString diff = testing::usdStageDifference(a, b, true);
+            QVERIFY2(diff.isEmpty(), qPrintable(QString(name) + ": " + diff));
+            // Not flattened: each written layer holds its own opinions and arcs, as read.
+            for (const std::string& file : a.files) {
+                usd::Layer original, written;
+                const std::string base = QFileInfo(QString::fromStdString(file)).fileName().toStdString();
+                const std::string copy = file == dir + name ? out : path((std::string("kept-") + name).c_str()).substr(0, out.size() - 5) + "_layers/" + base;
+                QVERIFY2(raw(file, original) && raw(copy, written), copy.c_str());
+                QCOMPARE(written.subLayers.size(), original.subLayers.size());
+                QCOMPARE(written.subLayerOffsets, original.subLayerOffsets);
+                QCOMPARE(written.relocates, original.relocates);
+                QCOMPARE(written.defaultPrim, original.defaultPrim);
+                std::function<void(const usd::Prim&, const usd::Prim&)> same = [&](const usd::Prim& x, const usd::Prim& y) {
+                    QCOMPARE(y.name, x.name);
+                    QVERIFY(y.specifier == x.specifier);
+                    QCOMPARE(y.inherits, x.inherits);
+                    QCOMPARE(y.specializes, x.specializes);
+                    QCOMPARE(y.relocates, x.relocates);
+                    QCOMPARE(y.variantSelection, x.variantSelection);
+                    QCOMPARE(y.references.size(), x.references.size());
+                    QCOMPARE(y.payloads.size(), x.payloads.size());
+                    for (size_t r = 0; r < x.references.size(); ++r)
+                        QVERIFY(y.references[r].prim == x.references[r].prim && y.references[r].offset == x.references[r].offset &&
+                                y.references[r].scale == x.references[r].scale && !y.references[r].asset.empty());
+                    QCOMPARE(y.variantSets.size(), x.variantSets.size());
+                    for (const auto& [set, variants] : x.variantSets) {
+                        QVERIFY(y.variantSets.count(set) && y.variantSets.at(set).size() == variants.size());
+                        for (const auto& [vn, v] : variants) same(v, y.variantSets.at(set).at(vn));
+                    }
+                    QCOMPARE(y.attributes.size(), x.attributes.size());
+                    QCOMPARE(y.relationships, x.relationships);
+                    QCOMPARE(y.children.size(), x.children.size());
+                    for (size_t c = 0; c < x.children.size(); ++c) same(x.children[c], y.children[c]);
+                };
+                same(original.root, written.root);
+            }
+        }
+        // The root written as it was read: its sublayer (and offset) and arcs named, pointing at the copies.
+        {
+            usd::Layer root;
+            QVERIFY(raw(path("kept-arcs.usda"), root));
+            QVERIFY(root.subLayers == std::vector<std::string>{"./kept-arcs_layers/arcs-classes.usda"});
+            const usd::Prim* world = root.root.child("World");
+            QVERIFY(world && world->child("TreeB") && world->child("Rock"));
+            QCOMPARE(world->child("TreeB")->references.at(0).asset, std::string("./kept-arcs_layers/arcs-tree.usda"));
+            QCOMPARE(world->child("Rock")->payloads.at(0).asset, std::string("./kept-arcs_layers/arcs-rock.usda"));
+            QCOMPARE(world->child("Rock")->payloads.at(0).prim, std::string("/Rock"));
+            usd::Layer tree;
+            QVERIFY(raw(path("kept-arcs_layers/arcs-tree.usda"), tree));
+            const usd::Attribute* file = tree.root.child("Tree")->child("Bark")->attribute("inputs:file");
+            QVERIFY(file && file->value.text() == "./checker.png");
+            QFile a(MONTAGE_TEST_DATA_DIR "/models/checker.png"), b(QString::fromStdString(path("kept-arcs_layers/checker.png")));
+            QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly) && a.readAll() == b.readAll());
+        }
+        // Packed: the same files in a USDZ, the root first, compose the same.
+        {
+            std::vector<usd::LayerFile> files;
+            std::vector<std::string> notes;
+            std::string err;
+            QVERIFY2(usd::collectStageLayers(dir + "arcs.usda", "kept.usda", "kept_layers", files, &notes, &err), err.c_str());
+            QVERIFY(!files.empty() && files.front().name == "kept.usda" && notes.empty());
+            ZipWriter zip;
+            for (const usd::LayerFile& f : files) zip.add(f.name, f.bytes, 64);
+            writeTextFile(path("kept.usdz"), zip.finish());
+            usd::Stage a, b;
+            QVERIFY2(usd::openStage(dir + "arcs.usda", a, &err), err.c_str());
+            QVERIFY2(usd::openStage(path("kept.usdz"), b, &err), err.c_str());
+            QVERIFY2(b.notes.empty(), qPrintable(join(b.notes)));
+            QVERIFY2(testing::usdStageDifference(a, b, true).isEmpty(), qPrintable(testing::usdStageDifference(a, b, true)));
+            // and read from the package, written out again as files: the same once more.
+            QVERIFY2(usd::writeStageLayers(path("kept.usdz"), path("unpacked/kept.usda"), &notes, &err), err.c_str());
+            usd::Stage c;
+            QVERIFY2(usd::openStage(path("unpacked/kept.usda"), c, &err), err.c_str());
+            QVERIFY2(notes.empty() && c.notes.empty(), qPrintable(join(notes) + join(c.notes)));
+            QVERIFY2(testing::usdStageDifference(a, c, true).isEmpty(), qPrintable(testing::usdStageDifference(a, c, true)));
+        }
+        // A sublayer that cannot be read: the layer still written, the sublayer's path made absolute and noted.
+        {
+            writeTextFile(path("lost.usda"), "#usda 1.0\n(\n    subLayers = [@./not-there.usda@]\n)\ndef \"X\"\n{\n}\n");
+            std::vector<std::string> notes;
+            std::string err;
+            QVERIFY2(usd::writeStageLayers(path("lost.usda"), path("lost-out/lost.usda"), &notes, &err), err.c_str());
+            QVERIFY2(notes.size() == 1 && notes[0].find("not-there.usda") != std::string::npos, qPrintable(join(notes)));
+            usd::Layer l;
+            QVERIFY(raw(path("lost-out/lost.usda"), l));
+            QCOMPARE(QString::fromStdString(l.subLayers.at(0)), QDir::cleanPath(QString::fromStdString(path("not-there.usda"))));
+            QVERIFY(l.root.child("X"));
+        }
     }
 
     void modelFilesRefused() {

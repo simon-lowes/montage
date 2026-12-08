@@ -1,0 +1,45 @@
+#usda 1.0
+(
+    defaultPrim = "Tree"
+)
+
+def Xform "Tree" (
+    prepend inherits = </_class_Tree>
+    prepend variantSets = ["size"]
+)
+{
+    double3 xformOp:translate = (0, 1, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    float height = 3
+    rel montage:look = </Tree/Bark>
+
+    def Material "Bark"
+    {
+        asset inputs:file = @../models/checker.png@
+    }
+
+    variantSet "size" = {
+        "big" {
+            float girth = 2
+        }
+        "small" {
+            float girth = 0.5
+        }
+    }
+}
+
+class "_class_Tree"
+{
+    float3 xformOp:scale = (0.5, 0.5, 0.5)
+    float height = 9
+    float leafCount = 7
+
+    def Mesh "Leaf"
+    {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (2, 0, 0), (0, 2, 0)]
+        color3f[] primvars:displayColor = [(1, 0, 0)]
+        uniform token subdivisionScheme = "none"
+    }
+}

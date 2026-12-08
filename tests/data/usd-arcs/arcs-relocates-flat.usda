@@ -1,0 +1,68 @@
+#usda 1.0
+(
+    doc = "arcs-relocates.usda flattened by hand: each relocated prim at its target under the target's own opinions, with the paths into it moved too."
+)
+
+def Xform "Char"
+{
+    def Xform "Rig"
+    {
+        def Xform "Leg"
+        {
+            double3 xformOp:translate = (0, -2, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Xform "Arm"
+    {
+        double3 xformOp:translate = (3, 2, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Mesh "Hand"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+            uniform token subdivisionScheme = "none"
+            rel montage:skin = </Char/Arm/Skin>
+        }
+
+        def Material "Skin"
+        {
+            float roughness = 0.4
+        }
+    }
+}
+
+def Xform "Char2"
+{
+    def Xform "Rig"
+    {
+        def Xform "Arm"
+        {
+            double3 xformOp:translate = (0, 2, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+
+            def Mesh "Hand"
+            {
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0, 1, 2]
+                point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                uniform token subdivisionScheme = "none"
+                rel montage:skin = </Char2/Rig/Arm/Skin>
+            }
+
+            def Material "Skin"
+            {
+                float roughness = 0.4
+            }
+        }
+    }
+
+    def Xform "Leg"
+    {
+        double3 xformOp:translate = (0, -2, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

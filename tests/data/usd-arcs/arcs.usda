@@ -1,0 +1,52 @@
+#usda 1.0
+(
+    doc = "Composition arcs: inherits (in the layer stack and implied across a reference), specializes, variants, payloads and sublayer offsets. arcs-flat.usda is the same scene flattened by hand by USD's rules."
+    defaultPrim = "World"
+    subLayers = [
+        @./arcs-classes.usda@ (offset = 10; scale = 1)
+    ]
+)
+
+over "_class_Tree"
+{
+    float3 xformOp:scale = (2, 2, 2)
+    float height = 5
+    float leafCount = 11
+}
+
+def Xform "World"
+{
+    def Xform "TreeA" (
+        prepend inherits = </_class_Tree>
+    )
+    {
+        double3 xformOp:translate = (1, 0, 0)
+    }
+
+    def "TreeB" (
+        prepend references = @./arcs-tree.usda@
+        variants = {
+            string size = "big"
+        }
+    )
+    {
+        double3 xformOp:translate = (4, 0, 0)
+    }
+
+    def "Rock" (
+        prepend payload = @./arcs-rock.usda@</Rock>
+    )
+    {
+    }
+}
+
+def Scope "Looks" (
+    prepend references = @./arcs-looks.usda@
+)
+{
+    over "Base"
+    {
+        float roughness = 0.9
+        color3f tint = (1, 0, 0)
+    }
+}

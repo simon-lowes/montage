@@ -3,9 +3,11 @@
 // layer, with the textures and layers it uses beside it). Each layer becomes a tree of prims with their attributes
 // (defaults and time samples), relationships and connections. A stage composes the root layer with its sublayers,
 // references and payloads (to prims in the same layer, or in files beside it or in the same package, with their time
-// offsets), and the variants selected, into one flattened tree; inherits, specializes, relocates, value clips and
-// variant fallbacks are not composed. Asset paths are resolved where they were authored, so a texture named in a
-// referenced file is found beside that file.
+// offsets), the variants selected, inherits, specializes and relocates, into one flattened tree, in USD's order of
+// strength (see openStage); value clips and variant fallbacks are not composed. Asset paths are resolved where they
+// were authored, so a texture named in a referenced file is found beside that file. A layer can be written back as
+// USDA with its arcs kept (writeLayer), and a stage's layers collected and written again without flattening them
+// (collectStageLayers, writeStageLayers).
 #pragma once
 
 #include <cstdint>
@@ -65,11 +67,19 @@ struct Prim {
     std::map<std::string, Attribute> attributes;
     std::map<std::string, std::vector<std::string>> relationships;  // their target paths
     std::vector<Arc> references, payloads;
+    // Class prims whose opinions it takes (paths): inherits stronger than its variants and references, specializes
+    // weaker than everything else. Kept on the composed prim (mapped to where it now is) as the classes it took.
+    std::vector<std::string> inherits, specializes;
+    // Prim relocates as authored on it (source, target; relative to this prim unless they start with '/').
+    std::vector<std::pair<std::string, std::string>> relocates;
     std::map<std::string, std::string> variantSelection;
     std::map<std::string, std::map<std::string, Prim>> variantSets;  // set, variant: what it adds to this prim
     std::vector<std::string> apiSchemas;
     std::string kind;
     bool active = true;
+    // (Composing only: what its specializes arcs give from the layers they were authored in, strongest first,
+    // applied once the whole stage is composed. Empty in a parsed layer and in a stage.)
+    std::vector<Prim> specialized;
 
     Prim* child(const std::string& name);
     const Prim* child(const std::string& name) const;
@@ -87,6 +97,7 @@ struct Layer {
     bool hasTimeRange = false;
     std::vector<std::string> subLayers;
     std::vector<std::pair<double, double>> subLayerOffsets;  // offset, scale
+    std::vector<std::pair<std::string, std::string>> relocates;  // the layer's relocates: source, target (absolute)
     double timeCodesPerSecondOr24() const;
 };
 
@@ -115,12 +126,42 @@ struct Stage {
 };
 
 // The file's stage; false with `error` when the root layer cannot be read. `readFile` null reads files directly.
+// Each prim's opinions are taken in USD's order of strength: its own (the layer and its sublayers), its inherits (each
+// class composed where it is, its paths mapped to the prim), then its variants, references and payloads, and last its
+// specializes. A class prim named by a layer that a reference brings in is also taken from the referencing layer (an
+// implied inherit), stronger than what the reference brings; a specialized class is taken from the composed stage
+// first, then from the layer that named it. A reference's or payload's times are its layer offset's, and scaled from
+// the referenced layer's time codes a second to the referencing layer's (a sublayer's too, when the layer that has it
+// says how many it has). A relocate moves a composed prim (and every path into it) to its target,
+// whose own opinions are stronger; opinions at its old path are dropped. Loops and missing classes are noted.
 bool openStage(const std::string& path, Stage& out, std::string* error = nullptr, FileReader readFile = nullptr);
 
 // Whether the path names a USD file (by extension: .usd, .usda, .usdc, .usdz).
 bool isUsdPath(const std::string& path);
 
 // ---- Writing USDA ----------------------------------------------------------------------------------------------------
+
+// A layer as USDA, as it was read (not composed): its metadata, sublayers and relocates, and each prim with its arcs
+// (references, payloads, inherits and specializes, prepended), variant sets and selections, attributes (defaults,
+// time samples, connections, metadata) and relationships. What the reader does not keep (dictionaries, splines,
+// documentation) is not written.
+std::string writeLayer(const Layer& layer);
+
+// A file of a stage written again: its name (relative, '/' between folders) and bytes.
+struct LayerFile {
+    std::string name, bytes;
+};
+// Every layer a stage is composed from, kept as layers (not flattened): the root layer named `rootName`, and each
+// layer it reaches through sublayers, references and payloads (in files or packages, at any depth, in variants too)
+// and each other asset its attributes name (textures) in `folder`, under their own names (made unique; layers as
+// .usda), every asset path in them pointing at the copies (relative to the file that names it). Paths of assets that
+// cannot be read are made absolute and noted. False with `error` when the root layer cannot be read.
+bool collectStageLayers(const std::string& rootPath, const std::string& rootName, const std::string& folder,
+                        std::vector<LayerFile>& out, std::vector<std::string>* notes = nullptr, std::string* error = nullptr,
+                        FileReader readFile = nullptr);
+// The same written to `outPath` (a .usda), the other files in "<its name>_layers" beside it.
+bool writeStageLayers(const std::string& rootPath, const std::string& outPath, std::vector<std::string>* notes = nullptr,
+                      std::string* error = nullptr);
 
 // Numbers as USDA writes them: the shortest text that reads back as the same double (or float, when `single`).
 std::string formatNumber(double v, bool single = false);
