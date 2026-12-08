@@ -184,7 +184,9 @@ bool trackClipCorners(const Project& p, const Sequence& s, const Clip& c, const 
                       const std::atomic<bool>* cancel, std::string* error) {
     keys.clear();
     fromLocal = std::clamp<FrameTime>(fromLocal, 0, c.duration - 1);
-    const Clip* src = cornerTrackSource(p, s, c, fromLocal);
+    // A Patch Fill's plane is on its own clip's footage.
+    const bool patch = e.type == "patch_fill";
+    const Clip* src = patch ? (hasPicture(p, c) ? &c : nullptr) : cornerTrackSource(p, s, c, fromLocal);
     if (!src) {
         if (error) *error = "Nothing to track: put the clip over video of the surface, or use a video clip";
         return false;
@@ -198,6 +200,7 @@ bool trackClipCorners(const Project& p, const Sequence& s, const Clip& c, const 
         return false;
     }
     TrackQuad start = cornerPinQuad(e, fromLocal);
+    if (patch && e.p("planar", fromLocal, 0) <= 0.5) start = patchPlaneStart(e, fromLocal);
     if (!mapQuad(p, s, c, *src, from, start)) {
         if (error) *error = "The clips have no picture to track";
         return false;
@@ -223,8 +226,26 @@ bool trackClipCorners(const Project& p, const Sequence& s, const Clip& c, const 
     return keys.size() >= 2;
 }
 
+TrackQuad patchPlaneStart(const Effect& e, FrameTime t) {
+    // Twice the mask's box each way (its corners turned with it), within the frame: the surface round the patch.
+    const double cx = e.p("mask.x", t, 0.5), cy = e.p("mask.y", t, 0.5), w = e.p("mask.w", t, 0.4), h = e.p("mask.h", t, 0.4);
+    const double a = e.p("mask.rotation", t, 0) * M_PI / 180, ca = std::cos(a), sa = std::sin(a);
+    TrackQuad q;
+    const double sx[4] = {-1, 1, 1, -1}, sy[4] = {-1, -1, 1, 1};
+    for (int k = 0; k < 4; ++k) {
+        const double dx = sx[k] * w, dy = sy[k] * h;
+        q.p[k] = {std::clamp(cx + dx * ca - dy * sa, 0.0, 1.0), std::clamp(cy + dx * sa + dy * ca, 0.0, 1.0)};
+    }
+    return q;
+}
+
 void applyCornerTrack(Effect& e, const std::vector<std::pair<FrameTime, TrackQuad>>& keys) {
     if (keys.empty()) return;
+    // A Patch Fill tracked for the first time follows its plane from the frame the track started on, where its mask is.
+    if (e.type == "patch_fill" && e.p("planar", keys.front().first, 0) <= 0.5) {
+        e.params["planar"] = Param(1.0);
+        e.params["plane_ref"] = Param(double(keys.front().first));
+    }
     FrameTime lo = keys.front().first, hi = lo;
     for (const auto& kv : keys) {
         lo = std::min(lo, kv.first);

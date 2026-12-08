@@ -23,6 +23,9 @@ void lensDistortion(const Effect& e, FrameTime t, Image& img);
 // (the working space's), then its distortion, colour fringes and fisheye projection, scaled to fill the frame.
 void lensCorrection(const Effect& e, FrameTime t, Image& img);
 lens::Settings lensSettings(const Effect& e, FrameTime t);
+// Where Lens Correction's output at (x, y) (pixel coordinates of a W x H frame) takes its picture (green's) from in its
+// input (the point itself when it reshapes nothing).
+void lensCorrectionSourcePoint(const Effect& e, FrameTime t, int W, int H, double x, double y, double& sx, double& sy);
 // Lens Correction for a frame of a size as the GPU draws it (render/shaders/gpufilter.frag's mode 77). The correction is
 // radial: where each of red, green and blue comes from is the pixel's offset from the lens's centre times a factor of
 // its distance from it, and vignetting's gain a function of that distance too, so `table` holds red's, green's and

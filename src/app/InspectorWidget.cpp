@@ -1504,8 +1504,9 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
             connect(choose, &QPushButton::clicked, this,
                     [this, owner] { QTimer::singleShot(0, this, [this, owner] { correctLens(window(), state_, owner); }); });
         }
-        if (e.type == "corner_pin" && onClip) {
-            // Planar tracking: the corners follow a flat surface (a screen, a sign) in the footage.
+        if ((e.type == "corner_pin" || e.type == "patch_fill") && onClip) {
+            // Planar tracking: the corners follow a flat surface (a screen, a sign) in the footage; a Patch Fill's patch
+            // then keeps to the surface it is on as the camera moves round it.
             auto* row = new QWidget(content_);
             auto* rh = new QHBoxLayout(row);
             rh->setContentsMargins(0, 0, 0, 0);
@@ -1516,9 +1517,16 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
             auto* fwd = new QToolButton(row);
             fwd->setText(tr("Track ▶"));
             fwd->setObjectName(QStringLiteral("trackCornersForward"));
-            fwd->setToolTip(tr("Track the surface under the corners from the playhead on.\n"
-                               "Drag the corners onto it in the Program monitor first; the clip beneath "
-                               "this one is tracked, or this clip's own footage if nothing is beneath."));
+            if (e.type == "patch_fill") {
+                back->setToolTip(tr("Track the surface the patch is on backwards from the playhead"));
+                fwd->setToolTip(tr("Track the surface the patch is on from the playhead on, so the patch keeps to it in "
+                                   "perspective.\nDraw the mask on this frame first; the surface round it is tracked, and its "
+                                   "corners can then be dragged in the Program monitor and tracked again."));
+            } else {
+                fwd->setToolTip(tr("Track the surface under the corners from the playhead on.\n"
+                                   "Drag the corners onto it in the Program monitor first; the clip beneath "
+                                   "this one is tracked, or this clip's own footage if nothing is beneath."));
+            }
             rh->addWidget(back);
             rh->addWidget(fwd);
             rh->addStretch(1);

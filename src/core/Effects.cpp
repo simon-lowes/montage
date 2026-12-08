@@ -1141,9 +1141,16 @@ std::vector<EffectInfo> buildCatalog() {
                       choice("polarity", "Scratches", {"Dark and Light", "Dark", "Light"}, 0),
                       boolean("follow", "Follow Slanting Scratches", true), boolean("show", "Show Detected")},
                      {}});
+        // With Follow the Planar Track, the mask and source as they are on the track's reference frame are carried by the
+        // surface's homography, from the corners (tl_x .. bl_y, as Corner Pin's) tracked over it.
         c.push_back({"patch_fill", "Patch Fill", EffectCategory::VideoFilter, "Repair",
                      {num("source_x", "Source X (of the width)", -1, 1, 0.15, 0.001), num("source_y", "Source Y (of the height)", -1, 1, 0, 0.001),
-                      choice("blend", "Blend", {"Seamless", "Copy"}, 0)},
+                      choice("blend", "Blend", {"Seamless", "Copy"}, 0), boolean("planar", "Follow the Planar Track", false),
+                      num("plane_ref", "Planar Track's Reference Frame", 0, 10000000, 0, 1),
+                      num("tl_x", "Plane Top Left X", -1, 2, 0, 0.001), num("tl_y", "Plane Top Left Y", -1, 2, 0, 0.001),
+                      num("tr_x", "Plane Top Right X", -1, 2, 1, 0.001), num("tr_y", "Plane Top Right Y", -1, 2, 0, 0.001),
+                      num("br_x", "Plane Bottom Right X", -1, 2, 1, 0.001), num("br_y", "Plane Bottom Right Y", -1, 2, 1, 0.001),
+                      num("bl_x", "Plane Bottom Left X", -1, 2, 0, 0.001), num("bl_y", "Plane Bottom Left Y", -1, 2, 1, 0.001)},
                      {}});
         c.push_back({"paint", "Paint (Clone and Heal)", EffectCategory::VideoFilter, "Repair",
                      {choice("tool", "Brush", {"Clone", "Heal"}, 0), num("brush", "Brush Size (px)", 2, 400, 30, 1),
@@ -1155,7 +1162,8 @@ std::vector<EffectInfo> buildCatalog() {
         for (size_t i = c.size() - 5; i < c.size(); ++i)
             for (auto& pi : c[i].params)
                 if (pi.name != "sensitivity")
-                    pi.keyframeable = c[i].type == "patch_fill" && (pi.name == "source_x" || pi.name == "source_y");
+                    pi.keyframeable = c[i].type == "patch_fill" && (pi.name == "source_x" || pi.name == "source_y" ||
+                                                                     (pi.name.size() == 4 && pi.name[2] == '_'));  // (the plane's corners)
         // Frame Repair (render/FrameRepair.h): the source frames listed as damaged ("frames" as text, from Clip › Repair
         // Damaged Frames… or MCP) rebuilt where the source frame is read, before anything else runs on it.
         c.push_back({"frame_repair", "Frame Repair", EffectCategory::VideoFilter, "Repair", {boolean("show", "Show Repaired")}, {}});

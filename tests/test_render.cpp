@@ -245,6 +245,7 @@
 #include <random>
 #include "render/Restoration.h"
 #include "render/ClipAnalysis.h"
+#include "render/MarkMapping.h"
 #include "render/FilmScan.h"
 #include "render/LensBlur.h"
 #include "render/TransferTables.h"
@@ -5498,6 +5499,346 @@ colorspaces:
             detectLastingDirt(once, before, after, prev2, next2, toPrev, toNext, toPrev2, toNext2, ds, &count);
             QCOMPARE(count, 0);
         }
+    }
+
+    void restorationAgainstOneFrame() {
+        // Detail panning 3 px across and 1 down a frame, with a little noise in each frame.
+        auto tex = [](double x, double y) {
+            return 0.45 + 0.12 * std::sin(x * 0.21) * std::cos(y * 0.17) + 0.08 * std::sin((x + 2 * y) * 0.07);
+        };
+        const int W = 200, H = 144;  // (eight bands of 18 rows: the detector leaves a last band under 8 rows alone)
+        auto frame = [&](int k) {
+            Image f(W, H);
+            std::mt19937 rng(unsigned(k + 40));
+            std::normal_distribution<float> noise(0, 0.004f);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const float v = float(tex(x + 3 * k, y + k));
+                    float* q = f.at(x, y);
+                    q[0] = v + noise(rng), q[1] = v * 0.9f + noise(rng), q[2] = v * 0.8f + noise(rng), q[3] = 1;
+                }
+            return f;
+        };
+        // The mean and largest error left near the damage (what the repair put back against the clean picture).
+        auto errors = [&](const Image& fixed, const Image& clean, const std::function<bool(int, int)>& near, double& mean, double& worst) {
+            mean = worst = 0;
+            long n = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    if (near(x, y)) {
+                        const double e = std::fabs(fixed.at(x, y)[0] - clean.at(x, y)[0]);
+                        mean += e, worst = std::max(worst, e), ++n;
+                    }
+            mean /= std::max(1L, n);
+        };
+
+        // An upright scratch, one slanting a third of a pixel a row and one wandering either way, each two pixels wide
+        // and as dark: the slanting and wandering ones are found and repaired within the upright one's error.
+        const Image clean = frame(0);
+        auto scratch = [&](const std::function<int(int)>& at, double& mean, double& worst) {
+            Image dirty = clean;
+            for (int y = 0; y < H; ++y)
+                for (int k = 0; k < 2; ++k)
+                    for (int c = 0; c < 3; ++c) dirty.at(at(y) + k, y)[c] -= 0.25f;
+            ScratchSettings ss;
+            ss.follow = true;
+            Image fixed = dirty;
+            fillAcross(fixed, detectScratches(dirty, ss));
+            errors(fixed, clean, [&](int x, int y) { return std::abs(x - at(y)) <= 4; }, mean, worst);
+        };
+        double uprightMean, uprightWorst, slantMean, slantWorst, wanderMean, wanderWorst;
+        scratch([](int) { return 100; }, uprightMean, uprightWorst);
+        scratch([](int y) { return 60 + y / 3; }, slantMean, slantWorst);
+        scratch([](int y) { return int(std::lround(100 + 10 * std::sin(y / 20.0))); }, wanderMean, wanderWorst);
+        qInfo("scratch repair error, mean / largest: upright %.4f / %.4f, slanting %.4f / %.4f, wandering %.4f / %.4f", uprightMean,
+              uprightWorst, slantMean, slantWorst, wanderMean, wanderWorst);
+        QVERIFY2(uprightWorst < 0.03, qPrintable(QString::number(uprightWorst)));
+        for (double m : {slantMean, wanderMean}) QVERIFY2(m <= 1.25 * uprightMean + 0.001, qPrintable(QString("%1 vs %2").arg(m).arg(uprightMean)));
+        for (double w : {slantWorst, wanderWorst}) QVERIFY2(w <= 1.25 * uprightWorst + 0.003, qPrintable(QString("%1 vs %2").arg(w).arg(uprightWorst)));
+
+        // Specks on this frame alone, and the same specks on this frame and the next: the two-frame dirt is found and
+        // repaired (from the frames two away) within the one-frame dirt's error (from the frames either side).
+        const Image prev2 = frame(-2), prev = frame(-1), next2 = frame(2);
+        const Image nextClean = frame(1);
+        const MotionFn toPrev = [](double, double) { return Point2{3, 1}; }, toNext = [](double, double) { return Point2{-3, -1}; };
+        const MotionFn toPrev2 = [](double, double) { return Point2{6, 2}; }, toNext2 = [](double, double) { return Point2{-6, -2}; };
+        const std::vector<std::array<int, 2>> specks = {{30, 30}, {90, 70}, {150, 40}, {60, 110}};
+        auto spotted = [&](Image f, int shift) {  // (the next frame's speck where the picture has moved to)
+            for (const auto& sp : specks)
+                for (int y = sp[1] - 2; y <= sp[1] + 2; ++y)
+                    for (int x = sp[0] - 2; x <= sp[0] + 2; ++x)
+                        for (int k = 0; k < 3; ++k) f.at(x - 3 * shift, y - shift)[k] -= 0.3f;
+            return f;
+        };
+        auto nearSpeck = [&](int x, int y) {
+            for (const auto& sp : specks)
+                if (std::abs(x - sp[0]) <= 6 && std::abs(y - sp[1]) <= 6) return true;
+            return false;
+        };
+        DirtSettings ds;
+        const Image dirty = spotted(clean, 0);
+        int count = 0;
+        Image oneFixed = dirty;
+        fillFromNeighbours(oneFixed, detectDirt(dirty, prev, nextClean, toPrev, toNext, ds, &count), prev, nextClean, toPrev, toNext);
+        QCOMPARE(count, int(specks.size()));
+        double oneMean, oneWorst, twoMean, twoWorst;
+        errors(oneFixed, clean, nearSpeck, oneMean, oneWorst);
+        const Image nextDirty = spotted(nextClean, 1);
+        const std::vector<float> lasting =
+            detectLastingDirt(dirty, prev, nextDirty, prev2, next2, toPrev, toNext, toPrev2, toNext2, ds, &count);
+        QCOMPARE(count, int(specks.size()));
+        Image twoFixed = dirty;
+        fillFromNeighbours(twoFixed, lasting, prev2, next2, toPrev2, toNext2);
+        errors(twoFixed, clean, nearSpeck, twoMean, twoWorst);
+        qInfo("speck repair error, mean / largest: one frame %.4f / %.4f, two frames %.4f / %.4f", oneMean, oneWorst, twoMean, twoWorst);
+        QVERIFY2(oneWorst < 0.03, qPrintable(QString::number(oneWorst)));
+        QVERIFY2(twoMean <= 1.25 * oneMean + 0.001, qPrintable(QString("%1 vs %2").arg(twoMean).arg(oneMean)));
+        QVERIFY2(twoWorst <= 1.25 * oneWorst + 0.003, qPrintable(QString("%1 vs %2").arg(twoWorst).arg(oneWorst)));
+    }
+
+    void planarPatch() {
+        // The homography through four corner pairs is exact, and none comes from three corners in a line.
+        const Point2 unit[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const Point2 quad[4] = {{10, 12}, {90, 5}, {110, 80}, {3, 70}};
+        Homography h;
+        QVERIFY(quadHomography(unit, quad, h));
+        for (int k = 0; k < 4; ++k) {
+            const Point2 q = h.apply(unit[k]);
+            QVERIFY(std::fabs(q.x - quad[k].x) < 1e-9 && std::fabs(q.y - quad[k].y) < 1e-9);
+        }
+        const Point2 line[4] = {{0, 0}, {1, 1}, {2, 2}, {0, 5}};
+        QVERIFY(!quadHomography(line, quad, h));
+
+        // A flat surface (400 x 300 units of texture with a dark blemish at (200, 150) and a soft bright dot at (260,
+        // 150)) seen by a camera moving round it: its corners land on a different quad each frame.
+        const int W = 320, H = 240, N = 8;
+        auto texture = [](double u, double v) {
+            const double t = 0.45 + 0.1 * std::sin(u * 0.13) * std::cos(v * 0.11) + 0.06 * std::sin((u - 2 * v) * 0.05);
+            const double blemish = std::hypot(u - 200, v - 150) < 12 ? -0.3 : 0;
+            const double dot = 0.5 * std::exp(-((u - 260) * (u - 260) + (v - 150) * (v - 150)) / 8);
+            return t + blemish + dot;
+        };
+        const Point2 plane[4] = {{0, 0}, {400, 0}, {400, 300}, {0, 300}};
+        auto corners = [&](int k, Point2 out[4]) {
+            const Point2 q[4] = {{30.0 + 6 * k, 25.0 + 2 * k}, {290.0 - 3 * k, 15.0 + 4 * k}, {300.0 - 7 * k, 225.0 - 2 * k}, {20.0 + 9 * k, 205.0 + k}};
+            std::copy(q, q + 4, out);
+        };
+        std::vector<Homography> view(N);  // plane units to pixels
+        std::vector<Image> frames;
+        for (int k = 0; k < N; ++k) {
+            Point2 q[4];
+            corners(k, q);
+            QVERIFY(quadHomography(plane, q, view[size_t(k)]));
+            Homography back;
+            Point2 qq[4];
+            corners(k, qq);
+            QVERIFY(quadHomography(qq, plane, back));
+            Image f(W, H);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const Point2 uv = back.apply({x + 0.5, y + 0.5});
+                    const float v = float(texture(uv.x, uv.y));
+                    float* p = f.at(x, y);
+                    p[0] = p[1] = p[2] = v, p[3] = 1;
+                }
+            frames.push_back(std::move(f));
+        }
+        // Patch Fill drawn on frame 0 over the blemish (a 44 px circle), copied from the dot's place (Copy, so the dot
+        // shows where it lands), its plane's corners keyed on every frame.
+        Effect e = makeEffect("patch_fill", 1);
+        const Point2 at0 = view[0].apply({200, 150}), dot0 = view[0].apply({260, 150});
+        e.params["mask.shape"] = Param(1.0);
+        e.params["mask.x"] = Param(at0.x / W), e.params["mask.y"] = Param(at0.y / H);
+        e.params["mask.w"] = Param(44.0 / W), e.params["mask.h"] = Param(44.0 / H);
+        e.params["mask.feather"] = Param(0.0);
+        e.params["source_x"] = Param((dot0.x - at0.x) / W), e.params["source_y"] = Param((dot0.y - at0.y) / H);
+        e.params["blend"] = Param(1.0);
+        std::vector<std::pair<FrameTime, TrackQuad>> keys;
+        for (int k = 0; k < N; ++k) {
+            Point2 q[4];
+            corners(k, q);
+            TrackQuad tq;
+            for (int i = 0; i < 4; ++i) tq.p[i] = {q[i].x / W, q[i].y / H};
+            keys.push_back({k, tq});
+        }
+        applyCornerTrack(e, keys);
+        QCOMPARE(e.p("planar", 0, 0), 1.0);  // (following its plane from the first frame tracked)
+        QCOMPARE(e.p("plane_ref", 0, -1), 0.0);
+        QCOMPARE(planarPatchReference(e, 3), FrameTime(0));
+        // Where the bright copy lands (the centroid of what is well above the texture) near where the blemish was.
+        auto copied = [&](const Image& img, Point2 where, Point2& c) {
+            double sx = 0, sy = 0, sw = 0;
+            for (int y = std::max(0, int(where.y) - 25); y < std::min(H, int(where.y) + 25); ++y)
+                for (int x = std::max(0, int(where.x) - 25); x < std::min(W, int(where.x) + 25); ++x) {
+                    const double w = std::max(0.0, img.at(x, y)[0] - 0.7);
+                    sx += w * (x + 0.5), sy += w * (y + 0.5), sw += w;
+                }
+            if (sw <= 0) return false;
+            c = {sx / sw, sy / sw};
+            return true;
+        };
+        // The bright dot's own centroid as drawn on frame 0, its offset from the dot's middle (the copy keeps it).
+        Point2 own;
+        QVERIFY(copied(frames[0], dot0, own));
+        const Point2 bias{own.x - dot0.x, own.y - dot0.y};
+        double worstPlanar = 0, worstFixed = 0;
+        for (int k = 0; k < N; ++k) {
+            const Point2 here = view[size_t(k)].apply({200, 150});
+            Image img = frames[size_t(k)];
+            applyVideoEffect(e, k, img, 1.0, -1);
+            Point2 c;
+            QVERIFY2(copied(img, here, c), qPrintable(QString("frame %1").arg(k)));
+            const double off = std::hypot(c.x - bias.x - here.x, c.y - bias.y - here.y);
+            worstPlanar = std::max(worstPlanar, off);
+            // The blemish is gone: nothing within it is darker than the texture gets.
+            float darkest = 1;
+            for (int y = int(here.y) - 6; y <= int(here.y) + 6; ++y)
+                for (int x = int(here.x) - 6; x <= int(here.x) + 6; ++x) darkest = std::min(darkest, img.at(x, y)[0]);
+            QVERIFY2(darkest > 0.25f, qPrintable(QString("frame %1: %2").arg(k).arg(darkest)));
+            // Not following the plane, the patch stays where it was drawn with the same offset.
+            Effect fixed = e;
+            fixed.params["planar"] = Param(0.0);
+            Image still = frames[size_t(k)];
+            applyVideoEffect(fixed, k, still, 1.0, -1);
+            if (copied(still, here, c)) worstFixed = std::max(worstFixed, std::hypot(c.x - bias.x - here.x, c.y - bias.y - here.y));
+            else worstFixed = 1e9;
+        }
+        qInfo("the copied dot off where the blemish was: %.3f px on the plane, %.3f px not following it", worstPlanar, worstFixed);
+        QVERIFY2(worstPlanar < 1, qPrintable(QString::number(worstPlanar)));
+        QVERIFY2(worstFixed > 5, qPrintable(QString::number(worstFixed)));
+        // Seamless, the blemish is gone as well; the mask shown is where it is on that frame.
+        e.params["blend"] = Param(0.0);
+        Image img = frames[N - 1];
+        applyVideoEffect(e, N - 1, img, 1.0, -1);
+        const Point2 last = view[N - 1].apply({200, 150});
+        QVERIFY(img.at(int(last.x), int(last.y))[0] > 0.3f);
+        e.params["mask.show"] = Param(1.0);
+        img = frames[N - 1];
+        applyVideoEffect(e, N - 1, img, 1.0, -1);
+        QVERIFY(img.at(int(last.x), int(last.y))[0] > 0.99f && img.at(int(at0.x) - 30, int(at0.y))[0] < 0.01f);
+    }
+
+    void marksThroughGeometry() {
+        // Twenty frames of a textured picture, a dark speck on the sixth alone (dirt), on a sequence of their size; the
+        // speck as shown is found by its centroid.
+        const int W = 200, H = 120;
+        QTemporaryDir dir;
+        auto footage = [&](const QString& name, int w, int h, int px, int py, MediaItem& media) {
+            for (int k = 0; k < 20; ++k) {
+                QImage img(w, h, QImage::Format_RGBA64);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) {
+                        const bool dirt = k == 5 && std::abs(x - px) <= 2 && std::abs(y - py) <= 2;
+                        const double v = dirt ? 0.08 : 0.5 + 0.1 * std::sin(x * 0.3) * std::cos(y * 0.25);
+                        img.setPixelColor(x, y, QColor::fromRgbF(v, v, v, 1));
+                    }
+                if (!img.save(dir.filePath(QString("%1_%2.png").arg(name).arg(k, 4, 10, QChar('0'))))) return false;
+            }
+            ImageSequence run;
+            if (!detectImageSequence(dir.filePath(name + "_0000.png").toStdString(), run)) return false;
+            run.fps = Rational{25, 1};
+            return probeMedia(imageSequencePath(run), media) && media.kind == MediaKind::Video;
+        };
+        auto speck = [](const Image& img, double& cx, double& cy) {
+            double n = 0;
+            cx = cy = 0;
+            for (int y = 0; y < img.height; ++y)
+                for (int x = 0; x < img.width; ++x)
+                    if (const double d = 0.3 - img.at(x, y)[1]; d > 0) cx += d * (x + 0.5), cy += d * (y + 0.5), n += d;
+            if (n <= 0) return false;
+            cx /= n, cy /= n;
+            return true;
+        };
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{25, 1};
+        MediaItem media;
+        QVERIFY(footage("flat", W, H, 60, 40, media));
+        media.id = p.newId();
+        p.media.push_back(media);
+        QVERIFY(edit::placeMedia(p, s, media.id, 0, 0, 20, {TrackKind::Video, 0}, {}, false).ok);
+        Clip& c = s.videoTracks[0].clips.at(0);
+        // Dust Spot Removal (on the source frame), then Stabilize of a camera that shakes a few pixels each way.
+        c.effects.push_back(makeEffect(p, "dust_spots"));
+        Effect stab = makeEffect(p, "stabilize");
+        CameraMotion cm;
+        cm.fps = 25;
+        cm.steps.resize(20);
+        for (size_t i = 1; i < cm.steps.size(); ++i) cm.steps[i].tx = i % 2 ? 0.04 : -0.04, cm.steps[i].ty = i % 3 ? -0.02 : 0.04;
+        stab.strings["motion"] = cameraMotionToString(cm);
+        c.effects.push_back(stab);
+        RenderOptions o;
+        const FrameTime lt = 5;
+        // The mark is put where the speck shows; it lands on the speck in the source frame, and back again.
+        auto check = [&](const char* what, double sourceX, double sourceY, double frameW, double frameH) {
+            double sx, sy, mu, mv, u, v;
+            const Image shown = renderProgramFrame(p, s, lt, o);
+            if (!speck(shown, sx, sy)) return QString("%1: no speck shown").arg(what);
+            if (!marksMoved(s, c, c.effects[0])) return QString("%1: not moved").arg(what);
+            if (!shownToMarkPoint(p, s, c, c.effects[0], lt, sx / W, sy / H, mu, mv)) return QString("%1: not mapped").arg(what);
+            double fw, fh;
+            if (!markFrameSize(p, s, c, c.effects[0], fw, fh) || fw != frameW || fh != frameH)
+                return QString("%1: frame %2 x %3").arg(what).arg(fw).arg(fh);
+            const double off = std::hypot(mu * fw - sourceX, mv * fh - sourceY);
+            qInfo("%s: the speck shows %.2f px from its place, the mark lands %.3f px off it", what, std::hypot(sx - sourceX, sy - sourceY), off);
+            if (off > 1) return QString("%1: %2 px off").arg(what).arg(off);
+            if (!markToShownPoint(p, s, c, c.effects[0], lt, mu, mv, u, v) || std::hypot(u * W - sx, v * H - sy) > 0.01)
+                return QString("%1: back %2, %3 vs %4, %5").arg(what).arg(u * W).arg(v * H).arg(sx).arg(sy);
+            // A spot marked there takes the speck out.
+            c.effects[0].strings["spots"] = dustSpotsToString({{lt, mu, mv, 4.0 / fw}});
+            const Image fixed = renderProgramFrame(p, s, lt, o);
+            c.effects[0].strings["spots"].clear();
+            for (int y = int(sy) - 6; y <= int(sy) + 6; ++y)
+                for (int x = int(sx) - 6; x <= int(sx) + 6; ++x)
+                    if (x >= 0 && y >= 0 && x < W && y < H && fixed.at(x, y)[1] < 0.3f) return QString("%1: speck left at %2, %3").arg(what).arg(x).arg(y);
+            return QString();
+        };
+        double sx, sy;
+        QVERIFY(speck(renderProgramFrame(p, s, lt, o), sx, sy));
+        QVERIFY2(std::hypot(sx - 60.5, sy - 40.5) > 3, qPrintable(QString("%1 %2").arg(sx).arg(sy)));  // (steadied, it shows elsewhere)
+        QString why = check("Stabilize", 60.5, 40.5, W, H);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        // With Lens Correction after it as well.
+        QFile file(QStringLiteral(MONTAGE_TEST_DATA_DIR "/lensfun/test-lenses.xml"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        lens::Database db;
+        QVERIFY(db.addXml(file.readAll().toStdString()));
+        const lens::Lens* zoom = db.lens("FE 24-38mm f/2.8 Test");
+        QVERIFY(zoom);
+        Effect lc = makeEffect(p, "lens_correction");
+        lc.strings["profile"] = lens::lensXml(*zoom);
+        lc.params["focal"] = Param(24);
+        lc.params["camera_crop"] = Param(1);
+        lc.params["vignetting"] = Param(0);
+        c.effects.push_back(lc);
+        why = check("Stabilize and Lens Correction", 60.5, 40.5, W, H);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        // Paint after them works on the picture as shown; before them, through them.
+        Effect paint = makeEffect(p, "paint");
+        double mu, mv;
+        QVERIFY(!marksMoved(s, c, paint));
+        c.effects.push_back(paint);
+        QVERIFY(!marksMoved(s, c, c.effects.back()));
+        QVERIFY(shownToMarkPoint(p, s, c, c.effects.back(), lt, 0.3, 0.7, mu, mv) && mu == 0.3 && mv == 0.7);
+        c.effects.insert(c.effects.begin() + 1, paint);
+        c.effects[1].id = p.newId();
+        QVERIFY(marksMoved(s, c, c.effects[1]));
+        QVERIFY(shownToMarkPoint(p, s, c, c.effects[1], lt, sx / W, sy / H, mu, mv) && (std::fabs(mu * W - sx) > 1 || std::fabs(mv * H - sy) > 1));
+
+        // A 360° picture (400 x 200, the speck a little right of and above its middle) seen through Reframe 360°: the
+        // mark lands on the speck in the whole sphere.
+        MediaItem sphere;
+        QVERIFY(footage("sphere", 400, 200, 215, 92, sphere));
+        sphere.id = p.newId();
+        sphere.projection = "equirect";
+        p.media.push_back(sphere);
+        c.mediaId = sphere.id;
+        Effect view = makeEffect(p, "reframe_360");
+        view.params["yaw"] = Param(10.0);
+        view.params["fov"] = Param(90.0);
+        c.effects = {c.effects[0], view};
+        why = check("Reframe 360°", 215.5, 92.5, 400, 200);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
     }
 
     void effectMasks() {

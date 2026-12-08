@@ -55,8 +55,13 @@ bool trackClipCorners(const Project& p, const Sequence& s, const Clip& c, const 
                       std::string* error = nullptr);
 // The effect's corners at clip-local `t`, and writing tracked keys into its
 // eight corner parameters (replacing the keyframes in the tracked range).
+// A Patch Fill (whose corners outline the surface its patch is on, tracked over its own clip's footage, and which
+// starts following its plane, from the frame the first track started on, when its keys are written) is tracked the
+// same way.
 TrackQuad cornerPinQuad(const Effect& e, FrameTime t);
 void applyCornerTrack(Effect& e, const std::vector<std::pair<FrameTime, TrackQuad>>& keys);
+// Where a Patch Fill's plane is looked for first: twice its mask's box each way, within the frame.
+TrackQuad patchPlaneStart(const Effect& e, FrameTime t);
 
 // ---- 3D camera tracking (media/CameraSolve.h) -------------------------------------
 // The camera of video clip `c`, solved over the part of its media it shows and stood on its ground (orientScene) when

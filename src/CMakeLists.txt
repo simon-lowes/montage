@@ -199,6 +199,7 @@ add_library(montage_engine STATIC
   render/RateConversion.h render/RateConversion.cpp
   render/VideoDenoise.h render/VideoDenoise.cpp
   render/Restoration.h render/Restoration.cpp
+  render/MarkMapping.h render/MarkMapping.cpp
   render/FilmScan.h render/FilmScan.cpp
   render/FrameRepair.h render/FrameRepair.cpp render/Intelligibility.h render/Intelligibility.cpp
   render/LensBlur.h render/LensBlur.cpp
