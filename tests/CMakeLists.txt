@@ -272,6 +272,17 @@ add_dependencies(test_render montage_fake_ndi)
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_NDI_DIR="${CMAKE_CURRENT_BINARY_DIR}/ndi"
   MONTAGE_TEST_NDI_LIBRARY="$<TARGET_FILE:montage_fake_ndi>")
 
+# A stand-in for a display probe's spot-reading program (tests/tools/probe_standin.cpp), which the probe calibration
+# tests run as Montage runs the real one: a separate program, never linked into Montage.
+add_executable(montage_test_probe tools/probe_standin.cpp)
+set_target_properties(montage_test_probe PROPERTIES AUTOMOC OFF)
+add_dependencies(test_render montage_test_probe)
+target_compile_definitions(test_render PRIVATE MONTAGE_TEST_PROBE="$<TARGET_FILE:montage_test_probe>")
+if(TARGET test_app)
+  add_dependencies(test_app montage_test_probe)
+  target_compile_definitions(test_app PRIVATE MONTAGE_TEST_PROBE="$<TARGET_FILE:montage_test_probe>")
+endif()
+
 # The three largest test programs are each one source of 30,000 to 57,000 lines, and compiling one with full debug
 # information takes up to 6.4 GB (test_media, December 2026). Built at once, with the other jobs Ninja runs beside them,
 # they used up the 16 GB of a CI runner, which then lost contact mid-build. Their debug information is line tables only

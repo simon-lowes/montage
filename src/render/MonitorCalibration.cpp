@@ -1,15 +1,21 @@
 #include "MonitorCalibration.h"
 
 #include <QColor>
+#include <QElapsedTimer>
+#include <QProcess>
+#include <QStringList>
 #include <QXmlStreamReader>
 #include <QtCore/qfloat16.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <sstream>
+#include <cstring>
+#include <thread>
 
 #include "render/Clf.h"
 #include "render/ColorSpace.h"
@@ -455,6 +461,365 @@ QImage patchImage(const CalibrationPatch& p, int width, int height, const Lut3D*
         }
     }
     return img;
+}
+
+// ---- Measuring a display with a probe ---------------------------------------------------------------------------
+
+void ProbeOutput::feed(const char* data, size_t size) {
+    pending_.append(data, size);
+    size_t at;
+    while ((at = pending_.find_first_of("\r\n")) != std::string::npos) {
+        line(pending_.substr(0, at));
+        pending_.erase(0, at + 1);
+    }
+}
+
+void ProbeOutput::finish() {
+    if (!pending_.empty()) line(pending_);
+    pending_.clear();
+}
+
+bool ProbeOutput::result(double xyz[3]) const {
+    if (!has_) return false;
+    for (int k = 0; k < 3; ++k) xyz[k] = xyz_[k];
+    return true;
+}
+
+void ProbeOutput::line(const std::string& l) {
+    if (l.find_first_not_of(" \t") == std::string::npos) return;
+    last_ = l.substr(l.find_first_not_of(" \t"));
+    // "Result is XYZ: 95.047000 100.000000 108.883000, D50 Lab: ..." or "Result is Yxy: 100.000000 0.312700 0.329000"
+    for (const char* form : {"Result is XYZ:", "Result is Yxy:"}) {
+        const size_t at = l.find(form);
+        if (at == std::string::npos) continue;
+        const char* p = l.c_str() + at + std::strlen(form);
+        double v[3];
+        bool ok = true;
+        for (double& x : v) {
+            char* end = nullptr;
+            x = std::strtod(p, &end);
+            if (end == p || !std::isfinite(x)) {
+                ok = false;
+                break;
+            }
+            p = end;
+            while (*p == ' ' || *p == ',' || *p == '\t') ++p;
+        }
+        if (!ok) continue;
+        if (form[10] == 'Y') {  // (Yxy: Y and its chromaticity)
+            if (!(v[2] > 0)) continue;
+            xyz_[0] = v[1] * v[0] / v[2], xyz_[1] = v[0], xyz_[2] = (1 - v[1] - v[2]) * v[0] / v[2];
+        } else {
+            for (int k = 0; k < 3; ++k) xyz_[k] = v[k];
+        }
+        has_ = true;
+        return;
+    }
+}
+
+bool parseProbeResult(const std::string& text, double xyz[3]) {
+    ProbeOutput o;
+    o.feed(text.data(), text.size());
+    o.finish();
+    return o.result(xyz);
+}
+
+namespace {
+
+bool cancelledProbe(const std::atomic<bool>* cancel) { return cancel && cancel->load(); }
+
+// One run of the program; false (and why) when it cannot start, fails, is cancelled or runs out of time; `got` says
+// whether it printed a reading.
+bool runProbe(const ProbeProgram& p, bool skipCalibration, double xyz[3], bool& got, const std::atomic<bool>* cancel, std::string* error) {
+    got = false;
+    QStringList args;
+    for (const std::string& a : p.arguments) args << QString::fromStdString(a);
+    args << QStringLiteral("-e");
+    if (skipCalibration) args << QStringLiteral("-N");
+    args << QStringLiteral("-O");  // (last: what follows it would be taken for a file to save the reading in)
+    QProcess proc;
+    proc.setProcessChannelMode(QProcess::MergedChannels);
+    proc.start(QString::fromStdString(p.program), args, QIODevice::ReadOnly);
+    if (!proc.waitForStarted(10000)) {
+        if (error) *error = "The measuring program could not be started: " + p.program;
+        return false;
+    }
+    proc.closeWriteChannel();
+    ProbeOutput out;
+    QElapsedTimer clock;
+    clock.start();
+    while (proc.state() != QProcess::NotRunning) {
+        proc.waitForFinished(50);
+        const QByteArray b = proc.readAll();
+        out.feed(b.constData(), size_t(b.size()));
+        if (cancelledProbe(cancel) || clock.elapsed() > qint64(p.timeoutSeconds * 1000)) {
+            proc.kill();
+            proc.waitForFinished(5000);
+            if (error) *error = cancelledProbe(cancel) ? "Cancelled" : "The measuring program took too long to answer";
+            return false;
+        }
+    }
+    const QByteArray rest = proc.readAll();
+    out.feed(rest.constData(), size_t(rest.size()));
+    out.finish();
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        if (error)
+            *error = "The measuring program failed (exit code " + std::to_string(proc.exitCode()) + ")" +
+                     (out.lastLine().empty() ? std::string() : ": " + out.lastLine());
+        return false;
+    }
+    got = out.result(xyz);
+    if (!got && error) *error = "The measuring program gave no reading" + (out.lastLine().empty() ? std::string() : ": " + out.lastLine());
+    return true;
+}
+
+// The cube's points along each side and the ramps' steps (each on an 8-bit code value: 51 and 17 apart).
+constexpr int kCube = 6, kSteps = 15;
+
+void matVec(const double m[9], const double v[3], double out[3]) {
+    for (int r = 0; r < 3; ++r) out[r] = m[r * 3] * v[0] + m[r * 3 + 1] * v[1] + m[r * 3 + 2] * v[2];
+}
+
+// The display as measured: black K, matrix M (columns: each primary less black), each channel's curve (kept as its
+// 2.4th root at the ramp's steps, read between them in a straight line), and what the cube's readings add to that.
+struct DisplayModel {
+    double K[3] = {0, 0, 0}, M[9] = {}, Minv[9] = {};
+    double root[3][kSteps + 1] = {};
+    double residual[kCube * kCube * kCube][3] = {};
+    double curve(int c, double v) const {
+        const double x = std::clamp(v, 0.0, 1.0) * kSteps;
+        const int i = std::min(kSteps - 1, int(x));
+        const double r = root[c][i] + (root[c][i + 1] - root[c][i]) * (x - i);
+        return std::pow(std::max(0.0, r), 2.4);
+    }
+    void base(const double v[3], double xyz[3]) const {
+        const double s[3] = {curve(0, v[0]), curve(1, v[1]), curve(2, v[2])};
+        matVec(M, s, xyz);
+        for (int k = 0; k < 3; ++k) xyz[k] += K[k];
+    }
+    void forward(const double v[3], double xyz[3]) const {
+        base(v, xyz);
+        double f[3];
+        int i0[3];
+        for (int c = 0; c < 3; ++c) {
+            const double x = std::clamp(v[c], 0.0, 1.0) * (kCube - 1);
+            i0[c] = std::min(kCube - 2, int(x));
+            f[c] = x - i0[c];
+        }
+        for (int corner = 0; corner < 8; ++corner) {
+            double w = 1;
+            int idx[3];
+            for (int c = 0; c < 3; ++c) {
+                const int bit = (corner >> c) & 1;
+                idx[c] = i0[c] + bit;
+                w *= bit ? f[c] : 1 - f[c];
+            }
+            const double* r = residual[(idx[2] * kCube + idx[1]) * kCube + idx[0]];
+            for (int k = 0; k < 3; ++k) xyz[k] += w * r[k];
+        }
+    }
+    // The code values that come closest to `xyz` (Gauss-Newton within the cube 0..1, from the curves' and matrix's own
+    // inverse).
+    void inverse(const double xyz[3], double v[3]) const {
+        const double d[3] = {xyz[0] - K[0], xyz[1] - K[1], xyz[2] - K[2]};
+        double s[3];
+        matVec(Minv, d, s);
+        for (int c = 0; c < 3; ++c) {
+            // (the curve read backwards: bisection, it rises)
+            const double want = std::max(0.0, s[c]);
+            double lo = 0, hi = 1;
+            for (int it = 0; it < 40; ++it) (curve(c, 0.5 * (lo + hi)) < want ? lo : hi) = 0.5 * (lo + hi);
+            v[c] = 0.5 * (lo + hi);
+        }
+        for (int it = 0; it < 12; ++it) {
+            double f[3];
+            forward(v, f);
+            const double e[3] = {xyz[0] - f[0], xyz[1] - f[1], xyz[2] - f[2]};
+            double J[9];
+            for (int c = 0; c < 3; ++c) {
+                double w[3] = {v[0], v[1], v[2]};
+                const double h = v[c] > 0.5 ? -1e-4 : 1e-4;
+                w[c] += h;
+                double g[3];
+                forward(w, g);
+                for (int k = 0; k < 3; ++k) J[k * 3 + c] = (g[k] - f[k]) / h;
+            }
+            double Ji[9];
+            invertMatrix3(J, Ji);
+            double step[3];
+            matVec(Ji, e, step);
+            double moved = 0;
+            for (int c = 0; c < 3; ++c) {
+                if (!std::isfinite(step[c])) return;
+                const double next = std::clamp(v[c] + step[c], 0.0, 1.0);
+                moved = std::max(moved, std::fabs(next - v[c]));
+                v[c] = next;
+            }
+            if (moved < 1e-7) break;
+        }
+    }
+};
+
+// CIE L*a*b* of `xyz` against white `w`.
+void labOf(const double xyz[3], const double w[3], double lab[3]) {
+    auto f = [](double t) { return t > 216.0 / 24389 ? std::cbrt(t) : (24389.0 / 27 * t + 16) / 116; };
+    const double fx = f(xyz[0] / w[0]), fy = f(xyz[1] / w[1]), fz = f(xyz[2] / w[2]);
+    lab[0] = 116 * fy - 16, lab[1] = 500 * (fx - fy), lab[2] = 200 * (fy - fz);
+}
+
+const double kD65[3] = {0.95047, 1.0, 1.08883};
+
+}  // namespace
+
+bool readProbe(const ProbeProgram& p, bool first, double xyz[3], const std::atomic<bool>* cancel, std::string* error) {
+    bool got = false;
+    if (!runProbe(p, !first, xyz, got, cancel, error)) return false;
+    // (a first run may only have calibrated the instrument: once more, for the reading)
+    if (!got && first && !runProbe(p, true, xyz, got, cancel, error)) return false;
+    return got;
+}
+
+void probeTarget(const double rgb[3], double whiteNits, double blackNits, double xyz[3]) {
+    // BT.1886: L = a max(V + b, 0)^2.4, from the display's white and black.
+    const double w = std::pow(std::max(whiteNits, 1e-6), 1 / 2.4), k = std::pow(std::max(blackNits, 0.0), 1 / 2.4);
+    const double a = std::pow(w - k, 2.4), b = k / (w - k);
+    double lin[3];
+    for (int c = 0; c < 3; ++c) lin[c] = a * std::pow(std::max(std::clamp(rgb[c], 0.0, 1.0) + b, 0.0), 2.4);
+    double m[9];
+    primariesToXyz(Primaries::Bt709, m);
+    matVec(m, lin, xyz);
+}
+
+std::vector<std::array<double, 3>> probeVerificationPatches() {
+    std::vector<std::array<double, 3>> out;
+    for (double g : {0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 1.0}) out.push_back({g, g, g});
+    for (double v : {0.5, 0.75, 1.0}) {
+        out.push_back({v, 0, 0}), out.push_back({0, v, 0}), out.push_back({0, 0, v});
+        out.push_back({0, v, v}), out.push_back({v, 0, v}), out.push_back({v, v, 0});
+    }
+    // (skin, sky, foliage and a few others between)
+    for (const auto& c : std::vector<std::array<double, 3>>{{0.76, 0.58, 0.48}, {0.45, 0.32, 0.26}, {0.38, 0.48, 0.61}, {0.35, 0.42, 0.25},
+                                                            {0.85, 0.47, 0.17}, {0.31, 0.36, 0.67}, {0.77, 0.32, 0.38}, {0.62, 0.73, 0.25}})
+        out.push_back(c);
+    return out;
+}
+
+bool calibrateWithProbe(const ProbeProgram& p, const std::function<bool(const double rgb[3])>& show, ProbeCalibration& out,
+                        const std::atomic<bool>* cancel, std::string* error, const std::function<void(double)>& progress, int lutSize) {
+    out = ProbeCalibration();
+    const std::vector<std::array<double, 3>> verify = probeVerificationPatches();
+    const int total = 1 + 3 * kSteps + kCube * kCube * kCube + 2 * int(verify.size());
+    bool first = true;
+    auto read = [&](const double code[3], double xyz[3]) {
+        // (as an 8-bit screen shows it)
+        double rgb[3];
+        for (int k = 0; k < 3; ++k) rgb[k] = std::round(std::clamp(code[k], 0.0, 1.0) * 255) / 255;
+        if (cancelledProbe(cancel) || !show(rgb)) {
+            if (error) *error = "Cancelled";
+            return false;
+        }
+        if (p.settleSeconds > 0) std::this_thread::sleep_for(std::chrono::duration<double>(p.settleSeconds));
+        if (!readProbe(p, first, xyz, cancel, error)) return false;
+        first = false;
+        ++out.readings;
+        if (progress) progress(double(out.readings) / total);
+        return true;
+    };
+    DisplayModel m;
+    const double black[3] = {0, 0, 0};
+    if (!read(black, m.K)) return false;
+    // The ramps: each channel's readings less black, against its full-on reading.
+    double ramp[3][kSteps + 1][3] = {};
+    for (int c = 0; c < 3; ++c)
+        for (int i = 1; i <= kSteps; ++i) {
+            double v[3] = {0, 0, 0};
+            v[c] = double(i) / kSteps;
+            if (!read(v, ramp[c][i])) return false;
+            for (int k = 0; k < 3; ++k) ramp[c][i][k] -= m.K[k];
+        }
+    for (int c = 0; c < 3; ++c)
+        for (int k = 0; k < 3; ++k) m.M[k * 3 + c] = ramp[c][kSteps][k];
+    invertMatrix3(m.M, m.Minv);
+    for (int c = 0; c < 3; ++c) {
+        double prev = 0;
+        for (int i = 1; i <= kSteps; ++i) {
+            double s[3];
+            matVec(m.Minv, ramp[c][i], s);
+            prev = std::max(prev, std::pow(std::max(0.0, s[c]), 1 / 2.4));  // (rising, whatever the noise)
+            m.root[c][i] = prev;
+        }
+        m.root[c][kSteps] = std::max(m.root[c][kSteps], 1e-9);
+    }
+    if (!(m.Minv[0] == m.Minv[0]) || !(m.M[4] > 0)) {
+        if (error) *error = "The readings do not make a display (is the probe on the patch?)";
+        return false;
+    }
+    // The cube: what it reads beyond the curves and matrix.
+    for (int b = 0; b < kCube; ++b)
+        for (int g = 0; g < kCube; ++g)
+            for (int r = 0; r < kCube; ++r) {
+                const double v[3] = {double(r) / (kCube - 1), double(g) / (kCube - 1), double(b) / (kCube - 1)};
+                double got[3], model[3];
+                if (!read(v, got)) return false;
+                m.base(v, model);
+                for (int k = 0; k < 3; ++k) m.residual[(b * kCube + g) * kCube + r][k] = got[k] - model[k];
+            }
+    // The target: the brightest D65 white the display reaches (a little under, to leave room), on its own black.
+    {
+        double s[3];
+        double w[3];
+        for (int k = 0; k < 3; ++k) w[k] = kD65[k];
+        matVec(m.Minv, w, s);
+        const double most = std::max({s[0], s[1], s[2]});
+        out.whiteNits = most > 0 ? 0.97 / most : 0;
+        out.blackNits = std::max(0.0, m.K[1]);
+        if (!(out.whiteNits > out.blackNits * 10)) {
+            if (error) *error = "The display measured too dim to calibrate";
+            return false;
+        }
+    }
+    // The LUT: for each code value, what reaches the target on this display.
+    auto lut = std::make_shared<Lut3D>();
+    lut->size = std::clamp(lutSize, 2, 129);
+    const int N = lut->size;
+    lut->data.resize(size_t(N) * N * N * 3);
+    for (int b = 0; b < N; ++b) {
+        if (cancelledProbe(cancel)) {
+            if (error) *error = "Cancelled";
+            return false;
+        }
+        for (int g = 0; g < N; ++g)
+            for (int r = 0; r < N; ++r) {
+                const double rgb[3] = {double(r) / (N - 1), double(g) / (N - 1), double(b) / (N - 1)};
+                double t[3], v[3];
+                probeTarget(rgb, out.whiteNits, out.blackNits, t);
+                m.inverse(t, v);
+                float* d = &lut->data[((size_t(b) * N + size_t(g)) * N + size_t(r)) * 3];
+                for (int k = 0; k < 3; ++k) d[k] = float(v[k]);
+            }
+    }
+    // Verification: the patches as they are, then through the LUT.
+    const double white[3] = {kD65[0] * out.whiteNits, out.whiteNits, kD65[2] * out.whiteNits};
+    for (int pass = 0; pass < 2; ++pass) {
+        double sum = 0, most = 0;
+        for (const auto& c : verify) {
+            float f[3] = {float(c[0]), float(c[1]), float(c[2])};
+            if (pass == 1) lut->apply(f[0], f[1], f[2]);
+            const double v[3] = {f[0], f[1], f[2]};
+            double got[3], want[3], la[3], lb[3];
+            if (!read(v, got)) return false;
+            probeTarget(c.data(), out.whiteNits, out.blackNits, want);
+            labOf(got, white, la);
+            labOf(want, white, lb);
+            const double de = deltaE2000(la, lb);
+            sum += de, most = std::max(most, de);
+        }
+        (pass ? out.meanAfter : out.meanBefore) = sum / double(verify.size());
+        (pass ? out.maxAfter : out.maxBefore) = most;
+    }
+    out.lut = lut;
+    if (progress) progress(1);
+    return true;
 }
 
 }  // namespace montage

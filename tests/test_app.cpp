@@ -9433,7 +9433,7 @@ private slots:
         {
             SequenceSettingsDialog dlg(win_.get());
             auto* layout = dlg.findChild<QComboBox*>("audioLayout");
-            for (const char* l : {"5.1.2", "5.1.4", "7.1.2", "7.1.4"}) QVERIFY2(layout->findData(QString(l)) >= 0, l);
+            for (const char* l : {"5.1.2", "5.1.4", "7.1.2", "7.1.4", "ambix4", "ambix5"}) QVERIFY2(layout->findData(QString(l)) >= 0, l);
             layout->setCurrentIndex(layout->findData(QString("7.1.4")));
             QCOMPARE(dlg.spec().audioLayout, std::string("7.1.4"));
         }
@@ -10897,6 +10897,71 @@ private slots:
         win_->findChild<QAction*>("fullScreenProgram")->trigger();
         QVERIFY(!win_->cleanFeed()->isVisible());
         state()->setPlayhead(0);
+    }
+
+    void probeCalibrationUi() {
+        // Monitor Calibration's Measure with a probe: patches on the chosen screen, each read through the measuring
+        // program (the stand-in, tests/tools/probe_standin.cpp, which reads what the test writes of each patch shown),
+        // the LUT made, saved and set as the screen's calibration.
+        QTemporaryDir dir;
+        const QString patchFile = dir.filePath(QStringLiteral("patch.txt"));
+        qputenv("MONTAGE_TEST_PATCH", patchFile.toLocal8Bit());
+        qputenv("MONTAGE_TEST_PROBE_MODE", "");
+        win_->findChild<QAction*>("monitorCalibrationAction")->trigger();
+        auto* dlg = win_->findChild<MonitorCalibrationDialog*>("monitorCalibration");
+        QVERIFY(dlg);
+        int shown = 0;
+        const QMetaObject::Connection c = connect(dlg, &MonitorCalibrationDialog::probePatchShown, dlg, [&](double r, double g, double b) {
+            QFile f(patchFile);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QString("%1 %2 %3\n").arg(r, 0, 'g', 10).arg(g, 0, 'g', 10).arg(b, 0, 'g', 10).toUtf8());
+            ++shown;
+        });
+        auto* target = dlg->findChild<QComboBox*>("patchTarget");
+        target->setCurrentIndex(0);
+        QScreen* screen = QGuiApplication::screens().at(0);
+        const QString screenTarget = DisplayCalibration::screenTarget(screen);
+        DisplayCalibration& cal = DisplayCalibration::instance();
+        cal.setLutPath(screenTarget, QString());
+        dlg->findChild<QLineEdit*>("probeProgram")->setText(QString::fromUtf8(MONTAGE_TEST_PROBE));
+        dlg->findChild<QLineEdit*>("probeArguments")->setText(QStringLiteral("-y l"));
+        dlg->findChild<QDoubleSpinBox*>("probeSettle")->setValue(0);
+        auto* measure = dlg->findChild<QPushButton*>("probeMeasure");
+        auto* status = dlg->findChild<QLabel*>("probeStatus");
+        QSignalSpy finished(dlg, &MonitorCalibrationDialog::probeFinished);
+        measure->click();
+        QVERIFY(dlg->measuring());
+        QCOMPARE(measure->text(), QStringLiteral("Stop"));
+        auto* window = dlg->findChild<PatchWindow*>("probePatch");
+        if (!window)
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (w->objectName() == "probePatch") window = qobject_cast<PatchWindow*>(w);
+        QVERIFY(window && window->isVisible());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 300000);
+        QVERIFY2(finished.at(0).at(0).toBool(), qPrintable(status->text()));
+        QVERIFY(!dlg->measuring() && !window->isVisible());
+        QCOMPARE(measure->text(), QStringLiteral("Measure"));
+        QVERIFY(shown > 200);
+        QVERIFY2(status->text().startsWith("Calibrated"), qPrintable(status->text()));
+        const QString lut = cal.lutPath(screenTarget);
+        QVERIFY2(lut.endsWith(".cube") && QFileInfo::exists(lut), qPrintable(lut));
+        QVERIFY(cal.screenLut(screen));
+        std::string err;
+        const auto back = loadCalibrationLut(lut.toStdString(), &err);
+        QVERIFY2(back && back->size == 33, err.c_str());
+        // A program that cannot be started: why, and the calibration as it was.
+        dlg->findChild<QLineEdit*>("probeProgram")->setText(dir.filePath(QStringLiteral("no-such-program")));
+        measure->click();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 60000);
+        QVERIFY(!finished.at(1).at(0).toBool());
+        QVERIFY2(status->text().contains("could not be started"), qPrintable(status->text()));
+        QCOMPARE(cal.lutPath(screenTarget), lut);
+        disconnect(c);
+        cal.setLutPath(screenTarget, QString());
+        QFile::remove(lut);
+        dlg->close();
+        qunsetenv("MONTAGE_TEST_PATCH");
+        qunsetenv("MONTAGE_TEST_PROBE_MODE");
     }
 
     void monitorCalibration() {

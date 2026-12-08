@@ -25411,6 +25411,137 @@ colorspaces:
         sched.stop();
     }
 
+    void probeCalibration() {
+        // The reading in a measuring program's output: "Result is XYZ: X Y Z, ..." or "Result is Yxy: Y x y", the last
+        // one counting, lines split across reads and ending in \r\n, anything else passed over.
+        double xyz[3];
+        QVERIFY(parseProbeResult("Measuring\n\n Result is XYZ: 95.047000 100.000000 108.883000, D50 Lab: 100 0 0\n", xyz));
+        QVERIFY(std::fabs(xyz[0] - 95.047) < 1e-9 && std::fabs(xyz[1] - 100) < 1e-9 && std::fabs(xyz[2] - 108.883) < 1e-9);
+        QVERIFY(parseProbeResult(" Result is Yxy: 50.000000 0.312700 0.329000\r\n", xyz));
+        QVERIFY(std::fabs(xyz[1] - 50) < 1e-9 && std::fabs(xyz[0] - 0.3127 * 50 / 0.329) < 1e-9 && std::fabs(xyz[2] - (1 - 0.3127 - 0.329) * 50 / 0.329) < 1e-9);
+        QVERIFY(parseProbeResult("Result is XYZ: 1 2 3\nResult is XYZ: 4 5 6\nbye\n", xyz) && xyz[0] == 4 && xyz[2] == 6);
+        QVERIFY(!parseProbeResult("Result is XYZ: one two three\n", xyz));
+        QVERIFY(!parseProbeResult("Result is XYZ: 1 2\n", xyz));
+        QVERIFY(!parseProbeResult("Error - no instrument found\nusage: ...\n", xyz));
+        QVERIFY(!parseProbeResult("", xyz));
+        {
+            const std::string text = "Place it\r\n Result is XYZ: 12.5 13.25 14.125, D50 Lab: 1 2 3\r\n";
+            ProbeOutput split;
+            for (char c : text) split.feed(&c, 1);
+            QVERIFY(split.result(xyz) && xyz[0] == 12.5 && xyz[1] == 13.25 && xyz[2] == 14.125);
+            ProbeOutput unended;
+            const std::string bare = "Result is XYZ: 7 8 9";
+            unended.feed(bare.data(), bare.size());
+            QVERIFY(!unended.result(xyz));
+            unended.finish();
+            QVERIFY(unended.result(xyz) && xyz[1] == 8);
+        }
+
+        // The stand-in (tests/tools/probe_standin.cpp, a separate program): a simulated wide-gamut display, its own
+        // responses, channels leaking into each other, its white off D65 and a black. Calibrated for Rec. 709, D65 and
+        // BT.1886: the verification patches through the LUT within a mean CIEDE2000 of 1 and at most 2.5; without it,
+        // far off.
+        QTemporaryDir dir;
+        const QString patch = dir.filePath("patch.txt"), log = dir.filePath("probe.log");
+        qputenv("MONTAGE_TEST_PATCH", patch.toLocal8Bit());
+        qputenv("MONTAGE_TEST_PROBE_LOG", log.toLocal8Bit());
+        qputenv("MONTAGE_TEST_PROBE_MODE", "");
+        int shown = 0;
+        auto show = [&](const double rgb[3]) {
+            QFile f(patch);
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+            f.write(QString("%1 %2 %3\n").arg(rgb[0], 0, 'g', 10).arg(rgb[1], 0, 'g', 10).arg(rgb[2], 0, 'g', 10).toUtf8());
+            ++shown;
+            return true;
+        };
+        auto logLines = [&] {
+            QFile f(log);
+            if (!f.open(QIODevice::ReadOnly)) return QStringList();
+            QStringList lines = QString::fromUtf8(f.readAll()).split('\n', Qt::SkipEmptyParts);
+            f.close();
+            QFile::remove(log);
+            return lines;
+        };
+        ProbeProgram prog;
+        prog.program = MONTAGE_TEST_PROBE;
+        prog.arguments = {"-y", "l"};
+        prog.settleSeconds = 0;
+        ProbeCalibration cal;
+        std::string err;
+        double lastProgress = 0;
+        QVERIFY2(calibrateWithProbe(prog, show, cal, nullptr, &err, [&](double f) { lastProgress = f; }), err.c_str());
+        const int expected = 1 + 3 * 15 + 216 + 2 * int(probeVerificationPatches().size());
+        QCOMPARE(cal.readings, expected);
+        QCOMPARE(shown, expected);
+        QCOMPARE(lastProgress, 1.0);
+        QVERIFY(cal.lut && cal.lut->size == 33);
+        QVERIFY2(std::fabs(cal.blackNits - 0.15) < 0.01 && cal.whiteNits > 100 && cal.whiteNits < 160,
+                 qPrintable(QString("%1 %2").arg(cal.whiteNits).arg(cal.blackNits)));
+        const QString de = QString("before %1 (max %2), after %3 (max %4)").arg(cal.meanBefore).arg(cal.maxBefore).arg(cal.meanAfter).arg(cal.maxAfter);
+        QVERIFY2(cal.meanAfter < 1 && cal.maxAfter < 2.5, qPrintable(de));
+        QVERIFY2(cal.meanBefore > 3 && cal.maxBefore > 5, qPrintable(de));
+        // The program's arguments: the user's, then an emissive reading once; the instrument's calibration only on the
+        // first.
+        {
+            const QStringList lines = logLines();
+            QCOMPARE(lines.size(), expected);
+            QCOMPARE(lines.front(), QString("-y l -e -O"));
+            for (int i = 1; i < lines.size(); ++i) QCOMPARE(lines[i], QString("-y l -e -N -O"));
+        }
+        // Written as a .cube and read back as a display's calibration: the same LUT.
+        {
+            const std::string cube = dir.filePath("probe.cube").toStdString();
+            QVERIFY2(writeCubeLut(*cal.lut, cube, "Probe calibration", &err), err.c_str());
+            const auto back = loadCalibrationLut(cube, &err);
+            QVERIFY2(back && back->size == 33, err.c_str());
+            for (const auto& c : probeVerificationPatches()) {
+                float a[3] = {float(c[0]), float(c[1]), float(c[2])}, b[3] = {a[0], a[1], a[2]};
+                cal.lut->apply(a[0], a[1], a[2]);
+                back->apply(b[0], b[1], b[2]);
+                for (int k = 0; k < 3; ++k) QVERIFY2(std::fabs(a[k] - b[k]) < 1e-5, qPrintable(QString::number(a[k] - b[k])));
+            }
+        }
+        // An instrument that calibrates on its first run, with no reading: run again for it.
+        {
+            qputenv("MONTAGE_TEST_PROBE_MODE", "calibrate-first");
+            ProbeProgram plain = prog;
+            plain.arguments.clear();
+            const double white[3] = {1, 1, 1};
+            show(white);
+            QVERIFY2(readProbe(plain, true, xyz, nullptr, &err), err.c_str());
+            QVERIFY2(xyz[1] > 150 && xyz[1] < 170, qPrintable(QString::number(xyz[1])));
+            QCOMPARE(logLines(), (QStringList{"-e -O", "-e -N -O"}));
+        }
+        // A program that is missing, fails or prints nothing: an error and no LUT.
+        auto failsWith = [&](const char* mode, const std::string& program, const char* why) {
+            qputenv("MONTAGE_TEST_PROBE_MODE", mode);
+            ProbeProgram bad = prog;
+            bad.program = program;
+            ProbeCalibration none;
+            std::string e;
+            const bool ok = calibrateWithProbe(bad, show, none, nullptr, &e);
+            return !ok && !none.lut && e.find(why) != std::string::npos ? QString() : QString("%1: %2").arg(mode).arg(e.c_str());
+        };
+        QCOMPARE(failsWith("", dir.filePath("no-such-program").toStdString(), "could not be started"), QString());
+        QCOMPARE(failsWith("fail", prog.program, "no instrument found"), QString());
+        QCOMPARE(failsWith("silent", prog.program, "no reading"), QString());
+        qputenv("MONTAGE_TEST_PROBE_MODE", "");
+        // Cancelled: from the patch shown, or from outside.
+        {
+            int n = 0;
+            ProbeCalibration none;
+            QVERIFY(!calibrateWithProbe(prog, [&](const double rgb[3]) { return ++n < 10 && show(rgb); }, none, nullptr, &err));
+            QVERIFY(!none.lut && err == "Cancelled" && none.readings == 9);
+            std::atomic<bool> cancel{true};
+            QVERIFY(!calibrateWithProbe(prog, show, none, &cancel, &err));
+            QVERIFY(!none.lut && none.readings == 0);
+        }
+        logLines();
+        qunsetenv("MONTAGE_TEST_PATCH");
+        qunsetenv("MONTAGE_TEST_PROBE_LOG");
+        qunsetenv("MONTAGE_TEST_PROBE_MODE");
+    }
+
     void remoteGradeFollows() {
         using namespace montage::remote;
         // Settings: SRT with a passphrase, and a port with one after it for the notes.
