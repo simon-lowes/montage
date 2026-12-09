@@ -833,7 +833,7 @@ void EditorState::startClipAudioDecodes() {
                 // (at the order the mixer asks for: no higher than the file's channels hold)
                 const int order = c.channels.empty() ? playedAmbisonicOrder(m->ambisonic, m->channels) : 0;
                 if (c.channels.empty() && !order) continue;
-                std::string key = order ? ambisonicAudioKey(m->path, order) : audioKey(m->path, c.channels);
+                std::string key = order ? ambisonicAudioKey(m->path, order, m->ambisonicNorm) : audioKey(m->path, c.channels);
                 if (!clipAudioRequested_.insert({key, rate}).second) continue;
                 (void)QtConcurrent::run([key, rate] { MediaPool::instance().audio(key, rate); });
             }

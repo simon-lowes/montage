@@ -5674,7 +5674,7 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                     src = nf.data();
                 }
             } else {
-                const std::string key = ambisonicAudioKey(m->path, order);
+                const std::string key = ambisonicAudioKey(m->path, order, m->ambisonicNorm);
                 fb = nonBlocking_ ? MediaPool::instance().audioIfReady(key, int(sr)) : MediaPool::instance().audio(key, int(sr));
                 if (!fb || fb->channels < nch || fb->frames() < 2) continue;
                 // Noise reduction and the like: W cleaned, and what that did done to the other channels

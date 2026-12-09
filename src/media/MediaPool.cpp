@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <utility>
 
@@ -25,17 +26,40 @@ std::string audioKey(const std::string& path, const std::vector<int>& channels) 
     return key;
 }
 
-std::string ambisonicAudioKey(const std::string& path, int order) {
-    return path + kChannelMark + (order > 1 ? "ambix" + std::to_string(std::min(order, kMaxAmbisonicOrder)) : std::string("ambix"));
+namespace {
+// An ambisonic key's tail: its normalisation's name, then its order past the first ("ambix", "ambix3", "fuma2",
+// "n3d5"). The normalisation named, or empty when the tail is not one; `order` gets its order.
+std::string ambisonicTail(const std::string& key, int& order) {
+    order = 0;
+    const size_t mark = key.find(kChannelMark);
+    if (mark == std::string::npos) return {};
+    const std::string tail = key.substr(mark + 1);
+    for (const char* name : {"ambix", "fuma", "n3d"}) {
+        const size_t n = std::strlen(name);
+        if (tail.compare(0, n, name) != 0) continue;
+        if (tail.size() == n) order = 1;
+        else if (tail.size() == n + 1 && tail[n] >= '2' && tail[n] <= '0' + kMaxAmbisonicOrder) order = tail[n] - '0';
+        if (order) return name;
+    }
+    return {};
+}
+}  // namespace
+
+std::string ambisonicAudioKey(const std::string& path, int order, const std::string& normalisation) {
+    const std::string name = normalisation == "fuma" || normalisation == "n3d" ? normalisation : std::string("ambix");
+    return path + kChannelMark + (order > 1 ? name + std::to_string(std::min(order, kMaxAmbisonicOrder)) : name);
 }
 
 int ambisonicAudioKeyOrder(const std::string& key) {
-    const size_t mark = key.find(kChannelMark);
-    if (mark == std::string::npos) return 0;
-    const std::string tail = key.substr(mark + 1);
-    if (tail == "ambix") return 1;
-    if (tail.size() == 6 && tail.compare(0, 5, "ambix") == 0 && tail[5] >= '2' && tail[5] <= '0' + kMaxAmbisonicOrder) return tail[5] - '0';
-    return 0;
+    int order = 0;
+    ambisonicTail(key, order);
+    return order;
+}
+
+std::string ambisonicAudioKeyNormalisation(const std::string& key) {
+    int order = 0;
+    const std::string name = ambisonicTail(key, order);
+    return name == "ambix" ? std::string() : name;
 }
 
 bool isAmbisonicAudioKey(const std::string& key) { return ambisonicAudioKeyOrder(key) > 0; }
@@ -230,7 +254,8 @@ AudioBufferPtr MediaPool::audio(const std::string& path, int sampleRate) {
     }
     std::vector<int> channels;
     const std::string file = audioKeyFile(path, &channels);
-    AudioBufferPtr buf = isAmbisonicAudioKey(path) ? decodeAmbisonic(file, sampleRate, nullptr, nullptr, ambisonicAudioKeyOrder(path))
+    AudioBufferPtr buf = isAmbisonicAudioKey(path) ? decodeAmbisonic(file, sampleRate, nullptr, nullptr, ambisonicAudioKeyOrder(path),
+                                                                                     ambisonicAudioKeyNormalisation(path))
                                                    : decodeAudio(file, sampleRate, nullptr, nullptr, channels);
     if (!buf) buf = std::make_shared<AudioBuffer>();  // remember failures as silence
     PeaksPtr pk = computePeaks(*buf);
@@ -333,7 +358,8 @@ bool MediaPool::refreshAudio(const std::string& path) {
         if (!dl.owns_lock()) continue;  // (being decoded already: that read stands)
         std::vector<int> channels;
         const std::string f = audioKeyFile(key.first, &channels);
-        AudioBufferPtr buf = isAmbisonicAudioKey(key.first) ? decodeAmbisonic(f, key.second, nullptr, nullptr, ambisonicAudioKeyOrder(key.first))
+        AudioBufferPtr buf = isAmbisonicAudioKey(key.first) ? decodeAmbisonic(f, key.second, nullptr, nullptr, ambisonicAudioKeyOrder(key.first),
+                                                                                              ambisonicAudioKeyNormalisation(key.first))
                                                             : decodeAudio(f, key.second, nullptr, nullptr, channels);
         if (!buf) continue;  // (unreadable mid-write: the last read stays)
         PeaksPtr pk = computePeaks(*buf);

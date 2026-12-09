@@ -23,10 +23,13 @@ std::string audioKey(const std::string& path, const std::vector<int>& channels);
 std::string audioKeyFile(const std::string& key, std::vector<int>* channels = nullptr);
 // The pool's name for a file's ambisonic field to an order: audio() gives its channels to that order, or the highest
 // the file holds when lower (media/Decoder.h decodeAmbisonic).
-std::string ambisonicAudioKey(const std::string& path, int order = 1);
+// `normalisation` is the file's (MediaItem::ambisonicNorm: "" AmbiX, "fuma" or "n3d"), read as AmbiX.
+std::string ambisonicAudioKey(const std::string& path, int order = 1, const std::string& normalisation = {});
 bool isAmbisonicAudioKey(const std::string& key);
 // The order an ambisonic key names (1 to 5), or 0 for any other key.
 int ambisonicAudioKeyOrder(const std::string& key);
+// The normalisation an ambisonic key names ("", "fuma" or "n3d").
+std::string ambisonicAudioKeyNormalisation(const std::string& key);
 
 class MediaPool {
 public:

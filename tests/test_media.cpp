@@ -37999,8 +37999,8 @@ private slots:
                 sameField(fb->samples, nch, want, codec == "aac" ? 0.05 : 2e-3, codec.c_str());
             }
             // A Spatial Audio box whose channels are in another order (each ACN component's channel named): read in ACN
-            // order. One with a normalisation other than SN3D is not taken for a field.
-            const std::string moved = path("hoa5-moved.mov"), other = path("hoa5-n3d.mov");
+            // order. One in N3D is taken for a field in N3D; one with a normalisation Montage does not know is not.
+            const std::string moved = path("hoa5-moved.mov"), other = path("hoa5-n3d.mov"), unknown = path("hoa5-unknown.mov");
             QFile::remove(QString::fromStdString(moved));
             QFile::remove(QString::fromStdString(other));
             QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(moved)));
@@ -38037,9 +38037,9 @@ private slots:
             float permuted[36];
             for (int k = 0; k < 36; ++k) permuted[k] = want[perm[size_t(k)]];
             sameField(fb->samples, 36, permuted, 2e-3, "moved");
-            bool boxed = false;
-            QCOMPARE(readSpatialAudioBox(other, nullptr, &boxed), 0);
-            QVERIFY(boxed);
+            bool boxed = false, inN3d = false;
+            QCOMPARE(readSpatialAudioBox(other, nullptr, &boxed, &inN3d), 5);
+            QVERIFY(boxed && inN3d);
             MediaItem n3d;  // (probeMedia starts from what it is given)
             QVERIFY(probeMedia(other, n3d));
             QCOMPARE(n3d.ambisonic, 0);

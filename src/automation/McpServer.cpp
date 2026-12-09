@@ -15957,7 +15957,8 @@ void McpServer::Impl::addTools() {
         "Ambisonic (spatial) sound, as Premiere's VR audio, Fairlight and YouTube's spatial audio take it: AmbiX (ACN, SN3D) "
         "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to fifth (36 channels), found from a file's "
         "spatial audio metadata or marked here with `media` and `ambisonic` (to `order`, default the highest its channels "
-        "hold). With `clip` (an audio clip of ambisonic media): turn its field with `yaw` (degrees right), `pitch` (up) and "
+        "hold; `format` \"fuma\" for Furse-Malham channels, to third order, or \"n3d\" for N3D ones, read as AmbiX; "
+        "\"ambix\" the default). With `clip` (an audio clip of ambisonic media): turn its field with `yaw` (degrees right), `pitch` (up) and "
         "`roll` (clockwise), keyed at `at` when given; `follow_view` (default true) turns it with the linked picture's "
         "Reframe 360° view so the sound follows the picture; `decode` binaural (headphones, the default) or stereo "
         "(speakers) in a stereo mix (a surround mix decodes it to its speakers, AllRAD). A sequence whose audio layout is "
@@ -15967,6 +15968,7 @@ void McpServer::Impl::addTools() {
         "spherical-head model), \"ku100\" (SADIE II's measured KU100 dummy head, once downloaded) or a SOFA file's path.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"media":{"type":"number"},"ambisonic":{"type":"boolean"},
             "order":{"type":"integer","minimum":1,"maximum":5},
+            "format":{"type":"string","enum":["ambix","fuma","n3d"]},
             "clip":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"roll":{"type":"number"},"at":{"type":"integer"},
             "follow_view":{"type":"boolean"},"decode":{"type":"string","enum":["binaural","stereo"]},"hrtf":{"type":"string"}},"required":["project"]})json",
         false, [](const QJsonObject& a) {
@@ -15977,13 +15979,19 @@ void McpServer::Impl::addTools() {
                 if (!m || !m->hasAudio || m->kind == MediaKind::Sequence) throw ArgError{"No such sound media"};
                 const bool on = a.value("ambisonic").toBool(true);
                 if (on && m->channels < kFoaChannels) throw ArgError{"Ambisonic sound has at least four channels"};
-                const int most = ambisonicOrderForChannels(m->channels);
+                const QString format = a.value("format").toString(m->ambisonicNorm.empty() ? QStringLiteral("ambix") : QString::fromStdString(m->ambisonicNorm));
+                if (format != "ambix" && format != "fuma" && format != "n3d") throw ArgError{"format is ambix, fuma or n3d"};
+                const int most = std::min(ambisonicOrderForChannels(m->channels), format == "fuma" ? 3 : kMaxAmbisonicOrder);
                 const int order = a.contains("order") ? a.value("order").toInt() : most;
                 if (on && (order < 1 || order > most))
-                    throw ArgError{QStringLiteral("Its %1 channels hold orders 1 to %2").arg(m->channels).arg(most)};
+                    throw ArgError{QStringLiteral("Its %1 channels hold orders 1 to %2%3").arg(m->channels).arg(most).arg(format == "fuma" ? QStringLiteral(" in FuMa") : QString())};
                 m->ambisonic = on ? order : 0;
+                m->ambisonicNorm = on && format != "ambix" ? format.toStdString() : std::string();
                 for (MediaItem& sub : l.project.media)
-                    if (sub.subclipOf == m->id) sub.ambisonic = m->ambisonic;
+                    if (sub.subclipOf == m->id) {
+                        sub.ambisonic = m->ambisonic;
+                        sub.ambisonicNorm = m->ambisonicNorm;
+                    }
                 done << QStringLiteral("%1 is %2").arg(QString::fromStdString(m->name),
                                                        on ? QStringLiteral("an ambisonic field (order %1)").arg(order) : QStringLiteral("channels for speakers"));
             }

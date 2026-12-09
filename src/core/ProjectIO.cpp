@@ -1481,6 +1481,7 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
         if (m.adaptiveHdr && !m.adaptiveHdr->empty()) o["adaptiveHdr"] = adaptiveHdrToJson(*m.adaptiveHdr);
         if (!m.projection.empty()) o["projection"] = qs(m.projection);
         if (m.ambisonic > 0) o["ambisonic"] = m.ambisonic;
+        if (m.ambisonic > 0 && !m.ambisonicNorm.empty()) o["ambisonicNorm"] = qs(m.ambisonicNorm);
         if (!m.stereo.empty()) o["stereo"] = qs(m.stereo);
         if (m.timecode >= 0) o["timecode"] = m.timecode;
         if (m.ltcChannel >= 0) o["ltcChannel"] = m.ltcChannel;
@@ -1722,6 +1723,10 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
             m.adaptiveHdr = std::make_shared<const std::vector<AdaptiveHdrScene>>(std::move(scenes));
         m.projection = ss(o.value("projection"));
         m.ambisonic = std::clamp(o.value("ambisonic").toInt(0), 0, 7);
+        if (const std::string norm = ss(o.value("ambisonicNorm")); m.ambisonic > 0 && (norm == "fuma" || norm == "n3d")) {
+            m.ambisonicNorm = norm;
+            if (norm == "fuma") m.ambisonic = std::min(m.ambisonic, 3);  // (Furse-Malham goes to third order)
+        }
         m.stereo = ss(o.value("stereo"));
         m.timecode = o.value("timecode").toDouble(-1);
         m.ltcChannel = o.value("ltcChannel").toInt(-1);

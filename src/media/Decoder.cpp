@@ -1017,13 +1017,14 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         // Ambisonic sound: the file's spatial audio metadata (MP4 SA3D) gives its layout as ambisonic components.
         // (Reading AAC to find its layout replaces that with the decoder's speakers: the box itself is read then. A box
         // Montage cannot play, in another normalisation or channel order, is not taken for a field, whatever FFmpeg
-        // makes of it.)
+        // makes of it; one in N3D is taken, read as AmbiX.)
         const bool mov = m.channels >= kFoaChannels && std::strstr(fmt->iformat->name, "mov");
-        bool boxed = false;
-        const int boxOrder = mov ? readSpatialAudioBox(uninterpretedPath(path), nullptr, &boxed) : 0;
+        bool boxed = false, n3d = false;
+        const int boxOrder = mov ? readSpatialAudioBox(uninterpretedPath(path), nullptr, &boxed, &n3d) : 0;
         if (st->codecpar->ch_layout.order == AV_CHANNEL_ORDER_AMBISONIC && m.channels >= kFoaChannels && !(boxed && boxOrder <= 0))
             m.ambisonic = ambisonicOrderForChannels(m.channels);
         if (!m.ambisonic && boxOrder > 0) m.ambisonic = std::min(boxOrder, ambisonicOrderForChannels(m.channels));
+        if (m.ambisonic && boxOrder > 0 && n3d) m.ambisonicNorm = "n3d";
         if (dur <= 0 && st->duration > 0) dur = double(st->duration) * av_q2d(st->time_base);
         m.audioStreams.clear();
         for (unsigned i = 0; i < fmt->nb_streams; ++i)
@@ -3385,19 +3386,20 @@ void checkStereoMedia(Project& p) {
     }
 }
 
-AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::string* error, const std::atomic<bool>* cancel, int maxOrder) {
+AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::string* error, const std::atomic<bool>* cancel, int maxOrder,
+                               const std::string& normalisation) {
     // A conformed file plays at its new speed, or stretched to its new length with its pitch kept, as decodeAudio does.
     if (Interpretation in; parseInterpretation(path, in) && in.conformed()) {
         const double k = in.timeScale();
         if (!in.keepPitch) {
             const int rate = int(std::clamp(std::llround(sampleRate / k), 1000LL, 1LL << 30));
-            AudioBufferPtr played = decodeAmbisonic(uninterpretedPath(path), rate, error, cancel, maxOrder);
+            AudioBufferPtr played = decodeAmbisonic(uninterpretedPath(path), rate, error, cancel, maxOrder, normalisation);
             if (!played) return nullptr;
             auto out = std::make_shared<AudioBuffer>(*played);
             out->sampleRate = sampleRate;
             return out;
         }
-        AudioBufferPtr src = decodeAmbisonic(uninterpretedPath(path), sampleRate, error, cancel, maxOrder);
+        AudioBufferPtr src = decodeAmbisonic(uninterpretedPath(path), sampleRate, error, cancel, maxOrder, normalisation);
         if (!src) return nullptr;
         const int hop = stretchHop(sampleRate);
         const int64_t outFrames = int64_t(std::llround(double(src->frames()) / k));
@@ -3452,16 +3454,31 @@ AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::str
     // them in (and Montage's exports write). An MP4 or MOV file's Spatial Audio box may say its channels are in
     // another order (each ACN component's channel), which FFmpeg does not follow: they are put in order here.
     av_channel_layout_uninit(&layout);
-    const int nch = ambisonicChannels(std::clamp(std::min(maxOrder, ambisonicOrderForChannels(n)), 1, kMaxAmbisonicOrder));
+    const bool fuma = normalisation == "fuma", n3d = normalisation == "n3d";
+    const int nch = ambisonicChannels(std::clamp(std::min(maxOrder, ambisonicOrderForChannels(n)), 1, fuma ? 3 : kMaxAmbisonicOrder));
     std::vector<int> map;
-    if (readSpatialAudioBox(uninterpretedPath(path), &map) <= 0 || int(map.size()) != n) map.clear();
+    if (fuma || readSpatialAudioBox(uninterpretedPath(path), &map) <= 0 || int(map.size()) != n) map.clear();
+    // Each ACN component's channel and gain: Furse-Malham's channels (W X Y Z R S T U V K L M N O P Q, each harmonic
+    // scaled to a peak of one, W 3 dB below that) put in ACN order and scaled to SN3D (W by √2, each other harmonic by
+    // its SN3D peak); N3D's scaled by 1 / √(2l + 1) for order l.
+    static const int fumaChannel[16] = {0, 2, 3, 1, 8, 6, 4, 5, 7, 15, 13, 11, 9, 10, 12, 14};
+    static const double fumaGain[16] = {std::sqrt(2.0),          1, 1, 1, std::sqrt(3.0) / 2, std::sqrt(3.0) / 2, 1, std::sqrt(3.0) / 2,
+                                        std::sqrt(3.0) / 2,      std::sqrt(5.0 / 8), std::sqrt(5.0) / 3, std::sqrt(32.0 / 45), 1,
+                                        std::sqrt(32.0 / 45),    std::sqrt(5.0) / 3, std::sqrt(5.0 / 8)};
+    std::vector<int> channel(static_cast<size_t>(nch), 0);
+    std::vector<float> gain(static_cast<size_t>(nch), 1.0f);
+    for (int k = 0; k < nch; ++k) {
+        channel[size_t(k)] = fuma ? fumaChannel[k] : map.empty() ? k : map[size_t(k)];
+        if (fuma) gain[size_t(k)] = float(fumaGain[k]);
+        if (n3d) gain[size_t(k)] = float(1 / std::sqrt(2 * std::floor(std::sqrt(double(k)) + 1e-9) + 1));
+    }
     auto buf = std::make_shared<AudioBuffer>();
     buf->sampleRate = sampleRate;
     buf->channels = nch;
     const size_t frames = raw.size() / size_t(n);
     buf->samples.resize(frames * size_t(nch));
     for (size_t i = 0; i < frames; ++i)
-        for (int k = 0; k < nch; ++k) buf->samples[i * size_t(nch) + size_t(k)] = raw[i * size_t(n) + size_t(map.empty() ? k : map[size_t(k)])];
+        for (int k = 0; k < nch; ++k) buf->samples[i * size_t(nch) + size_t(k)] = raw[i * size_t(n) + size_t(channel[size_t(k)])] * gain[size_t(k)];
     return buf;
 }
 

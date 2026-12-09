@@ -219,6 +219,9 @@ struct MediaItem {
     // Ambisonic sound (core/Ambisonics.h): its order (1 = first-order AmbiX, four channels W Y Z X), from the file's
     // spatial audio metadata (MP4 SA3D) or set by hand; 0 = channels for speakers.
     int ambisonic = 0;
+    // How its ambisonic channels are ordered and weighted: "" AmbiX (ACN, SN3D), "fuma" (Furse-Malham, to third order)
+    // or "n3d" (ACN, N3D); read as AmbiX.
+    std::string ambisonicNorm;
     // Stereoscopic 3D footage: how its two eyes are packed ("sbs", "sbs_half", "tb", "tb_half"; core/Interpretation.h; "mv"
     // for MV-HEVC spatial video, each eye a view of its own),
     // from the file's stereo metadata or Interpret Footage; "" = a flat picture. Its size is one eye's, as shown.

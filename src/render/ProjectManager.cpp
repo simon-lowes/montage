@@ -1284,6 +1284,7 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                 snd.audioChannelMode = copy.audioChannelMode;
                 snd.ltcChannel = copy.ltcChannel;
                 snd.ambisonic = copy.ambisonic;
+                snd.ambisonicNorm = copy.ambisonicNorm;
                 for (Sequence& s : q.sequences)
                     for (Track& tr : s.audioTracks)
                         for (Clip& c : tr.clips)
