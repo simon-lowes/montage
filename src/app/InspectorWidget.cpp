@@ -3785,16 +3785,18 @@ void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si,
             break;
         }
         case StringKind::PictureInput: {
-            // An OpenFX input: nothing, a video track (not the clip's own), the effect's own mask, or a picture in the bin.
+            // An OpenFX input: nothing, a video track (not the clip's own), the effect's own mask, or a picture in the bin;
+            // an open surface's picture the same but the mask.
+            const bool ofxInput = name.rfind("input.", 0) == 0;
             auto* combo = new QComboBox(content_);
-            combo->setObjectName(QString::fromStdString("input_" + name.substr(6)));
+            combo->setObjectName(QString::fromStdString(ofxInput ? "input_" + name.substr(6) : name));
             form->addRow(label, combo);
             connect(combo, &QComboBox::activated, this, [combo, write](int i) { write(combo->itemData(i).toString()); });
-            refreshers_.push_back([this, combo, read, target] {
+            refreshers_.push_back([this, combo, read, target, ofxInput] {
                 QSignalBlocker b(combo);
                 combo->clear();
                 combo->addItem(tr("None"), QString());
-                combo->addItem(tr("Effect's Mask"), QStringLiteral("mask"));
+                if (ofxInput) combo->addItem(tr("Effect's Mask"), QStringLiteral("mask"));
                 if (const Sequence* s = state_->sequence()) {
                     Id own = 0;
                     for (Id clip : {target.clip, target.owner})

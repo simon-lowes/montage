@@ -74,6 +74,50 @@ StringParamInfo str(std::string name, std::string label, StringKind kind, std::s
     return s;
 }
 
+// An open physically based surface (render/SurfaceInputs.h) for a 3D title or model: each input's value and the picture
+// its texture is taken from (a video track, or a clip or still in the bin). Off (as projects saved before it have it):
+// a model's file materials, a title's own lighting.
+void addSurfaceSettings(EffectInfo& e, bool model) {
+    e.params.push_back(choice("pbr", "Surface", {model ? "The file's materials" : "Lit as drawn", "Open physically based"}, 0));
+    if (model) e.params.push_back(num("pbr_material", "Open surface on material (0: all)", 0, 999, 0, 1));
+    const double base = model ? 0.8 : 1;
+    for (ParamInfo p : {pct("pbr_base_weight", "Base weight", 0, 100, 100),
+                        color("pbr_base_color", model ? "Base colour" : "Base colour (times the title's colours)", base, base, base),
+                        pct("pbr_base_metalness", "Metalness", 0, 100, 0),
+                        pct("pbr_specular_weight", "Specular weight", 0, 100, 100),
+                        color("pbr_specular_color", "Specular colour", 1, 1, 1),
+                        pct("pbr_specular_roughness", "Specular roughness", 0, 100, 30),
+                        num("pbr_specular_ior", "Specular index of refraction", 1, 3, 1.5, 0.01),
+                        pct("pbr_transmission_weight", "Transmission", 0, 100, 0),
+                        color("pbr_transmission_color", "Transmission colour", 1, 1, 1),
+                        pct("pbr_coat_weight", "Coat", 0, 100, 0),
+                        color("pbr_coat_color", "Coat colour", 1, 1, 1),
+                        pct("pbr_coat_roughness", "Coat roughness", 0, 100, 0),
+                        num("pbr_coat_ior", "Coat index of refraction", 1, 3, 1.6, 0.01),
+                        num("pbr_emission_luminance", "Emission (nits)", 0, 100000, 0, 1),
+                        color("pbr_emission_color", "Emission colour", 1, 1, 1),
+                        pct("pbr_opacity", "Surface opacity", 0, 100, 100),
+                        num("pbr_normal_scale", "Normal map strength", 0, 10, 1, 0.01)})
+        e.params.push_back(std::move(p));
+    for (const auto& [name, label] : std::vector<std::pair<const char*, const char*>>{
+             {"pbr_base_weight_map", "Base weight from"},
+             {"pbr_base_color_map", "Base colour from"},
+             {"pbr_base_metalness_map", "Metalness from"},
+             {"pbr_specular_weight_map", "Specular weight from"},
+             {"pbr_specular_color_map", "Specular colour from"},
+             {"pbr_specular_roughness_map", "Specular roughness from"},
+             {"pbr_transmission_weight_map", "Transmission from"},
+             {"pbr_transmission_color_map", "Transmission colour from"},
+             {"pbr_coat_weight_map", "Coat from"},
+             {"pbr_coat_color_map", "Coat colour from"},
+             {"pbr_coat_roughness_map", "Coat roughness from"},
+             {"pbr_emission_luminance_map", "Emission from"},
+             {"pbr_emission_color_map", "Emission colour from"},
+             {"pbr_opacity_map", "Surface opacity from"},
+             {"pbr_normal_map", "Normal map from"}})
+        e.strings.push_back(str(name, label, StringKind::PictureInput));
+}
+
 std::vector<EffectInfo> buildCatalog() {
     std::vector<EffectInfo> c;
 
@@ -1480,6 +1524,7 @@ std::vector<EffectInfo> buildCatalog() {
                            {str("text", "Text", StringKind::MultilineText, "3D Title"),
                             str("font", "Font", StringKind::Font, "Sans Serif"),
                             str("camera_file", "Look Through a Camera in (USD, glTF)", StringKind::File)}};
+        addSurfaceSettings(title3d, false);
         c.push_back(title3d);
         // A glTF, OBJ or USD model in the shot (render/ModelClip.h): through its own camera (pixels), the camera the 3D
         // Camera Tracker solved on another track (the solved scene's units, its ground at height 0) or a camera in the
@@ -1565,11 +1610,15 @@ std::vector<EffectInfo> buildCatalog() {
                          pct("clean_color_range", "Colour Range Width (each channel)", 0, 100, 10),
                          choice("draft", "While Editing, Draw",
                                 {"Every Splat", "Half the Splats", "A Quarter of the Splats", "An Eighth of the Splats", "Their Centres as Points"}, 0),
+                         // Splats lit by the clip's light and the ambient light, taking the shadows of their scene and
+                         // casting theirs into it (off, as projects saved before it have it: drawn as trained).
+                         boolean("splat_lit", "Splats lit by the scene", false),
                      },
                      {str("file", "Model (glTF, GLB, OBJ, USD) or Splats (PLY, SPZ, glTF)", StringKind::File),
                       str("camera_file", "Take The File's Camera From (USD, glTF; else the model)", StringKind::File),
                       str("proj_camera_file", "Projector: Take The Camera From (USD, glTF)", StringKind::File),
                       str("clean_removed", "Splats Removed by Hand (their numbers in the file)", StringKind::Text)}});
+        addSurfaceSettings(c.back(), true);
         // The scene's camera (render/ModelClip.h): 3D layers, models and splats that choose The Scene's Camera are seen
         // through the one on the highest track at the time. Draws nothing itself.
         c.push_back({"camera3d", "Camera", EffectCategory::Generator, "Titles",
@@ -1759,6 +1808,14 @@ const EffectInfo* findEffectInfo(const std::string& type) {
     for (const auto& e : effectCatalog())
         if (e.type == type) return &e;
     return nullptr;
+}
+
+bool isPictureInput(const Effect& e, const std::string& key) {
+    if (e.type == "ofx") return key.rfind("input.", 0) == 0;
+    if (const EffectInfo* info = e.type.empty() ? nullptr : findEffectInfo(e.type))
+        for (const StringParamInfo& sp : info->strings)
+            if (sp.kind == StringKind::PictureInput && sp.name == key) return true;
+    return false;
 }
 
 std::vector<const EffectInfo*> effectsInCategory(EffectCategory c) {

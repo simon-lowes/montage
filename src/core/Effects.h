@@ -84,6 +84,9 @@ struct HdrZone {
 };
 const std::vector<HdrZone>& hdrZones();
 const EffectInfo* findEffectInfo(const std::string& type);
+// Whether string `key` of effect `e` names a picture it reads (StringKind::PictureInput): an OpenFX plugin's inputs
+// ("input.<clip>"), a 3D title's or model's surface pictures; each "" (none), "track:<id>", "media:<id>" or "mask".
+bool isPictureInput(const Effect& e, const std::string& key);
 
 // Ready-made titles (lower thirds, call-outs...): listed as generators of
 // their own, they make a "title" generator with these settings.

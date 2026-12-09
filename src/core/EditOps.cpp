@@ -2334,10 +2334,10 @@ Id duplicateSequence(Project& p, Id id, const std::string& name, std::map<Id, Id
             const auto to = tracks.find(it->second);
             it->second = to == tracks.end() ? std::string() : to->second;
         }
-        // An OpenFX plugin's input on a video track follows it too.
-        if (e.type == "ofx")
+        // An OpenFX plugin's input on a video track follows it too, as does an open surface's picture.
+        if (e.type == "ofx" || e.type == "model3d" || e.type == "title3d")
             for (auto& [k, v] : e.strings)
-                if (k.rfind("input.", 0) == 0 && v.rfind("track:", 0) == 0) {
+                if (v.rfind("track:", 0) == 0 && isPictureInput(e, k)) {
                     const auto to = videoTracks.find(v.substr(6));
                     v = to == videoTracks.end() ? std::string() : "track:" + to->second;
                 }
@@ -2351,6 +2351,7 @@ Id duplicateSequence(Project& p, Id id, const std::string& name, std::map<Id, Id
             for (Clip& c : t.clips) {
                 retarget(c.audio);
                 for (Effect& e : c.effects) retarget(e);
+                if (c.isGenerator() && (c.generator.type == "model3d" || c.generator.type == "title3d")) retarget(c.generator);  // (its surface's pictures)
             }
         }
     const Id out = s.id;

@@ -98,7 +98,7 @@ add_library(montage_engine STATIC
   media/YcbcrExact.h media/YcbcrExact.cpp
   media/Decoder.h media/Decoder.cpp
   media/DeepImage.h media/DeepImage.cpp
-  media/Model3D.h media/Model3D.cpp
+  media/Model3D.h media/Model3D.cpp media/OpenPbr.h
   media/Usd.h media/Usd.cpp media/UsdModel.cpp media/Splats.h media/Splats.cpp
   media/Exr.h media/Exr.cpp
   media/Jxl.h media/Jxl.cpp
@@ -213,6 +213,7 @@ add_library(montage_engine STATIC
   render/Titles.h render/Titles.cpp
   render/ModelRender.h render/ModelRender.cpp
   render/ModelClip.h render/ModelClip.cpp
+  render/SurfaceInputs.h render/SurfaceInputs.cpp
   render/Layer3D.h render/Layer3D.cpp
   render/SceneView3D.h render/SceneView3D.cpp
   render/ShapeLayers.h render/ShapeLayers.cpp

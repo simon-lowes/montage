@@ -23,6 +23,7 @@
 #include "render/Title3D.h"
 #include "render/Processing.h"
 #include "render/Compositor.h"
+#include "render/SurfaceInputs.h"
 
 namespace montage {
 
@@ -324,6 +325,41 @@ bool clipCamera(const Project& p, const Sequence& seq, const Clip& c, const Effe
         frontCamera(seq, P("fov", 35), scale, cam);
     }
     return true;
+}
+
+// Tangents (along the uvs' u, across the normal) at the corners that have none, for a normal map the model's own
+// materials do not have: each corner's from the triangles round it.
+void fillTangents(PosedTriangles& t) {
+    const size_t n = t.positions.size() / 3;
+    if (t.uvs.size() != n * 2 || t.normals.size() != n * 3) return;
+    t.tangents.resize(n * 4, 0.0f);
+    std::vector<double> sum(n * 3, 0), across(n * 3, 0);
+    for (size_t i = 0; i + 2 < t.indices.size(); i += 3) {
+        const uint32_t v[3] = {t.indices[i], t.indices[i + 1], t.indices[i + 2]};
+        const float* P[3] = {&t.positions[v[0] * 3], &t.positions[v[1] * 3], &t.positions[v[2] * 3]};
+        const float* U[3] = {&t.uvs[v[0] * 2], &t.uvs[v[1] * 2], &t.uvs[v[2] * 2]};
+        const double du1 = U[1][0] - U[0][0], dv1 = U[1][1] - U[0][1], du2 = U[2][0] - U[0][0], dv2 = U[2][1] - U[0][1];
+        const double det = du1 * dv2 - du2 * dv1;
+        if (std::fabs(det) < 1e-20) continue;
+        for (int k = 0; k < 3; ++k) {
+            const double e1 = P[1][k] - P[0][k], e2 = P[2][k] - P[0][k];
+            for (uint32_t c : v) sum[c * 3 + size_t(k)] += (e1 * dv2 - e2 * dv1) / det, across[c * 3 + size_t(k)] += (e2 * du1 - e1 * du2) / det;
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        float* T = &t.tangents[i * 4];
+        if (T[0] * T[0] + T[1] * T[1] + T[2] * T[2] > 1e-12f) continue;  // (the model's own)
+        const float* N = &t.normals[i * 3];
+        double g[3] = {sum[i * 3], sum[i * 3 + 1], sum[i * 3 + 2]};
+        const double d = g[0] * N[0] + g[1] * N[1] + g[2] * N[2];
+        for (int k = 0; k < 3; ++k) g[k] -= N[k] * d;
+        const double l = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+        if (l < 1e-12) continue;
+        const double c[3] = {N[1] * g[2] - N[2] * g[1], N[2] * g[0] - N[0] * g[2], N[0] * g[1] - N[1] * g[0]};
+        const double s = c[0] * across[i * 3] + c[1] * across[i * 3 + 1] + c[2] * across[i * 3 + 2];
+        for (int k = 0; k < 3; ++k) T[k] = float(g[k] / l);
+        T[3] = s < 0 ? -1.0f : 1.0f;
+    }
 }
 
 }  // namespace
@@ -711,6 +747,172 @@ bool modelClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameT
     return true;
 }
 
+namespace {
+
+// The eigenvalues and eigenvectors (the columns of V, row-major) of symmetric A (row-major), by Jacobi's rotations.
+void symmetricEigen(std::array<double, 9> A, std::array<double, 3>& values, std::array<double, 9>& V) {
+    V = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    for (int sweep = 0; sweep < 64; ++sweep) {
+        const double off = A[1] * A[1] + A[2] * A[2] + A[5] * A[5];
+        if (off < 1e-30 * (A[0] * A[0] + A[4] * A[4] + A[8] * A[8]) || off == 0) break;
+        for (const auto& [pi, qi] : {std::pair{0, 1}, std::pair{0, 2}, std::pair{1, 2}}) {
+            const size_t p = size_t(pi), q = size_t(qi);
+            const double apq = A[p * 3 + q];
+            if (apq == 0) continue;
+            const double theta = (A[q * 3 + q] - A[p * 3 + p]) / (2 * apq);
+            const double t = (theta >= 0 ? 1 : -1) / (std::fabs(theta) + std::sqrt(theta * theta + 1));
+            const double c = 1 / std::sqrt(t * t + 1), s = t * c;
+            for (size_t k = 0; k < 3; ++k) {  // A = Jᵀ A J, columns then rows
+                const double akp = A[k * 3 + p], akq = A[k * 3 + q];
+                A[k * 3 + p] = c * akp - s * akq, A[k * 3 + q] = s * akp + c * akq;
+            }
+            for (size_t k = 0; k < 3; ++k) {
+                const double apk = A[p * 3 + k], aqk = A[q * 3 + k];
+                A[p * 3 + k] = c * apk - s * aqk, A[q * 3 + k] = s * apk + c * aqk;
+            }
+            for (size_t k = 0; k < 3; ++k) {
+                const double vkp = V[k * 3 + p], vkq = V[k * 3 + q];
+                V[k * 3 + p] = c * vkp - s * vkq, V[k * 3 + q] = s * vkp + c * vkq;
+            }
+        }
+    }
+    values = {A[0], A[4], A[8]};
+}
+
+// A rotation matrix (row-major, determinant 1) as a unit quaternion x, y, z, w.
+std::array<double, 4> quaternionOf(const std::array<double, 9>& m) {
+    std::array<double, 4> q;
+    const double tr = m[0] + m[4] + m[8];
+    if (tr > 0) {
+        const double s = std::sqrt(tr + 1) * 2;
+        q = {(m[7] - m[5]) / s, (m[2] - m[6]) / s, (m[3] - m[1]) / s, s / 4};
+    } else if (m[0] > m[4] && m[0] > m[8]) {
+        const double s = std::sqrt(1 + m[0] - m[4] - m[8]) * 2;
+        q = {s / 4, (m[1] + m[3]) / s, (m[2] + m[6]) / s, (m[7] - m[5]) / s};
+    } else if (m[4] > m[8]) {
+        const double s = std::sqrt(1 + m[4] - m[0] - m[8]) * 2;
+        q = {(m[1] + m[3]) / s, s / 4, (m[5] + m[7]) / s, (m[2] - m[6]) / s};
+    } else {
+        const double s = std::sqrt(1 + m[8] - m[0] - m[4]) * 2;
+        q = {(m[2] + m[6]) / s, (m[5] + m[7]) / s, s / 4, (m[3] - m[1]) / s};
+    }
+    const double l = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (double& v : q) v /= l;
+    return q;
+}
+
+double det3(const std::array<double, 9>& m) {
+    return m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+}
+
+}  // namespace
+
+bool sceneSplats(const Project& p, const Sequence& seq, FrameTime t, Id clip, SplatCloud& out, std::string* error) {
+    out = SplatCloud{};
+    bool first = true;
+    for (const Track& track : seq.videoTracks) {
+        if (track.muted && !clip) continue;
+        for (const Clip& c : track.clips) {
+            if (!c.enabled || t < c.start || t >= c.end() || (clip && c.id != clip) || !c.isGenerator() || c.generator.type != "model3d" ||
+                std::lround(c.generator.p("shape", t - c.start, 0)) != 0 || !isSplatFile(c.generator.s("file")))
+                continue;
+            std::shared_ptr<const SplatCloud> cloud;
+            Mat4 place;
+            ModelCamera cam;
+            SplatRenderOptions so;
+            std::string why;
+            if (!splatClipScene(p, seq, c, t, 1, cloud, place, cam, so, &why, false, false)) {
+                if (error) *error = why;
+                continue;
+            }
+            // What it draws: its cleaning's splats, inside its crop box.
+            std::vector<uint8_t> keep = so.keep && so.keep->size() == cloud->count ? *so.keep : std::vector<uint8_t>(cloud->count, 1);
+            if (so.crop)
+                for (size_t i = 0; i < cloud->count; ++i) {
+                    const float* q = &cloud->positions[i * 3];
+                    if (q[0] < so.cropLo[0] || q[0] > so.cropHi[0] || q[1] < so.cropLo[1] || q[1] > so.cropHi[1] || q[2] < so.cropLo[2] || q[2] > so.cropHi[2])
+                        keep[i] = 0;
+                }
+            SplatCloud kept = keptSplats(*cloud, keep);
+            // The placing's matrix, and its turn alone (M (Mᵀ M)^-1/2) for the harmonics.
+            const std::array<double, 9> M{place[0], place[4], place[8], place[1], place[5], place[9], place[2], place[6], place[10]};
+            std::array<double, 9> MtM{};
+            for (size_t i = 0; i < 3; ++i)
+                for (size_t j = 0; j < 3; ++j) MtM[i * 3 + j] = M[i] * M[j] + M[3 + i] * M[3 + j] + M[6 + i] * M[6 + j];
+            std::array<double, 3> ev;
+            std::array<double, 9> V;
+            symmetricEigen(MtM, ev, V);
+            std::array<double, 9> inv{}, turn{};
+            for (size_t i = 0; i < 3; ++i)
+                for (size_t j = 0; j < 3; ++j)
+                    for (size_t k = 0; k < 3; ++k) inv[i * 3 + j] += V[i * 3 + k] * V[j * 3 + k] / std::sqrt(std::max(ev[k], 1e-300));
+            for (size_t i = 0; i < 3; ++i)
+                for (size_t j = 0; j < 3; ++j) turn[i * 3 + j] = M[i * 3] * inv[j] + M[i * 3 + 1] * inv[3 + j] + M[i * 3 + 2] * inv[6 + j];
+            if (kept.shDegree > 0) rotateSplatHarmonics(kept, turn);
+            if (first) {
+                out.shDegree = kept.shDegree, out.linearColor = kept.linearColor, out.antialiased = kept.antialiased;
+                first = false;
+            } else if (kept.antialiased != out.antialiased) {
+                out.notes.push_back("Splats trained with and without the screen-space filter are written together");
+            }
+            if (kept.shDegree > out.shDegree) {
+                // (the harmonics so far taken to the higher degree, the added coefficients 0)
+                const size_t from = size_t(out.shCoefficients()) * 3, to = size_t((kept.shDegree + 1) * (kept.shDegree + 1) - 1) * 3;
+                std::vector<float> sh(out.count * to, 0.0f);
+                for (size_t i = 0; i < out.count; ++i) std::copy_n(out.sh.begin() + std::ptrdiff_t(i * from), from, sh.begin() + std::ptrdiff_t(i * to));
+                out.sh = std::move(sh);
+                out.shDegree = kept.shDegree;
+            }
+            const size_t K = size_t(out.shCoefficients()) * 3, Kk = size_t(kept.shCoefficients()) * 3;
+            for (size_t i = 0; i < kept.count; ++i) {
+                const float* pp = &kept.positions[i * 3];
+                const std::array<double, 3> w = transformPoint(place, {pp[0], pp[1], pp[2]});
+                out.positions.insert(out.positions.end(), {float(w[0]), float(w[1]), float(w[2])});
+                // Σ = (M R S) (M R S)ᵀ, taken apart again as R' S'² R'ᵀ.
+                const float* rq = &kept.rotations[i * 4];
+                const double x = rq[0], y = rq[1], z = rq[2], q = rq[3];
+                const std::array<double, 9> R{1 - 2 * (y * y + z * z), 2 * (x * y - q * z),     2 * (x * z + q * y),
+                                              2 * (x * y + q * z),     1 - 2 * (x * x + z * z), 2 * (y * z - q * x),
+                                              2 * (x * z - q * y),     2 * (y * z + q * x),     1 - 2 * (x * x + y * y)};
+                std::array<double, 9> A{};
+                for (size_t r = 0; r < 3; ++r)
+                    for (size_t k = 0; k < 3; ++k)
+                        A[r * 3 + k] = (M[r * 3] * R[k] + M[r * 3 + 1] * R[3 + k] + M[r * 3 + 2] * R[6 + k]) * kept.scales[i * 3 + k];
+                std::array<double, 9> S{};
+                for (size_t r = 0; r < 3; ++r)
+                    for (size_t k = 0; k < 3; ++k) S[r * 3 + k] = A[r * 3] * A[k * 3] + A[r * 3 + 1] * A[k * 3 + 1] + A[r * 3 + 2] * A[k * 3 + 2];
+                std::array<double, 3> s2;
+                std::array<double, 9> axes;
+                symmetricEigen(S, s2, axes);
+                if (det3(axes) < 0)
+                    for (size_t r = 0; r < 3; ++r) axes[r * 3 + 2] = -axes[r * 3 + 2];
+                const std::array<double, 4> rot = quaternionOf(axes);
+                out.scales.insert(out.scales.end(), {float(std::sqrt(std::max(0.0, s2[0]))), float(std::sqrt(std::max(0.0, s2[1]))), float(std::sqrt(std::max(0.0, s2[2])))});
+                out.rotations.insert(out.rotations.end(), {float(rot[0]), float(rot[1]), float(rot[2]), float(rot[3])});
+                out.opacities.push_back(kept.opacities[i] * so.opacity);
+                // (its colour in the cloud's values: a linear one's made display values, or the other way, as it is drawn)
+                for (size_t ch = 0; ch < 3; ++ch) {
+                    double v = 0.5 + kSplatSh0 * kept.colors[i * 3 + ch];
+                    if (kept.linearColor != out.linearColor)
+                        v = out.linearColor ? (v <= 0.04045 ? v / 12.92 : std::pow((std::max(0.0, v) + 0.055) / 1.055, 2.4))
+                                            : (v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(std::max(0.0, v), 1 / 2.4) - 0.055);
+                    out.colors.push_back(float((v - 0.5) / kSplatSh0));
+                }
+                const size_t at = out.sh.size();
+                out.sh.resize(at + K, 0.0f);
+                std::copy_n(kept.sh.begin() + std::ptrdiff_t(i * Kk), Kk, out.sh.begin() + std::ptrdiff_t(at));
+                ++out.count;
+            }
+        }
+    }
+    if (out.count == 0) {
+        if (error && error->empty()) *error = "No splats show there";
+        return false;
+    }
+    out = keptSplats(out, {});  // (its bounds)
+    return true;
+}
+
 SplatFilter splatClipFilter(const Clip& c, FrameTime lt) {
     const Effect& g = c.generator;
     auto P = [&](const char* name, double def) { return g.p(name, lt, def); };
@@ -772,7 +974,7 @@ std::shared_ptr<const CameraSolve> parsedCameraSolve(const Clip& c) { return par
 
 bool splatClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, double scale,
                     std::shared_ptr<const SplatCloud>& cloud, Mat4& place, ModelCamera& cam, SplatRenderOptions& options,
-                    std::string* error, bool draft) {
+                    std::string* error, bool draft, bool lit) {
     const Effect& g = c.generator;
     const FrameTime lt = t - c.start;
     auto P = [&](const char* name, double def) { return g.p(name, lt, def); };
@@ -819,6 +1021,27 @@ bool splatClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameT
         options.keep = cachedSplatKeep(cloud, filter);
     }
     options.opacity = float(std::clamp(P("opacity", 100) / 100, 0.0, 1.0));
+    // Lit by the scene: its light (a file's lights are a model's: none here) and the ambient light, through the
+    // shadows of its scene (its own among them).
+    if (lit && P("splat_lit", 0) > 0.5) {
+        auto lighting = std::make_shared<SplatLighting>();
+        std::array<double, 3> wlo{1e300, 1e300, 1e300}, whi{-1e300, -1e300, -1e300};
+        for (int corner = 0; corner < 8; ++corner) {
+            const std::array<double, 3> q = transformPoint(place, {corner & 1 ? hi[0] : lo[0], corner & 2 ? hi[1] : lo[1], corner & 4 ? hi[2] : lo[2]});
+            for (size_t a = 0; a < 3; ++a) wlo[a] = std::min(wlo[a], q[a]), whi[a] = std::max(whi[a], q[a]);
+        }
+        const std::array<double, 3> mid{(wlo[0] + whi[0]) / 2, (wlo[1] + whi[1]) / 2, (wlo[2] + whi[2]) / 2};
+        float ambient = 0;
+        ModelLight light = settingsLight(g, lt, mid, std::max({whi[0] - wlo[0], whi[1] - wlo[1], whi[2] - wlo[2]}), &ambient);
+        lighting->ambient = {ambient, ambient, ambient};
+        if (std::lround(P("light_kind", 0)) != 3 && P("light_strength", 100) > 0) {
+            light.shadows = true;
+            lighting->lights.push_back(light);
+            const SceneShadows sh = light.kind != ModelLight::Kind::Point ? sceneShadows(p, seq, t, shadowWorldOf(seq, c, g, t), {}, {}, &c) : SceneShadows{};
+            lighting->maps.push_back(sh.world ? sh.world->map(light, 2048) : nullptr);
+        }
+        options.lighting = std::move(lighting);
+    }
     return true;
 }
 
@@ -1412,6 +1635,12 @@ Image renderModelClip(const Project& p, const Sequence& seq, const Clip& c, Fram
     if (!modelClipScene(p, seq, c, t, w, h, scale, trackLayer, scene, cam, model, error, trackLayerAt)) {
         if (depth) depth->assign(size_t(std::max(0, w)) * size_t(std::max(0, h)), 0.0f);
         return Image(std::max(1, w), std::max(1, h));
+    }
+    // An open surface made from its settings (render/SurfaceInputs.h), over one of its materials or all of them.
+    if (const FrameTime lt = t - c.start; usesSurface(c.generator, lt)) {
+        scene.surface = settingsSurface(c.generator, lt, seq);
+        scene.surfaceMaterial = int(std::lround(c.generator.p("pbr_material", lt, 0))) - 1;
+        if (scene.surface && scene.surface->inputs[OpenPbrMaterial::GeometryNormal].textured()) fillTangents(scene.triangles);
     }
     // Its scene of shadows: the cards and other models seen through the same kind of camera (its settings' light takes
     // their shadows even when it casts none itself), when a light of it can take them.

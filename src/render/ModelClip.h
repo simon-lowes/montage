@@ -34,11 +34,19 @@ bool modelClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameT
 
 // The same for a clip of Gaussian splats: the cloud showing at t, where it is placed, the camera and how it is drawn.
 // `draft`: the clip's While Editing setting thins the splats or draws their centres (a delivery never asks for it).
+// `lit`: with its Lit setting on, lit by its light and its scene of shadows (off: as trained, as its own shadows are
+// drawn).
 bool splatClipScene(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, double scale,
                     std::shared_ptr<const SplatCloud>& cloud, Mat4& place, ModelCamera& camera, SplatRenderOptions& options,
-                    std::string* error = nullptr, bool draft = false);
+                    std::string* error = nullptr, bool draft = false, bool lit = true);
 // What a splat clip's cleaning settings keep at its frame `lt` (its crop box among them; the draft share not).
 SplatFilter splatClipFilter(const Clip& c, FrameTime lt);
+// The splats of the splat clips showing at t (`clip`'s alone, or every one on a track shown), as each draws them (its
+// cleaning and crop box; every splat, whatever is drawn while editing) and placed in the world as it is: centres
+// placed, each covariance carried through the placing (a non-uniform scale kept: turned and scaled anew), harmonics
+// turned with its turn, opacities times the clip's. One cloud, the harmonics to the highest degree among them; colours
+// in the first clip's values (a linear one's made display values, or the other way). False with `error` when none.
+bool sceneSplats(const Project& p, const Sequence& seq, FrameTime t, Id clip, SplatCloud& out, std::string* error = nullptr);
 // Where a model or splat clip puts its file in the world at t (seen through its camera's kind of scene): `place`,
 // and the bounds (`lo`, `hi`) of the file's model at rest or of the splats it is sized by, in the file. `splats`: it
 // is Gaussian splats. False with `error` when the file cannot be read.

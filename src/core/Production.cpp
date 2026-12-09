@@ -14,6 +14,7 @@
 #include <set>
 
 #include "EditOps.h"
+#include "Effects.h"
 #include "FaceIndex.h"
 
 namespace montage {
@@ -170,14 +171,18 @@ std::vector<Id> importFromProject(Project& into, const Project& from, const std:
                         // A Dialogue Alignment names the take it was made for (audio/DialogueAlign.h): its media's new id.
                         // An OpenFX effect's inputs: a picture in the bin comes along; a track keeps its id (followed
                         // to its copy below, by duplicateSequence).
+                        // (an open surface's pictures likewise)
+                        auto inputs = [&](Effect& e) {
+                            for (auto& [k, v] : e.strings)
+                                if (v.rfind("media:", 0) == 0 && isPictureInput(e, k)) {
+                                    Id m = Id(std::strtoull(v.c_str() + 6, nullptr, 10));
+                                    remap(m);
+                                    v = m ? "media:" + std::to_string(m) : std::string();
+                                }
+                        };
                         for (Effect& e : c.effects)
-                            if (e.type == "ofx")
-                                for (auto& [k, v] : e.strings)
-                                    if (k.rfind("input.", 0) == 0 && v.rfind("media:", 0) == 0) {
-                                        Id m = Id(std::strtoull(v.c_str() + 6, nullptr, 10));
-                                        remap(m);
-                                        v = m ? "media:" + std::to_string(m) : std::string();
-                                    }
+                            if (e.type == "ofx") inputs(e);
+                        if (c.isGenerator()) inputs(c.generator);
                         std::erase_if(c.effects, [&](Effect& e) {
                             if (e.type != "dialogue_align" || e.s("media").empty()) return false;
                             Id made = Id(std::strtoull(e.s("media").c_str(), nullptr, 10));

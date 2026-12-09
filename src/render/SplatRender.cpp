@@ -11,6 +11,7 @@ namespace montage {
 namespace {
 
 constexpr int kTile = 16;
+constexpr double kPi = 3.14159265358979323846;
 constexpr double kBlur = 0.3;  // px², added to each splat's covariance on the screen
 constexpr size_t kMaxEntries = size_t(1) << 27;  // splats in all the tiles together (512 MB of indices)
 
@@ -19,6 +20,20 @@ using M3 = std::array<double, 9>;  // row-major
 float linearToSrgb(float v) {
     v = std::max(0.0f, v);
     return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1 / 2.4f) - 0.055f;
+}
+
+double srgbToLinear(double v) {
+    v = std::max(0.0, v);
+    return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+}
+
+// Splat i's rotation as a matrix (row-major: its own axes are the columns).
+std::array<double, 9> splatAxes(const SplatCloud& c, size_t i) {
+    const float* rq = &c.rotations[i * 4];
+    const double x = rq[0], y = rq[1], z = rq[2], w = rq[3];
+    return {1 - 2 * (y * y + z * z), 2 * (x * y - w * z),     2 * (x * z + w * y),
+            2 * (x * y + w * z),     1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+            2 * (x * z - w * y),     2 * (y * z + w * x),     1 - 2 * (x * x + y * y)};
 }
 
 M3 mul(const M3& a, const M3& b) {
@@ -100,12 +115,7 @@ struct View {
     bool shape(const SplatCloud& c, size_t i, const double q[3], ProjectedSplat& out) const {
         const double u = q[0] / q[2], v = q[1] / q[2];
         // Its covariance, R S² Rᵀ, into the camera.
-        const float* rq = &c.rotations[i * 4];
-        const double x = rq[0], y = rq[1], z = rq[2], w = rq[3];
-        const M3 Rq{1 - 2 * (y * y + z * z), 2 * (x * y - w * z),     2 * (x * z + w * y),
-                    2 * (x * y + w * z),     1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-                    2 * (x * z - w * y),     2 * (y * z + w * x),     1 - 2 * (x * x + y * y)};
-        const M3 L = mul(T, Rq);  // its axes in the camera
+        const M3 L = mul(T, splatAxes(c, i));  // its axes in the camera
         const double s2[3] = {double(c.scales[i * 3]) * c.scales[i * 3], double(c.scales[i * 3 + 1]) * c.scales[i * 3 + 1],
                               double(c.scales[i * 3 + 2]) * c.scales[i * 3 + 2]};
         // The Jacobian of the projection there: J = A [1/z 0 -u/z; 0 1/z -v/z].
@@ -177,11 +187,53 @@ std::vector<Drawn> prepareSplats(const SplatCloud& cloud, const Mat4& place, con
     std::vector<Drawn> drawn(cloud.count);
     const std::vector<uint8_t>* keep = options.keep && options.keep->size() == cloud.count ? options.keep.get() : nullptr;
     std::atomic<size_t> offeredAll{0}, projectedAll{0}, reachedAll{0};
+    // (lit: the place's matrix, the one that carries normals, and how far a splat's size grows placed)
+    const SplatLighting* lighting = options.lighting.get();
+    const M3 M{place[0], place[4], place[8], place[1], place[5], place[9], place[2], place[6], place[10]};
+    M3 normalM{};
+    double grow = 1;
+    if (lighting) {
+        const Mat4 inv = inverse4(place);
+        normalM = {inv[0], inv[1], inv[2], inv[4], inv[5], inv[6], inv[8], inv[9], inv[10]};  // (the inverse's transpose)
+        grow = std::cbrt(std::fabs(M[0] * (M[4] * M[8] - M[5] * M[7]) - M[1] * (M[3] * M[8] - M[5] * M[6]) + M[2] * (M[3] * M[7] - M[4] * M[6])));
+    }
     auto colour = [&](size_t i, const float* p, Drawn& d) {
         const double dir[3] = {p[0] - view.eye[0], p[1] - view.eye[1], p[2] - view.eye[2]};
         const double dl = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-        const std::array<float, 3> col = splatColor(cloud, i, dl > 0 ? std::array<double, 3>{dir[0] / dl, dir[1] / dl, dir[2] / dl}
-                                                                    : std::array<double, 3>{0, 0, 1});
+        std::array<float, 3> col = splatColor(cloud, i, dl > 0 ? std::array<double, 3>{dir[0] / dl, dir[1] / dl, dir[2] / dl}
+                                                              : std::array<double, 3>{0, 0, 1});
+        if (lighting) {
+            // Its normal: its shortest axis, into the world, towards the eye.
+            const float* sc = &cloud.scales[i * 3];
+            const int k = sc[0] <= sc[1] && sc[0] <= sc[2] ? 0 : sc[1] <= sc[2] ? 1 : 2;
+            const M3 ax = splatAxes(cloud, i);
+            const double a[3] = {ax[size_t(k)], ax[size_t(3 + k)], ax[size_t(6 + k)]};
+            std::array<double, 3> n{normalM[0] * a[0] + normalM[1] * a[1] + normalM[2] * a[2], normalM[3] * a[0] + normalM[4] * a[1] + normalM[5] * a[2],
+                                    normalM[6] * a[0] + normalM[7] * a[1] + normalM[8] * a[2]};
+            const std::array<double, 3> P = transformPoint(place, {p[0], p[1], p[2]});
+            const double nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            const double toEye = n[0] * (camera.C[0] - P[0]) + n[1] * (camera.C[1] - P[1]) + n[2] * (camera.C[2] - P[2]);
+            for (double& v : n) v = nl > 0 ? v / nl * (toEye < 0 ? -1 : 1) : 0;
+            // (its shadow looked for a few of its own sizes towards the light, past itself and its neighbours)
+            const double reach = 3 * std::max({sc[0], sc[1], sc[2]}) * grow;
+            double light[3] = {lighting->ambient[0], lighting->ambient[1], lighting->ambient[2]};
+            for (size_t li = 0; li < lighting->lights.size(); ++li) {
+                std::array<double, 3> L;
+                double E[3];
+                if (!lightReaching(lighting->lights[li], P, L, E)) continue;
+                const double c = n[0] * L[0] + n[1] * L[1] + n[2] * L[2];
+                if (!(c > 0)) continue;
+                const double vis = li < lighting->maps.size() && lighting->maps[li]
+                                       ? shadowMapLight(*lighting->maps[li], {P[0] + L[0] * reach, P[1] + L[1] * reach, P[2] + L[2] * reach}, c)
+                                       : 1.0;
+                for (int ch = 0; ch < 3; ++ch) light[ch] += E[ch] / kPi * c * vis;
+            }
+            for (int ch = 0; ch < 3; ++ch) {
+                const double albedo = cloud.linearColor ? std::max(0.0f, col[size_t(ch)]) : srgbToLinear(col[size_t(ch)]);
+                const float lit = float(albedo * light[ch]);
+                col[size_t(ch)] = cloud.linearColor ? lit : linearToSrgb(lit);
+            }
+        }
         d.r = col[0], d.g = col[1], d.b = col[2];
     };
     constexpr size_t kChunk = 4096;
@@ -357,6 +409,111 @@ Image renderSplats(const SplatCloud& cloud, const Mat4& place, const ModelCamera
             }
     });
     return img;
+}
+
+void splatShadowDepth(const SplatCloud& cloud, const Mat4& place, const SplatRenderOptions& options, const ModelShadowView& view,
+                      std::vector<float>& depth) {
+    const int size = view.size;
+    if (size <= 0 || depth.size() != size_t(size) * size_t(size) || cloud.count == 0) return;
+    // The cloud's space into the map's (rows: right, up, forward), q = T p + o.
+    const M3 R{view.right[0], view.right[1], view.right[2], view.up[0], view.up[1], view.up[2], view.forward[0], view.forward[1], view.forward[2]};
+    const M3 M{place[0], place[4], place[8], place[1], place[5], place[9], place[2], place[6], place[10]};
+    const M3 T = mul(R, M);
+    const double d0[3] = {place[12] - view.origin[0], place[13] - view.origin[1], place[14] - view.origin[2]};
+    double o[3];
+    for (int r = 0; r < 3; ++r) o[r] = R[size_t(r * 3)] * d0[0] + R[size_t(r * 3 + 1)] * d0[1] + R[size_t(r * 3 + 2)] * d0[2];
+    const double k = size / (2 * view.extent), half = size / 2.0;
+    const std::vector<uint8_t>* keep = options.keep && options.keep->size() == cloud.count ? options.keep.get() : nullptr;
+    struct Splat {
+        float x, y, ia, ib, ic, opacity, cut, depth;
+        int y0, y1, x0, x1;
+    };
+    // Each splat projected as renderSplats projects it (its covariance through the map's Jacobian, blurred), in
+    // chunks, then put together in the cloud's order.
+    constexpr size_t kChunk = 4096;
+    const int chunks = int((cloud.count + kChunk - 1) / kChunk);
+    std::vector<std::vector<Splat>> parts(static_cast<size_t>(chunks));
+    eachTask(chunks, options.threads, [&](int task) {
+        std::vector<Splat>& out = parts[size_t(task)];
+        const size_t end = std::min(cloud.count, (size_t(task) + 1) * kChunk);
+        for (size_t i = size_t(task) * kChunk; i < end; ++i) {
+            const float* p = &cloud.positions[i * 3];
+            if (options.crop && (p[0] < options.cropLo[0] || p[0] > options.cropHi[0] || p[1] < options.cropLo[1] ||
+                                 p[1] > options.cropHi[1] || p[2] < options.cropLo[2] || p[2] > options.cropHi[2]))
+                continue;
+            if ((keep && !(*keep)[i]) || cloud.opacities[i] < 1.0f / 255) continue;
+            double q[3];
+            for (int r = 0; r < 3; ++r) q[r] = T[size_t(r * 3)] * p[0] + T[size_t(r * 3 + 1)] * p[1] + T[size_t(r * 3 + 2)] * p[2] + o[r];
+            double x, y, J[2][3];
+            if (view.perspective) {
+                if (!(q[2] > 1e-6)) continue;
+                const double u = q[0] / q[2], v = q[1] / q[2];
+                x = u * k + half, y = half - v * k;
+                J[0][0] = k / q[2], J[0][1] = 0, J[0][2] = -k * u / q[2];
+                J[1][0] = 0, J[1][1] = -k / q[2], J[1][2] = k * v / q[2];
+            } else {
+                x = q[0] * k + half, y = half - q[1] * k;
+                J[0][0] = k, J[0][1] = 0, J[0][2] = 0;
+                J[1][0] = 0, J[1][1] = -k, J[1][2] = 0;
+            }
+            const M3 L = mul(T, splatAxes(cloud, i));
+            const double s2[3] = {double(cloud.scales[i * 3]) * cloud.scales[i * 3], double(cloud.scales[i * 3 + 1]) * cloud.scales[i * 3 + 1],
+                                  double(cloud.scales[i * 3 + 2]) * cloud.scales[i * 3 + 2]};
+            double G[2][3];
+            for (int r = 0; r < 2; ++r)
+                for (int c = 0; c < 3; ++c) G[r][c] = J[r][0] * L[size_t(c)] + J[r][1] * L[size_t(3 + c)] + J[r][2] * L[size_t(6 + c)];
+            const double xx = G[0][0] * G[0][0] * s2[0] + G[0][1] * G[0][1] * s2[1] + G[0][2] * G[0][2] * s2[2];
+            const double xy = G[0][0] * G[1][0] * s2[0] + G[0][1] * G[1][1] * s2[1] + G[0][2] * G[1][2] * s2[2];
+            const double yy = G[1][0] * G[1][0] * s2[0] + G[1][1] * G[1][1] * s2[1] + G[1][2] * G[1][2] * s2[2];
+            const double a = xx + kBlur, b = xy, c = yy + kBlur, det = a * c - b * b;
+            if (!(det > 1e-12) || !std::isfinite(det)) continue;
+            double opacity = cloud.opacities[i];
+            if (cloud.antialiased) opacity *= std::sqrt(std::max(0.0, (xx * yy - xy * xy) / det));
+            if (opacity < 1.0 / 255) continue;
+            const double mid = (a + c) / 2, widest = mid + std::sqrt(std::max(0.0, mid * mid - det));
+            const double r = std::sqrt(2 * std::log(255 * opacity) * widest);
+            if (!(x + r >= 0 && x - r <= size && y + r >= 0 && y - r <= size)) continue;
+            Splat sp;
+            sp.x = float(x), sp.y = float(y);
+            sp.ia = float(c / det), sp.ib = float(-b / det), sp.ic = float(a / det);
+            sp.opacity = float(opacity), sp.cut = float(-std::log(255.0 * opacity)), sp.depth = float(q[2]);
+            auto at = [&](double v) { return int(std::floor(std::clamp(v, 0.0, double(size - 1)))); };
+            sp.x0 = at(x - r), sp.x1 = at(x + r), sp.y0 = at(y - r), sp.y1 = at(y + r);
+            out.push_back(sp);
+        }
+    });
+    std::vector<Splat> all;
+    for (std::vector<Splat>& part : parts) all.insert(all.end(), part.begin(), part.end());
+    parts.clear();
+    std::vector<uint32_t> order(all.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = uint32_t(i);
+    std::stable_sort(order.begin(), order.end(), [&](uint32_t p, uint32_t q) { return all[p].depth < all[q].depth; });
+    // In bands of 64 rows, each its splats nearest first: each texel covered front to back until half of it is.
+    constexpr int kBand = 64;
+    const int bands = (size + kBand - 1) / kBand;
+    std::vector<std::vector<uint32_t>> inBand(static_cast<size_t>(bands));
+    for (const uint32_t i : order)
+        for (int b = all[i].y0 / kBand; b <= all[i].y1 / kBand; ++b) inBand[size_t(b)].push_back(i);
+    eachTask(bands, options.threads, [&](int b) {
+        const int y0 = b * kBand, y1 = std::min(size, y0 + kBand);
+        std::vector<float> left(size_t(y1 - y0) * size_t(size), 1.0f);  // (uncovered)
+        for (const uint32_t i : inBand[size_t(b)]) {
+            const Splat& sp = all[i];
+            for (int y = std::max(y0, sp.y0); y <= std::min(y1 - 1, sp.y1); ++y)
+                for (int x = sp.x0; x <= sp.x1; ++x) {
+                    float& T = left[size_t(y - y0) * size_t(size) + size_t(x)];
+                    if (T < 0.5f) continue;  // (already half covered)
+                    const float dx = sp.x - (float(x) + 0.5f), dy = sp.y - (float(y) + 0.5f);
+                    const float power = -0.5f * (sp.ia * dx * dx + sp.ic * dy * dy) - sp.ib * dx * dy;
+                    if (power > 0 || power < sp.cut) continue;
+                    T *= 1 - std::min(0.99f, sp.opacity * std::exp(power));
+                    if (T < 0.5f) {
+                        float& z = depth[size_t(y) * size_t(size) + size_t(x)];
+                        z = std::min(z, sp.depth);
+                    }
+                }
+        }
+    });
 }
 
 size_t splatsForBlending(const SplatCloud& cloud, const Mat4& place, const ModelCamera& camera, int w, int h, const SplatRenderOptions& options,

@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -78,18 +79,31 @@ struct ModelProjection {
 // where its picture's alpha (`coverage`, the triangles' uvs into it, over those of `coverageMaterial`, -1 all; null:
 // everywhere) is at least a half; the maps cover them all (`reach` widens the bounds).
 struct ModelShadowMap;
+// How a shadow map sees, for a caster that draws itself into it (ModelShadowWorld::Caster::draw): a point's depth is
+// along `forward` from `origin`, and its texel (size x size) at u = (x / extent / 2 + 0.5) size, v = (0.5 - y / extent
+// / 2) size, for x and y its offsets along `right` and `up` (divided by its depth when `perspective`).
+struct ModelShadowView {
+    bool perspective = false;
+    std::array<double, 3> origin{0, 0, 0}, right{1, 0, 0}, up{0, 1, 0}, forward{0, 0, 1};
+    double extent = 1;
+    int size = 0;
+};
 struct ModelShadowWorld {
     struct Caster {
         PosedTriangles triangles;
         std::shared_ptr<const ModelTexture> coverage;
         int coverageMaterial = -1;
         int ground = -1;  // the ground its shadow falls on (an index the scene gives its grounds; -1: none)
+        // Or what draws itself into a map (Gaussian splats): each texel's depth where it is first covered, +inf where
+        // not, into `depth` (size x size, the nearest kept). Its bounds are given with reach(lo, hi).
+        std::function<void(const ModelShadowView& view, std::vector<float>& depth)> draw;
     };
     std::vector<Caster> casters;
     std::array<double, 3> lo{0, 0, 0}, hi{0, 0, 0};
     bool bounded = false;
     // Widens the bounds the maps cover to the triangles'.
     void reach(const PosedTriangles& t);
+    void reach(const std::array<double, 3>& lo, const std::array<double, 3>& hi);
     // The map for `light` (made the first time it is asked for, the same light asking again given the same one; null
     // for a point light or with nothing casting). Besides the nearest of all, it keeps, from the same pass, the nearest
     // of each ground's casters, so a ground is shadowed by its own casters even where another is nearer the light.
@@ -102,6 +116,11 @@ private:
 };
 // How many shadow maps have been made since the program started (each a pass over the casters for one light).
 uint64_t modelShadowPasses();
+// For what is lit outside renderModel (splats): how much of the light reaches world point P through map `m` (0..1, over
+// 3 x 3 texels, biased as a surface at cosine NdotL to the light is), and the way towards `light` from P and the light
+// it brings there (rgb; false when none reaches).
+double shadowMapLight(const ModelShadowMap& m, const std::array<double, 3>& P, double NdotL);
+bool lightReaching(const ModelLight& light, const std::array<double, 3>& P, std::array<double, 3>& L, double E[3]);
 
 struct ModelScene {
     PosedTriangles triangles;  // in the world
@@ -122,6 +141,11 @@ struct ModelScene {
     std::shared_ptr<const ModelTexture> picture;
     int pictureMaterial = -1;
     bool pictureAsIs = false;
+    // An open physically based surface (media/OpenPbr.h) in place of the materials of one material (or all, -1): a
+    // model's or a 3D title's settings, its inputs' pictures in it. Where `picture` covers the same surfaces, it is
+    // their base colour, as it is a material's.
+    std::shared_ptr<const OpenPbrMaterial> surface;
+    int surfaceMaterial = -1;
     std::shared_ptr<const ModelProjection> projection;
     bool castsShadows = true;  // these triangles cast shadows (off: they only take the shared scene's)
     // A shared scene of casters (in place of these triangles' own: they are among its casters when they cast): every light but a point light takes its map from it, and the ground takes the shadows of only the casters

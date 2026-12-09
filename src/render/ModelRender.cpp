@@ -267,6 +267,203 @@ void environmentBrdf(double roughness, double NdotV, double& A, double& B) {
     B = a004 * 1.04 + r3;
 }
 
+// ---- Open physically based surfaces (media/OpenPbr.h) --------------------------------------------------------------
+
+// GGX's distribution times the height-correlated Smith visibility, D G / (4 NdotL NdotV), at roughness `rough` (its
+// alpha the square of it).
+double ggxLobe(double NdotH, double NdotL, double NdotV, double rough) {
+    const double a = rough * rough, a2 = a * a;
+    const double dd = NdotH * NdotH * (a2 - 1) + 1;
+    const double D = a2 / (kPi * dd * dd);
+    const double Vis = 0.5 / (NdotL * std::sqrt(NdotV * NdotV * (1 - a2) + a2) + NdotV * std::sqrt(NdotL * NdotL * (1 - a2) + a2));
+    return D * Vis;
+}
+
+// The share a smooth boundary into a dielectric of relative index `eta` reflects of unpolarised light arriving at
+// angle cosine `c` (Fresnel's equations; 1 past the critical angle).
+double dielectricFresnel(double c, double eta) {
+    c = std::clamp(c, 0.0, 1.0);
+    const double g2 = eta * eta - 1 + c * c;
+    if (g2 <= 0) return 1;
+    const double g = std::sqrt(g2), a = (g - c) / (g + c), b = (c * (g + c) - 1) / (c * (g - c) + 1);
+    return 0.5 * a * a * (1 + b * b);
+}
+
+// Hammersley's points: the k-th of n.
+double radicalInverse(uint32_t bits) {
+    bits = (bits << 16) | (bits >> 16);
+    bits = ((bits & 0x55555555u) << 1) | ((bits & 0xAAAAAAAAu) >> 1);
+    bits = ((bits & 0x33333333u) << 2) | ((bits & 0xCCCCCCCCu) >> 2);
+    bits = ((bits & 0x0F0F0F0Fu) << 4) | ((bits & 0xF0F0F0F0u) >> 4);
+    bits = ((bits & 0x00FF00FFu) << 8) | ((bits & 0xFF00FF00u) >> 8);
+    return bits * 2.3283064365386963e-10;
+}
+
+// How much of the light from all round the GGX lobe sends back towards the eye (its directional albedo), integrated
+// once, at 33 cosines of the eye's angle by 33 roughnesses (0 to 1, both), read between them: for a metal, with a
+// reflectance F0 + (1 - F0)(1 - c)^5 - a c (1 - c)^6 at c = VdotH (Schlick's, less F82's tint), it is F0 A + B - a C;
+// for a dielectric, by Fresnel's equations, at 17 reflectances straight on (their square roots evenly from 0 to 1).
+struct AlbedoTable {
+    static constexpr int kN = 33, kF = 17;
+    float a[kN][kN], b[kN][kN], c[kN][kN];  // [roughness][cosine]
+    float d[kF][kN][kN];                    // [root of the reflectance][roughness][cosine]
+};
+const AlbedoTable& albedoTable() {
+    static const AlbedoTable table = [] {
+        auto t = std::make_unique<AlbedoTable>();
+        constexpr int kRays = 512;
+        for (int j = 0; j < AlbedoTable::kN; ++j) {
+            const double rough = double(j) / (AlbedoTable::kN - 1), a2 = std::pow(rough, 4);
+            for (int i = 0; i < AlbedoTable::kN; ++i) {
+                const double mu = std::max(double(i) / (AlbedoTable::kN - 1), 1.0 / 128);
+                const V3 V{std::sqrt(1 - mu * mu), 0, mu};
+                double A = 0, B = 0, C = 0, Dd[AlbedoTable::kF] = {};
+                for (int k = 0; k < kRays; ++k) {
+                    // (the half-way vectors drawn as GGX's distribution has them)
+                    const double e1 = (k + 0.5) / kRays, e2 = radicalInverse(uint32_t(k));
+                    const double cosH = std::sqrt((1 - e2) / (1 + (a2 - 1) * e2)), sinH = std::sqrt(std::max(0.0, 1 - cosH * cosH));
+                    const double phi = 2 * kPi * e1;
+                    const V3 H{sinH * std::cos(phi), sinH * std::sin(phi), cosH};
+                    const double VdotH = dot(V, H);
+                    const V3 L = H * (2 * VdotH) - V;
+                    if (L[2] <= 0 || VdotH <= 0) continue;
+                    // (f cos / pdf, the pdf D NdotH / (4 VdotH))
+                    const double vis = 0.5 / (L[2] * std::sqrt(mu * mu * (1 - a2) + a2) + mu * std::sqrt(L[2] * L[2] * (1 - a2) + a2));
+                    const double g = vis * L[2] * 4 * VdotH / cosH, f = std::pow(1 - VdotH, 5);
+                    A += g * (1 - f), B += g * f, C += g * VdotH * std::pow(1 - VdotH, 6);
+                    for (int m = 0; m < AlbedoTable::kF; ++m) {
+                        const double root = double(m) / (AlbedoTable::kF - 1);
+                        Dd[m] += g * (m == AlbedoTable::kF - 1 ? 1.0 : dielectricFresnel(VdotH, (1 + root) / (1 - root)));
+                    }
+                }
+                t->a[j][i] = float(A / kRays), t->b[j][i] = float(B / kRays), t->c[j][i] = float(C / kRays);
+                for (int m = 0; m < AlbedoTable::kF; ++m) t->d[m][j][i] = float(Dd[m] / kRays);
+            }
+        }
+        return *t;
+    }();
+    return table;
+}
+// Read between the table's roughnesses and cosines.
+double albedoLookup(const float (&m)[AlbedoTable::kN][AlbedoTable::kN], double rough, double NdotV) {
+    const double x = std::clamp(NdotV, 0.0, 1.0) * (AlbedoTable::kN - 1), y = std::clamp(rough, 0.0, 1.0) * (AlbedoTable::kN - 1);
+    const int i = std::min(AlbedoTable::kN - 2, int(x)), j = std::min(AlbedoTable::kN - 2, int(y));
+    const double fx = x - i, fy = y - j;
+    return (m[j][i] * (1 - fx) + m[j][i + 1] * fx) * (1 - fy) + (m[j + 1][i] * (1 - fx) + m[j + 1][i + 1] * fx) * fy;
+}
+void albedoAt(double rough, double NdotV, double& A, double& B, double& C) {
+    const AlbedoTable& t = albedoTable();
+    A = albedoLookup(t.a, rough, NdotV), B = albedoLookup(t.b, rough, NdotV), C = albedoLookup(t.c, rough, NdotV);
+}
+// A dielectric whose reflectance straight on is f0.
+double dielectricAlbedo(double f0, double rough, double NdotV) {
+    const AlbedoTable& t = albedoTable();
+    const double x = std::sqrt(std::clamp(f0, 0.0, 1.0)) * (AlbedoTable::kF - 1);
+    const int m = std::min(AlbedoTable::kF - 2, int(x));
+    const double f = x - m;
+    return albedoLookup(t.d[m], rough, NdotV) * (1 - f) + albedoLookup(t.d[m + 1], rough, NdotV) * f;
+}
+
+double reflectanceOfIor(double eta) {
+    const double r = (eta - 1) / (eta + 1);
+    return r * r;
+}
+double iorOfReflectance(double f0) {
+    const double s = std::sqrt(std::clamp(f0, 0.0, 0.9999));
+    return (1 + s) / (1 - s);
+}
+
+// An open surface at one point: its inputs there, and what follows from them.
+struct OpenSurface {
+    double baseWeight = 1, base[3] = {0.8, 0.8, 0.8}, metal = 0;
+    double specWeight = 1, specColor[3] = {1, 1, 1}, rough = 0.3, ior = 1.5;
+    double transWeight = 0, trans[3] = {1, 1, 1};
+    double coatWeight = 0, coat[3] = {1, 1, 1}, coatRough = 0, coatIor = 1.6;
+    double emission[3] = {0, 0, 0};  // linear (the luminance taken in)
+    double opacity = 1;
+    // (worked out by prepare())
+    double eta = 1.5, f0 = 0.04;     // the specular layer's index under what is above it (air, or the coat), its weight in
+    double coatF0 = 0;
+    double metalF0[3] = {0, 0, 0}, metalTint[3] = {0, 0, 0};  // F82's: Schlick's F0 and the tint's a
+    double coatTint[3] = {1, 1, 1};
+
+    void prepare() {
+        const double above = 1 + (std::max(1.0, coatIor) - 1) * std::clamp(coatWeight, 0.0, 1.0);
+        f0 = std::clamp(reflectanceOfIor(std::max(1e-3, ior) / above) * std::max(0.0, specWeight), 0.0, 0.9999);
+        eta = iorOfReflectance(f0);
+        coatF0 = reflectanceOfIor(std::max(1.0, coatIor));
+        const double mu = 1.0 / 7, k6 = mu * std::pow(1 - mu, 6);
+        for (int k = 0; k < 3; ++k) {
+            metalF0[k] = std::clamp(baseWeight * base[k], 0.0, 1.0);
+            const double schlick = metalF0[k] + (1 - metalF0[k]) * std::pow(1 - mu, 5);
+            metalTint[k] = schlick * (1 - std::clamp(specColor[k], 0.0, 1.0)) / k6;
+            coatTint[k] = 1 + (std::max(0.0, coat[k]) - 1) * coatWeight;
+        }
+    }
+    // F82-tinted metal reflectance at cosine c.
+    double metalFresnel(int k, double c) const {
+        return std::max(0.0, metalF0[k] + (1 - metalF0[k]) * std::pow(1 - c, 5) - metalTint[k] * c * std::pow(1 - c, 6));
+    }
+    // The dielectric specular's directional albedo towards the eye (each channel), and the coat's.
+    void albedos(double NdotV, double* spec, double& coatAlbedo, double* metalAlbedo) const {
+        double A, B, C;
+        albedoAt(rough, NdotV, A, B, C);
+        const double dielectric = dielectricAlbedo(f0, rough, NdotV);
+        for (int k = 0; k < 3; ++k) {
+            spec[k] = std::max(0.0, specColor[k]) * dielectric;
+            metalAlbedo[k] = std::max(0.0, specWeight) * std::max(0.0, metalF0[k] * A + B - metalTint[k] * C);
+        }
+        coatAlbedo = coatWeight > 0 ? coatWeight * dielectricAlbedo(coatF0, coatRough, NdotV) : 0;
+    }
+};
+
+// Light from direction L (its colour arriving `E`) reflected towards V by the surface (normal N): the lobes times
+// NdotL, added to `out`.
+void openDirect(const OpenSurface& s, const V3& N, const V3& V, const V3& L, double NdotV, const double* E, double* out) {
+    const double NdotL = dot(N, L);
+    if (NdotL <= 0) return;
+    const V3 H = unit(L + V);
+    const double NdotH = std::max(0.0, dot(N, H)), VdotH = std::max(0.0, dot(V, H));
+    double spec[3], coatAlbedo, metalAlbedo[3];
+    s.albedos(NdotV, spec, coatAlbedo, metalAlbedo);
+    const double lobe = ggxLobe(NdotH, NdotL, NdotV, s.rough);
+    const double Fd = s.f0 > 0 ? dielectricFresnel(VdotH, s.eta) : 0.0;
+    const double coatLobe = s.coatWeight > 0 ? s.coatWeight * dielectricFresnel(VdotH, std::max(1.0, s.coatIor)) * ggxLobe(NdotH, NdotL, NdotV, s.coatRough) : 0.0;
+    for (int k = 0; k < 3; ++k) {
+        const double diffuse = s.baseWeight * s.base[k] / kPi * (1 - s.transWeight) * (1 - std::min(1.0, spec[k]));
+        const double dielectric = Fd * s.specColor[k] * lobe + diffuse;
+        const double metal = std::max(0.0, s.specWeight) * s.metalFresnel(k, VdotH) * lobe;
+        const double under = dielectric + (metal - dielectric) * s.metal;
+        out[k] += (coatLobe + under * s.coatTint[k] * (1 - coatAlbedo)) * E[k] * NdotL;
+    }
+}
+
+// Light from all round: `diffuse` the radiance a white diffuse face facing N gives back, `reflected(r, rough, rgb)`
+// what a mirror of that roughness facing N sees along r; added to `out`, with the emission. Returns the share of what
+// is behind the surface it lets through (its transmission).
+double openAmbient(const OpenSurface& s, const V3& N, const V3& V, double NdotV, const float* diffuse,
+                   const std::function<void(const V3&, double, float*)>& reflected, double* out) {
+    double spec[3], coatAlbedo, metalAlbedo[3];
+    s.albedos(NdotV, spec, coatAlbedo, metalAlbedo);
+    const V3 R = N * (2 * dot(N, V)) - V;
+    float sr[3], cr[3] = {0, 0, 0};
+    reflected(R, s.rough, sr);
+    if (s.coatWeight > 0) reflected(R, s.coatRough, cr);
+    double through = 0;
+    for (int k = 0; k < 3; ++k) {
+        const double keep = 1 - std::min(1.0, spec[k]);
+        const double dielectric = sr[k] * spec[k] + diffuse[k] * s.baseWeight * s.base[k] * (1 - s.transWeight) * keep;
+        const double metal = sr[k] * metalAlbedo[k];
+        const double under = dielectric + (metal - dielectric) * s.metal;
+        const double coated = s.coatTint[k] * (1 - coatAlbedo);
+        out[k] += cr[k] * coatAlbedo + (under + s.emission[k]) * coated;
+        // (the light through it: transmission's colour, under the specular and the coat)
+        const double w = k == 0 ? 0.2126 : k == 1 ? 0.7152 : 0.0722;
+        through += w * (1 - s.metal) * s.transWeight * std::max(0.0, s.trans[k]) * keep * coated;
+    }
+    return std::clamp(through, 0.0, 1.0);
+}
+
 // ---- Shadow maps ---------------------------------------------------------------------------------------------------
 
 }  // namespace
@@ -314,12 +511,13 @@ std::atomic<uint64_t> gShadowPasses{0};
 V3 basisUp(const V3& f) { return std::fabs(f[1]) < 0.99 ? V3{0, 1, 0} : V3{1, 0, 0}; }
 
 // What casts into a map: triangles, the picture whose alpha (at least a half) is where they cast over those of one
-// material (-1: all; null: they cast whole), and the ground their shadow falls on (-1: none).
+// material (-1: all; null: they cast whole), and the ground their shadow falls on (-1: none); or what draws itself.
 struct ShadowSource {
     const PosedTriangles* t;
     const ModelTexture* coverage;
     int material;
     int ground;
+    const std::function<void(const ModelShadowView&, std::vector<float>&)>* draw;
 };
 
 // One pass over the sources for a light: the map over a sphere (centre, radius) for a sun, from the light for a spot.
@@ -352,6 +550,10 @@ ShadowMap buildShadowFrom(const std::vector<ShadowSource>& sources, const ModelL
                 if (src.ground < 0) continue;
                 if (box.size() <= size_t(src.ground)) box.resize(size_t(src.ground) + 1, {size, size, -1, -1});
                 std::array<int, 4>& b = box[size_t(src.ground)];
+                if (src.draw) {
+                    b = {0, 0, size - 1, size - 1};  // (it may cover any of it)
+                    continue;
+                }
                 const std::vector<float>& q = src.t->positions;
                 for (size_t i = 0; i + 2 < q.size(); i += 3) {
                     double u, v, d;
@@ -378,6 +580,27 @@ ShadowMap buildShadowFrom(const std::vector<ShadowSource>& sources, const ModelL
     ShadowMap::Ground* layer = src.ground >= 0 && size_t(src.ground) < m.grounds.size() && !m.grounds[size_t(src.ground)].depth.empty()
                                    ? &m.grounds[size_t(src.ground)]
                                    : nullptr;
+    if (src.draw) {
+        // (one that draws itself: into a map of its own, then kept where it is nearer)
+        ModelShadowView view;
+        view.perspective = m.perspective, view.origin = m.origin, view.right = m.right, view.up = m.up, view.forward = m.forward;
+        view.extent = m.extent, view.size = size;
+        std::vector<float> own(size_t(size) * size_t(size), std::numeric_limits<float>::infinity());
+        (*src.draw)(view, own);
+        if (own.size() != m.depth.size()) continue;
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) {
+                const size_t at = size_t(y) * size_t(size) + size_t(x);
+                const float d = own[at];
+                if (!(d < std::numeric_limits<float>::infinity())) continue;
+                m.depth[at] = std::min(m.depth[at], d);
+                if (layer && x >= layer->x0 && y >= layer->y0 && x < layer->x0 + layer->w && y < layer->y0 + layer->h) {
+                    float& gz = layer->depth[size_t(y - layer->y0) * size_t(layer->w) + size_t(x - layer->x0)];
+                    gz = std::min(gz, d);
+                }
+            }
+        continue;
+    }
     const PosedTriangles& t = *src.t;
     struct P {
         double u, v, d;
@@ -447,7 +670,7 @@ ShadowMap buildShadowFrom(const std::vector<ShadowSource>& sources, const ModelL
 
 // The scene's own triangles' map (without a shared world).
 ShadowMap buildShadow(const ModelScene& s, const ModelLight& light, const V3& centre, double radius, int size, bool serial) {
-    return buildShadowFrom({{&s.triangles, s.picture && !s.picture->levels.empty() ? s.picture.get() : nullptr, s.pictureMaterial, -1}}, light,
+    return buildShadowFrom({{&s.triangles, s.picture && !s.picture->levels.empty() ? s.picture.get() : nullptr, s.pictureMaterial, -1, nullptr}}, light,
                            centre, radius, size, serial);
 }
 
@@ -875,6 +1098,31 @@ Image renderModel(const ModelScene& s, const ModelCamera& cam, int w, int h, std
             rgba[3] = 1;
             return;
         }
+        // (an open surface: the settings' over these triangles, else their material's own)
+        const OpenPbrMaterial* open = s.surface && (s.surfaceMaterial < 0 || (tri < T.materials.size() && T.materials[tri] == s.surfaceMaterial))
+                                          ? s.surface.get()
+                                          : m.open.get();
+        // An open surface's input there: its value times its texture's (rgb; a number in [0]); the texture's alpha.
+        auto input = [&](const OpenPbrInput& in, bool colour, float* out) {
+            std::copy(in.value.begin(), in.value.end(), out);
+            const ModelTexture* t = in.picture ? in.picture.get() : texture(in.texture);
+            if (!t || t->levels.empty()) return 1.0f;
+            float q[4];
+            sampleTexture(*t, u, v, dux, dvx, duy, dvy, q);
+            const bool floats = !t->levels[0].rgbaLinear.empty();
+            if (floats && q[3] > 1e-6f)  // (pictures are premultiplied)
+                for (int k = 0; k < 3; ++k) q[k] /= q[3];
+            if (colour) {
+                for (int k = 0; k < 3; ++k) out[k] *= q[k];
+            } else {
+                // (a number as the texture is written: an sRGB one's colours as they are shown)
+                if (!floats && t->srgb)
+                    for (int k = 0; k < 3; ++k)
+                        q[k] = q[k] <= 0.0031308f ? q[k] * 12.92f : 1.055f * std::pow(std::max(0.0f, q[k]), 1 / 2.4f) - 0.055f;
+                out[0] *= in.channel >= 0 && in.channel < 4 ? q[in.channel] : 0.2126f * q[0] + 0.7152f * q[1] + 0.0722f * q[2];
+            }
+            return q[3];
+        };
         float paint[3] = {0, 0, 0};
         const float painted = paintAt(tri, P, paint);
         // (a picture projected as it is, over what is there)
@@ -897,6 +1145,9 @@ Image renderModel(const ModelScene& s, const ModelCamera& cam, int w, int h, std
                 overlay();
                 return;
             }
+        } else if (open) {
+            base[3] = input(open->inputs[OpenPbrMaterial::BaseColor], true, base);
+            for (int k = 0; k < 4; ++k) base[k] *= float(lerp(T.colors, 4, size_t(k), wt));
         } else {
             if (tex(m.baseTexture, c))
                 for (int k = 0; k < 4; ++k) base[k] *= c[k];
@@ -914,15 +1165,88 @@ Image renderModel(const ModelScene& s, const ModelCamera& cam, int w, int h, std
         V3 N = unit(V3{lerp(T.normals, 3, 0, wt), lerp(T.normals, 3, 1, wt), lerp(T.normals, 3, 2, wt)});
         const bool turned = back && m.doubleSided;  // (the back of a two-sided face: its whole frame turned over)
         if (turned) N = N * -1;
-        if (tex(m.normalTexture, c) && !T.tangents.empty()) {
+        const OpenPbrInput* bend = open && open->inputs[OpenPbrMaterial::GeometryNormal].textured() ? &open->inputs[OpenPbrMaterial::GeometryNormal] : nullptr;
+        const float normalScale = bend ? bend->value[0] : m.normalScale;
+        if (bend) {
+            const ModelTexture* t = bend->picture ? bend->picture.get() : texture(bend->texture);
+            if (t && !t->levels.empty()) sampleTexture(*t, u, v, dux, dvx, duy, dvy, c);
+            else bend = nullptr;
+        }
+        if ((bend || (!open && tex(m.normalTexture, c))) && !T.tangents.empty()) {
             V3 Tg = V3{lerp(T.tangents, 4, 0, wt), lerp(T.tangents, 4, 1, wt), lerp(T.tangents, 4, 2, wt)} * (turned ? -1 : 1);
             const double sign = (T.tangents[ix[0] * 4 + 3] < 0 ? -1 : 1) * (turned ? -1 : 1);
             if (dot(Tg, Tg) > 1e-12) {
                 Tg = unit(Tg - N * dot(N, Tg));
                 const V3 B = cross(N, Tg) * sign;
-                const double nx = (c[0] * 2 - 1) * m.normalScale, ny = (c[1] * 2 - 1) * m.normalScale, nz = c[2] * 2 - 1;
+                const double nx = (c[0] * 2 - 1) * normalScale, ny = (c[1] * 2 - 1) * normalScale, nz = c[2] * 2 - 1;
                 N = unit(Tg * nx + B * ny + N * nz);
             }
+        }
+        if (open) {
+            // An open surface (media/OpenPbr.h): its inputs here, its lobes under each light and the light from all round.
+            OpenSurface os;
+            float q[3];
+            auto number = [&](OpenPbrMaterial::Input i) {
+                input(open->inputs[i], false, q);
+                return double(q[0]);
+            };
+            auto colour = [&](OpenPbrMaterial::Input i, double* to) {
+                input(open->inputs[i], true, q);
+                for (int k = 0; k < 3; ++k) to[k] = std::max(0.0f, q[k]);
+            };
+            for (int k = 0; k < 3; ++k) os.base[k] = std::max(0.0f, base[k]);
+            os.baseWeight = std::clamp(number(OpenPbrMaterial::BaseWeight), 0.0, 1.0);
+            os.metal = std::clamp(number(OpenPbrMaterial::BaseMetalness), 0.0, 1.0);
+            os.specWeight = std::max(0.0, number(OpenPbrMaterial::SpecularWeight));
+            colour(OpenPbrMaterial::SpecularColor, os.specColor);
+            os.rough = std::clamp(number(OpenPbrMaterial::SpecularRoughness), 0.03, 1.0);
+            os.ior = std::max(1.0, number(OpenPbrMaterial::SpecularIor));
+            os.transWeight = std::clamp(number(OpenPbrMaterial::TransmissionWeight), 0.0, 1.0);
+            colour(OpenPbrMaterial::TransmissionColor, os.trans);
+            os.coatWeight = std::clamp(number(OpenPbrMaterial::CoatWeight), 0.0, 1.0);
+            colour(OpenPbrMaterial::CoatColor, os.coat);
+            os.coatRough = std::clamp(number(OpenPbrMaterial::CoatRoughness), 0.03, 1.0);
+            os.coatIor = std::max(1.0, number(OpenPbrMaterial::CoatIor));
+            const double luminance = std::max(0.0, number(OpenPbrMaterial::EmissionLuminance)) / 100;
+            colour(OpenPbrMaterial::EmissionColor, os.emission);
+            for (double& e : os.emission) e *= luminance;
+            // (a file's material sees through only where it is blended, as glTF has it; the settings' always)
+            const bool seeThrough = open == s.surface.get() || m.alpha == ModelMaterial::Alpha::Blend;
+            os.opacity = seeThrough ? std::clamp(number(OpenPbrMaterial::GeometryOpacity) * base[3], 0.0, 1.0) : pictured ? std::clamp(double(base[3]), 0.0, 1.0) : 1.0;
+            os.prepare();
+            const double NdotV = std::max(1e-4, dot(N, V));
+            double col[3] = {0, 0, 0};
+            for (size_t li = 0; li < s.lights.size(); ++li) {
+                V3 L;
+                double E[3];
+                if (!incoming(s.lights[li], P, L, E) || dot(N, L) <= 0) continue;
+                double vis = 1;
+                if (shadows[li]) vis = lightVisible(*shadows[li], P, std::max(0.0, dot(geo * (back ? -1.0 : 1.0), L)));
+                if (vis <= 0) continue;
+                for (double& e : E) e *= vis;
+                openDirect(os, N, V, L, NdotV, E, col);
+            }
+            float diff[3], amb[3] = {s.ambient[0], s.ambient[1], s.ambient[2]};
+            if (env) {
+                diffuseLight(*env, N, s.environmentRotation, diff);
+                for (float& k : diff) k *= s.environmentIntensity;
+            } else {
+                std::copy(amb, amb + 3, diff);
+            }
+            const double through = openAmbient(os, N, V, NdotV, diff, [&](const V3& r, double rough, float* out) {
+                if (env) {
+                    reflectedLight(*env, r, rough, s.environmentRotation, out);
+                    for (int k = 0; k < 3; ++k) out[k] *= s.environmentIntensity;
+                } else {
+                    std::copy(amb, amb + 3, out);
+                }
+            }, col);
+            // (what it lets through of what is behind is left uncovered: its own light stays whole over it)
+            const double kept = 1 - through;
+            rgba[3] = float(os.opacity * kept);
+            for (int k = 0; k < 3; ++k) rgba[k] = rgba[3] > 0 ? float(col[k] / std::max(kept, 1e-6)) : 0.0f;
+            overlay();
+            return;
         }
         const double NdotV = std::max(1e-4, dot(N, V));
         const double cd[3] = {base[0] * (1 - metallic), base[1] * (1 - metallic), base[2] * (1 - metallic)};
@@ -1127,6 +1451,14 @@ void ModelShadowWorld::reach(const PosedTriangles& t) {
     bounded = true;
 }
 
+void ModelShadowWorld::reach(const std::array<double, 3>& a, const std::array<double, 3>& b) {
+    for (size_t k = 0; k < 3; ++k) {
+        lo[k] = bounded ? std::min(lo[k], a[k]) : a[k];
+        hi[k] = bounded ? std::max(hi[k], b[k]) : b[k];
+    }
+    bounded = true;
+}
+
 std::shared_ptr<const ModelShadowMap> ModelShadowWorld::map(const ModelLight& light, int size, bool serial) const {
     if (light.kind == ModelLight::Kind::Point || casters.empty() || !bounded) return nullptr;
     std::shared_ptr<Made> m;
@@ -1147,7 +1479,8 @@ std::shared_ptr<const ModelShadowMap> ModelShadowWorld::map(const ModelLight& li
     std::call_once(m->once, [&] {
         std::vector<ShadowSource> sources;
         for (const Caster& c : casters)
-            sources.push_back({&c.triangles, c.coverage && !c.coverage->levels.empty() ? c.coverage.get() : nullptr, c.coverageMaterial, c.ground});
+            sources.push_back({&c.triangles, c.coverage && !c.coverage->levels.empty() ? c.coverage.get() : nullptr, c.coverageMaterial, c.ground,
+                               c.draw ? &c.draw : nullptr});
         const V3 centre{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
         const V3 span{hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]};
         const double radius = std::max(1e-6, std::sqrt(dot(span, span)) / 2);
@@ -1157,5 +1490,9 @@ std::shared_ptr<const ModelShadowMap> ModelShadowWorld::map(const ModelLight& li
 }
 
 uint64_t modelShadowPasses() { return gShadowPasses.load(); }
+
+double shadowMapLight(const ModelShadowMap& m, const std::array<double, 3>& P, double NdotL) { return lightVisible(m, P, NdotL); }
+
+bool lightReaching(const ModelLight& light, const std::array<double, 3>& P, std::array<double, 3>& L, double E[3]) { return incoming(light, P, L, E); }
 
 }  // namespace montage

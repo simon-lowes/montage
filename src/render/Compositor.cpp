@@ -104,6 +104,7 @@
 #include "core/Interpretation.h"
 #include "media/DeepImage.h"
 #include "media/Exr.h"
+#include "render/SurfaceInputs.h"
 
 namespace montage {
 
@@ -1235,6 +1236,8 @@ namespace {
 Image trackPicture(const Project& p, const Sequence& seq, size_t m, FrameTime t, const RenderOptions& o, int W, int H,
                    bool* displayReferred);  // (below)
 thread_local int tTitle3DPictureDepth = 0;
+// The pictures a 3D model's or title's open surface takes (render/SurfaceInputs.h) at t; none when it draws none.
+SurfacePictures surfacePictures(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o);  // (below)
 }  // namespace
 
 // The tracks' pictures a 3D title's faces show (render/Title3D.h): never its own track's, and a step deep at most where
@@ -1397,6 +1400,8 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                 gpu::countSplatsOnCpu(why);
             }
         }
+        // (the pictures an open surface takes, made on demand)
+        const SurfacePictureScope surfaceInputs(surfacePictures(p, seq, c, t, o));
         src = c.generator.type == "model3d"     ? renderModelClip(p, seq, c, t, w, h, double(w) / SW, modelLightLayer(p, seq, t, o), nullptr, &modelError,
                                                                       modelLayerAt(p, seq, o), !o.highQuality)
               : c.generator.type == "audio_viz" ? renderAudioVisualiser(p, seq, c, t, w, h)
@@ -1404,6 +1409,8 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
               : c.generator.type == "particles" ? renderParticles(c.generator, lt, w, h, SW, SH, seq.fpsValue())
               : c.generator.type == "title" ? renderTitle(c.generator, lt, w, h, double(w) / SW, c.duration, seq.fpsValue(), titlePathSource(p, seq, c, w, h),
                                                           titleLayerSource(p, seq, c, w, h))
+              : c.generator.type == "title3d" && usesSurface(c.generator, lt)
+                  ? renderSurfaceTitle(c.generator, lt, w, h, double(w) / SW, c.duration, seq)
               : c.generator.type == "title3d"
                   ? [&] {
                         const Title3DPictures pictures = title3dPictures(p, seq, c, t, o, w, h);
@@ -2289,6 +2296,12 @@ std::vector<bool> hiddenMatteTracks(const Sequence& seq, FrameTime t) {
             // The picture on a 3D model's surface.
             if (c->isGenerator() && c->generator.type == "model3d" && c->generator.p("texture_hide", t - c->start, 1) > 0.5)
                 if (const int m = modelTextureTrack(seq, ti, *c, t); m >= 0) hidden[size_t(m)] = true;
+            // The tracks an open surface's inputs take their pictures from.
+            if (c->isGenerator() && usesSurface(c->generator, t - c->start))
+                for (const SurfaceSetting& in : surfaceSettings())
+                    if (in.mapped)
+                        if (const int m = ofxInputTrack(seq, c->generator.s(std::string("pbr_") + in.name + "_map")); m >= 0 && m != int(ti))
+                            hidden[size_t(m)] = true;
         }
     return hidden;
 }
@@ -2392,6 +2405,34 @@ thread_local int tOfxInputDepth = 0;
 
 bool clipGeometry(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, Geometry& g);  // (below)
 
+// What a picture on the canvas shows seen back through clip `c`'s transform at t: the part of it over each point of the
+// clip's own frame, as a mask drawn on the clip lines up (unchanged when the clip has no frame there).
+void canvasIntoFrame(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, Image& canvas) {
+    const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
+    Geometry g;
+    if (canvas.empty() || !clipGeometry(p, seq, c, t, g) || g.mw <= 0 || g.mh <= 0) return;
+    const double cr = std::cos(g.rot), sn = std::sin(g.rot);
+    const int pw = std::clamp(int(std::lround(g.mw * std::fabs(g.sx) * o.scale)), 1, 4 * W);
+    const int ph = std::clamp(int(std::lround(g.mh * std::fabs(g.sy) * o.scale)), 1, 4 * H);
+    Image frame(pw, ph);
+    std::fill(frame.px.begin(), frame.px.end(), 0.0f);
+    for (int j = 0; j < ph; ++j)
+        for (int i = 0; i < pw; ++i) {
+            const double rx = ((i + 0.5) / pw * g.mw - g.mw / 2 - g.ax) * g.sx, ry = ((j + 0.5) / ph * g.mh - g.mh / 2 - g.ay) * g.sy;
+            const double X = (seq.width / 2.0 + g.px + rx * cr - ry * sn) * o.scale * canvas.width / W - 0.5;
+            const double Y = (seq.height / 2.0 + g.py + rx * sn + ry * cr) * o.scale * canvas.height / H - 0.5;
+            if (X < -0.5 || Y < -0.5 || X > canvas.width - 0.5 || Y > canvas.height - 0.5) continue;
+            const int x0 = std::clamp(int(std::floor(X)), 0, canvas.width - 1), y0 = std::clamp(int(std::floor(Y)), 0, canvas.height - 1);
+            const int x1 = std::min(x0 + 1, canvas.width - 1), y1 = std::min(y0 + 1, canvas.height - 1);
+            const float fx = float(std::clamp(X - x0, 0.0, 1.0)), fy = float(std::clamp(Y - y0, 0.0, 1.0));
+            float* d = frame.at(i, j);
+            for (int k = 0; k < 4; ++k)
+                d[k] = (canvas.at(x0, y0)[k] * (1 - fx) + canvas.at(x1, y0)[k] * fx) * (1 - fy) +
+                       (canvas.at(x0, y1)[k] * (1 - fx) + canvas.at(x1, y1)[k] * fx) * fy;
+        }
+    canvas = std::move(frame);
+}
+
 bool ofxInputPicture(const Project& p, const Sequence& seq, const Clip& c, const RenderOptions& o, const std::string& connection, double at,
                      Image& pic) {
     // (an input whose picture runs a plug-in connected back here ends after a step)
@@ -2402,32 +2443,8 @@ bool ofxInputPicture(const Project& p, const Sequence& seq, const Clip& c, const
     } depth;
     const FrameTime t = c.start + FrameTime(std::floor(at + 1e-6));
     const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
-    // What the input shows on the canvas, seen back through the clip's transform: the part of it over each point of the
-    // clip's own frame (where the effect works), as a mask drawn on the clip lines up.
-    auto intoFrame = [&](Image& canvas) {
-        Geometry g;
-        if (canvas.empty() || !clipGeometry(p, seq, c, t, g) || g.mw <= 0 || g.mh <= 0) return;
-        const double cr = std::cos(g.rot), sn = std::sin(g.rot);
-        const int pw = std::clamp(int(std::lround(g.mw * std::fabs(g.sx) * o.scale)), 1, 4 * W);
-        const int ph = std::clamp(int(std::lround(g.mh * std::fabs(g.sy) * o.scale)), 1, 4 * H);
-        Image frame(pw, ph);
-        std::fill(frame.px.begin(), frame.px.end(), 0.0f);
-        for (int j = 0; j < ph; ++j)
-            for (int i = 0; i < pw; ++i) {
-                const double rx = ((i + 0.5) / pw * g.mw - g.mw / 2 - g.ax) * g.sx, ry = ((j + 0.5) / ph * g.mh - g.mh / 2 - g.ay) * g.sy;
-                const double X = (seq.width / 2.0 + g.px + rx * cr - ry * sn) * o.scale * canvas.width / W - 0.5;
-                const double Y = (seq.height / 2.0 + g.py + rx * sn + ry * cr) * o.scale * canvas.height / H - 0.5;
-                if (X < -0.5 || Y < -0.5 || X > canvas.width - 0.5 || Y > canvas.height - 0.5) continue;
-                const int x0 = std::clamp(int(std::floor(X)), 0, canvas.width - 1), y0 = std::clamp(int(std::floor(Y)), 0, canvas.height - 1);
-                const int x1 = std::min(x0 + 1, canvas.width - 1), y1 = std::min(y0 + 1, canvas.height - 1);
-                const float fx = float(std::clamp(X - x0, 0.0, 1.0)), fy = float(std::clamp(Y - y0, 0.0, 1.0));
-                float* d = frame.at(i, j);
-                for (int k = 0; k < 4; ++k)
-                    d[k] = (canvas.at(x0, y0)[k] * (1 - fx) + canvas.at(x1, y0)[k] * fx) * (1 - fy) +
-                           (canvas.at(x0, y1)[k] * (1 - fx) + canvas.at(x1, y1)[k] * fx) * fy;
-            }
-        canvas = std::move(frame);
-    };
+    // What the input shows on the canvas, seen back through the clip's transform (where the effect works).
+    auto intoFrame = [&](Image& canvas) { canvasIntoFrame(p, seq, c, t, o, canvas); };
     if (const int m = ofxInputTrack(seq, connection); m >= 0) {
         // What the track shows (not the clip's own track).
         const auto own = edit::locate(seq, c.id);
@@ -2453,6 +2470,45 @@ bool ofxInputPicture(const Project& p, const Sequence& seq, const Clip& c, const
         return !pic.empty();
     }
     return false;
+}
+
+namespace {
+thread_local int tSurfaceInputDepth = 0;
+}
+
+// A track's picture as it shows on the canvas (never the clip's own track's), a bin item's placed as a new clip would be
+// over the clip's span and cut to its own frame; a step deep at most where such a picture holds an open surface taking
+// pictures in turn.
+SurfacePictures surfacePictures(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o) {
+    if (!c.isGenerator() || !usesSurface(c.generator, t - c.start)) return {};
+    return [&p, &seq, &c, &o, t](const std::string& connection) -> Image {
+        if (tSurfaceInputDepth >= 2) return {};
+        struct Depth {
+            Depth() { ++tSurfaceInputDepth; }
+            ~Depth() { --tSurfaceInputDepth; }
+        } depth;
+        if (const int m = ofxInputTrack(seq, connection); m >= 0) {
+            const auto own = edit::locate(seq, c.id);
+            if (own && own->track.kind == TrackKind::Video && int(own->track.index) == m) return {};
+            const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
+            return trackPicture(p, seq, size_t(m), t, o, W, H);
+        }
+        if (connection.rfind("media:", 0) == 0) {
+            const Id id = Id(std::strtoull(connection.c_str() + 6, nullptr, 10));
+            if (!p.findMedia(id)) return {};
+            Clip tc;
+            tc.mediaId = id;
+            tc.start = c.start;
+            tc.duration = c.duration;
+            tc.motion = makeEffect("transform", 0);
+            tc.timing = makeEffect("time", 0);
+            tc.audio = makeEffect("volume", 0);
+            Image pic = clipLayer(p, seq, tc, t, o, nullptr);
+            canvasIntoFrame(p, seq, tc, t, o, pic);
+            return pic;
+        }
+        return {};
+    };
 }
 
 bool clipGeometry(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, Geometry& g);  // (below)
@@ -2749,6 +2805,7 @@ DeepFrame clipDeepFrame(const Project& p, const Sequence& seq, size_t ti, const 
         std::string error;
         Geometry g;
         if (!clipGeometry(p, seq, c, t, g)) return DeepFrame::blank(W, H);
+        const SurfacePictureScope surfaceInputs(surfacePictures(p, seq, c, t, o));
         Image layer = renderModelClip(p, seq, c, t, W, H, double(W) / seq.width, modelLightLayer(p, seq, t, o), &depth, &error,
                                       modelLayerAt(p, seq, o), !o.highQuality);
         if (!error.empty() && o.issues) o.issues->note(error);
@@ -2762,6 +2819,7 @@ DeepFrame clipDeepFrame(const Project& p, const Sequence& seq, size_t ti, const 
         Geometry g;
         if (!clipGeometry(p, seq, c, t, g)) return DeepFrame::blank(W, H);
         const Title3DPictures pictures = title3dPictures(p, seq, c, t, o, W, H);
+        const SurfacePictureScope surfaceInputs(surfacePictures(p, seq, c, t, o));
         Image layer = renderTitle3DInScene(p, seq, c, t, W, H, double(W) / seq.width, &depth, &pictures);
         if (layer.width != W || layer.height != H) return DeepFrame::blank(W, H);
         // (into Rec.709 as a model's picture is, straight then premultiplied again, then into the working space)

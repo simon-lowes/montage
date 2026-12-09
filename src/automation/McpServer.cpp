@@ -4668,6 +4668,39 @@ void McpServer::Impl::addTools() {
             return ok(QStringLiteral("%1 of %2 splats kept").arg(qulonglong(counts.kept)).arg(qulonglong(cloud->count)), out);
         });
 
+    add("montage_export_splats", "Export a scene's splats",
+        "Write the Gaussian splats showing at a time (at: a frame or a time code; the sequence's start when left out) "
+        "as one file in the world they are drawn in: each splat clip's (montage_add_model) cleaned and cropped splats "
+        "(montage_clean_splats), every one of them whatever is drawn while editing, placed as the clip places them "
+        "(turned, scaled and moved, a non-uniform scale kept in each splat's shape), their harmonics turned with them "
+        "and their opacities times the clip's. clip: that clip's alone; otherwise every splat clip on a shown track. "
+        "output: a .ply, .spz, .gltf or .glb file. Returns how many splats were written.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},"output":{"type":"string"},"clip":{"type":"number"},
+            "at":{"type":["number","string"]}},"required":["project","output"]})json",
+        true, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            const Sequence& s = l.seq();
+            const QString to = absolute(need(a, "output"));
+            const QString suffix = QFileInfo(to).suffix().toLower();
+            if (suffix != "ply" && suffix != "spz" && suffix != "glb" && suffix != "gltf") throw ArgError{"Splats are written as .ply, .spz, .gltf or .glb"};
+            Id clip = 0;
+            if (a.contains("clip")) {
+                const Clip& c = clipArg(l, a);
+                if (c.generator.type != "model3d" || !isSplatFile(c.generator.s("file"))) throw ArgError{"That clip is not Gaussian splats"};
+                clip = c.id;
+            }
+            const FrameTime at = a.contains("at") ? timeArg(a.value("at"), s, "at") : 0;
+            SplatCloud cloud;
+            std::string err;
+            if (!sceneSplats(l.project, s, at, clip, cloud, &err)) throw ArgError{QString::fromStdString(err)};
+            if (!saveSplats(cloud, to.toStdString(), &err)) return fail(QString::fromStdString(err));
+            QJsonObject out{{"output", to}, {"splats", double(cloud.count)}, {"degree", cloud.shDegree}};
+            QJsonArray notes;
+            for (const std::string& n : cloud.notes) notes.append(QString::fromStdString(n));
+            if (!notes.isEmpty()) out["notes"] = notes;
+            return ok(QStringLiteral("%1 splats written").arg(qulonglong(cloud.count)), out);
+        });
+
     add("montage_add_camera", "Add a 3D camera",
         "Add the scene's Camera: 3D layers (montage_add_effect layer_3d), models and splats whose camera is The Scene's "
         "Camera (camera 3) are seen through it, the one on the highest track when there are several (or the track their "

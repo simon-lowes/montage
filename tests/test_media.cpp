@@ -66,6 +66,7 @@
 #include "core/Automation.h"
 #include "core/CompositeGraph.h"
 #include "core/EditOps.h"
+#include "core/Production.h"
 #include "core/MediaLog.h"
 #include "core/Multicam.h"
 #include "core/Effects.h"
@@ -237,6 +238,7 @@
 #include "render/ShapeLayers.h"
 #include "render/Shapes.h"
 #include "render/ModelClip.h"
+#include "render/SurfaceInputs.h"
 #include "render/ModelRender.h"
 #include "render/SplatRender.h"
 #include "media/Splats.h"
@@ -46387,6 +46389,107 @@ private slots:
         }
     }
 
+    void usdModelsKeptInSolvedScenes() {
+        // A 3D Model clip of a USD file (sublayers, references, payloads, inherits, specializes; an animated part),
+        // placed in a solved shot and exported with the solve: written as references to the file's own layers (kept as
+        // they are, beside the scene or in its package), not as a flattened mesh, and drawn from the export where the
+        // clip draws it at every frame, as the file animates; so is a Z-up file. A clip the references cannot show as
+        // it plays (looping within the shot) is still written as its mesh.
+        const int W = 320, H = 180, frames = 40;
+        CameraSolve solve;
+        solve.width = W, solve.height = H, solve.focal = 250, solve.fps = 25, solve.start = 0, solve.oriented = true;
+        for (int i = 0; i < frames; ++i) {
+            const std::array<double, 3> C{-1 + 0.05 * i, 1.6, 8};
+            const ModelCamera c = lookAt(C, {0, 0.5, 0}, 1, 1, 1);
+            SolvedCamera sc;
+            sc.valid = true;
+            std::copy(c.R.begin(), c.R.end(), sc.R.begin());
+            sc.C = {C[0], C[1], C[2]};
+            solve.cameras.push_back(sc);
+        }
+        const QString dir = QString::fromStdString(path("kept-shot"));
+        QDir().mkpath(dir);
+        QImage grey(W, H, QImage::Format_RGB32);
+        grey.fill(qRgb(100, 100, 100));
+        for (int i = 1; i <= frames; ++i) QVERIFY(grey.save(dir + QStringLiteral("/plate_%1.png").arg(i, 4, 10, QLatin1Char('0'))));
+        ImageSequence seq;
+        QVERIFY(detectImageSequence((dir + "/plate_0001.png").toStdString(), seq));
+        seq.fps = Rational{25, 1};
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = {25, 1};
+        MediaItem m = probeOrFail(p, imageSequencePath(seq));
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, frames, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Effect track = makeEffect(p, "camera_track");
+        track.strings["solve"] = cameraSolveToString(solve);
+        s.videoTracks[0].clips.at(0).effects.push_back(track);
+        writeTextFile(path("zup.usda"), "#usda 1.0\n(\n    upAxis = \"Z\"\n)\ndef Xform \"Post\"\n{\n    double3 xformOp:translate = (0.5, 0.2, 1)\n"
+                                        "    uniform token[] xformOpOrder = [\"xformOp:translate\"]\n    def Mesh \"Top\"\n    {\n"
+                                        "        int[] faceVertexCounts = [3]\n        int[] faceVertexIndices = [0, 1, 2]\n"
+                                        "        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 0, 1)]\n        uniform token subdivisionScheme = \"none\"\n    }\n}\n");
+        auto modelClip = [&](const std::string& file, double x, double loop) {
+            Clip c;
+            c.id = p.newId();
+            c.start = 0, c.duration = frames;
+            c.generator = makeEffect(p, "model3d");
+            c.generator.strings["file"] = file;
+            c.generator.params["camera"] = 1.0, c.generator.params["scale"] = 40.0, c.generator.params["pos_x"] = x;
+            c.generator.params["rot_y"] = 25.0, c.generator.params["loop"] = loop, c.generator.params["anim_offset"] = 0.3;
+            return c;
+        };
+        while (s.videoTracks.size() < 4) s.videoTracks.emplace_back();
+        s.videoTracks[1].clips = {modelClip(MONTAGE_TEST_DATA_DIR "/usd-arcs/arcs.usda", -0.5, 0)};
+        s.videoTracks[2].clips = {modelClip(path("zup.usda"), 0.8, 0)};
+        const std::vector<SolvedSceneMesh> kept = solvedSceneModels(p, s, 0, s.videoTracks[0].clips[0]);
+        QCOMPARE(kept.size(), size_t(2));
+        QVERIFY(!kept[0].usdFile.empty() && kept[0].indices.empty() && kept[0].usdPrims == (std::vector<std::string>{"/World", "/Looks"}));
+        QVERIFY(!kept[1].usdFile.empty() && kept[1].usdPrims == std::vector<std::string>{"/Post"});
+        for (const char* name : {"kept-shot.usda", "kept-shot.usdz"}) {
+            std::string err;
+            QVERIFY2(writeSolveUsda(solve, path(name), kept, &err), err.c_str());
+            Model shot;
+            QVERIFY2(loadModel(path(name), shot, &err), err.c_str());
+            for (int f = 0; f < frames; f += 7) {
+                // (the clips' own triangles in the scene at this frame, against the export's at this time code)
+                std::multiset<std::array<long, 3>> want, got;
+                for (size_t t = 1; t <= 2; ++t) {
+                    ModelScene scene;
+                    ModelCamera cam;
+                    std::shared_ptr<const Model> model;
+                    QVERIFY2(modelClipScene(p, s, s.videoTracks[t].clips[0], f, W, H, 1, {}, scene, cam, model, &err), err.c_str());
+                    for (size_t i = 0; i + 2 < scene.triangles.positions.size(); i += 3)
+                        want.insert({std::lround(scene.triangles.positions[i] * 1e4), std::lround(scene.triangles.positions[i + 1] * 1e4),
+                                     std::lround(scene.triangles.positions[i + 2] * 1e4)});
+                }
+                const PosedTriangles tr = posedTriangles(shot, poseModel(shot, shot.animations.empty() ? -1 : 0, f / 25.0));
+                for (size_t i = 0; i + 2 < tr.positions.size(); i += 3)
+                    got.insert({std::lround(tr.positions[i] * 1e4), std::lround(tr.positions[i + 1] * 1e4), std::lround(tr.positions[i + 2] * 1e4)});
+                QVERIFY(want.size() >= 12);
+                QVERIFY2(want == got, qPrintable(QString("%1 at frame %2").arg(name).arg(f)));
+            }
+        }
+        // The file's layers kept beside the scene: its root still names its sublayer and arcs; the scene references it.
+        usd::Layer root, scene;
+        auto raw = [](const std::string& file, usd::Layer& l) {
+            QFile f(QString::fromStdString(file));
+            std::string err;
+            return f.open(QIODevice::ReadOnly) && usd::parseLayer(f.readAll().toStdString(), l, &err);
+        };
+        QVERIFY(raw(path("kept-shot_Model_1/arcs.usda"), root) && raw(path("kept-shot.usda"), scene));
+        QVERIFY(root.subLayers == std::vector<std::string>{"./arcs-classes.usda"});
+        QVERIFY(root.root.child("World")->child("TreeA")->inherits == std::vector<std::string>{"/_class_Tree"});
+        const usd::Prim* world = scene.root.child("Solve")->child("Models")->child("Model_1")->child("World");
+        QVERIFY(world && world->references.size() == 1 && world->references[0].asset == "./kept-shot_Model_1/arcs.usda" && world->references[0].prim == "/World");
+        // (the file's 24 time codes a second play as the shot's 25 by themselves; it starts 0.3 s into the file)
+        QVERIFY(world->references[0].scale == 1 && std::fabs(world->references[0].offset + 7.5) < 1e-9);
+        QVERIFY(QFile::exists(QString::fromStdString(path("kept-shot_Model_1/arcs-tree.usda"))) && QFile::exists(QString::fromStdString(path("kept-shot_Model_2/zup.usda"))));
+        // Looping within the shot: written as its mesh, as before.
+        s.videoTracks[1].clips = {modelClip(MONTAGE_TEST_DATA_DIR "/usd-arcs/arcs.usda", -0.5, 1)};
+        const std::vector<SolvedSceneMesh> looped = solvedSceneModels(p, s, 0, s.videoTracks[0].clips[0]);
+        QVERIFY(looped.size() >= 2 && looped[0].usdFile.empty() && !looped[0].indices.empty());
+    }
+
     void modelFilesRefused() {
         // A glTF whose buffer says 100 MB beside a 16-byte file: refused, not read past the file's end.
         auto writeGltf = [&](const std::string& name, const QJsonObject& gltf) {
@@ -46655,6 +46758,599 @@ private slots:
         one.serial = true;
         const Image serial = renderModel(scene, bc, bw, bh, nullptr, one);
         QVERIFY(std::memcmp(serial.px.data(), shadowImg.px.data(), shadowImg.px.size() * sizeof(float)) == 0);
+    }
+
+    void openPbrMaterials() {
+        // Open physically based surfaces (media/OpenPbr.h) against a reference worked out here from OpenPBR's own
+        // lobes: GGX with the height-correlated Smith term, Fresnel's equations for the dielectric's index (its
+        // specular weight taken into the index), F82-tinted metal, and the base's diffuse under one minus the
+        // specular's directional albedo, each albedo integrated here numerically over the hemisphere.
+        std::string err;
+        writeTextFile(path("pbr.mtl"), "newmtl m\nKd 0.8 0.3 0.2\nPr 0.5\nPm 0\n");
+        writeTextFile(path("pbr.obj"), sphereObj(256, 128, "pbr.mtl"));
+        Model sphere;
+        QVERIFY2(loadModel(path("pbr.obj"), sphere, &err), err.c_str());
+        const PosedTriangles tris = posedTriangles(sphere, poseModel(sphere, -1, 0));
+        const int W = 256, H = 256;
+        const double f = 100 * std::sqrt(15.0);
+        const ModelCamera cam = lookAt({0, 0, 4}, {0, 0, 0}, f, W, H);
+        struct Ref {
+            double base[3] = {0.8, 0.3, 0.2};
+            double metal = 0, rough = 0.3, ior = 1.5, specWeight = 1, spec[3] = {1, 1, 1};
+            double coatWeight = 0, coatRough = 0.25, coatIor = 1.6;
+        };
+        auto fresnel = [](double c, double eta) {
+            const double g2 = eta * eta - 1 + c * c;
+            if (g2 <= 0) return 1.0;
+            const double g = std::sqrt(g2), a = (g - c) / (g + c), b = (c * (g + c) - 1) / (c * (g - c) + 1);
+            return 0.5 * a * a * (1 + b * b);
+        };
+        auto lobe = [](double nh, double nl, double nv, double r) {
+            const double a2 = std::pow(r, 4), dd = nh * nh * (a2 - 1) + 1;
+            return a2 / (M_PI * dd * dd) * 0.5 / (nl * std::sqrt(nv * nv * (1 - a2) + a2) + nv * std::sqrt(nl * nl * (1 - a2) + a2));
+        };
+        // The dielectric's index under air or the coat, its specular weight taken in as a change of index.
+        auto etaOf = [](const Ref& r) {
+            const double above = 1 + (r.coatIor - 1) * r.coatWeight, n = r.ior / above;
+            const double f0 = std::min(0.9999, std::pow((n - 1) / (n + 1), 2) * r.specWeight), s = std::sqrt(f0);
+            return (1 + s) / (1 - s);
+        };
+        auto metalF = [](double f0, double tint, double c) {
+            const double mu = 1.0 / 7, schlick = f0 + (1 - f0) * std::pow(1 - mu, 5);
+            const double a = schlick * (1 - tint) / (mu * std::pow(1 - mu, 6));
+            return std::max(0.0, f0 + (1 - f0) * std::pow(1 - c, 5) - a * c * std::pow(1 - c, 6));
+        };
+        // A lobe's directional albedo towards an eye at cosine mu: the reflectance `F(VdotH)` times the lobe, times
+        // NdotL, over the hemisphere (midpoints of a 192 x 96 grid in GGX's own measure of the half-way vector).
+        auto albedo = [&](double mu, double rough, const std::function<double(double)>& F) {
+            const double a2 = std::pow(rough, 4);
+            const double V[3] = {std::sqrt(1 - mu * mu), 0, mu};
+            double sum = 0;
+            const int NT = 192, NP = 96;
+            for (int i = 0; i < NT; ++i) {
+                const double e = (i + 0.5) / NT, ch = std::sqrt((1 - e) / (1 + (a2 - 1) * e)), sh = std::sqrt(1 - ch * ch);
+                for (int j = 0; j < NP; ++j) {
+                    const double ph = 2 * M_PI * (j + 0.5) / NP;
+                    const double Hv[3] = {sh * std::cos(ph), sh * std::sin(ph), ch};
+                    const double vh = V[0] * Hv[0] + V[1] * Hv[1] + V[2] * Hv[2];
+                    const double lz = 2 * vh * Hv[2] - V[2];
+                    if (lz <= 0 || vh <= 0) continue;
+                    // (the lobe times NdotL over its pdf, D NdotH / (4 VdotH))
+                    const double D = a2 / (M_PI * std::pow(ch * ch * (a2 - 1) + 1, 2));
+                    sum += F(vh) * lobe(ch, lz, mu, rough) * lz * 4 * vh / (D * ch);
+                }
+            }
+            return sum / (NT * NP);
+        };
+        // The specular's and coat's albedos at 129 cosines, read between them.
+        struct Albedos {
+            std::vector<double> spec, coat, metal[3];
+        };
+        auto tables = [&](const Ref& r) {
+            Albedos t;
+            const double eta = etaOf(r);
+            for (int i = 0; i <= 128; ++i) {
+                const double mu = std::max(i / 128.0, 1e-3);
+                t.spec.push_back(albedo(mu, std::max(0.03, r.rough), [&](double c) { return fresnel(c, eta); }));
+                t.coat.push_back(r.coatWeight > 0 ? albedo(mu, std::max(0.03, r.coatRough), [&](double c) { return fresnel(c, r.coatIor); }) : 0.0);
+                for (int k = 0; k < 3; ++k) t.metal[k].push_back(albedo(mu, std::max(0.03, r.rough), [&](double c) { return metalF(r.base[k], r.spec[k], c); }));
+            }
+            return t;
+        };
+        auto at = [](const std::vector<double>& v, double mu) {
+            const double x = std::clamp(mu, 0.0, 1.0) * 128;
+            const int i = std::min(127, int(x));
+            return v[size_t(i)] + (v[size_t(i) + 1] - v[size_t(i)]) * (x - i);
+        };
+        // Channel k of the light the reference surface sends towards V from a sun along L (unit illuminance pi), or
+        // (L null) from an even white light all round.
+        auto reference = [&](const Ref& r, const Albedos& t, const double* N, const double* V, const double* L, int k) {
+            const double nv = std::max(1e-4, N[0] * V[0] + N[1] * V[1] + N[2] * V[2]);
+            const double es = r.spec[k] * at(t.spec, nv), ec = r.coatWeight * at(t.coat, nv);
+            const double tint = 1;  // (a white coat)
+            if (!L) {
+                const double dielectric = es + (1 - es) * r.base[k];
+                const double metal = r.specWeight * at(t.metal[k], nv);
+                return ec + (dielectric + (metal - dielectric) * r.metal) * tint * (1 - ec);
+            }
+            const double nl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
+            if (nl <= 0) return 0.0;
+            double Hv[3] = {L[0] + V[0], L[1] + V[1], L[2] + V[2]};
+            const double hl = std::sqrt(Hv[0] * Hv[0] + Hv[1] * Hv[1] + Hv[2] * Hv[2]);
+            for (double& c : Hv) c /= hl;
+            const double nh = N[0] * Hv[0] + N[1] * Hv[1] + N[2] * Hv[2], vh = V[0] * Hv[0] + V[1] * Hv[1] + V[2] * Hv[2];
+            const double D = lobe(nh, nl, nv, std::max(0.03, r.rough));
+            const double dielectric = fresnel(vh, etaOf(r)) * r.spec[k] * D + r.base[k] / M_PI * (1 - es);
+            const double metal = r.specWeight * metalF(r.base[k], r.spec[k], vh) * D;
+            const double coat = r.coatWeight * fresnel(vh, r.coatIor) * lobe(nh, nl, nv, std::max(0.03, r.coatRough));
+            return (coat + (dielectric + (metal - dielectric) * r.metal) * tint * (1 - ec)) * M_PI * nl;
+        };
+        auto surfaceOf = [](const Ref& r) {
+            auto o = std::make_shared<OpenPbrMaterial>();
+            o->inputs[OpenPbrMaterial::BaseColor].value = {float(r.base[0]), float(r.base[1]), float(r.base[2])};
+            o->inputs[OpenPbrMaterial::BaseMetalness].value[0] = float(r.metal);
+            o->inputs[OpenPbrMaterial::SpecularRoughness].value[0] = float(r.rough);
+            o->inputs[OpenPbrMaterial::SpecularIor].value[0] = float(r.ior);
+            o->inputs[OpenPbrMaterial::SpecularWeight].value[0] = float(r.specWeight);
+            o->inputs[OpenPbrMaterial::SpecularColor].value = {float(r.spec[0]), float(r.spec[1]), float(r.spec[2])};
+            o->inputs[OpenPbrMaterial::CoatWeight].value[0] = float(r.coatWeight);
+            o->inputs[OpenPbrMaterial::CoatRoughness].value[0] = float(r.coatRough);
+            o->inputs[OpenPbrMaterial::CoatIor].value[0] = float(r.coatIor);
+            return o;
+        };
+        const std::array<double, 3> L0{-0.4, 0.6, 0.7};
+        const double ll = std::sqrt(L0[0] * L0[0] + L0[1] * L0[1] + L0[2] * L0[2]);
+        const double L[3] = {L0[0] / ll, L0[1] / ll, L0[2] / ll};
+        auto white = std::make_shared<ModelEnvironment>();
+        white->width = 64, white->height = 32;
+        white->rgb.assign(64 * 32 * 3, 1.0f);
+        // Every pixel the true sphere fills (the eye and the light far enough from its edge) against the reference,
+        // in code values of the display (BT.1886): at worst `sunLimit` under the sun, `allRound` in the even light
+        // (at every eighth pixel each way); and on average under one code value under the sun.
+        auto check = [&](const Ref& r, const QString& what, double sunLimit, double allRound) {
+            const Albedos t = tables(r);
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            scene.surface = surfaceOf(r);
+            ModelLight sun;
+            sun.direction = {-L[0], -L[1], -L[2]};
+            sun.shadows = false;
+            scene.lights = {sun};
+            const Image lit = renderModel(scene, cam, W, H);
+            scene.lights.clear();
+            scene.environment = white;
+            const Image even = renderModel(scene, cam, W, H);
+            double worstSun = 0, worstEven = 0, sum = 0;
+            int tested = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const std::array<double, 3> d = cam.ray(x + 0.5, y + 0.5);
+                    const double dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    const double dx = d[0] / dl, dy = d[1] / dl, dz = d[2] / dl;
+                    const double bq = 2 * (dz * 4), disc = bq * bq - 4 * 15;
+                    if (disc <= 0) continue;
+                    const double tt = (-bq - std::sqrt(disc)) / 2;
+                    const double N[3] = {dx * tt, dy * tt, 4 + dz * tt}, V[3] = {-dx, -dy, -dz};
+                    const double nv = N[0] * V[0] + N[1] * V[1] + N[2] * V[2], nl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
+                    if (nv < 0.3) continue;
+                    for (int k = 0; k < 3; ++k) {
+                        auto code = [](double v) { return 255 * fromLinear(Transfer::Bt1886, std::clamp(v, 0.0, 1.0)); };
+                        if (nl >= 0.15) {
+                            const double got = lit.at(x, y)[k] / lit.at(x, y)[3], want = reference(r, t, N, V, L, k);
+                            const double diff = std::fabs(code(got) - code(want));
+                            worstSun = std::max(worstSun, diff), sum += diff, ++tested;
+                            QVERIFY2(diff <= sunLimit, qPrintable(QString("%1, sun, (%2, %3) channel %4: %5 against %6").arg(what).arg(x).arg(y).arg(k).arg(got).arg(want)));
+                        }
+                        if (x % 8 == 0 && y % 8 == 0) {
+                            const double got = even.at(x, y)[k] / even.at(x, y)[3], want = reference(r, t, N, V, nullptr, k);
+                            const double diff = std::fabs(code(got) - code(want));
+                            worstEven = std::max(worstEven, diff);
+                            QVERIFY2(diff <= allRound, qPrintable(QString("%1, all round, (%2, %3) channel %4: %5 against %6").arg(what).arg(x).arg(y).arg(k).arg(got).arg(want)));
+                        }
+                    }
+                }
+            QVERIFY(tested > 20000);
+            QVERIFY2(sum / tested < 1, qPrintable(QString("%1: %2 code values on average").arg(what).arg(sum / tested)));
+            qInfo("%s: at worst %.2f code values under the sun (%.3f on average), %.2f in an even light", qPrintable(what), worstSun, sum / tested, worstEven);
+        };
+        // Spheres across roughness and metalness.
+        for (const double metal : {0.0, 1.0})
+            for (const double rough : {0.1, 0.35, 0.65, 0.95}) {
+                Ref r;
+                r.metal = metal, r.rough = rough;
+                check(r, QString("metalness %1, roughness %2").arg(metal).arg(rough), 3, 3);
+            }
+        // A tinted metal (F82's tint), a dielectric of another index weighted down and tinted, and a coat over red.
+        {
+            Ref r;
+            r.metal = 1, r.rough = 0.4, r.base[0] = 0.95, r.base[1] = 0.64, r.base[2] = 0.54, r.spec[0] = 0.9, r.spec[1] = 0.6, r.spec[2] = 0.5;
+            check(r, "tinted metal", 3, 3);
+        }
+        {
+            Ref r;
+            r.rough = 0.3, r.ior = 2.2, r.specWeight = 0.6, r.spec[1] = 0.5;
+            check(r, "index 2.2, weight 0.6, tinted", 3, 3);
+        }
+        {
+            Ref r;
+            r.rough = 0.6, r.coatWeight = 1, r.coatRough = 0.25;
+            check(r, "coat over red", 3, 3);
+        }
+        // Specular weight 0: the base's diffuse alone (Lambert's), as much as the sun brings.
+        {
+            Ref r;
+            r.specWeight = 0;
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            scene.surface = surfaceOf(r);
+            ModelLight sun;
+            sun.direction = {0, 0, -1};
+            sun.shadows = false;
+            scene.lights = {sun};
+            const Image img = renderModel(scene, cam, W, H);
+            for (int k = 0; k < 3; ++k)
+                QVERIFY2(std::fabs(img.at(W / 2, H / 2)[k] - r.base[k]) < 2e-3, qPrintable(QString("channel %1: %2").arg(k).arg(img.at(W / 2, H / 2)[k])));
+        }
+        // Emission: 100 nits shows as 1.0 (linear) where nothing lights it; under a whole coat, less what the coat
+        // reflects straight on, its own reflection of the dark round it adding nothing.
+        {
+            auto o = std::make_shared<OpenPbrMaterial>();
+            o->inputs[OpenPbrMaterial::BaseColor].value = {0, 0, 0};
+            o->inputs[OpenPbrMaterial::SpecularWeight].value[0] = 0;
+            o->inputs[OpenPbrMaterial::EmissionLuminance].value[0] = 100;
+            o->inputs[OpenPbrMaterial::EmissionColor].value = {1, 0.5f, 0.25f};
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            scene.surface = o;
+            const Image glow = renderModel(scene, cam, W, H);
+            QVERIFY(std::fabs(glow.at(W / 2, H / 2)[0] - 1) < 1e-4 && std::fabs(glow.at(W / 2, H / 2)[1] - 0.5f) < 1e-4 &&
+                    std::fabs(glow.at(W / 2, H / 2)[2] - 0.25f) < 1e-4);
+            auto coated = std::make_shared<OpenPbrMaterial>(*o);
+            coated->inputs[OpenPbrMaterial::CoatWeight].value[0] = 1;
+            scene.surface = coated;
+            const Image under = renderModel(scene, cam, W, H);
+            const double f0 = std::pow(0.6 / 2.6, 2);  // (the coat's reflectance straight on, index 1.6)
+            QVERIFY2(std::fabs(under.at(W / 2, H / 2)[0] - (1 - f0)) < 0.01, qPrintable(QString::number(under.at(W / 2, H / 2)[0])));
+        }
+        // Transmission: a whole one lets through what is behind it but what its specular reflects (a share as wide
+        // as Fresnel's equations make it straight on, about 4% at index 1.5), its colour's luminance less of it.
+        {
+            auto o = std::make_shared<OpenPbrMaterial>();
+            o->inputs[OpenPbrMaterial::TransmissionWeight].value[0] = 1;
+            o->inputs[OpenPbrMaterial::SpecularRoughness].value[0] = 0.05f;
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            scene.surface = o;
+            const Image glass = renderModel(scene, cam, W, H);
+            const float a = glass.at(W / 2, H / 2)[3];
+            QVERIFY2(std::fabs(a - 0.04f) < 0.01f, qPrintable(QString::number(a)));
+            o->inputs[OpenPbrMaterial::TransmissionColor].value = {0.5f, 0.5f, 0.5f};
+            const float half = renderModel(scene, cam, W, H).at(W / 2, H / 2)[3];
+            QVERIFY2(std::fabs(half - (1 - 0.5f * (1 - 0.04f))) < 0.01f, qPrintable(QString::number(half)));
+            // (opacity: what is not there lets everything through)
+            o->inputs[OpenPbrMaterial::TransmissionWeight].value[0] = 0;
+            o->inputs[OpenPbrMaterial::GeometryOpacity].value[0] = 0.25f;
+            QVERIFY(std::fabs(renderModel(scene, cam, W, H).at(W / 2, H / 2)[3] - 0.25f) < 1e-5f);
+        }
+        // Models' own materials draw as they did: a surface set on a material none of the triangles use leaves the
+        // picture the same bit for bit, and a glTF-equivalent open surface draws within a few code values of the
+        // file's metallic-roughness material where it faces the camera, and within one on average (their diffuse under
+        // the specular differs only in how it is shared out, most at the rim).
+        {
+            sphere.materials[0].metallic = 0, sphere.materials[0].roughness = 0.5f;
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            ModelLight sun;
+            sun.direction = {-L[0], -L[1], -L[2]};
+            sun.shadows = false;
+            scene.lights = {sun};
+            scene.ambient = {0.2f, 0.2f, 0.2f};
+            const Image before = renderModel(scene, cam, W, H);
+            Ref r;
+            r.rough = 0.5;
+            for (int k = 0; k < 3; ++k) r.base[k] = sphere.materials[0].baseColor[size_t(k)];
+            scene.surface = surfaceOf(r);
+            scene.surfaceMaterial = 7;
+            const Image other = renderModel(scene, cam, W, H);
+            QVERIFY(std::memcmp(other.px.data(), before.px.data(), before.px.size() * sizeof(float)) == 0);
+            scene.surfaceMaterial = 0;
+            const Image open = renderModel(scene, cam, W, H);
+            // (where the sphere faces the camera, n.v at least a half; at its rim, where the diffuse is shared out
+            // most differently, only reported)
+            double worst = 0, facing = 0, sum = 0;
+            int tested = 0;
+            for (int y = 0; y < H; y += 2)
+                for (int x = 0; x < W; x += 2) {
+                    if (before.at(x, y)[3] <= 0.99f) continue;
+                    const std::array<double, 3> d = cam.ray(x + 0.5, y + 0.5);
+                    const double dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    const double dx = d[0] / dl, dy = d[1] / dl, dz = d[2] / dl;
+                    const double bq = 2 * (dz * 4), disc = bq * bq - 4 * 15;
+                    if (disc <= 0) continue;
+                    const double tt = (-bq - std::sqrt(disc)) / 2;
+                    const double nv = -(dx * tt * dx + dy * tt * dy + (4 + dz * tt) * dz);
+                    for (int k = 0; k < 3; ++k) {
+                        const double diff = 255 * std::fabs(fromLinear(Transfer::Bt1886, std::clamp(double(open.at(x, y)[k]), 0.0, 1.0)) -
+                                                            fromLinear(Transfer::Bt1886, std::clamp(double(before.at(x, y)[k]), 0.0, 1.0)));
+                        worst = std::max(worst, diff), sum += diff, ++tested;
+                        if (nv >= 0.5) facing = std::max(facing, diff);
+                    }
+                }
+            QVERIFY(tested > 1000);
+            QVERIFY2(facing < 3 && sum / tested < 1, qPrintable(QString("%1 code values apart facing the camera, %2 on average").arg(facing).arg(sum / tested)));
+            qInfo("a glTF material and its open surface: at worst %.2f code values apart facing the camera (%.2f at its rim), %.2f on average",
+                  facing, worst, sum / tested);
+        }
+
+        // A glTF file's coat, transmission, index, specular and emission strength (Khronos's material extensions) read
+        // into an open surface, their textures in its inputs; a material without them keeps the metallic-roughness model.
+        {
+            QImage tex(2, 2, QImage::Format_RGB32);
+            tex.fill(qRgb(128, 64, 32));
+            QVERIFY(tex.save(QString::fromStdString(path("coat.png"))));
+            QByteArray buf;
+            const float pos[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0}, uv[6] = {0, 0, 1, 0, 0, 1};
+            buf.append(reinterpret_cast<const char*>(pos), sizeof(pos));
+            buf.append(reinterpret_cast<const char*>(uv), sizeof(uv));
+            const QJsonObject gltf{
+                {"asset", QJsonObject{{"version", "2.0"}}},
+                {"extensionsUsed", QJsonArray{"KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
+                                              "KHR_materials_specular", "KHR_materials_emissive_strength"}},
+                {"buffers", QJsonArray{QJsonObject{{"byteLength", buf.size()}, {"uri", "data:application/octet-stream;base64," + QString(buf.toBase64())}}}},
+                {"bufferViews", QJsonArray{QJsonObject{{"buffer", 0}, {"byteOffset", 0}, {"byteLength", 36}},
+                                           QJsonObject{{"buffer", 0}, {"byteOffset", 36}, {"byteLength", 24}}}},
+                {"accessors", QJsonArray{QJsonObject{{"bufferView", 0}, {"componentType", 5126}, {"count", 3}, {"type", "VEC3"},
+                                                     {"min", QJsonArray{0, 0, 0}}, {"max", QJsonArray{1, 1, 0}}},
+                                         QJsonObject{{"bufferView", 1}, {"componentType", 5126}, {"count", 3}, {"type", "VEC2"}}}},
+                {"images", QJsonArray{QJsonObject{{"uri", "coat.png"}}}},
+                {"textures", QJsonArray{QJsonObject{{"source", 0}}}},
+                {"materials",
+                 QJsonArray{QJsonObject{{"pbrMetallicRoughness", QJsonObject{{"baseColorFactor", QJsonArray{0.5, 0.6, 0.7, 1}}, {"metallicFactor", 0.25},
+                                                                             {"roughnessFactor", 0.75}}},
+                                        {"emissiveFactor", QJsonArray{1, 1, 1}},
+                                        {"extensions",
+                                         QJsonObject{{"KHR_materials_clearcoat", QJsonObject{{"clearcoatFactor", 0.8}, {"clearcoatRoughnessFactor", 0.2},
+                                                                                             {"clearcoatTexture", QJsonObject{{"index", 0}}}}},
+                                                     {"KHR_materials_transmission", QJsonObject{{"transmissionFactor", 0.5}}},
+                                                     {"KHR_materials_ior", QJsonObject{{"ior", 1.33}}},
+                                                     {"KHR_materials_specular", QJsonObject{{"specularFactor", 0.7},
+                                                                                            {"specularColorFactor", QJsonArray{1, 0.9, 0.8}},
+                                                                                            {"specularColorTexture", QJsonObject{{"index", 0}}}}},
+                                                     {"KHR_materials_emissive_strength", QJsonObject{{"emissiveStrength", 4}}}}}},
+                            QJsonObject{{"pbrMetallicRoughness", QJsonObject{{"metallicFactor", 0.0}}}}}},
+                {"meshes", QJsonArray{QJsonObject{{"primitives", QJsonArray{QJsonObject{{"attributes", QJsonObject{{"POSITION", 0}, {"TEXCOORD_0", 1}}},
+                                                                                        {"material", 0}},
+                                                                            QJsonObject{{"attributes", QJsonObject{{"POSITION", 0}}}, {"material", 1}}}}}}},
+                {"nodes", QJsonArray{QJsonObject{{"mesh", 0}}}},
+                {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0}}}}},
+                {"scene", 0}};
+            writeTextFile(path("coated.gltf"), QJsonDocument(gltf).toJson().toStdString());
+            Model m;
+            QVERIFY2(loadModel(path("coated.gltf"), m, &err), err.c_str());
+            QCOMPARE(m.materials.size(), size_t(2));
+            QVERIFY(!m.materials[1].open);
+            QVERIFY(m.materials[0].open);
+            const OpenPbrMaterial& o = *m.materials[0].open;
+            auto value = [&](OpenPbrMaterial::Input i, int k = 0) { return o.inputs[i].value[size_t(k)]; };
+            QCOMPARE(value(OpenPbrMaterial::BaseColor, 1), 0.6f);
+            QCOMPARE(value(OpenPbrMaterial::BaseMetalness), 0.25f);
+            QCOMPARE(value(OpenPbrMaterial::SpecularRoughness), 0.75f);
+            QCOMPARE(value(OpenPbrMaterial::CoatWeight), 0.8f);
+            QCOMPARE(value(OpenPbrMaterial::CoatRoughness), 0.2f);
+            QCOMPARE(value(OpenPbrMaterial::CoatIor), 1.5f);
+            QCOMPARE(value(OpenPbrMaterial::TransmissionWeight), 0.5f);
+            QCOMPARE(value(OpenPbrMaterial::TransmissionColor, 2), 0.7f);  // (tinted by the base colour)
+            QCOMPARE(value(OpenPbrMaterial::SpecularIor), 1.33f);
+            QCOMPARE(value(OpenPbrMaterial::SpecularWeight), 0.7f);
+            QCOMPARE(value(OpenPbrMaterial::SpecularColor, 2), 0.8f);
+            QCOMPARE(value(OpenPbrMaterial::EmissionLuminance), 400.0f);
+            // (the coat's weight from the texture's red, linear; the specular colour from it as a colour, made linear)
+            const OpenPbrInput& coat = o.inputs[OpenPbrMaterial::CoatWeight];
+            QVERIFY(coat.texture >= 0 && coat.channel == 0 && !m.textures[size_t(coat.texture)].srgb);
+            const OpenPbrInput& spec = o.inputs[OpenPbrMaterial::SpecularColor];
+            QVERIFY(spec.texture >= 0 && m.textures[size_t(spec.texture)].srgb);
+            QVERIFY(o.inputs[OpenPbrMaterial::BaseMetalness].channel == 2 && o.inputs[OpenPbrMaterial::SpecularRoughness].channel == 1);
+            // Drawn: the coat's 0.8 times the texture's red (128 of 255) is the coat's weight there.
+            ModelScene scene;
+            scene.triangles = posedTriangles(m, poseModel(m, -1, 0));
+            scene.model = &m;
+            ModelCamera c2 = lookAt({0.3, 0.3, 3}, {0.3, 0.3, 0}, 400, 64, 64);
+            const Image img = renderModel(scene, c2, 64, 64);
+            QVERIFY(img.at(32, 32)[3] > 0.5f && img.at(32, 32)[3] < 1.0f);  // (half of it lets light through)
+        }
+    }
+
+    void openPbrInputsFromClips() {
+        // An open surface's inputs taken from clips: a track's picture as a model's base colour follows the clip showing
+        // there (red, then green) and draws as that colour set by hand does, the track itself hidden; a still in the bin
+        // as roughness or metalness draws as its grey's value (as the display shows it) set by hand; a connection to a
+        // track or a picture that is not there leaves the value alone. A 3D title takes them too.
+        const int W = 320, H = 180;
+        Project p = makeDefaultProject();
+        const Id seqId = p.active()->id;
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = {25, 1};
+        while (s.videoTracks.size() < 3) edit::addTrack(p, s, TrackKind::Video);
+        RenderOptions o;
+        auto colour = [&](double r, double g, double b, FrameTime start, FrameTime duration) {
+            Clip c;
+            c.id = p.newId();
+            c.start = start, c.duration = duration;
+            c.generator = makeEffect(p, "color");
+            c.generator.params["color.r"] = r, c.generator.params["color.g"] = g, c.generator.params["color.b"] = b;
+            return c;
+        };
+        auto maxDiff = [](const Image& a, const Image& b) {
+            float d = a.width == b.width && a.height == b.height ? 0.0f : 1e9f;
+            for (size_t i = 0; d < 1e9f && i < a.px.size(); ++i) d = std::max(d, std::fabs(a.px[i] - b.px[i]));
+            return d;
+        };
+        const std::string v1 = "track:" + std::to_string(s.videoTracks[0].id);
+        s.videoTracks[0].clips.push_back(colour(1, 0, 0, 0, 5));
+        s.videoTracks[0].clips.push_back(colour(0, 1, 0, 5, 5));
+        Clip plane;
+        plane.id = p.newId();
+        plane.duration = 10;
+        plane.generator = makeEffect(p, "model3d");
+        Effect& g = plane.generator;
+        g.params["shape"] = 1.0, g.params["size"] = W / 2.0, g.params["rot_x"] = 0.0, g.params["rot_y"] = 0.0, g.params["ground"] = 0.0;
+        g.params["pbr"] = 1.0, g.params["pbr_specular_weight"] = 0.0;
+        g.params["pbr_base_color.r"] = 1.0, g.params["pbr_base_color.g"] = 1.0, g.params["pbr_base_color.b"] = 1.0;
+        g.strings["pbr_base_color_map"] = v1;
+        s.videoTracks[1].clips.push_back(plane);
+        // (the same plane on its own, its colour set by hand)
+        Project byHand = p;
+        Sequence& hs = *byHand.active();
+        hs.videoTracks[0].clips.clear();
+        Effect& hg = hs.videoTracks[1].clips[0].generator;
+        hg.strings["pbr_base_color_map"] = "";
+        for (const int t : {2, 7}) {
+            hg.params["pbr_base_color.r"] = t < 5 ? 1.0 : 0.0, hg.params["pbr_base_color.g"] = t < 5 ? 0.0 : 1.0, hg.params["pbr_base_color.b"] = 0.0;
+            const Image got = renderSequenceFrame(p, s, t, o), want = renderSequenceFrame(byHand, hs, t, o);
+            QVERIFY2(maxDiff(got, want) < 2e-3f, qPrintable(QString("frame %1: %2 from the plane painted by hand").arg(t).arg(maxDiff(got, want))));
+            const float* mid = got.at(W / 2, H / 2);
+            QVERIFY2(mid[t < 5 ? 0 : 1] > 0.1f && mid[t < 5 ? 1 : 0] < 1e-3f && mid[2] < 1e-3f,
+                     qPrintable(QString("frame %1: %2 %3 %4 in the middle").arg(t).arg(mid[0]).arg(mid[1]).arg(mid[2])));
+            QVERIFY2(got.at(5, 5)[0] < 1e-3f && got.at(5, 5)[1] < 1e-3f, "the picture's track hidden round the plane");
+        }
+        // A track that is not there: the value as set, the same bit for bit as with nothing connected.
+        {
+            Effect& pg = s.videoTracks[1].clips[0].generator;
+            pg.strings["pbr_base_color_map"] = "track:987654";
+            const Image missing = renderSequenceFrame(p, s, 2, o);
+            pg.strings["pbr_base_color_map"] = "";
+            QVERIFY(missing.px == renderSequenceFrame(p, s, 2, o).px);
+            pg.strings["pbr_base_color_map"] = v1;
+        }
+
+        // A still in the bin (a grey of 128) as a sphere's roughness, then its metalness.
+        {
+            QImage grey(16, 16, QImage::Format_RGB32);
+            grey.fill(qRgb(128, 128, 128));
+            QVERIFY(grey.save(QString::fromStdString(path("surface-grey.png"))));
+        }
+        MediaItem still;
+        still.id = p.newId();
+        QVERIFY(probeMedia(path("surface-grey.png"), still));
+        p.media.push_back(still);
+        const std::string media = "media:" + std::to_string(still.id);
+        {
+            Sequence& ms = *p.findSequence(seqId);
+            Effect& mg = ms.videoTracks[1].clips[0].generator;
+            mg.params["shape"] = 3.0, mg.params["pbr_specular_weight"] = 100.0;
+            mg.params["pbr_base_color.r"] = 0.5, mg.params["pbr_base_color.g"] = 0.5, mg.params["pbr_base_color.b"] = 0.5;
+            mg.strings["pbr_base_color_map"] = "";
+            for (const char* input : {"pbr_specular_roughness", "pbr_base_metalness"}) {
+                const std::string name = input, map = name + "_map";
+                mg.params[name] = 100.0;
+                mg.strings[map] = media;
+                const Image mapped = renderSequenceFrame(p, ms, 2, o);
+                mg.strings[map] = "media:987654";
+                const Image missing = renderSequenceFrame(p, ms, 2, o);
+                mg.strings[map] = "";
+                const Image full = renderSequenceFrame(p, ms, 2, o);
+                QVERIFY2(missing.px == full.px, input);
+                mg.params[name] = 100 * 128 / 255.0;
+                const Image valued = renderSequenceFrame(p, ms, 2, o);
+                // (within what a code value of the grey either way changes: the still as decoded)
+                mg.params[name] = 100 * 127 / 255.0;
+                const Image below = renderSequenceFrame(p, ms, 2, o);
+                mg.params[name] = 100 * 129 / 255.0;
+                const Image above = renderSequenceFrame(p, ms, 2, o);
+                const float step = std::max(maxDiff(below, valued), maxDiff(above, valued));
+                QVERIFY2(maxDiff(mapped, valued) < step && maxDiff(mapped, full) > 0.01f,
+                         qPrintable(QString("%1: %2 from its value set by hand (a code value: %3), %4 from the whole of it")
+                                        .arg(input)
+                                        .arg(maxDiff(mapped, valued))
+                                        .arg(step)
+                                        .arg(maxDiff(mapped, full))));
+                mg.params[name] = name == "pbr_base_metalness" ? 0.0 : 30.0;
+                mg.strings[map] = name == "pbr_base_metalness" ? "" : media;
+            }
+            // The picture comes with the sequence: collected, brought into another project under its new id.
+            const std::vector<Id> used = usedMedia(p, {seqId});
+            QVERIFY(std::find(used.begin(), used.end(), still.id) != used.end());
+            Project other = makeDefaultProject();
+            const std::vector<Id> brought = importFromProject(other, p, {seqId});
+            QCOMPARE(int(brought.size()), 1);
+            const Sequence* bs = other.findSequence(brought[0]);
+            QVERIFY(bs);
+            const std::string link = bs->videoTracks[1].clips.at(0).generator.s("pbr_specular_roughness_map");
+            QVERIFY2(link.rfind("media:", 0) == 0, link.c_str());
+            const MediaItem* there = other.findMedia(Id(std::strtoull(link.c_str() + 6, nullptr, 10)));
+            QVERIFY(there && there->path == still.path);
+            mg.strings["pbr_specular_roughness_map"] = "";
+            mg.params["shape"] = 1.0, mg.params["pbr_specular_weight"] = 0.0;
+            mg.params["pbr_base_color.r"] = 1.0, mg.params["pbr_base_color.g"] = 1.0, mg.params["pbr_base_color.b"] = 1.0;
+            mg.strings["pbr_base_color_map"] = v1;
+        }
+        // Duplicated, the sequence's copy reads its own copy of the track.
+        {
+            const Id dup = edit::duplicateSequence(p, seqId);
+            const Sequence* ds = p.findSequence(dup);
+            QVERIFY(ds);
+            QCOMPARE(ds->videoTracks[1].clips.at(0).generator.s("pbr_base_color_map"), "track:" + std::to_string(ds->videoTracks[0].id));
+            QVERIFY(ds->videoTracks[0].id != p.findSequence(seqId)->videoTracks[0].id);
+        }
+
+        // A 3D title (drawn alone) with an open surface without its specular: its letters take the track's colour as
+        // it changes, the track hidden; lit otherwise than without it; its text still its own.
+        {
+            Sequence& ts = *p.findSequence(seqId);
+            ts.videoTracks[1].clips.clear();
+            Clip title = makeGeneratorClip(p, "title3d", 10);
+            title.generator.strings["text"] = "Hi";
+            title.generator.params["size"] = 90.0;
+            ts.videoTracks[2].clips.push_back(title);
+            const Image before = renderSequenceFrame(p, ts, 2, o);
+            Effect& tg = ts.videoTracks[2].clips[0].generator;
+            tg.params["pbr"] = 1.0;
+            tg.params["pbr_specular_weight"] = 0.0;  // (no white highlights: only the picture's colour)
+            tg.strings["pbr_base_color_map"] = v1;
+            for (const int t : {2, 7}) {
+                const Image img = renderSequenceFrame(p, ts, t, o);
+                int ours = 0, theirs = 0;
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x) {
+                        const float* q = img.at(x, y);
+                        if (q[t < 5 ? 0 : 1] > 0.05f) ++(q[t < 5 ? 1 : 0] < 1e-3f && q[2] < 1e-3f ? ours : theirs);
+                    }
+                QVERIFY2(ours > 500 && theirs == 0, qPrintable(QString("frame %1: %2 pixels its colour, %3 not").arg(t).arg(ours).arg(theirs)));
+                QVERIFY2(img.at(5, 5)[0] < 1e-3f && img.at(5, 5)[1] < 1e-3f, "the picture's track hidden round the title");
+            }
+            tg.strings["pbr_base_color_map"] = "";
+            const Image open = renderSequenceFrame(p, ts, 2, o);
+            QVERIFY(maxDiff(open, before) > 0.01f);
+            tg.strings["text"] = "Ho";
+            QVERIFY(maxDiff(renderSequenceFrame(p, ts, 2, o), open) > 0.01f);
+        }
+    }
+
+    void openSurfacesInProjectsSavedBefore() {
+        // A project as a build before open surfaces wrote it (the fixture: a card and a turned 3D title in the scene of
+        // a Camera clip, and a box model, none with a Surface setting). Opened, they have no surface settings, and the
+        // frames render byte for byte as with Surface set to the file's materials by hand; with an open surface the
+        // title and the model look different. Saved again and opened, it renders the same.
+        const QString fixturePath = QString(MONTAGE_TEST_DATA_DIR) + "/projects/open-surface-before-8-dec.montage";
+        Project opened;
+        std::string err;
+        QVERIFY2(loadProject(fixturePath.toStdString(), opened, &err), err.c_str());
+        Sequence& os = *opened.active();
+        QCOMPARE(int(os.videoTracks.size()), 4);
+        for (const size_t k : {size_t(2), size_t(3)}) {
+            const Effect& g = os.videoTracks[k].clips.at(0).generator;
+            QVERIFY(std::none_of(g.params.begin(), g.params.end(), [](const auto& kv) { return kv.first.rfind("pbr", 0) == 0; }));
+            QVERIFY(!usesSurface(g, 0));
+        }
+        RenderOptions o;
+        Project off = opened;
+        for (const size_t k : {size_t(2), size_t(3)}) off.active()->videoTracks[k].clips[0].generator.params["pbr"] = Param(0.0);
+        for (FrameTime t : {FrameTime(0), FrameTime(4), FrameTime(9)}) {
+            const Image a = renderSequenceFrame(opened, os, t, o), b = renderSequenceFrame(off, *off.active(), t, o);
+            QVERIFY2(a.px == b.px, qPrintable(QString("frame %1").arg(t)));
+        }
+        const Image base = renderSequenceFrame(opened, os, 4, o);
+        { Project nobox = opened; nobox.active()->videoTracks[3].clips.clear(); const Image nb = renderSequenceFrame(nobox, *nobox.active(), 4, o); float md = 0; for (size_t i = 0; i < nb.px.size(); ++i) md = std::max(md, std::fabs(nb.px[i] - base.px[i])); qInfo("DBG box shows %f, size %dx%d", md, base.width, base.height);
+          Project on = opened; on.active()->videoTracks[3].clips[0].generator.params["pbr"] = Param(1.0);
+          const Clip& bc = on.active()->videoTracks[3].clips[0];
+          const Image a = renderModelClip(on, *on.active(), bc, 4, 320, 180, 1, {}); const Image b = renderModelClip(opened, *opened.active(), opened.active()->videoTracks[3].clips[0], 4, 320, 180, 1, {});
+          float d2 = 0, mx = 0; for (size_t i = 0; i < a.px.size(); ++i) d2 = std::max(d2, std::fabs(a.px[i] - b.px[i])), mx = std::max(mx, a.px[i]);
+          qInfo("DBG direct %f (max %f) uses %d", d2, mx, int(usesSurface(bc.generator, 4)));
+          auto dump = [](const Image& im, const char* f) { QImage q(im.width, im.height, QImage::Format_RGB32); for (int y = 0; y < im.height; ++y) for (int x = 0; x < im.width; ++x) { const float* v = im.at(x, y); q.setPixel(x, y, qRgb(int(std::clamp(v[0], 0.f, 1.f) * 255), int(std::clamp(v[1], 0.f, 1.f) * 255), int(std::clamp(v[2], 0.f, 1.f) * 255))); } q.save(f); };
+          dump(base, "/dev/shm/d-base.png"); dump(nb, "/dev/shm/d-nobox.png"); dump(a, "/dev/shm/d-direct.png"); }
+        for (const size_t k : {size_t(2), size_t(3)}) {
+            Project on = opened;
+            on.active()->videoTracks[k].clips[0].generator.params["pbr"] = Param(1.0);
+            QVERIFY2(renderSequenceFrame(on, *on.active(), 4, o).px != base.px, qPrintable(QString("track %1").arg(k + 1)));
+        }
+        Project again;
+        QVERIFY2(projectFromJson(projectToJson(opened), again, &err), err.c_str());
+        QVERIFY(renderSequenceFrame(again, *again.active(), 4, o).px == base.px);
     }
 
     void modelInTheShot() {
@@ -47884,10 +48580,10 @@ private slots:
                 Effect g = e;
                 g.params["ground"] = ground ? 1.0 : 0.0;
                 auto w = std::make_shared<ModelShadowWorld>();
-                w->casters.push_back({own, nullptr, -1, 0});
+                w->casters.push_back({own, nullptr, -1, 0, {}});
                 w->reach(own);
                 w->reach(nearer);  // (the same bounds either way)
-                if (withNearer) w->casters.push_back({nearer, nullptr, -1, 1});
+                if (withNearer) w->casters.push_back({nearer, nullptr, -1, 1, {}});
                 SceneShadows sh;
                 sh.world = w;
                 sh.ground[card.id] = {0};
@@ -51827,6 +52523,340 @@ private slots:
                 QVERIFY2(loadSplats(file, a, &err) && loadSplats(path("lizard.ply"), b, &err), err.c_str());
                 QVERIFY2(same(a, b, 1e-5), "their version 2 sample read here as they read it");
             }
+        }
+    }
+
+    void splatsLitShadowedExported() {
+        // Splats lit by the scene's lights, shadowed by it and shadowing it, and a scene's splats written out.
+        std::string err;
+        auto dcFor = [](double colour) { return float((colour - 0.5) / kSplatSh0); };
+        auto toLinear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        auto toDisplay = [](double v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(std::max(0.0, v), 1 / 2.4) - 0.055; };
+        // (a flat splat at p whose shortest axis, its own z, lies along unit n)
+        auto flatSplat = [](SplatCloud& c, const std::array<double, 3>& p, const std::array<double, 3>& n, float size, float thin, float opacity, float dc) {
+            c.positions.insert(c.positions.end(), {float(p[0]), float(p[1]), float(p[2])});
+            c.scales.insert(c.scales.end(), {size, size, thin});
+            const double ax[3] = {-n[1], n[0], 0}, al = std::sqrt(ax[0] * ax[0] + ax[1] * ax[1]);
+            const double angle = std::acos(std::clamp(n[2], -1.0, 1.0));
+            if (al < 1e-9) c.rotations.insert(c.rotations.end(), {n[2] > 0 ? 0.0f : 1.0f, 0.0f, 0.0f, n[2] > 0 ? 1.0f : 0.0f});
+            else c.rotations.insert(c.rotations.end(), {float(ax[0] / al * std::sin(angle / 2)), float(ax[1] / al * std::sin(angle / 2)), 0.0f, float(std::cos(angle / 2))});
+            c.opacities.push_back(opacity);
+            c.colors.insert(c.colors.end(), {dc, dc, dc});
+            ++c.count;
+        };
+
+        // ---- A sphere of 40,000 flat splats (radius 1, grey 0.6 as trained) under a sun from +x, with a fifth of
+        // its light from all round: each splat's colour is the albedo (0.6 made linear) times (0.2 + n.l) made display
+        // values again, every pixel within half a code value of the same splats coloured so by hand; its own shadow
+        // falls on its far side and none on its lit side. Against the sphere's own shading, the far side (the albedo
+        // times 0.2) is within a code value and the lit side within 8 (the splats seen nearest the camera are those
+        // turned a little further towards it, so a little less towards the light).
+        {
+            SplatCloud ball;
+            const int N = 40000;
+            const double golden = M_PI * (3 - std::sqrt(5.0));
+            for (int i = 0; i < N; ++i) {
+                const double y = 1 - 2 * (i + 0.5) / N, r = std::sqrt(1 - y * y), phi = golden * i;
+                const std::array<double, 3> n{r * std::cos(phi), y, r * std::sin(phi)};
+                flatSplat(ball, n, n, 0.03f, 0.002f, 0.9f, dcFor(0.6));
+            }
+            ball.sh.clear();
+            const int W = 256, H = 256;
+            const ModelCamera cam = lookAt({0, 0, 5}, {0, 0, 0}, 500, W, H);
+            ModelLight sun;
+            sun.direction = {-1, 0, 0};
+            auto world = std::make_shared<ModelShadowWorld>();
+            ModelShadowWorld::Caster caster;
+            caster.draw = [&ball](const ModelShadowView& v, std::vector<float>& d) { splatShadowDepth(ball, identity4(), {}, v, d); };
+            world->casters.push_back(caster);
+            world->reach({-1.1, -1.1, -1.1}, {1.1, 1.1, 1.1});
+            auto lighting = std::make_shared<SplatLighting>();
+            lighting->lights = {sun};
+            lighting->maps = {world->map(sun, 2048)};
+            lighting->ambient = {0.2f, 0.2f, 0.2f};
+            QVERIFY(lighting->maps[0]);
+            SplatRenderOptions lit;
+            lit.lighting = lighting;
+            const Image img = renderSplats(ball, identity4(), cam, W, H, nullptr, lit);
+            const double albedo = toLinear(0.6);
+            // (the same splats unlit, each coloured by hand as its own normal, turned to the eye, takes the light)
+            SplatCloud byHand = ball;
+            for (size_t i = 0; i < byHand.count; ++i) {
+                std::array<double, 3> nn{ball.positions[i * 3], ball.positions[i * 3 + 1], ball.positions[i * 3 + 2]};
+                if (nn[0] * (0 - nn[0]) + nn[1] * (0 - nn[1]) + nn[2] * (5 - nn[2]) < 0)
+                    for (double& v : nn) v = -v;
+                const float dc = dcFor(toDisplay(albedo * (0.2 + std::max(0.0, nn[0]))));
+                for (int k = 0; k < 3; ++k) byHand.colors[i * 3 + size_t(k)] = dc;
+            }
+            const Image handLit = renderSplats(byHand, identity4(), cam, W, H);
+            double worst[2] = {0, 0}, sum[2] = {0, 0}, worstHand = 0;
+            int n[2] = {0, 0};
+            QString where[2];
+            bool covered = true;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const std::array<double, 3> d = cam.ray(x + 0.5, y + 0.5);
+                    const double dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    const double dx = d[0] / dl, dy = d[1] / dl, dz = d[2] / dl;
+                    const double b = 2 * 5 * dz, disc = b * b - 4 * 24;
+                    if (disc <= 0) continue;
+                    const double t = (-b - std::sqrt(disc)) / 2;
+                    const double N3[3] = {dx * t, dy * t, 5 + dz * t};
+                    const double nv = -(N3[0] * dx + N3[1] * dy + N3[2] * dz), nl = N3[0];
+                    if (nv < 0.5 || std::fabs(nl) < 0.2) continue;
+                    const int side = nl > 0 ? 0 : 1;
+                    const double want = 255 * toDisplay(albedo * (0.2 + std::max(0.0, nl)));
+                    const float *q = img.at(x, y), *h = handLit.at(x, y);
+                    covered = covered && q[3] > 0.99f && std::fabs(q[3] - h[3]) < 1e-6f;
+                    for (int k = 0; k < 3; ++k) {
+                        const double diff = std::fabs(255 * q[k] / q[3] - want);
+                        if (diff > worst[side])
+                            worst[side] = diff, where[side] = QString("(%1, %2), n.l %3: %4 against %5").arg(x).arg(y).arg(nl).arg(255 * q[k] / q[3]).arg(want);
+                        sum[side] += diff, ++n[side];
+                        worstHand = std::max(worstHand, 255.0 * std::fabs(q[k] - h[k]));
+                    }
+                }
+            QVERIFY(covered);
+            QVERIFY(n[0] > 3000 && n[1] > 3000);
+            QVERIFY2(worstHand < 0.5, qPrintable(QString("%1 code values from the splats lit by hand").arg(worstHand)));
+            QVERIFY2(worst[0] <= 8 && worst[1] <= 1, qPrintable("lit side " + where[0] + ", far side " + where[1]));
+            qInfo("lit sphere of splats: at worst %.2f code values from the splats lit by hand; from the sphere's own shading %.2f on its lit "
+                  "side (%.3f on average), %.2f on its far side (%.3f)",
+                  worstHand, worst[0], sum[0] / n[0], worst[1], sum[1] / n[1]);
+            // Unlit: as trained.
+            const Image plain = renderSplats(ball, identity4(), cam, W, H);
+            QVERIFY(std::fabs(plain.at(W / 2, H / 2)[0] / plain.at(W / 2, H / 2)[3] - 0.6f) < 1e-3f);
+            // The GPU's records carry the colours lit as the CPU lights them.
+            SplatCloud few;
+            for (int i = 0; i < 5; ++i) {
+                const double a = (i - 2) * 0.3;
+                flatSplat(few, {std::sin(a), 0, std::cos(a)}, {std::sin(a), 0, std::cos(a)}, 0.05f, 0.005f, 0.9f, dcFor(0.6));
+            }
+            SplatRenderOptions bare;
+            auto noShadows = std::make_shared<SplatLighting>(*lighting);
+            noShadows->maps.clear();
+            bare.lighting = noShadows;
+            std::vector<float> records, depths;
+            QCOMPARE(splatsForBlending(few, identity4(), cam, W, H, bare, records, depths), size_t(5));
+            for (int i = 0; i < 5; ++i) {
+                const double want = toDisplay(albedo * (0.2 + std::max(0.0, std::sin((i - 2) * 0.3))));
+                QVERIFY2(std::fabs(records[size_t(i) * 12 + 8] - want) < 1e-5, qPrintable(QString("splat %1: %2 against %3").arg(i).arg(records[size_t(i) * 12 + 8]).arg(want)));
+            }
+        }
+
+        // ---- In a sequence: a card of splats (a flat 1.6 x 0.9 grid, white) in front of a wall (a model's plane 100
+        // pixels behind), a sun from 50° to the right. The card's shadow on the wall has its edges within 1 px of
+        // the shadow of a model's card whose edges are where the splat card covers half its pixels. Lit off (as
+        // projects saved before it): no shadow, and the card drawn as trained. A box between the sun and the card
+        // shadows it: its colour there the albedo times the light from all round.
+        const int W = 320, H = 180;
+        Project p = makeDefaultProject();
+        const Id seqId = p.active()->id;
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = {25, 1};
+        while (s.videoTracks.size() < 4) edit::addTrack(p, s, TrackKind::Video);
+        RenderOptions o;
+        auto light = [](Effect& g) {
+            g.params["light_kind"] = 0.0, g.params["light_angle"] = 50.0, g.params["light_height"] = 0.0, g.params["ground"] = 0.0;
+        };
+        {
+            SplatCloud card;
+            for (int y = 0; y < 90; ++y)
+                for (int x = 0; x < 160; ++x) flatSplat(card, {(x + 0.5) * 0.01 - 0.8, (y + 0.5) * 0.01 - 0.45, 0}, {0, 0, 1}, 0.008f, 0.0005f, 0.9f, dcFor(1.0));
+            QVERIFY2(saveSplats(card, path("card.ply"), &err), err.c_str());
+        }
+        Clip wall;
+        wall.id = p.newId();
+        wall.duration = 10;
+        wall.generator = makeEffect(p, "model3d");
+        wall.generator.params["shape"] = 1.0, wall.generator.params["size"] = 1200.0, wall.generator.params["pos_z"] = -100.0;
+        wall.generator.params["ambient"] = 0.0;
+        light(wall.generator);
+        s.videoTracks[0].clips.push_back(wall);
+        Clip splats;
+        splats.id = p.newId();
+        splats.duration = 10;
+        splats.generator = makeEffect(p, "model3d");
+        splats.generator.strings["file"] = path("card.ply");
+        splats.generator.params["size"] = 80.0, splats.generator.params["ambient"] = 20.0;
+        light(splats.generator);
+        s.videoTracks[1].clips.push_back(splats);
+        auto wallOnly = [&](const Project& q) {
+            const Sequence& qs = *q.findSequence(seqId);
+            return renderModelClip(q, qs, qs.videoTracks[0].clips[0], 2, W, H, 1, {});
+        };
+        // (the dark run on the middle row: where the wall is less than half lit)
+        auto shadowEdges = [&](const Image& img, double& left, double& right) {
+            const float full = img.at(W - 2, H / 2)[0];
+            std::vector<double> v(static_cast<size_t>(W));
+            for (int x = 0; x < W; ++x) v[size_t(x)] = img.at(x, H / 2)[0] - full / 2;
+            left = right = -1;
+            for (int x = 1; x < W; ++x) {
+                if (v[size_t(x - 1)] >= 0 && v[size_t(x)] < 0 && left < 0) left = x - 1 + v[size_t(x - 1)] / (v[size_t(x - 1)] - v[size_t(x)]) + 0.5;
+                if (v[size_t(x - 1)] < 0 && v[size_t(x)] >= 0 && left >= 0) right = x - 1 + v[size_t(x - 1)] / (v[size_t(x - 1)] - v[size_t(x)]) + 0.5;
+            }
+            return left >= 0 && right > left;
+        };
+        // Lit off: the wall as with no splats at all, the card as renderSplats draws it with the clip's own settings.
+        {
+            Project none = p;
+            none.findSequence(seqId)->videoTracks[1].clips.clear();
+            QVERIFY(wallOnly(p).px == wallOnly(none).px);
+            const Clip& c = s.videoTracks[1].clips[0];
+            std::shared_ptr<const SplatCloud> cloud;
+            Mat4 place;
+            ModelCamera cam;
+            SplatRenderOptions so;
+            QVERIFY(splatClipScene(p, s, c, 2, 1, cloud, place, cam, so));
+            QVERIFY(!so.lighting);
+            QVERIFY(renderModelClip(p, s, c, 2, W, H, 1, {}).px == renderSplats(*cloud, place, cam, W, H, nullptr, so).px);
+        }
+        s.videoTracks[1].clips[0].generator.params["splat_lit"] = 1.0;
+        // Where the card covers half its pixels (the frame's plane, a pixel a unit, its middle at the frame's).
+        double cardLeft = -1, cardRight = -1;
+        {
+            const Image card = renderModelClip(p, s, s.videoTracks[1].clips[0], 2, W, H, 1, {});
+            for (int x = 1; x < W; ++x) {
+                const double a = card.at(x - 1, H / 2)[3] - 0.5, b = card.at(x, H / 2)[3] - 0.5;
+                if (a < 0 && b >= 0) cardLeft = x - 1 + a / (a - b) + 0.5;
+                if (a >= 0 && b < 0) cardRight = x - 1 + a / (a - b) + 0.5;
+            }
+            { QString a, b; for (int x = 116; x < 126; ++x) a += QString::number(card.at(x, H / 2)[3], 'f', 3) + " "; for (int x = 196; x < 206; ++x) b += QString::number(card.at(x, H / 2)[3], 'f', 3) + " "; qInfo("DBG left %s right %s", qPrintable(a), qPrintable(b));
+              QString c2; for (int y = 40; y < 140; y += 10) c2 += QString::number(card.at(124, y)[3], 'f', 2) + " "; qInfo("DBG col124 %s", qPrintable(c2)); }
+            QVERIFY2(cardLeft > 100 && cardRight < 220 && std::fabs((cardLeft + cardRight) / 2 - W / 2.0) < 0.05,
+                     qPrintable(QString("card from %1 to %2").arg(cardLeft).arg(cardRight)));
+            // (lit: its middle the albedo times 0.2 and n.l, cos 50°)
+            const double want = toDisplay(0.2 + std::cos(50 * M_PI / 180));
+            QVERIFY2(std::fabs(card.at(W / 2, H / 2)[0] / card.at(W / 2, H / 2)[3] - want) < 2e-3,
+                     qPrintable(QString("lit card: %1 against %2").arg(card.at(W / 2, H / 2)[0] / card.at(W / 2, H / 2)[3]).arg(want)));
+        }
+        double sl, sr, ml, mr;
+        QVERIFY2(shadowEdges(wallOnly(p), sl, sr), "the splats' shadow on the wall");
+        {
+            Project mesh = p;
+            Clip& m = mesh.findSequence(seqId)->videoTracks[1].clips[0];
+            m.generator.strings["file"] = "";
+            m.generator.params["shape"] = 1.0, m.generator.params["size"] = cardRight - cardLeft;
+            QVERIFY2(shadowEdges(wallOnly(mesh), ml, mr), "the model card's shadow on the wall");
+        }
+        QVERIFY2(std::fabs(sl - ml) <= 1 && std::fabs(sr - mr) <= 1 && sr - sl > 50,
+                 qPrintable(QString("splats' shadow %1..%2, the model card's %3..%4").arg(sl).arg(sr).arg(ml).arg(mr)));
+        qInfo("a card of splats' shadow: %.2f..%.2f px, a model card's: %.2f..%.2f px", sl, sr, ml, mr);
+        // A box between the sun and the card: the card's middle lit by the light from all round alone.
+        {
+            Clip box;
+            box.id = p.newId();
+            box.duration = 10;
+            box.generator = makeEffect(p, "model3d");
+            box.generator.params["shape"] = 2.0, box.generator.params["size"] = 40.0;
+            box.generator.params["pos_x"] = 60 * std::sin(50 * M_PI / 180), box.generator.params["pos_z"] = 60 * std::cos(50 * M_PI / 180);
+            light(box.generator);
+            s.videoTracks[2].clips.push_back(box);
+            const Image card = renderModelClip(p, s, s.videoTracks[1].clips[0], 2, W, H, 1, {});
+            const double want = toDisplay(0.2);
+            QVERIFY2(std::fabs(card.at(W / 2, H / 2)[0] / card.at(W / 2, H / 2)[3] - want) < 2e-3,
+                     qPrintable(QString("shadowed card: %1 against %2").arg(card.at(W / 2, H / 2)[0] / card.at(W / 2, H / 2)[3]).arg(want)));
+            s.videoTracks[2].clips.clear();
+        }
+
+        // ---- Exported: a cloud with harmonics (degree 1), turned, sized and moved by its clip, a crop box and an
+        // opacity test dropping some, at 80% opacity, written as PLY and read back: the splats placed in the world as
+        // they are drawn (centres, covariances, harmonics turned, opacities times the clip's), within float precision.
+        {
+            SplatCloud cloud;
+            cloud.shDegree = 1;
+            uint32_t seed = 99;
+            auto rnd = [&]() {
+                seed = seed * 1664525u + 1013904223u;
+                return double(seed >> 8) / double(1u << 24);
+            };
+            for (int i = 0; i < 400; ++i) {
+                const double a = rnd() * 2 * M_PI, b = rnd() * 2 - 1;
+                flatSplat(cloud, {rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1}, {std::sqrt(1 - b * b) * std::cos(a), std::sqrt(1 - b * b) * std::sin(a), b},
+                          float(0.02 + rnd() * 0.05), float(0.005 + rnd() * 0.01), float(0.05 + rnd() * 0.9), dcFor(rnd()));
+                cloud.scales[size_t(i) * 3] *= float(1 + rnd());  // (not round)
+                for (int k = 0; k < 9; ++k) cloud.sh.push_back(float(rnd() - 0.5) * 0.3f);
+            }
+            QVERIFY2(saveSplats(cloud, path("export-in.ply"), &err), err.c_str());
+            Clip c;
+            c.id = p.newId();
+            c.duration = 10;
+            c.generator = makeEffect(p, "model3d");
+            c.generator.strings["file"] = path("export-in.ply");
+            Effect& g = c.generator;
+            g.params["size"] = 150.0, g.params["rot_x"] = 20.0, g.params["rot_y"] = 35.0, g.params["rot_z"] = -10.0;
+            g.params["pos_x"] = 12.0, g.params["pos_y"] = -7.0, g.params["pos_z"] = 30.0, g.params["opacity"] = 80.0;
+            g.params["crop"] = 1.0, g.params["crop_x0"] = -0.8, g.params["crop_x1"] = 0.9, g.params["crop_y0"] = -2.0, g.params["crop_y1"] = 2.0;
+            g.params["crop_z0"] = -2.0, g.params["crop_z1"] = 2.0, g.params["clean_opacity"] = 20.0;
+            Sequence& es = *p.findSequence(seqId);
+            for (Track& tr : es.videoTracks) tr.clips.clear();
+            es.videoTracks[0].clips.push_back(c);
+            std::shared_ptr<const SplatCloud> read;
+            Mat4 place;
+            ModelCamera cam;
+            SplatRenderOptions so;
+            QVERIFY(splatClipScene(p, es, es.videoTracks[0].clips[0], 3, 1, read, place, cam, so));
+            const std::vector<uint8_t> keep = splatKeep(*read, splatClipFilter(es.videoTracks[0].clips[0], 3));
+            SplatCloud want = keptSplats(*read, keep);
+            QVERIFY(want.count > 100 && want.count < read->count);
+            SplatCloud got;
+            QVERIFY2(sceneSplats(p, es, 3, 0, got, &err), err.c_str());
+            QVERIFY2(saveSplats(got, path("export-out.ply"), &err), err.c_str());
+            SplatCloud back;
+            QVERIFY2(loadSplats(path("export-out.ply"), back, &err), err.c_str());
+            QCOMPARE(back.count, want.count);
+            QCOMPARE(back.shDegree, 1);
+            // (the placing's turn: its matrix over its scale, as it is uniform here)
+            const double k = std::cbrt(place[0] * (place[5] * place[10] - place[9] * place[6]) - place[4] * (place[1] * place[10] - place[9] * place[2]) +
+                                       place[8] * (place[1] * place[6] - place[5] * place[2]));
+            SplatCloud turned = want;
+            rotateSplatHarmonics(turned, {place[0] / k, place[4] / k, place[8] / k, place[1] / k, place[5] / k, place[9] / k, place[2] / k, place[6] / k, place[10] / k});
+            auto covariance = [](const SplatCloud& sc, size_t i, const Mat4& m) {
+                const Mat4 rs = m * trsMatrix({0, 0, 0}, {sc.rotations[i * 4], sc.rotations[i * 4 + 1], sc.rotations[i * 4 + 2], sc.rotations[i * 4 + 3]},
+                                              {sc.scales[i * 3], sc.scales[i * 3 + 1], sc.scales[i * 3 + 2]});
+                std::array<double, 9> S{};
+                for (int a = 0; a < 3; ++a)
+                    for (int b = 0; b < 3; ++b) S[size_t(a * 3 + b)] = rs[a] * rs[b] + rs[4 + a] * rs[4 + b] + rs[8 + a] * rs[8 + b];
+                return S;
+            };
+            double worstPos = 0, worstCov = 0, worstSh = 0, worstOpacity = 0, worstColour = 0;
+            for (size_t i = 0; i < want.count; ++i) {
+                const std::array<double, 3> at = transformPoint(place, {want.positions[i * 3], want.positions[i * 3 + 1], want.positions[i * 3 + 2]});
+                for (size_t a = 0; a < 3; ++a) worstPos = std::max(worstPos, std::fabs(back.positions[i * 3 + a] - at[a]) / k);
+                const std::array<double, 9> Sw = covariance(want, i, place), Sb = covariance(back, i, identity4());
+                const double size2 = k * k * std::pow(std::max({want.scales[i * 3], want.scales[i * 3 + 1], want.scales[i * 3 + 2]}), 2);
+                for (size_t a = 0; a < 9; ++a) worstCov = std::max(worstCov, std::fabs(Sw[a] - Sb[a]) / size2);
+                worstOpacity = std::max(worstOpacity, double(std::fabs(back.opacities[i] - want.opacities[i] * 0.8f)));
+                for (size_t a = 0; a < 3; ++a) worstColour = std::max(worstColour, double(std::fabs(back.colors[i * 3 + a] - want.colors[i * 3 + a])));
+                for (size_t a = 0; a < 9; ++a) worstSh = std::max(worstSh, double(std::fabs(back.sh[i * 9 + a] - turned.sh[i * 9 + a])));
+            }
+            QVERIFY2(worstPos < 1e-5 && worstCov < 1e-5 && worstOpacity < 1e-5 && worstColour < 1e-5 && worstSh < 1e-5,
+                     qPrintable(QString("positions %1, covariances %2, opacities %3, colours %4, harmonics %5").arg(worstPos).arg(worstCov).arg(worstOpacity)
+                                    .arg(worstColour).arg(worstSh)));
+            qInfo("exported splats read back: positions %.2g, covariances %.2g (shares of a splat's size), opacities %.2g, harmonics %.2g", worstPos,
+                  worstCov, worstOpacity, worstSh);
+            // Drawn from the file as it is, through the clip's camera, the picture the clip draws.
+            SplatRenderOptions fromFile;
+            const Image a = renderSplats(back, identity4(), cam, W, H, nullptr, fromFile), b = renderSplats(*read, place, cam, W, H, nullptr, so);
+            double most = 0;
+            for (size_t i = 0; i < a.px.size(); ++i) most = std::max(most, double(std::fabs(a.px[i] - b.px[i])));
+            QVERIFY2(most < 2e-3, qPrintable(QString("drawn from the file, %1 from the clip").arg(most)));
+            // Over MCP.
+            const QString project = QString::fromStdString(path("export-splats.montage"));
+            QVERIFY(saveProject(p, project.toStdString()));
+            McpServer server;
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_export_splats"},
+                                                         {"arguments", QJsonObject{{"project", project}, {"at", 3}, {"output", QString::fromStdString(path("mcp.ply"))}}},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            const QJsonObject r = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            SplatCloud viaMcp;
+            QVERIFY2(loadSplats(path("mcp.ply"), viaMcp, &err), err.c_str());
+            QCOMPARE(viaMcp.count, want.count);
+            QVERIFY(viaMcp.positions == back.positions);
         }
     }
 
