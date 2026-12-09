@@ -13961,6 +13961,23 @@ private slots:
         QCOMPARE(turned->effects.back().p("decode", 0), 1.0);
         // An order its channels do not hold is refused; a third-order mix; the head binaural listening hears through.
         QVERIFY(call("montage_ambisonics", {{"project", project}, {"media", double(wm.id)}, {"order", 2}}).value("isError").toBool());
+        // Its format: FuMa (kept with the project), then AmbiX again; an unknown one is refused.
+        res = call("montage_ambisonics", {{"project", project}, {"media", double(wm.id)}, {"format", "fuma"}});
+        QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());
+        {
+            Project fuma;
+            QVERIFY(loadProject(project.toStdString(), fuma));
+            QCOMPARE(fuma.findMedia(wm.id)->ambisonicNorm, std::string("fuma"));
+            QCOMPARE(fuma.findMedia(wm.id)->ambisonic, 1);
+        }
+        QVERIFY(call("montage_ambisonics", {{"project", project}, {"media", double(wm.id)}, {"format", "sn3d"}}).value("isError").toBool());
+        res = call("montage_ambisonics", {{"project", project}, {"media", double(wm.id)}, {"format", "ambix"}});
+        QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());
+        {
+            Project ambix;
+            QVERIFY(loadProject(project.toStdString(), ambix));
+            QCOMPARE(ambix.findMedia(wm.id)->ambisonicNorm, std::string());
+        }
         res = call("montage_set_surround", {{"project", project}, {"layout", "ambix3"}});
         QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());
         res = call("montage_ambisonics", {{"project", project}, {"hrtf", "head"}});
@@ -38003,8 +38020,10 @@ private slots:
             const std::string moved = path("hoa5-moved.mov"), other = path("hoa5-n3d.mov"), unknown = path("hoa5-unknown.mov");
             QFile::remove(QString::fromStdString(moved));
             QFile::remove(QString::fromStdString(other));
+            QFile::remove(QString::fromStdString(unknown));
             QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(moved)));
             QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(other)));
+            QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(unknown)));
             std::vector<int> perm(36);
             for (int k = 0; k < 36; ++k) perm[size_t(k)] = k;
             std::swap(perm[1], perm[3]);
@@ -38025,6 +38044,7 @@ private slots:
                     for (int i = 0; i < 4; ++i) all[body + 12 + 4 * k + i] = char(i == 3 ? perm[size_t(k)] : 0);
             });
             patch(other, [&](QByteArray& all, qsizetype body) { all[body + 7] = 1; });
+            patch(unknown, [&](QByteArray& all, qsizetype body) { all[body + 7] = 2; });
             std::vector<int> map;
             QCOMPARE(readSpatialAudioBox(moved, &map), 5);
             QVERIFY(map == perm);
@@ -38042,13 +38062,174 @@ private slots:
             QVERIFY(boxed && inN3d);
             MediaItem n3d;  // (probeMedia starts from what it is given)
             QVERIFY(probeMedia(other, n3d));
-            QCOMPARE(n3d.ambisonic, 0);
+            QCOMPARE(n3d.ambisonic, 5);
+            QCOMPARE(n3d.ambisonicNorm, std::string("n3d"));
+            QCOMPARE(back.ambisonicNorm, std::string());
+            // (the file holds SN3D, so read as N3D each order l is √(2l + 1) quieter)
+            AudioBufferPtr asN3d = decodeAmbisonic(other, rate, &err, nullptr, 5, n3d.ambisonicNorm);
+            QVERIFY2(asN3d && asN3d->channels == 36, err.c_str());
+            float quieter[36];
+            for (int k = 0; k < 36; ++k) quieter[k] = want[k] / float(std::sqrt(2 * std::floor(std::sqrt(double(k)) + 1e-9) + 1));
+            sameField(asN3d->samples, 36, quieter, 2e-3, "n3d");
+            boxed = false;
+            QCOMPARE(readSpatialAudioBox(unknown, nullptr, &boxed), 0);
+            QVERIFY(boxed);
+            MediaItem unknownField;
+            QVERIFY(probeMedia(unknown, unknownField));
+            QCOMPARE(unknownField.ambisonic, 0);
             IamfSettings ist;
             ist.codec = "lpcm";
             IamfResult r;
             QVERIFY2(exportIamf(p, s, ist, path("hoa5-iamf.mp4"), &r, {}, &err), err.c_str());
             QVERIFY(r.layout == "ambix3" && r.channels == 16 && r.substreams == 16);
         }
+    }
+
+    void ambisonicFumaAndN3d() {
+        const int rate = 48000;
+        // A third-order field of a 1 kHz tone from 60° left and 25° up, written as AmbiX (ACN, SN3D), as N3D (each
+        // order l √(2l + 1) louder) and as FuMa (Furse-Malham's channel order W X Y Z R S T U V K L M N O P Q, each
+        // harmonic scaled to a peak of one and W 3 dB below that). FuMa's scales are found here by searching the sphere
+        // for each harmonic's peak.
+        float sn3d[16];
+        ambisonicEncode(3, 60, 25, sn3d);
+        double peak[16] = {};
+        for (int el = -90; el <= 90; ++el)
+            for (int az = -180; az < 180; ++az) {
+                float g[16];
+                ambisonicEncode(3, az, el, g);
+                for (int k = 0; k < 16; ++k) peak[k] = std::max(peak[k], std::fabs(double(g[k])));
+            }
+        const int fumaOfAcn[16] = {0, 2, 3, 1, 8, 6, 4, 5, 7, 15, 13, 11, 9, 10, 12, 14};  // W Y Z X V T R S U Q O M K L N P
+        auto writeWav = [&](const std::string& file, int nch, const std::function<float(int)>& channelGain) {
+            QByteArray data;
+            for (int i = 0; i < rate; ++i) {
+                const float v = 0.3f * float(std::sin(2 * M_PI * 1000 * i / double(rate)));
+                for (int k = 0; k < nch; ++k) {
+                    const int16_t q = int16_t(std::lround(std::clamp(v * channelGain(k), -1.0f, 1.0f) * 32767));
+                    data.append(reinterpret_cast<const char*>(&q), 2);
+                }
+            }
+            auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [](uint16_t v) { return std::string(reinterpret_cast<const char*>(&v), 2); };
+            const std::string fmt = u16(1) + u16(uint16_t(nch)) + u32(uint32_t(rate)) + u32(uint32_t(rate * nch * 2)) + u16(uint16_t(nch * 2)) + u16(16);
+            const std::string chunks = "fmt " + u32(16) + fmt + "data" + u32(uint32_t(data.size())) + data.toStdString();
+            QFile f(QString::fromStdString(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray::fromStdString("RIFF" + u32(uint32_t(4 + chunks.size())) + "WAVE" + chunks));
+        };
+        auto fumaGain = [&](int channel) {  // FuMa channel `channel`'s value for the source
+            int acn = 0;
+            while (fumaOfAcn[acn] != channel) ++acn;
+            return acn == 0 ? sn3d[0] / float(std::sqrt(2.0)) : float(sn3d[acn] / peak[acn]);
+        };
+        const std::string ambix = path("formats-ambix.wav"), fuma = path("formats-fuma.wav"), n3d = path("formats-n3d.wav"),
+                          fuma1 = path("formats-fuma1.wav"), ambix1 = path("formats-ambix1.wav");
+        writeWav(ambix, 16, [&](int k) { return sn3d[k]; });
+        writeWav(n3d, 16, [&](int k) { return sn3d[k] * float(std::sqrt(2 * std::floor(std::sqrt(double(k)) + 1e-9) + 1)); });
+        writeWav(fuma, 16, fumaGain);
+        writeWav(fuma1, 4, fumaGain);
+        writeWav(ambix1, 4, [&](int k) { return sn3d[k]; });
+        // Each decodes to the same AmbiX channels (to 16-bit rounding).
+        std::string err;
+        auto same = [&](const AudioBufferPtr& a, const AudioBufferPtr& b, const char* what) {
+            QVERIFY2(a && b && a->channels == b->channels && a->frames() == b->frames(), what);
+            double most = 0, loudest = 0;
+            for (size_t i = 0; i < a->samples.size(); ++i) {
+                most = std::max(most, std::fabs(double(a->samples[i]) - b->samples[i]));
+                loudest = std::max(loudest, std::fabs(double(b->samples[i])));
+            }
+            QVERIFY2(most < 3e-4 && loudest > 0.05, qPrintable(QStringLiteral("%1: %2").arg(what).arg(most)));
+        };
+        const AudioBufferPtr want = decodeAmbisonic(ambix, rate, &err);
+        QVERIFY2(want && want->channels == 16, err.c_str());
+        same(decodeAmbisonic(fuma, rate, &err, nullptr, 5, "fuma"), want, "fuma");
+        same(decodeAmbisonic(n3d, rate, &err, nullptr, 5, "n3d"), want, "n3d");
+        same(decodeAmbisonic(fuma1, rate, &err, nullptr, 5, "fuma"), decodeAmbisonic(ambix1, rate, &err), "first-order fuma");
+        same(decodeAmbisonic(fuma, rate, &err, nullptr, 1, "fuma"), decodeAmbisonic(ambix, rate, &err, nullptr, 1), "fuma cut to first order");
+        // Read as it is, the FuMa file is not the field (its channels are in another order).
+        {
+            const AudioBufferPtr raw = decodeAmbisonic(fuma, rate, &err);
+            double most = 0;
+            for (size_t i = 0; i < raw->samples.size(); ++i) most = std::max(most, std::fabs(double(raw->samples[i]) - want->samples[i]));
+            QVERIFY(most > 0.02);
+        }
+        // FuMa goes to third order: a 25-channel file in it is read to its first 16.
+        {
+            const std::string fuma4 = path("formats-fuma25.wav");
+            writeWav(fuma4, 25, [&](int k) { return k < 16 ? fumaGain(k) : 0.0f; });
+            same(decodeAmbisonic(fuma4, rate, &err, nullptr, 5, "fuma"), want, "fuma in 25 channels");
+            QFile::remove(QString::fromStdString(fuma4));
+        }
+        // The pool keeps each format apart, and names it in the key.
+        QCOMPARE(ambisonicAudioKeyNormalisation(ambisonicAudioKey(fuma, 3, "fuma")), std::string("fuma"));
+        QCOMPARE(ambisonicAudioKeyNormalisation(ambisonicAudioKey(n3d, 2, "n3d")), std::string("n3d"));
+        QCOMPARE(ambisonicAudioKeyNormalisation(ambisonicAudioKey(ambix, 3)), std::string());
+        QCOMPARE(ambisonicAudioKeyOrder(ambisonicAudioKey(fuma, 3, "fuma")), 3);
+        QCOMPARE(ambisonicAudioKeyOrder(ambisonicAudioKey(fuma, 1, "fuma")), 1);
+        QVERIFY(ambisonicAudioKey(fuma, 3, "fuma") != ambisonicAudioKey(fuma, 3));
+        QCOMPARE(ambisonicAudioKey(ambix, 3, "something"), ambisonicAudioKey(ambix, 3));
+        same(MediaPool::instance().audio(ambisonicAudioKey(fuma, 3, "fuma"), rate), want, "pooled fuma");
+        same(MediaPool::instance().audio(ambisonicAudioKey(n3d, 3, "n3d"), rate), want, "pooled n3d");
+        // Mixed into a third-order sequence, each plays as the AmbiX file does.
+        auto mix = [&](const std::string& file, const std::string& norm) {
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.fps = Rational{25, 1};
+            s.audioLayout = "ambix3";
+            MediaItem m = probeOrFail(p, file);
+            m.ambisonic = 3;
+            m.ambisonicNorm = norm;
+            p.media.push_back(m);
+            Clip c = makeClip(p, m, TrackKind::Audio, s);
+            c.duration = 25;
+            edit::overwrite(p, s, {TrackKind::Audio, 0}, c);
+            std::vector<float> out(size_t(rate) * 16);
+            AudioMixer mixer;
+            mixer.mixLayout(p, s, 0, rate, out.data());
+            return out;
+        };
+        const std::vector<float> mixed = mix(ambix, "");
+        double loud = 0;
+        for (float v : mixed) loud = std::max(loud, std::fabs(double(v)));
+        QVERIFY(loud > 0.05);
+        for (const auto& [file, norm] : {std::pair<std::string, std::string>{fuma, "fuma"}, {n3d, "n3d"}}) {
+            const std::vector<float> other = mix(file, norm);
+            double most = 0;
+            for (size_t i = 0; i < mixed.size(); ++i) most = std::max(most, std::fabs(double(other[i]) - mixed[i]));
+            QVERIFY2(most < 1e-3, qPrintable(QStringLiteral("%1: %2").arg(QString::fromStdString(norm)).arg(most)));
+        }
+        // Saved and opened again with its format; a project saved before formats were kept opens with AmbiX, as it played.
+        {
+            Project p = makeDefaultProject();
+            MediaItem m = probeOrFail(p, fuma);
+            m.ambisonic = 3;
+            m.ambisonicNorm = "fuma";
+            p.media.push_back(m);
+            MediaItem plain = probeOrFail(p, ambix);
+            plain.ambisonic = 3;
+            p.media.push_back(plain);
+            const std::string file = path("formats.montage");
+            QVERIFY(saveProject(p, file));
+            Project back;
+            QVERIFY(loadProject(file, back));
+            QCOMPARE(back.media[back.media.size() - 2].ambisonicNorm, std::string("fuma"));
+            QCOMPARE(back.media[back.media.size() - 2].ambisonic, 3);
+            QCOMPARE(back.media.back().ambisonicNorm, std::string());
+            QFile saved(QString::fromStdString(file));
+            QVERIFY(saved.open(QIODevice::ReadOnly));
+            const QByteArray text = saved.readAll();
+            QCOMPARE(text.count("ambisonicNorm"), 1);
+            QFile::remove(QString::fromStdString(file));
+            Project old;
+            std::string why;
+            QVERIFY2(loadProject(MONTAGE_TEST_DATA_DIR "/projects/ambisonic-field-before-8-dec.montage", old, &why), why.c_str());
+            QCOMPARE(int(old.media.size()), 1);
+            QCOMPARE(old.media[0].ambisonic, 3);
+            QCOMPARE(old.media[0].ambisonicNorm, std::string());
+            QCOMPARE(ambisonicAudioKey(old.media[0].path, 3, old.media[0].ambisonicNorm), ambisonicAudioKey(old.media[0].path, 3));
+        }
+        for (const std::string& f : {ambix, fuma, n3d, fuma1, ambix1}) QFile::remove(QString::fromStdString(f));
     }
 
     void ambisonicReviewFixes() {

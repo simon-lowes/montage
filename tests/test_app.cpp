@@ -21165,6 +21165,24 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 3);
         QVERIFY(bin->setMediaAmbisonic(ids, 1));
         QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 1);
+        // Its format: FuMa or N3D, read as AmbiX, in one undo step; FuMa goes to third order.
+        QVERIFY(bin->setMediaAmbisonicNorm(ids, "fuma"));
+        QVERIFY(!bin->setMediaAmbisonicNorm(ids, "fuma"));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonicNorm, std::string("fuma"));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 1);
+        state()->undo();
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonicNorm, std::string());
+        state()->redo();
+        QVERIFY(bin->setMediaAmbisonic(ids, kMaxAmbisonicOrder));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 3);
+        QVERIFY(bin->setMediaAmbisonicNorm(ids, "n3d"));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonicNorm, std::string("n3d"));
+        // Picking a format marks speakers' channels a field.
+        QVERIFY(bin->setMediaAmbisonic(ids, 0));
+        QVERIFY(bin->setMediaAmbisonicNorm(ids, ""));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 3);
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonicNorm, std::string());
+        QVERIFY(bin->setMediaAmbisonic(ids, 1));
         // Sequence Settings offers second- and third-order mixes.
         {
             SequenceSettingsDialog dlg(win_.get());
