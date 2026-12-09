@@ -390,12 +390,16 @@ std::vector<Id> usedMedia(const Project& p, const std::vector<Id>& sequences) {
                         if (p.findMedia(t.mediaId)) used.insert(t.mediaId);
                     for (const CompositeNode& n : c.composite.nodes)  // its node graph's media inputs
                         if (n.media && p.findMedia(n.media)) used.insert(n.media);
-                    for (const Effect& e : c.effects)  // pictures in the bin its OpenFX effects read as inputs
-                        if (e.type == "ofx")
-                            for (const auto& [k, v] : e.strings)
-                                if (const Id m = k.rfind("input.", 0) == 0 && v.rfind("media:", 0) == 0 ? Id(std::strtoull(v.c_str() + 6, nullptr, 10)) : 0;
-                                    m && p.findMedia(m))
-                                    used.insert(m);
+                    // Pictures in the bin its OpenFX effects or its open surface read as inputs.
+                    auto inputs = [&](const Effect& e) {
+                        for (const auto& [k, v] : e.strings)
+                            if (const Id m = v.rfind("media:", 0) == 0 && isPictureInput(e, k) ? Id(std::strtoull(v.c_str() + 6, nullptr, 10)) : 0;
+                                m && p.findMedia(m))
+                                used.insert(m);
+                    };
+                    for (const Effect& e : c.effects)
+                        if (e.type == "ofx") inputs(e);
+                    if (c.isGenerator()) inputs(c.generator);
                 }
             };
             useClips(tr->clips);
@@ -1284,6 +1288,7 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                 snd.audioChannelMode = copy.audioChannelMode;
                 snd.ltcChannel = copy.ltcChannel;
                 snd.ambisonic = copy.ambisonic;
+                snd.ambisonicNorm = copy.ambisonicNorm;
                 for (Sequence& s : q.sequences)
                     for (Track& tr : s.audioTracks)
                         for (Clip& c : tr.clips)

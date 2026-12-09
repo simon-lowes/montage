@@ -80,6 +80,7 @@
 #include "core/AudioChannels.h"
 #include "media/ImageSequence.h"
 #include "media/Psd.h"
+#include "media/VectorLayers.h"
 #include "core/MediaLog.h"
 #include "core/AutoTag.h"
 #include "media/Analysis.h"
@@ -497,7 +498,7 @@ void MediaBinWidget::importDialog() {
     QStringList files = QFileDialog::getOpenFileNames(
         this, tr("Import Media"), dir,
         tr("Media (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mxf *.apv *.mts *.m2ts *.ts *.mpg *.mpeg *.wmv *.flv *.gif "
-           "*.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.svg *.json "
+           "*.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.svg *.pdf *.json *.lottie "
            "*.mlv *.psd *.psb *.dng *.cr2 *.cr3 *.nef *.arw *.raf *.rw2 *.orf *.pef *.srw *.3fr *.iiq);;All files (*)"));
     if (files.isEmpty()) return;
     settings.setValue("lastImportDir", QFileInfo(files.first()).absolutePath());
@@ -1019,12 +1020,35 @@ bool MediaBinWidget::setMediaAmbisonic(const std::vector<Id>& media, int order) 
         bool changed = false;
         for (Id id : media)
             if (MediaItem* m = p.findMedia(id); m && m->hasAudio && m->channels >= 4 && m->kind != MediaKind::Sequence) {
-                const int o = order > 0 ? std::min(order, ambisonicOrderForChannels(m->channels)) : 0;
+                const int most = std::min(ambisonicOrderForChannels(m->channels), m->ambisonicNorm == "fuma" ? 3 : kMaxAmbisonicOrder);
+                const int o = order > 0 ? std::min(order, most) : 0;
                 if (m->ambisonic == o) continue;
                 m->ambisonic = o;
                 changed = true;
                 for (MediaItem& sub : p.media)
                     if (sub.subclipOf == id) sub.ambisonic = o;
+            }
+        return changed;
+    });
+}
+
+bool MediaBinWidget::setMediaAmbisonicNorm(const std::vector<Id>& media, const std::string& normalisation) {
+    const std::string norm = normalisation == "fuma" || normalisation == "n3d" ? normalisation : std::string();
+    return state_->edit(tr("Ambisonic format"), [media, norm](Project& p, Sequence&) {
+        bool changed = false;
+        for (Id id : media)
+            if (MediaItem* m = p.findMedia(id); m && m->hasAudio && m->channels >= 4 && m->kind != MediaKind::Sequence) {
+                const int most = std::min(ambisonicOrderForChannels(m->channels), norm == "fuma" ? 3 : kMaxAmbisonicOrder);
+                const int o = m->ambisonic > 0 ? std::min(m->ambisonic, most) : most;
+                if (m->ambisonic == o && m->ambisonicNorm == norm) continue;
+                m->ambisonic = o;
+                m->ambisonicNorm = norm;
+                changed = true;
+                for (MediaItem& sub : p.media)
+                    if (sub.subclipOf == id) {
+                        sub.ambisonic = o;
+                        sub.ambisonicNorm = norm;
+                    }
             }
         return changed;
     });
@@ -1591,6 +1615,16 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
                     if (state_->importPsd(path, PsdImport::Layers, &err).empty()) QMessageBox::warning(this, tr("Import Layers"), err);
                 })->setObjectName(QStringLiteral("psdLayersAsStills"));
             }
+        // A layered SVG or PDF: its layers as a sequence, its text as titles.
+        if (pictures.size() == 1)
+            if (const MediaItem* m = state_->project().findMedia(pictures.front()); m && isLayeredVectorFile(m->path)) {
+                std::vector<VectorArtLayer> layers;
+                if (readVectorLayers(m->path, layers) && layers.size() > 1)
+                    menu.addAction(tr("Import Layers as Sequence"), this, [this, path = QString::fromStdString(m->path)] {
+                        QString err;
+                        if (state_->importVectorLayers(path, &err).empty()) QMessageBox::warning(this, tr("Import Layers"), err);
+                    })->setObjectName(QStringLiteral("vectorLayersAsSequence"));
+            }
         // 360° footage: placed in a flat sequence as a view out of the sphere (Reframe 360°).
         bool all360 = true;
         for (Id id : pictures) all360 = all360 && !state_->project().findMedia(id)->projection.empty();  // 360° or VR180
@@ -1618,6 +1652,21 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
             field->setCheckable(true);
             field->setChecked(allAmbisonic);
             field->setToolTip(tr("The file's channels are an ambisonic field (AmbiX: ACN order, SN3D), to the highest order they hold: four for first order, nine for second, 16 for third, 25 for fourth, 36 for fifth"));
+            // Fields recorded in an older channel order or weighting, read as AmbiX.
+            QMenu* format = menu.addMenu(tr("Ambisonic format"));
+            format->setObjectName(QStringLiteral("mediaAmbisonicFormat"));
+            const std::string current = state_->project().findMedia(fields.front())->ambisonicNorm;
+            bool mixed = !allAmbisonic;
+            for (Id id : fields) mixed = mixed || state_->project().findMedia(id)->ambisonicNorm != current;
+            const std::pair<QString, const char*> formats[] = {{tr("AmbiX (ACN, SN3D)"), ""},
+                                                               {tr("FuMa (Furse-Malham, to third order)"), "fuma"},
+                                                               {tr("N3D (ACN, N3D)"), "n3d"}};
+            for (const auto& [label, norm] : formats) {
+                QAction* a = format->addAction(label, this, [this, fields, norm = std::string(norm)] { setMediaAmbisonicNorm(fields, norm); });
+                a->setCheckable(true);
+                a->setChecked(!mixed && current == norm);
+                a->setData(QString::fromLatin1(norm));
+            }
         }
     }
     // Audio Channels (Premiere's Modify > Audio Channels): how new clips of files with several channels take them.

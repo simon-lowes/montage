@@ -1,0 +1,121 @@
+#usda 1.0
+(
+    doc = "arcs.usda flattened by hand by USD's rules: local opinions, then inherits (a class authored in the referencing layer is stronger than what a reference brings), variants, references and payloads, then specializes (weakest of all, the referencing layer's class first)."
+    defaultPrim = "World"
+)
+
+class Xform "_class_Tree"
+{
+    double3 xformOp:translate = (0, 5, 0)
+    float3 xformOp:scale = (2, 2, 2)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    float height = 5
+    float leafCount = 11
+
+    def Mesh "Leaf"
+    {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        color3f[] primvars:displayColor = [(0, 1, 0)]
+        uniform token subdivisionScheme = "none"
+    }
+}
+
+def Xform "World"
+{
+    def Xform "TreeA"
+    {
+        double3 xformOp:translate = (1, 0, 0)
+        float3 xformOp:scale = (2, 2, 2)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        float height = 5
+        float leafCount = 11
+
+        def Mesh "Leaf"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+            color3f[] primvars:displayColor = [(0, 1, 0)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+
+    def Xform "TreeB"
+    {
+        double3 xformOp:translate = (4, 0, 0)
+        float3 xformOp:scale = (2, 2, 2)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        float height = 5
+        float leafCount = 11
+        float girth = 2
+        rel montage:look = </World/TreeB/Bark>
+
+        def Material "Bark"
+        {
+            asset inputs:file = @../models/checker.png@
+        }
+
+        def Mesh "Leaf"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+            color3f[] primvars:displayColor = [(0, 1, 0)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+
+    def Xform "Rock"
+    {
+        double3 xformOp:translate = (0, 0, -3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "Stone"
+        {
+            double size = 0.5
+        }
+    }
+
+    def Xform "Spinner"
+    {
+        float xformOp:rotateY.timeSamples = {
+            15: 0,
+            35: 90,
+        }
+        uniform token[] xformOpOrder = ["xformOp:rotateY"]
+
+        def Mesh "Blade"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 0.2, 0)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+}
+
+def Scope "Looks"
+{
+    def Material "Base"
+    {
+        float roughness = 0.9
+        float metallic = 0
+        color3f tint = (1, 0, 0)
+    }
+
+    def Material "Metal"
+    {
+        float roughness = 0.9
+        float metallic = 1
+        color3f tint = (0.8, 0.8, 0.8)
+    }
+
+    def Material "Gold"
+    {
+        float roughness = 0.9
+        float metallic = 1
+        color3f tint = (1, 0, 0)
+    }
+}

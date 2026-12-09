@@ -66,6 +66,7 @@
 #include "core/Automation.h"
 #include "core/CompositeGraph.h"
 #include "core/EditOps.h"
+#include "core/Production.h"
 #include "core/MediaLog.h"
 #include "core/Multicam.h"
 #include "core/Effects.h"
@@ -130,6 +131,11 @@
 #include "media/CameraSolve.h"
 #include "render/BroadcastMxf.h"
 #include "render/OGraf.h"
+#include "render/ReferenceOutput.h"
+#include "audio/PluginHost.h"
+#include "media/LottieDocument.h"
+#include "media/Pdf.h"
+#include "media/VectorLayers.h"
 #include "render/Restoration.h"
 #include "render/FilmScan.h"
 #include "render/AvidMedia.h"
@@ -217,6 +223,7 @@
 #include "render/TrimPasses.h"
 #include "media/Faces.h"
 #include "media/FaceMesh.h"
+#include "media/FaceMotion.h"
 #include "media/LipSync.h"
 #include "render/FaceShape.h"
 #include "media/FaceTracks.h"
@@ -224,12 +231,14 @@
 #include "media/DeepImage.h"
 #include "media/Model3D.h"
 #include "media/Usd.h"
+#include "UsdStageDiff.h"
 #include "core/Zip.h"
 #include "render/Layer3D.h"
 #include "render/Title3D.h"
 #include "render/ShapeLayers.h"
 #include "render/Shapes.h"
 #include "render/ModelClip.h"
+#include "render/SurfaceInputs.h"
 #include "render/ModelRender.h"
 #include "render/SplatRender.h"
 #include "media/Splats.h"
@@ -13954,6 +13963,23 @@ private slots:
         QCOMPARE(turned->effects.back().p("decode", 0), 1.0);
         // An order its channels do not hold is refused; a third-order mix; the head binaural listening hears through.
         QVERIFY(call("montage_ambisonics", {{"project", project}, {"media", double(wm.id)}, {"order", 2}}).value("isError").toBool());
+        // Its format: FuMa (kept with the project), then AmbiX again; an unknown one is refused.
+        res = call("montage_ambisonics", {{"project", project}, {"media", double(wm.id)}, {"format", "fuma"}});
+        QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());
+        {
+            Project fuma;
+            QVERIFY(loadProject(project.toStdString(), fuma));
+            QCOMPARE(fuma.findMedia(wm.id)->ambisonicNorm, std::string("fuma"));
+            QCOMPARE(fuma.findMedia(wm.id)->ambisonic, 1);
+        }
+        QVERIFY(call("montage_ambisonics", {{"project", project}, {"media", double(wm.id)}, {"format", "sn3d"}}).value("isError").toBool());
+        res = call("montage_ambisonics", {{"project", project}, {"media", double(wm.id)}, {"format", "ambix"}});
+        QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());
+        {
+            Project ambix;
+            QVERIFY(loadProject(project.toStdString(), ambix));
+            QCOMPARE(ambix.findMedia(wm.id)->ambisonicNorm, std::string());
+        }
         res = call("montage_set_surround", {{"project", project}, {"layout", "ambix3"}});
         QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());
         res = call("montage_ambisonics", {{"project", project}, {"hrtf", "head"}});
@@ -15458,6 +15484,68 @@ private slots:
         const Clip& c = back.active()->videoTracks[0].clips[0];
         QCOMPARE(gradeLinkInto(c.grade, 0, 1)->from, matte);
         QCOMPARE(gradeNodeSpace(c.effects, 1), std::string("ACEScct"));
+    }
+
+    void shaderNodeOverMcp() {
+        // A shader node added, its program set (one that does not compile kept, its line reported) and its settings
+        // set by their names, over MCP.
+        Project q = makeDefaultProject();
+        q.active()->width = 64, q.active()->height = 36;
+        Clip c = makeGeneratorClip(q, "color", 30);
+        c.generator.params["color.r"] = 0.25;
+        edit::overwrite(q, *q.active(), {TrackKind::Video, 0}, c);
+        const double id = double(q.active()->videoTracks[0].clips[0].id);
+        const QString project = QString::fromStdString(path("shader-node.montage"));
+        QVERIFY(saveProject(q, project.toStdString()));
+        McpServer server;
+        auto graph = [&](QJsonObject args) {
+            args["project"] = project;
+            args["clip"] = id;
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_composite_graph"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        auto nodeIn = [](const QJsonObject& r, int key) {
+            for (const QJsonValue v : r.value("structuredContent").toObject().value("nodes").toArray())
+                if (v.toObject().value("key").toInt() == key) return v.toObject();
+            return QJsonObject();
+        };
+        QJsonObject r = graph({{"action", "add"}, {"kind", "shader"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const int sh = r.value("structuredContent").toObject().value("created").toInt();
+        QJsonObject n = nodeIn(r, sh);
+        QCOMPARE(n.value("kind").toString(), QString("shader"));
+        QVERIFY(n.value("code").toString().contains("void main()") && !n.contains("shader_error"));
+        QCOMPARE(n.value("inputs").toArray(), QJsonArray({"source"}));
+        // A program missing a semicolon on line 3: kept, the node passing its first input on, and its line given.
+        const QString broken = "uniform sampler2D picture;\nuniform vec3 tint = vec3(1.0, 0.5, 0.25);\nvoid main() { vec4 c = texture(picture, uv)\n"
+                               "    fragColor = vec4(c.rgb * tint, c.a); }\n";
+        r = graph({{"action", "set"}, {"node", sh}, {"code", broken}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        n = nodeIn(r, sh);
+        QCOMPARE(n.value("shader_error_line").toInt(), 3);
+        QVERIFY(n.value("shader_error").toString().startsWith("Line 3: "));
+        // Fixed: its colour setting by channel; a setting it does not have refused.
+        QString fixed = broken;
+        fixed.replace("texture(picture, uv)\n", "texture(picture, uv);\n");
+        r = graph({{"action", "set"}, {"node", sh}, {"code", fixed}, {"settings", QJsonObject{{"u.tint.g", 0.75}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        n = nodeIn(r, sh);
+        QVERIFY(!n.contains("shader_error"));
+        QCOMPARE(n.value("settings").toObject().value("u.tint.g").toDouble(), 0.75);
+        QVERIFY(graph({{"action", "set"}, {"node", sh}, {"settings", QJsonObject{{"u.nothing", 1}}}}).value("isError").toBool());
+        QVERIFY(graph({{"action", "set"}, {"node", sh}, {"code", fixed}}).value("isError").toBool());  // (nothing to change)
+        // Saved with the project: the program, the setting, and the picture it makes (red 0.25 times 1, green 0 times 0.75).
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const CompositeNode* made = findCompositeNode(back.active()->videoTracks[0].clips[0].composite, sh);
+        QVERIFY(made && made->kind == "shader" && compositeSettings(*made)->s("code") == fixed.toStdString());
+        RenderOptions o;
+        const Image img = renderProgramFrame(back, *back.active(), 3, o);
+        QVERIFY2(std::fabs(img.at(5, 5)[0] - c.generator.p("color.r", 0)) < 1e-5f, qPrintable(QString::number(img.at(5, 5)[0])));
     }
 
     void compositeGraphOverMcp() {
@@ -37930,12 +38018,14 @@ private slots:
                 sameField(fb->samples, nch, want, codec == "aac" ? 0.05 : 2e-3, codec.c_str());
             }
             // A Spatial Audio box whose channels are in another order (each ACN component's channel named): read in ACN
-            // order. One with a normalisation other than SN3D is not taken for a field.
-            const std::string moved = path("hoa5-moved.mov"), other = path("hoa5-n3d.mov");
+            // order. One in N3D is taken for a field in N3D; one with a normalisation Montage does not know is not.
+            const std::string moved = path("hoa5-moved.mov"), other = path("hoa5-n3d.mov"), unknown = path("hoa5-unknown.mov");
             QFile::remove(QString::fromStdString(moved));
             QFile::remove(QString::fromStdString(other));
+            QFile::remove(QString::fromStdString(unknown));
             QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(moved)));
             QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(other)));
+            QVERIFY(QFile::copy(QString::fromStdString(path("hoa5.mov")), QString::fromStdString(unknown)));
             std::vector<int> perm(36);
             for (int k = 0; k < 36; ++k) perm[size_t(k)] = k;
             std::swap(perm[1], perm[3]);
@@ -37956,6 +38046,7 @@ private slots:
                     for (int i = 0; i < 4; ++i) all[body + 12 + 4 * k + i] = char(i == 3 ? perm[size_t(k)] : 0);
             });
             patch(other, [&](QByteArray& all, qsizetype body) { all[body + 7] = 1; });
+            patch(unknown, [&](QByteArray& all, qsizetype body) { all[body + 7] = 2; });
             std::vector<int> map;
             QCOMPARE(readSpatialAudioBox(moved, &map), 5);
             QVERIFY(map == perm);
@@ -37968,18 +38059,179 @@ private slots:
             float permuted[36];
             for (int k = 0; k < 36; ++k) permuted[k] = want[perm[size_t(k)]];
             sameField(fb->samples, 36, permuted, 2e-3, "moved");
-            bool boxed = false;
-            QCOMPARE(readSpatialAudioBox(other, nullptr, &boxed), 0);
-            QVERIFY(boxed);
+            bool boxed = false, inN3d = false;
+            QCOMPARE(readSpatialAudioBox(other, nullptr, &boxed, &inN3d), 5);
+            QVERIFY(boxed && inN3d);
             MediaItem n3d;  // (probeMedia starts from what it is given)
             QVERIFY(probeMedia(other, n3d));
-            QCOMPARE(n3d.ambisonic, 0);
+            QCOMPARE(n3d.ambisonic, 5);
+            QCOMPARE(n3d.ambisonicNorm, std::string("n3d"));
+            QCOMPARE(back.ambisonicNorm, std::string());
+            // (the file holds SN3D, so read as N3D each order l is √(2l + 1) quieter)
+            AudioBufferPtr asN3d = decodeAmbisonic(other, rate, &err, nullptr, 5, n3d.ambisonicNorm);
+            QVERIFY2(asN3d && asN3d->channels == 36, err.c_str());
+            float quieter[36];
+            for (int k = 0; k < 36; ++k) quieter[k] = want[k] / float(std::sqrt(2 * std::floor(std::sqrt(double(k)) + 1e-9) + 1));
+            sameField(asN3d->samples, 36, quieter, 2e-3, "n3d");
+            boxed = false;
+            QCOMPARE(readSpatialAudioBox(unknown, nullptr, &boxed), 0);
+            QVERIFY(boxed);
+            MediaItem unknownField;
+            QVERIFY(probeMedia(unknown, unknownField));
+            QCOMPARE(unknownField.ambisonic, 0);
             IamfSettings ist;
             ist.codec = "lpcm";
             IamfResult r;
             QVERIFY2(exportIamf(p, s, ist, path("hoa5-iamf.mp4"), &r, {}, &err), err.c_str());
             QVERIFY(r.layout == "ambix3" && r.channels == 16 && r.substreams == 16);
         }
+    }
+
+    void ambisonicFumaAndN3d() {
+        const int rate = 48000;
+        // A third-order field of a 1 kHz tone from 60° left and 25° up, written as AmbiX (ACN, SN3D), as N3D (each
+        // order l √(2l + 1) louder) and as FuMa (Furse-Malham's channel order W X Y Z R S T U V K L M N O P Q, each
+        // harmonic scaled to a peak of one and W 3 dB below that). FuMa's scales are found here by searching the sphere
+        // for each harmonic's peak.
+        float sn3d[16];
+        ambisonicEncode(3, 60, 25, sn3d);
+        double peak[16] = {};
+        for (int el = -90; el <= 90; ++el)
+            for (int az = -180; az < 180; ++az) {
+                float g[16];
+                ambisonicEncode(3, az, el, g);
+                for (int k = 0; k < 16; ++k) peak[k] = std::max(peak[k], std::fabs(double(g[k])));
+            }
+        const int fumaOfAcn[16] = {0, 2, 3, 1, 8, 6, 4, 5, 7, 15, 13, 11, 9, 10, 12, 14};  // W Y Z X V T R S U Q O M K L N P
+        auto writeWav = [&](const std::string& file, int nch, const std::function<float(int)>& channelGain) {
+            QByteArray data;
+            for (int i = 0; i < rate; ++i) {
+                const float v = 0.3f * float(std::sin(2 * M_PI * 1000 * i / double(rate)));
+                for (int k = 0; k < nch; ++k) {
+                    const int16_t q = int16_t(std::lround(std::clamp(v * channelGain(k), -1.0f, 1.0f) * 32767));
+                    data.append(reinterpret_cast<const char*>(&q), 2);
+                }
+            }
+            auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [](uint16_t v) { return std::string(reinterpret_cast<const char*>(&v), 2); };
+            const std::string fmt = u16(1) + u16(uint16_t(nch)) + u32(uint32_t(rate)) + u32(uint32_t(rate * nch * 2)) + u16(uint16_t(nch * 2)) + u16(16);
+            const std::string chunks = "fmt " + u32(16) + fmt + "data" + u32(uint32_t(data.size())) + data.toStdString();
+            QFile f(QString::fromStdString(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray::fromStdString("RIFF" + u32(uint32_t(4 + chunks.size())) + "WAVE" + chunks));
+        };
+        auto fumaGain = [&](int channel) {  // FuMa channel `channel`'s value for the source
+            int acn = 0;
+            while (fumaOfAcn[acn] != channel) ++acn;
+            return acn == 0 ? sn3d[0] / float(std::sqrt(2.0)) : float(sn3d[acn] / peak[acn]);
+        };
+        const std::string ambix = path("formats-ambix.wav"), fuma = path("formats-fuma.wav"), n3d = path("formats-n3d.wav"),
+                          fuma1 = path("formats-fuma1.wav"), ambix1 = path("formats-ambix1.wav");
+        writeWav(ambix, 16, [&](int k) { return sn3d[k]; });
+        writeWav(n3d, 16, [&](int k) { return sn3d[k] * float(std::sqrt(2 * std::floor(std::sqrt(double(k)) + 1e-9) + 1)); });
+        writeWav(fuma, 16, fumaGain);
+        writeWav(fuma1, 4, fumaGain);
+        writeWav(ambix1, 4, [&](int k) { return sn3d[k]; });
+        // Each decodes to the same AmbiX channels (to 16-bit rounding).
+        std::string err;
+        auto same = [&](const AudioBufferPtr& a, const AudioBufferPtr& b, const char* what) {
+            QVERIFY2(a && b && a->channels == b->channels && a->frames() == b->frames(), what);
+            double most = 0, loudest = 0;
+            for (size_t i = 0; i < a->samples.size(); ++i) {
+                most = std::max(most, std::fabs(double(a->samples[i]) - b->samples[i]));
+                loudest = std::max(loudest, std::fabs(double(b->samples[i])));
+            }
+            QVERIFY2(most < 3e-4 && loudest > 0.05, qPrintable(QStringLiteral("%1: %2").arg(what).arg(most)));
+        };
+        const AudioBufferPtr want = decodeAmbisonic(ambix, rate, &err);
+        QVERIFY2(want && want->channels == 16, err.c_str());
+        same(decodeAmbisonic(fuma, rate, &err, nullptr, 5, "fuma"), want, "fuma");
+        same(decodeAmbisonic(n3d, rate, &err, nullptr, 5, "n3d"), want, "n3d");
+        same(decodeAmbisonic(fuma1, rate, &err, nullptr, 5, "fuma"), decodeAmbisonic(ambix1, rate, &err), "first-order fuma");
+        same(decodeAmbisonic(fuma, rate, &err, nullptr, 1, "fuma"), decodeAmbisonic(ambix, rate, &err, nullptr, 1), "fuma cut to first order");
+        // Read as it is, the FuMa file is not the field (its channels are in another order).
+        {
+            const AudioBufferPtr raw = decodeAmbisonic(fuma, rate, &err);
+            double most = 0;
+            for (size_t i = 0; i < raw->samples.size(); ++i) most = std::max(most, std::fabs(double(raw->samples[i]) - want->samples[i]));
+            QVERIFY(most > 0.02);
+        }
+        // FuMa goes to third order: a 25-channel file in it is read to its first 16.
+        {
+            const std::string fuma4 = path("formats-fuma25.wav");
+            writeWav(fuma4, 25, [&](int k) { return k < 16 ? fumaGain(k) : 0.0f; });
+            same(decodeAmbisonic(fuma4, rate, &err, nullptr, 5, "fuma"), want, "fuma in 25 channels");
+            QFile::remove(QString::fromStdString(fuma4));
+        }
+        // The pool keeps each format apart, and names it in the key.
+        QCOMPARE(ambisonicAudioKeyNormalisation(ambisonicAudioKey(fuma, 3, "fuma")), std::string("fuma"));
+        QCOMPARE(ambisonicAudioKeyNormalisation(ambisonicAudioKey(n3d, 2, "n3d")), std::string("n3d"));
+        QCOMPARE(ambisonicAudioKeyNormalisation(ambisonicAudioKey(ambix, 3)), std::string());
+        QCOMPARE(ambisonicAudioKeyOrder(ambisonicAudioKey(fuma, 3, "fuma")), 3);
+        QCOMPARE(ambisonicAudioKeyOrder(ambisonicAudioKey(fuma, 1, "fuma")), 1);
+        QVERIFY(ambisonicAudioKey(fuma, 3, "fuma") != ambisonicAudioKey(fuma, 3));
+        QCOMPARE(ambisonicAudioKey(ambix, 3, "something"), ambisonicAudioKey(ambix, 3));
+        same(MediaPool::instance().audio(ambisonicAudioKey(fuma, 3, "fuma"), rate), want, "pooled fuma");
+        same(MediaPool::instance().audio(ambisonicAudioKey(n3d, 3, "n3d"), rate), want, "pooled n3d");
+        // Mixed into a third-order sequence, each plays as the AmbiX file does.
+        auto mix = [&](const std::string& file, const std::string& norm) {
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.fps = Rational{25, 1};
+            s.audioLayout = "ambix3";
+            MediaItem m = probeOrFail(p, file);
+            m.ambisonic = 3;
+            m.ambisonicNorm = norm;
+            p.media.push_back(m);
+            Clip c = makeClip(p, m, TrackKind::Audio, s);
+            c.duration = 25;
+            edit::overwrite(p, s, {TrackKind::Audio, 0}, c);
+            std::vector<float> out(size_t(rate) * 16);
+            AudioMixer mixer;
+            mixer.mixLayout(p, s, 0, rate, out.data());
+            return out;
+        };
+        const std::vector<float> mixed = mix(ambix, "");
+        double loud = 0;
+        for (float v : mixed) loud = std::max(loud, std::fabs(double(v)));
+        QVERIFY(loud > 0.05);
+        for (const auto& [file, norm] : {std::pair<std::string, std::string>{fuma, "fuma"}, {n3d, "n3d"}}) {
+            const std::vector<float> other = mix(file, norm);
+            double most = 0;
+            for (size_t i = 0; i < mixed.size(); ++i) most = std::max(most, std::fabs(double(other[i]) - mixed[i]));
+            QVERIFY2(most < 1e-3, qPrintable(QStringLiteral("%1: %2").arg(QString::fromStdString(norm)).arg(most)));
+        }
+        // Saved and opened again with its format; a project saved before formats were kept opens with AmbiX, as it played.
+        {
+            Project p = makeDefaultProject();
+            MediaItem m = probeOrFail(p, fuma);
+            m.ambisonic = 3;
+            m.ambisonicNorm = "fuma";
+            p.media.push_back(m);
+            MediaItem plain = probeOrFail(p, ambix);
+            plain.ambisonic = 3;
+            p.media.push_back(plain);
+            const std::string file = path("formats.montage");
+            QVERIFY(saveProject(p, file));
+            Project back;
+            QVERIFY(loadProject(file, back));
+            QCOMPARE(back.media[back.media.size() - 2].ambisonicNorm, std::string("fuma"));
+            QCOMPARE(back.media[back.media.size() - 2].ambisonic, 3);
+            QCOMPARE(back.media.back().ambisonicNorm, std::string());
+            QFile saved(QString::fromStdString(file));
+            QVERIFY(saved.open(QIODevice::ReadOnly));
+            const QByteArray text = saved.readAll();
+            QCOMPARE(text.count("ambisonicNorm"), 1);
+            QFile::remove(QString::fromStdString(file));
+            Project old;
+            std::string why;
+            QVERIFY2(loadProject(MONTAGE_TEST_DATA_DIR "/projects/ambisonic-field-before-8-dec.montage", old, &why), why.c_str());
+            QCOMPARE(int(old.media.size()), 1);
+            QCOMPARE(old.media[0].ambisonic, 3);
+            QCOMPARE(old.media[0].ambisonicNorm, std::string());
+            QCOMPARE(ambisonicAudioKey(old.media[0].path, 3, old.media[0].ambisonicNorm), ambisonicAudioKey(old.media[0].path, 3));
+        }
+        for (const std::string& f : {ambix, fuma, n3d, fuma1, ambix1}) QFile::remove(QString::fromStdString(f));
     }
 
     void ambisonicReviewFixes() {
@@ -40740,6 +40992,501 @@ private slots:
         QCOMPARE(err, std::string("Cancelled"));
     }
 
+
+    // A zoom (focal length 430 px eased to 640 px over the shot) on the moving camera of sceneCamera, seeing a scene of
+    // points; tracks as cameraTracking makes them (a quarter from the first frame), a few wrong.
+    static double zoomFocal(int i, int frames) {
+        const double t = double(i) / (frames - 1), e = t * t * (3 - 2 * t);
+        return 430 + 210 * e;
+    }
+
+    void cameraTrackingZoom() {
+        const int W = 640, H = 360, frames = 60;
+        std::mt19937 rng(5);
+        std::uniform_real_distribution<double> ux(-5, 5), uz(3, 14), uy(-2.5, 1.4), u01(0, 1);
+        std::normal_distribution<double> noise(0, 0.33);
+        std::vector<Vec3> scene;
+        for (int i = 0; i < 700; ++i) scene.push_back({ux(rng), i % 5 < 3 ? 1.5 : uy(rng), uz(rng)});
+        std::vector<FeatureTrack> tracks;
+        for (size_t j = 0; j < scene.size(); ++j) {
+            const int a = j % 4 == 0 ? 0 : int(u01(rng) * frames * 0.7), len = 10 + int(u01(rng) * frames);
+            FeatureTrack t;
+            for (int i = a; i < std::min(frames, a + len); ++i) {
+                std::array<double, 9> R;
+                Vec3 C;
+                sceneCamera(double(i) / (frames - 1), R, C);
+                Point2 q;
+                if (!sceneProject(R, C, zoomFocal(i, frames), W, H, scene[j], q)) break;
+                if (t.at.empty()) t.first = i;
+                t.at.push_back({q.x + noise(rng), q.y + noise(rng)});
+            }
+            if (t.at.size() >= 2) tracks.push_back(t);
+        }
+        for (int j = 0; j < 30; ++j) {  // features on something moving on its own
+            FeatureTrack t;
+            t.first = int(u01(rng) * 30);
+            Point2 q{50 + u01(rng) * 500, 50 + u01(rng) * 250};
+            for (int i = 0; i < 20; ++i) {
+                q.x += 3;
+                q.y += std::sin(i * 0.9) * 8;
+                t.at.push_back(q);
+            }
+            tracks.push_back(t);
+        }
+        CameraSolveOptions zoom;
+        zoom.zoom = true;
+        CameraSolve s;
+        std::string err;
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY2(solveCamera(tracks, frames, W, H, zoom, s, {}, nullptr, &err), err.c_str());
+        qInfo("zoom solved in %lld ms: error %.3f px, %d keyframes, %zu points", qint64(clock.elapsed()), s.error, s.keyframes, s.points.size());
+        QVERIFY(s.zoom);
+        QCOMPARE(int(s.cameras.size()), frames);
+        // Every frame's focal length within 1 %.
+        double worst = 0;
+        for (int i = 0; i < frames; ++i) {
+            QVERIFY(s.cameras[size_t(i)].valid);
+            QCOMPARE(s.focalAt(i), s.cameras[size_t(i)].focal);
+            worst = std::max(worst, std::fabs(s.focalAt(i) - zoomFocal(i, frames)) / zoomFocal(i, frames));
+        }
+        QVERIFY2(worst < 0.01, qPrintable(QString::number(worst)));
+        QCOMPARE(s.focal, s.focalAt(0));  // (the first frame's)
+        QVERIFY(std::fabs(s.fieldOfViewAt(59) - 2 * std::atan(320 / zoomFocal(59, frames)) * 180 / M_PI) < 0.5);
+        double shortest = 0, longest = 0;
+        s.focalRange(shortest, longest);
+        QVERIFY(std::fabs(shortest / 430 - 1) < 0.01 && std::fabs(longest / 640 - 1) < 0.01);
+        QVERIFY2(s.error < 1.0, qPrintable(QString::number(s.error)));
+        double place = 0, turn = 0;
+        pathMismatch(s, frames, place, turn);
+        QVERIFY2(place < 0.02 && turn < 0.3, qPrintable(QString("%1 %2").arg(place).arg(turn)));
+        // A lens taken to keep one focal length fits the zoom worse: the path and the lens are wrong.
+        CameraSolve prime;
+        if (solveCamera(tracks, frames, W, H, {}, prime, {}, nullptr, &err)) {
+            QVERIFY(!prime.zoom && prime.cameras[30].focal == 0);
+            double pp = 0, pt = 0;
+            pathMismatch(prime, frames, pp, pt);
+            QVERIFY2(pp > 10 * place && pp > 0.1, qPrintable(QString("%1 %2").arg(pp).arg(prime.error)));
+        }
+        // Projections use each frame's own focal length: a solved point lands where its feature was, late in the zoom.
+        int checked = 0;
+        for (const SolvedPoint& p : s.points) {
+            const FeatureTrack& ft = tracks[size_t(p.track)];
+            if (ft.last() < 50) continue;
+            Point2 q;
+            QVERIFY(s.project(ft.last(), p.X, q));
+            const Point2 seen = ft.at.back();
+            QVERIFY2(std::hypot(q.x - seen.x, q.y - seen.y) < 2.5, qPrintable(QString("%1 %2 / %3 %4").arg(q.x).arg(q.y).arg(seen.x).arg(seen.y)));
+            if (++checked == 20) break;
+        }
+        QCOMPARE(checked, 20);
+        // On its ground, the ray through a pixel meets the ground where that ground point projects to, at any frame.
+        CameraSolve o = s;
+        QVERIFY(orientScene(o, 1.6));
+        for (int frame : {0, 30, 59}) {
+            Vec3 g;
+            QVERIFY(groundPoint(o, frame, {320, 300}, g));
+            Point2 back;
+            QVERIFY(o.project(frame, g, back));
+            QVERIFY2(std::hypot(back.x - 320, back.y - 300) < 1e-6, qPrintable(QString("%1 %2").arg(back.x).arg(back.y)));
+        }
+
+        // As text: "c2", each frame's focal length kept.
+        const std::string text = cameraSolveToString(o);
+        QVERIFY(text.rfind("c2 ", 0) == 0);
+        CameraSolve back;
+        QVERIFY(cameraSolveFromString(text, back));
+        QVERIFY(back.zoom && back.oriented);
+        for (int i = 0; i < frames; ++i) QVERIFY(std::fabs(back.focalAt(i) / o.focalAt(i) - 1) < 1e-8);
+        // A zoom's text gives each solved camera's focal length after its error; one missing is refused.
+        CameraSolve one;
+        QVERIFY(cameraSolveFromString("c2 64 36 50 25 0 0.5 1 0 1 1 1 0 0 0 1 0 0 0 1 0 0 0 0.4 55 0", one));
+        QVERIFY(one.zoom && one.focalAt(0) == 55 && one.focal == 50);
+        QVERIFY(!cameraSolveFromString("c2 64 36 50 25 0 0.5 1 0 1 1 1 0 0 0 1 0 0 0 1 0 0 0 0.4 0", one));
+        // A lens that does not zoom is written as earlier versions wrote it, and a solve they wrote reads as it did.
+        CameraSolve fixedLens;
+        fixedLens.width = 64, fixedLens.height = 36, fixedLens.focal = 50, fixedLens.fps = 25;
+        fixedLens.cameras.resize(2);
+        fixedLens.cameras[1].valid = true;
+        QVERIFY(cameraSolveToString(fixedLens).rfind("c1 64 36 50 25 ", 0) == 0);
+        const std::string earlier = "c1 64 36 50 25 0 0.5 2 0 2 1 1 0 0 0 1 0 0 0 1 0 0 0 0.4 0 1 0.1 0.2 5 3 0.3 2 0 1";
+        CameraSolve old;
+        QVERIFY(cameraSolveFromString(earlier, old));
+        QVERIFY(!old.zoom && old.focal == 50 && old.cameras.size() == 2 && old.cameras[0].valid && !old.cameras[1].valid);
+        QCOMPARE(old.focalAt(0), 50.0);
+        QCOMPARE(old.points.size(), size_t(1));
+        Point2 q;
+        QVERIFY(old.project(0, old.points[0].X, q));
+        QVERIFY(std::fabs(q.x - (32 + 50 * 0.1 / 5)) < 1e-9 && std::fabs(q.y - (18 + 50 * 0.2 / 5)) < 1e-9);
+        QCOMPARE(cameraSolveToString(old).substr(0, 3), std::string("c1 "));
+        // .chan: each frame's own vertical field of view.
+        const std::string chan = path("zoom.chan");
+        QVERIFY(writeNukeChan(o, chan, 1, &err));
+        QFile cf(QString::fromStdString(chan));
+        QVERIFY(cf.open(QIODevice::ReadOnly));
+        const QStringList lines = QString::fromUtf8(cf.readAll()).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(lines.size(), frames);
+        for (int i : {0, 30, 59})
+            QVERIFY(std::fabs(lines[i].split(' ')[7].toDouble() - 2 * std::atan(180 / o.focalAt(i)) * 180 / M_PI) < 1e-4);
+        // USD: the camera's focal length (on a 36 mm film back) sampled at each frame.
+        const std::string usda = path("zoom.usda");
+        QVERIFY2(writeSolveUsda(o, usda, {}, &err), err.c_str());
+        QFile uf(QString::fromStdString(usda));
+        QVERIFY(uf.open(QIODevice::ReadOnly));
+        const QString layer = QString::fromUtf8(uf.readAll());
+        QVERIFY(layer.contains("float focalLength.timeSamples = {"));
+        const QRegularExpression last(QStringLiteral("\\n\\s+59: ([0-9.]+),\\n"));
+        const QRegularExpressionMatch m59 = last.match(layer, layer.indexOf("focalLength.timeSamples"));
+        QVERIFY(m59.hasMatch());
+        QVERIFY(std::fabs(m59.captured(1).toDouble() - o.focalAt(59) * 36 / W) < 1e-3);
+    }
+
+    // The moving object of cameraTrackingMasked: a box 2.4 wide, 2 high and 0.6 deep, crossing the scene and turning;
+    // a point of it (in its own space) at t in [0, 1].
+    static Vec3 movingBoxPoint(const Vec3& local, double t) {
+        const double a = 0.6 * t, c = std::cos(a), sn = std::sin(a);
+        const Vec3 centre{-1.2 + 3.2 * t, 0.2, 6.5 - 1.0 * t};
+        return {centre.x + c * local.x + sn * local.z, centre.y + local.y, centre.z - sn * local.x + c * local.z};
+    }
+
+    void cameraTrackingMasked() {
+        // Splitting tracks: where a track is covered it ends, and goes on as a new one once uncovered.
+        FeatureTrack line;
+        line.first = 3;
+        for (int i = 0; i < 10; ++i) line.at.push_back({double(i), 0});
+        const std::vector<FeatureTrack> split = maskFeatureTracks({line}, [](int frame, Point2) { return frame == 6 || frame == 7; });
+        QCOMPARE(split.size(), size_t(2));
+        QCOMPARE(split[0].first, 3);
+        QCOMPARE(split[0].at.size(), size_t(3));
+        QCOMPARE(split[1].first, 8);
+        QCOMPARE(split[1].at.size(), size_t(5));
+        QCOMPARE(split[1].at[0].x, 5.0);
+        QCOMPARE(maskFeatureTracks({line}, {}).size(), size_t(1));
+
+        // The scene of cameraTracking (fewer points), and a large box moving on its own across it, its features
+        // followed as long as they are in view: more of them than the scene's.
+        const int W = 640, H = 360, frames = 60;
+        const double f = 520;
+        std::mt19937 rng(5);
+        std::uniform_real_distribution<double> ux(-5, 5), uz(3, 14), uy(-2.5, 1.4), u01(0, 1);
+        std::normal_distribution<double> noise(0, 0.33);
+        std::vector<FeatureTrack> still, moving;
+        for (int j = 0; j < 500; ++j) {
+            const Vec3 X{ux(rng), j % 5 < 3 ? 1.5 : uy(rng), uz(rng)};
+            const int a = j % 4 == 0 ? 0 : int(u01(rng) * frames * 0.7), len = 10 + int(u01(rng) * frames);
+            FeatureTrack t;
+            for (int i = a; i < std::min(frames, a + len); ++i) {
+                std::array<double, 9> R;
+                Vec3 C;
+                sceneCamera(double(i) / (frames - 1), R, C);
+                Point2 q;
+                if (!sceneProject(R, C, f, W, H, X, q)) break;
+                if (t.at.empty()) t.first = i;
+                t.at.push_back({q.x + noise(rng), q.y + noise(rng)});
+            }
+            if (t.at.size() >= 2) still.push_back(t);
+        }
+        for (int j = 0; j < 450; ++j) {
+            Vec3 L{(u01(rng) - 0.5) * 2.4, (u01(rng) - 0.5) * 2.0, (u01(rng) - 0.5) * 0.6};
+            if (j % 3 == 0) L.z = -0.3;
+            else if (j % 3 == 1) L.x = j % 2 ? 1.2 : -1.2;
+            else L.y = -1.0;
+            FeatureTrack t;
+            for (int i = int(u01(rng) * frames * 0.3); i < frames; ++i) {
+                const double tt = double(i) / (frames - 1);
+                std::array<double, 9> R;
+                Vec3 C;
+                sceneCamera(tt, R, C);
+                Point2 q;
+                if (!sceneProject(R, C, f, W, H, movingBoxPoint(L, tt), q)) break;
+                if (t.at.empty()) t.first = i;
+                t.at.push_back({q.x + noise(rng), q.y + noise(rng)});
+            }
+            if (t.at.size() >= 2) moving.push_back(t);
+        }
+        QVERIFY(moving.size() > still.size());
+        // The mask: the box's outline in each frame (its corners' bounds), 6 px wider.
+        auto covered = [&](int i, Point2 at) {
+            const double tt = double(i) / (frames - 1);
+            std::array<double, 9> R;
+            Vec3 C;
+            sceneCamera(tt, R, C);
+            double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            for (int k = 0; k < 8; ++k) {
+                const Vec3 X = movingBoxPoint({k & 1 ? 1.2 : -1.2, k & 2 ? 1.0 : -1.0, k & 4 ? 0.3 : -0.3}, tt);
+                const double d[3] = {X.x - C.x, X.y - C.y, X.z - C.z};
+                const double x = R[0] * d[0] + R[1] * d[1] + R[2] * d[2], y = R[3] * d[0] + R[4] * d[1] + R[5] * d[2],
+                             z = R[6] * d[0] + R[7] * d[1] + R[8] * d[2];
+                x0 = std::min(x0, f * x / z + W / 2.0), x1 = std::max(x1, f * x / z + W / 2.0);
+                y0 = std::min(y0, f * y / z + H / 2.0), y1 = std::max(y1, f * y / z + H / 2.0);
+            }
+            return at.x >= x0 - 6 && at.x <= x1 + 6 && at.y >= y0 - 6 && at.y <= y1 + 6;
+        };
+        std::vector<FeatureTrack> both = still;
+        both.insert(both.end(), moving.begin(), moving.end());
+        std::string err;
+        CameraSolve alone, unmasked, masked;
+        QVERIFY2(solveCamera(still, frames, W, H, {}, alone, {}, nullptr, &err), err.c_str());
+        double place = 0, turn = 0;
+        pathMismatch(alone, frames, place, turn);
+        QVERIFY2(place < 0.02 && turn < 0.5 && alone.error < 1, qPrintable(QString("%1 %2 %3").arg(place).arg(turn).arg(alone.error)));
+        // Unmasked, the box pulls the camera its own way: the path is far off (or there is no solve).
+        if (solveCamera(both, frames, W, H, {}, unmasked, {}, nullptr, &err)) {
+            double up = 0, ut = 0;
+            pathMismatch(unmasked, frames, up, ut);
+            qInfo("unmasked: path %.4f, turn %.3f°, error %.3f px (the scene alone: %.4f, %.3f°, %.3f px)", up, ut, unmasked.error, place, turn,
+                  alone.error);
+            QVERIFY2(up > 0.2 || ut > 2 || unmasked.error > 1.5 * alone.error, qPrintable(QString("%1 %2 %3").arg(up).arg(ut).arg(unmasked.error)));
+        }
+        // Masked, it solves as the scene alone does.
+        const std::vector<FeatureTrack> kept = maskFeatureTracks(both, covered);
+        QVERIFY2(solveCamera(kept, frames, W, H, {}, masked, {}, nullptr, &err), err.c_str());
+        double mp = 0, mt = 0;
+        pathMismatch(masked, frames, mp, mt);
+        qInfo("masked: path %.4f, turn %.3f°, error %.3f px", mp, mt, masked.error);
+        QVERIFY2(mp < 0.02 && mt < 0.5, qPrintable(QString("%1 %2").arg(mp).arg(mt)));
+        QVERIFY2(masked.error < 1.1 * alone.error + 0.02, qPrintable(QString("%1 %2").arg(masked.error).arg(alone.error)));
+        QVERIFY(std::fabs(masked.focal - f) < 0.03 * f);
+    }
+
+    void cameraTrackingMaskedFootage() {
+        // Footage (ray cast, 2 x 2 samples a pixel) of cameraTrackingFootage's scene, a chequered ground, a wall and a
+        // box, as the camera of sceneCamera sees it, with a chequered board sliding across in front, moving on
+        // its own; a run of the same frames without the board; and the board's matte (white, its coverage as alpha).
+        const int W = 320, H = 180, frames = 30;
+        const double f = 0.8 * W;
+        auto grey = [](int a, int b, int face) {
+            uint32_t h = uint32_t(a) * 73856093u ^ uint32_t(b) * 19349663u ^ uint32_t(face) * 83492791u;
+            h ^= h >> 13;
+            h *= 0x5bd1e995u;
+            h ^= h >> 15;
+            return 0.12 + 0.8 * double(h % 1000) / 1000;
+        };
+        // The board at t: a rectangle at z = 4.2 from x - half to x + half and y from top to bottom (y down).
+        auto boardX = [](double t) { return -2.6 + 4.4 * t; };
+        const double half = 1.3, top = -1.2, bottom = 0.7;
+        auto shade = [&](Vec3 o, Vec3 d, double t, bool withBoard, bool& onBoard) {
+            double best = 1e30, value = 0.5;
+            onBoard = false;
+            auto hit = [&](double s, double v, bool board) {
+                if (s > 1e-6 && s < best) best = s, value = v, onBoard = board;
+            };
+            auto tex = [&](double u, double v, int face, double cell) { return grey(int(std::floor(u / cell)), int(std::floor(v / cell)), face); };
+            if (d.y > 1e-9) {
+                const double s = (1.5 - o.y) / d.y;
+                hit(s, tex(o.x + s * d.x, o.z + s * d.z, 1, 0.3), false);
+            }
+            if (d.z > 1e-9) {
+                const double s = (16 - o.z) / d.z;
+                hit(s, tex(o.x + s * d.x, o.y + s * d.y, 2, 0.3), false);
+                // (a box face towards the camera, standing on the ground)
+                const double sb = (7 - o.z) / d.z;
+                const double bx = o.x + sb * d.x, by = o.y + sb * d.y;
+                if (bx > 0.6 && bx < 2.4 && by > -0.2 && by < 1.5) hit(sb, tex(bx, by, 3, 0.3), false);
+                if (withBoard) {
+                    const double sw = (4.2 - o.z) / d.z;
+                    const double x = o.x + sw * d.x - boardX(t), y = o.y + sw * d.y;
+                    if (x > -half && x < half && y > top && y < bottom) hit(sw, tex(x, y, 7, 0.2), true);
+                }
+            }
+            return value;
+        };
+        const QString dir = QString::fromStdString(path("solve_masked"));
+        for (const char* sub : {"/shot", "/still", "/matte"}) QDir().mkpath(dir + sub);
+        for (int i = 0; i < frames; ++i) {
+            const double t = double(i) / (frames - 1);
+            std::array<double, 9> R;
+            Vec3 C;
+            sceneCamera(t, R, C);
+            QImage shot(W, H, QImage::Format_RGB32), still(W, H, QImage::Format_RGB32), matte(W, H, QImage::Format_ARGB32);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double a = 0, b = 0;
+                    int covered = 0;
+                    for (int s = 0; s < 4; ++s) {
+                        const double cx = (x + (s % 2 + 0.5) / 2 - W / 2.0) / f, cy = (y + (s / 2 + 0.5) / 2 - H / 2.0) / f;
+                        const Vec3 d{R[0] * cx + R[3] * cy + R[6], R[1] * cx + R[4] * cy + R[7], R[2] * cx + R[5] * cy + R[8]};
+                        bool on = false;
+                        a += shade(C, d, t, true, on);
+                        covered += on;
+                        b += shade(C, d, t, false, on);
+                    }
+                    const int ga = int(std::lround(255 * a / 4)), gb = int(std::lround(255 * b / 4));
+                    shot.setPixel(x, y, qRgb(ga, ga, ga));
+                    still.setPixel(x, y, qRgb(gb, gb, gb));
+                    matte.setPixel(x, y, qRgba(255, 255, 255, covered * 255 / 4));
+                }
+            const QString name = QStringLiteral("/f_%1.png").arg(i + 1, 4, 10, QLatin1Char('0'));
+            QVERIFY(shot.save(dir + "/shot" + name) && still.save(dir + "/still" + name) && matte.save(dir + "/matte" + name));
+        }
+        auto run = [&](const char* sub) {
+            ImageSequence seq;
+            if (!detectImageSequence((dir + sub + "/f_0001.png").toStdString(), seq)) return std::string();
+            seq.fps = Rational{25, 1};
+            return imageSequencePath(seq);
+        };
+        const std::string shotVideo = run("/shot"), stillVideo = run("/still"), matteVideo = run("/matte");
+        QVERIFY(!shotVideo.empty() && !stillVideo.empty() && !matteVideo.empty());
+
+        // The shot without the board: what masking is to come up to.
+        std::string err;
+        CameraSolve alone;
+        QVERIFY2(solveMediaCamera(stillVideo, 0, frames / 25.0, {}, alone, {}, nullptr, &err), err.c_str());
+        double place = 0, turn = 0;
+        pathMismatch(alone, frames, place, turn);
+        qInfo("without the board: path %.4f, turn %.3f°, error %.3f px", place, turn, alone.error);
+        QVERIFY2(place < 0.03 && turn < 0.5 && alone.error < 1, qPrintable(QString("%1 %2 %3").arg(place).arg(turn).arg(alone.error)));
+
+        // On a clip, the matte on the track over it.
+        Project p = makeDefaultProject();
+        Sequence& sq = *p.active();
+        sq.width = W, sq.height = H, sq.fps = {25, 1};
+        QVERIFY(sq.videoTracks.size() >= 2);
+        MediaItem shot = probeOrFail(p, shotVideo), matte = probeOrFail(p, matteVideo);
+        p.media.push_back(shot);
+        p.media.push_back(matte);
+        QVERIFY(edit::placeMedia(p, sq, shot.id, 0, 0, frames, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        QVERIFY(edit::placeMedia(p, sq, matte.id, 0, 0, frames, {TrackKind::Video, 1}, {TrackKind::Audio, 1}, false).ok);
+        Clip& footage = sq.videoTracks[0].clips.at(0);
+        footage.effects.push_back(makeEffect(p, "camera_track"));
+        auto solveWith = [&](const std::function<void(Effect&)>& set, CameraSolve& out, double& outPlace, double& outTurn) {
+            Effect& tracker = footage.effects.back();
+            set(tracker);
+            const CameraSolveOptions o = cameraTrackOptions(p, sq, footage, tracker);
+            if (!solveClipCamera(p, sq, footage, o, out, {}, nullptr, &err)) {
+                outPlace = outTurn = 1e9;
+                return false;
+            }
+            pathMismatch(out, frames, outPlace, outTurn);
+            return true;
+        };
+        // Without a mask or a matte: the board pulls the camera its own way (or there is no solve).
+        CameraSolve unmasked;
+        double up = 0, ut = 0;
+        const bool solvedUnmasked = solveWith([](Effect&) {}, unmasked, up, ut);
+        qInfo("unmasked: path %.4f, turn %.3f°, error %.3f px", up, ut, solvedUnmasked ? unmasked.error : -1.0);
+        QVERIFY2(!solvedUnmasked || up > 3 * place + 0.02 || ut > 3 * turn + 0.3 || unmasked.error > 1.5 * alone.error,
+                 qPrintable(QString("%1 %2 %3").arg(up).arg(ut).arg(unmasked.error)));
+        // The tracker's own Rectangle mask, keyed to the board's outline (4 px wider) at each frame.
+        auto keyRectangle = [&](Effect& e) {
+            e.params["mask.shape"] = Param(2);
+            e.params["mask.feather"] = Param(0);
+            for (int i = 0; i < frames; ++i) {
+                const double t = double(i) / (frames - 1);
+                std::array<double, 9> R;
+                Vec3 C;
+                sceneCamera(t, R, C);
+                double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+                for (int k = 0; k < 4; ++k) {
+                    const Vec3 X{boardX(t) + (k & 1 ? half : -half), k & 2 ? bottom : top, 4.2};
+                    const double d[3] = {X.x - C.x, X.y - C.y, X.z - C.z};
+                    const double x = R[0] * d[0] + R[1] * d[1] + R[2] * d[2], y = R[3] * d[0] + R[4] * d[1] + R[5] * d[2],
+                                 z = R[6] * d[0] + R[7] * d[1] + R[8] * d[2];
+                    x0 = std::min(x0, f * x / z + W / 2.0), x1 = std::max(x1, f * x / z + W / 2.0);
+                    y0 = std::min(y0, f * y / z + H / 2.0), y1 = std::max(y1, f * y / z + H / 2.0);
+                }
+                x0 -= 4, y0 -= 4, x1 += 4, y1 += 4;
+                e.params["mask.x"].addKey(i, (x0 + x1) / 2 / W);
+                e.params["mask.y"].addKey(i, (y0 + y1) / 2 / H);
+                e.params["mask.w"].addKey(i, (x1 - x0) / W);
+                e.params["mask.h"].addKey(i, (y1 - y0) / H);
+            }
+        };
+        CameraSolve masked;
+        double mp = 0, mt = 0;
+        QVERIFY2(solveWith(keyRectangle, masked, mp, mt), err.c_str());
+        qInfo("masked: path %.4f, turn %.3f°, error %.3f px", mp, mt, masked.error);
+        QVERIFY2(mp < 0.03 && mt < 0.5 && masked.error < 1.2 * alone.error + 0.05,
+                 qPrintable(QString("%1 %2 %3 (%4)").arg(mp).arg(mt).arg(masked.error).arg(alone.error)));
+        // The matte track's alpha instead (the mask off); and kept only where it covers, the board's own motion is
+        // what is solved: not the scene's.
+        CameraSolve matted;
+        QVERIFY2(solveWith([](Effect& e) {
+                     e.params["mask.shape"] = Param(0);
+                     e.params["matte_track"] = Param(2);
+                 }, matted, mp, mt), err.c_str());
+        qInfo("matte track: path %.4f, turn %.3f°, error %.3f px", mp, mt, matted.error);
+        QVERIFY2(mp < 0.03 && mt < 0.5 && matted.error < 1.2 * alone.error + 0.05,
+                 qPrintable(QString("%1 %2 %3 (%4)").arg(mp).arg(mt).arg(matted.error).arg(alone.error)));
+        // What the matte leaves out at a frame: the board (and a little round it), not the rest.
+        const CameraSolveOptions o = cameraTrackOptions(p, sq, footage, footage.effects.back());
+        QVERIFY(o.leaveOut);
+        Frame16 picture;
+        picture.width = W, picture.height = H;
+        picture.px.assign(size_t(W) * size_t(H) * 4, 0);
+        std::vector<float> map;
+        o.leaveOut(15, 15 / 25.0, picture, map);
+        QCOMPARE(map.size(), size_t(W) * size_t(H));
+        {
+            const double t = 15.0 / (frames - 1);
+            std::array<double, 9> R;
+            Vec3 C;
+            sceneCamera(t, R, C);
+            Point2 middle;
+            QVERIFY(sceneProject(R, C, f, W, H, {boardX(t), (top + bottom) / 2, 4.2}, middle));
+            QVERIFY(map[size_t(std::lround(middle.y)) * W + size_t(std::lround(middle.x))] > 0.5f);
+            // (what is not the board: nearly all of it kept, only a little round the board left out too)
+            int clear = 0, seen = 0;
+            for (int y = 0; y < H; y += 7)
+                for (int x = 0; x < W; x += 7) {
+                    const double cx = (x - W / 2.0) / f, cy = (y - H / 2.0) / f;
+                    const Vec3 d{R[0] * cx + R[3] * cy + R[6], R[1] * cx + R[4] * cy + R[7], R[2] * cx + R[5] * cy + R[8]};
+                    bool on = false;
+                    shade(C, d, t, true, on);
+                    if (on) continue;
+                    ++seen;
+                    clear += map[size_t(y) * W + size_t(x)] < 0.5f;
+                }
+            QVERIFY2(clear > seen * 9 / 10, qPrintable(QString("%1 of %2").arg(clear).arg(seen)));
+        }
+        footage.effects.back().params["solve_mask"] = Param(1);
+        const CameraSolveOptions only = cameraTrackOptions(p, sq, footage, footage.effects.back());
+        std::vector<float> inverse;
+        only.leaveOut(15, 15 / 25.0, picture, inverse);
+        QCOMPARE(inverse.size(), map.size());
+        for (size_t i = 0; i < map.size(); i += 97) QCOMPARE(inverse[i], 1.0f - map[i]);
+
+        // Over MCP: a zoom lens and the matte track reach the solve, and are kept on the effect; a track that is not
+        // there is refused.
+        footage.effects.clear();
+        const Id footageId = footage.id;
+        const QString project = QString::fromStdString(path("solve_masked.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_camera_track"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        auto text = [](const QJsonObject& r) { return r.value("content").toArray().at(0).toObject().value("text").toString(); };
+        QJsonObject r = call({{"project", project}, {"clip", double(footageId)}, {"matte_track", 9}});
+        QVERIFY2(r.value("isError").toBool(), qPrintable(text(r)));
+        r = call({{"project", project}, {"clip", double(footageId)}, {"zoom", true}, {"matte_track", 2}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        const QJsonObject sc = r.value("structuredContent").toObject();
+        QVERIFY(sc.value("zoom").toBool());
+        QCOMPARE(sc.value("frames_solved").toInt(), frames);
+        const QJsonArray each = sc.value("focal_px_each_frame").toArray();
+        QCOMPARE(each.size(), frames);
+        // (the lens does not zoom: each frame's focal length near the true one, though free to drift a little)
+        for (const QJsonValue& v : each) QVERIFY2(std::fabs(v.toDouble() - f) < 0.1 * f, qPrintable(QString::number(v.toDouble())));
+        QVERIFY(text(r).contains("zooming"));
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const Clip* kept = edit::clipById(*back.active(), footageId);
+        QVERIFY(kept && kept->effects.size() == 1);
+        QCOMPARE(kept->effects[0].p("zoom", 0, 0), 1.0);
+        QCOMPARE(kept->effects[0].p("matte_track", 0, 0), 2.0);
+        CameraSolve zoomed;
+        QVERIFY(clipCameraSolve(*kept, zoomed) && zoomed.zoom);
+        pathMismatch(zoomed, frames, mp, mt);
+        // (near the true path, a focal length free at every frame trading a little turn for it)
+        QVERIFY2(mp < 0.06 && mt < 2.5, qPrintable(QString("%1 %2").arg(mp).arg(mt)));
+    }
+
     // Writes `text` to `file` (folders made).
     static void writeText(const QString& file, const QString& text) {
         QDir().mkpath(QFileInfo(file).absolutePath());
@@ -40921,7 +41668,10 @@ private slots:
         QVERIFY(!ografCached(clipJob));
         RenderOptions o;
         const Image at10 = renderSequenceFrame(p, sq, 10, o);
-        QVERIFY(ografCached(clipJob));
+        // (Not cached: why the render failed, or which renders the cache holds when it did not.)
+        QVERIFY2(ografCached(clipJob), qPrintable(QStringLiteral("%1 in %2; the cache holds %3")
+                                                      .arg(QString::fromStdString(ografFailure(clipJob)), QString::fromStdString(ografCacheFolder(clipJob)),
+                                                           QDir(QString::fromStdString(path("ograf-cache"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot).join(", "))));
         auto red = [](const Image& img, int x, int y) { const float* px = img.at(x, y); return px[0] > 0.8f && px[1] < 0.2f && px[3] > 0.9f; };
         QVERIFY(red(at10, 100, 120) && !red(at10, 130, 120));  // 0.4 s: the wipe 80 px across from 32
         clock.restart();
@@ -41009,6 +41759,1045 @@ private slots:
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
         r = call({{"project", project}, {"action", "render"}, {"clip", double(added)}});
         QVERIFY2(r.value("isError").toBool() && text(r).contains("No data feed"), qPrintable(text(r)));
+    }
+
+    // A graphic whose whole frame shows its data: red the level, green 255 when the label is "on", blue the count.
+    static QString keyedDataGraphic(const QString& dir) {
+        writeText(dir + "/keyed/keyed.ograf.json",
+                  R"~({"name": "Keyed", "main": "keyed.mjs", "supportsRealTime": true,
+                       "schema": {"type": "object", "properties": {"level": {"type": "number", "default": 50},
+                                  "label": {"type": "string", "default": "x"}, "count": {"type": "integer", "default": 7}}}})~");
+        writeText(dir + "/keyed/keyed.mjs",
+                  "export default class K extends HTMLElement {\n"
+                  "  async load({ data }) { this.box = document.createElement('div');\n"
+                  "    this.box.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%'; this.appendChild(this.box); this.show(data); }\n"
+                  "  show(d) { this.box.style.background = `rgb(${d.level}, ${d.label === 'on' ? 255 : 0}, ${d.count})`; }\n"
+                  "  async playAction() { return {}; }\n"
+                  "  async stopAction() { return {}; }\n"
+                  "  async updateAction({ data }) { this.show(data); return {}; }\n"
+                  "}\n");
+        return dir + "/keyed/keyed.ograf.json";
+    }
+
+    void ografKeyedData() {
+        const QString dir = QString::fromStdString(path("ograf-keys"));
+        const QString manifest = keyedDataGraphic(dir);
+        OGrafGraphic graphic;
+        std::string err;
+        QVERIFY2(readOGraf(manifest.toStdString(), graphic, &err), err.c_str());
+        Effect g;
+        g.type = "ograf";
+        g.strings["manifest"] = manifest.toStdString();
+        g.strings["data"] = R"~({"level": 50, "label": "x", "count": 7})~";
+        // Without keys the job is as before: the data as written, played in and out.
+        const OGrafJob plain = ografClipJob(g, 320, 180, 25, 30);
+        QCOMPARE(plain.data, g.s("data"));
+        QCOMPARE(plain.actions.size(), size_t(2));
+        QCOMPARE(ografDataAt(g, 12), g.s("data"));
+
+        // The level keyed 0 at frame 10 and 200 at 20 (a straight line), the label "off" then "on" at 15, the count
+        // (an integer field) 0 at frame 0 and 3 at frame 4.
+        QVERIFY(setOGrafDataKey(g, "level", 20, "200"));
+        QVERIFY(setOGrafDataKey(g, "level", 10, "0"));
+        QVERIFY(!setOGrafDataKey(g, "level", 10, "0"));  // (nothing to change)
+        QVERIFY(setOGrafDataKey(g, "label", 0, "\"off\""));
+        QVERIFY(setOGrafDataKey(g, "label", 15, "on"));  // (not JSON: taken as text)
+        QVERIFY(setOGrafDataKey(g, "count", 0, "0") && setOGrafDataKey(g, "count", 4, "3"));
+        const OGrafDataKeys keys = ografDataKeys(g);
+        QCOMPARE(keys.size(), size_t(3));
+        QCOMPARE(keys.at("level").front().frame, FrameTime(10));
+        QCOMPARE(keys.at("label").back().value, std::string("\"on\""));
+        auto at = [&](FrameTime t, bool rounded = true) {
+            return QJsonDocument::fromJson(QByteArray::fromStdString(ografDataAt(g, t, rounded ? &graphic : nullptr))).object();
+        };
+        QCOMPARE(at(0).value("level").toDouble(), 0.0);  // before its first key: the first key's value
+        QCOMPARE(at(0).value("label").toString(), QString("off"));
+        QCOMPARE(at(15).value("level").toDouble(), 100.0);
+        QCOMPARE(at(14).value("label").toString(), QString("off"));
+        QCOMPARE(at(15).value("label").toString(), QString("on"));
+        QCOMPARE(at(25).value("level").toDouble(), 200.0);  // after its last key: the last key's value
+        QCOMPARE(at(1).value("count").toDouble(), 1.0);  // 0.75 rounded
+        QCOMPARE(at(3).value("count").toDouble(), 2.0);  // 2.25 rounded
+        QCOMPARE(at(1, false).value("count").toDouble(), 0.75);
+        QCOMPARE(at(12).value("level").toDouble(), 40.0);
+
+        // The job: loaded with the first frame's data, then the whole data sent at each frame it changes (the count at
+        // 1, 2 and 4; the level each frame from 11 to 20, the label with it at 15).
+        OGrafJob job = ografClipJob(g, 320, 180, 25, 30);
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(job.data)).object(), at(0));
+        std::vector<int> updates;
+        for (const OGrafAction& a : job.actions)
+            if (a.type == "updateAction") {
+                const int f = int(std::lround(a.at * 25));
+                updates.push_back(f);
+                QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(a.params)).object().value("data").toObject(), at(f));
+            }
+        QCOMPARE(updates, (std::vector<int>{1, 2, 4, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}));
+        QCOMPARE(job.actions.front().type, std::string("playAction"));
+        QVERIFY(ografCacheFolder(job) != ografCacheFolder(plain));
+        // Held at 10, the level jumps to 200 at 20 instead.
+        Effect held = g;
+        QVERIFY(setOGrafDataKey(held, "level", 10, "0", true));
+        updates.clear();
+        for (const OGrafAction& a : ografClipJob(held, 320, 180, 25, 30).actions)
+            if (a.type == "updateAction") updates.push_back(int(std::lround(a.at * 25)));
+        QCOMPARE(updates, (std::vector<int>{1, 2, 4, 15, 20}));
+        QVERIFY(removeOGrafDataKey(held, "level", 10) && !removeOGrafDataKey(held, "level", 10));
+        QCOMPARE(ografDataKeys(held).at("level").size(), size_t(1));
+
+        // On the timeline, split at frame 5: the second part's keys stay on their pictures (the label's at its frame 10).
+        Project p = makeDefaultProject();
+        Sequence& sq = *p.active();
+        sq.width = 160;
+        sq.height = 90;
+        sq.fps = {25, 1};
+        Clip c = makeGeneratorClip(p, "ograf", 30);
+        c.generator.strings = g.strings;
+        QVERIFY(edit::overwrite(p, sq, {TrackKind::Video, 0}, c).ok);
+        QVERIFY(edit::razor(p, sq, {TrackKind::Video, 0}, 5).ok);
+        QCOMPARE(sq.videoTracks[0].clips.size(), size_t(2));
+        const OGrafDataKeys moved = ografDataKeys(sq.videoTracks[0].clips[1].generator);
+        QCOMPARE(moved.at("label").back().frame, FrameTime(10));
+        QCOMPARE(moved.at("level").front().frame, FrameTime(5));
+        QCOMPARE(moved.at("count").front().frame, FrameTime(-5));
+
+        // Through MCP: keys set, replacing a field's; refused when they are not keys.
+        const QString project = QString::fromStdString(path("ograf-keys.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_ograf"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        const double first = double(sq.videoTracks[0].clips[0].id);
+        QJsonObject r = call({{"project", project}, {"action", "set"}, {"clip", first},
+                              {"keys", QJsonObject{{"level", QJsonArray{QJsonObject{{"frame", 0}, {"value", 9}, {"hold", true}},
+                                                                        QJsonObject{{"frame", 3}, {"value", 90}}}},
+                                                   {"count", QJsonArray{}}}}});
+        QVERIFY(!r.value("isError").toBool());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const OGrafDataKeys viaMcp = ografDataKeys(back.active()->videoTracks[0].clips[0].generator);
+        QVERIFY(!viaMcp.count("count") && viaMcp.at("level").size() == 2 && viaMcp.at("level")[0].hold);
+        QCOMPARE(viaMcp.at("label").size(), size_t(2));  // (left as it was)
+        r = call({{"project", project}, {"action", "set"}, {"clip", first}, {"keys", QJsonObject{{"level", QJsonArray{QJsonObject{{"value", 1}}}}}}});
+        QVERIFY(r.value("isError").toBool());
+        r = call({{"project", project}, {"action", "set"}, {"clip", first}, {"keys", QJsonArray{}}});
+        QVERIFY(r.value("isError").toBool());
+
+        if (ografBrowser().empty()) QSKIP("No Chrome, Chromium or Edge to render OGraf graphics in (set MONTAGE_CHROMIUM)");
+        // Rendered: each key's value reaches the graphic at its frame.
+        job = ografClipJob(g, 160, 90, 25, 30);
+        const std::string frames = path("ograf-keyed-frames");
+        QVERIFY2(renderOGraf(job, frames, {}, nullptr, &err), err.c_str());
+        auto colour = [&](int i) {
+            return QImage(QString::fromStdString(frames) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0'))).pixelColor(80, 45);
+        };
+        QCOMPARE(colour(0), QColor(0, 0, 0));
+        QCOMPARE(colour(1).blue(), 1);
+        QCOMPARE(colour(4).blue(), 3);
+        QCOMPARE(colour(10).red(), 0);
+        QCOMPARE(colour(11).red(), 20);
+        QCOMPARE(colour(14), QColor(80, 0, 3));
+        QCOMPARE(colour(15), QColor(100, 255, 3));
+        QCOMPARE(colour(29), QColor(200, 255, 3));
+    }
+
+    void ografLiveOutput() {
+        // A graphic drawing its own clock: the left half grey at 5 code values a frame (its frame from
+        // performance.now()), the right half grey at its data's level.
+        const QString dir = QString::fromStdString(path("ograf-live"));
+        writeText(dir + "/clock/clock.ograf.json",
+                  R"~({"name": "Clock", "main": "clock.mjs", "supportsRealTime": true,
+                       "schema": {"type": "object", "properties": {"level": {"type": "number", "default": 0}}}})~");
+        writeText(dir + "/clock/clock.mjs",
+                  "export default class C extends HTMLElement {\n"
+                  "  async load({ data }) { this.innerHTML = '<div id=t></div><div id=d></div>';\n"
+                  "    this.t = this.querySelector('#t'); this.d = this.querySelector('#d');\n"
+                  "    this.t.style.cssText = 'position:absolute;left:0;top:0;width:50%;height:100%;background:#000';\n"
+                  "    this.d.style.cssText = 'position:absolute;left:50%;top:0;width:50%;height:100%'; this.level(data); }\n"
+                  "  level(d) { this.d.style.background = `rgb(${d.level}, ${d.level}, ${d.level})`; }\n"
+                  "  async playAction() { const tick = t => { const g = 5 * Math.round(t / 40);\n"
+                  "      this.t.style.background = `rgb(${g}, ${g}, ${g})`; requestAnimationFrame(tick); }; requestAnimationFrame(tick); return {}; }\n"
+                  "  async stopAction() { return {}; }\n"
+                  "  async updateAction({ data }) { this.level(data); return {}; }\n"
+                  "}\n");
+        if (ografBrowser().empty()) QSKIP("No Chrome, Chromium or Edge to render OGraf graphics in (set MONTAGE_CHROMIUM)");
+        qputenv("MONTAGE_OGRAF_CACHE", path("ograf-live-cache").c_str());
+        struct Unset {
+            ~Unset() {
+                ografStopLive();
+                qunsetenv("MONTAGE_OGRAF_CACHE");
+            }
+        } unset;
+        // A 2 s clip whose level is keyed from 0 to 255 at frame 30 (held), at 160 x 90 and 25 fps.
+        Project p = makeDefaultProject();
+        Sequence& sq = *p.active();
+        sq.width = 160;
+        sq.height = 90;
+        sq.fps = {25, 1};
+        Clip c = makeGeneratorClip(p, "ograf", 50);
+        c.generator.strings["manifest"] = (dir + "/clock/clock.ograf.json").toStdString();
+        c.generator.strings["data"] = R"~({"level": 0})~";
+        c.generator.params["out"] = Param(0.0);
+        QVERIFY(setOGrafDataKey(c.generator, "level", 0, "0", true) && setOGrafDataKey(c.generator, "level", 30, "255"));
+        QVERIFY(edit::overwrite(p, sq, {TrackKind::Video, 0}, c).ok);
+        const Effect& g = sq.videoTracks[0].clips[0].generator;
+        const OGrafJob job = ografClipJob(g, 160, 90, 25, 50);
+        std::string err;
+        const std::string whole = path("ograf-live-whole");
+        QVERIFY2(renderOGraf(job, whole, {}, nullptr, &err), err.c_str());
+        auto cached = [&](int i) {
+            return QImage(QString::fromStdString(whole) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')))
+                .convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        };
+        auto asImage = [](const Image& img) {
+            QImage q(img.width, img.height, QImage::Format_RGBA8888_Premultiplied);
+            for (int y = 0; y < img.height; ++y)
+                for (int x = 0; x < img.width * 4; ++x) q.scanLine(y)[x] = uchar(std::lround(img.row(y)[x] * 255));
+            return q;
+        };
+        // Played (a thread playback marks live), frames are drawn as they are asked for, with the cache left empty;
+        // each is exactly the frame the whole render draws, forwards, jumping ahead and back.
+        QVERIFY(!ografCached(job));
+        QElapsedTimer clock;
+        clock.start();
+        {
+            plugins::RenderModeScope live(true);
+            for (int i : {0, 1, 2, 3, 12, 31, 5, 6}) {
+                const QImage q = asImage(ografFrame(g, i, 160, 90, 160, 90, 50, 25));
+                QVERIFY2(q == cached(i), qPrintable(QString::number(i)));
+            }
+        }
+        qInfo("eight live frames (one browser start, one reload) in %lld ms", qint64(clock.elapsed()));
+        QVERIFY(!ografCached(job));
+        QCOMPARE(ografLivePlayers(), 1);
+
+        // To the reference output (a virtual device at the frame rate) from playback rendering in real time: each frame
+        // sent shows the graphic's own frame, within a frame of the one due when it went out, and the keyed level
+        // reaches it at frame 30.
+        auto dev = std::make_shared<output::VirtualBackend>();
+        output::Device d = dev->devices()[0];
+        d.modes = {output::Mode{"small", 160, 90, {25, 1}, false, 0}};
+        output::Config cfg;
+        cfg.audioChannels = 0;
+        output::Scheduler sched(dev);
+        std::string why;
+        QVERIFY2(sched.start(d, d.modes[0], sq, cfg, &why), why.c_str());
+        const output::PixelFormat format = sched.signal().format;
+        QVERIFY(format == output::PixelFormat::V210 || format == output::PixelFormat::Uyvy8);
+        auto lumaAt = [&](const output::VirtualBackend::Sent& x, int px) {
+            if (format == output::PixelFormat::Uyvy8) return int(std::lround(x.data[size_t(px) * 2 + 1] * 1023.0 / 255));
+            const uint8_t* w = x.data.data() + size_t(px / 6) * 16;
+            auto word = [&](int k) { return uint32_t(w[k * 4]) | uint32_t(w[k * 4 + 1]) << 8 | uint32_t(w[k * 4 + 2]) << 16 | uint32_t(w[k * 4 + 3]) << 24; };
+            static const int at[6][2] = {{0, 10}, {1, 0}, {1, 20}, {2, 10}, {3, 0}, {3, 20}};
+            return int(word(at[px % 6][0]) >> at[px % 6][1] & 1023);
+        };
+        auto grey = [](int luma) { return (luma - 64) / 876.0 * 255; };
+        std::atomic<bool> playing{true};
+        QElapsedTimer wall;
+        sched.setPosition(0, 0);
+        std::atomic<FrameTime> playhead{0};
+        std::thread feeder([&] {
+            // As playback does: frames rendered a few ahead of the playhead (which the clock moves), on a thread marked
+            // live.
+            plugins::RenderModeScope live(true);
+            RenderOptions o;
+            while (playing) {
+                const FrameTime due = playhead;
+                for (FrameTime f = due; f < std::min<FrameTime>(50, due + 4); ++f)
+                    if (sched.wants(f)) sched.submit(f, std::make_shared<const Image>(renderProgramFrame(p, sq, f, o)));
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        });
+        // (Parked on the first frame until the first few are ready, as playback starts, then played.)
+        auto preRolled = [&] { return sched.ready(0) && sched.ready(1) && sched.ready(2) && sched.ready(3); };
+        for (int i = 0; i < 2000 && !preRolled(); ++i) QThread::msleep(2);
+        QVERIFY(preRolled());
+        wall.start();
+        sched.setPosition(0, 1);
+        struct Seen {
+            FrameTime sent, due;
+            int shown, level;
+        };
+        std::vector<Seen> seen;
+        size_t count = dev->sent().size();
+        while (wall.elapsed() < 1900) {
+            const auto sent = dev->sent();
+            const FrameTime due = FrameTime(wall.elapsed() / 40);
+            if (due != playhead) {
+                playhead = std::min<FrameTime>(49, due);
+                sched.setPosition(playhead, 1);
+            }
+            if (sent.size() > count) {
+                const auto& x = sent.back();
+                if (!x.data.empty()) seen.push_back({x.frame, due, int(std::lround(grey(lumaAt(x, 40)) / 5)), int(std::lround(grey(lumaAt(x, 120))))});
+                count = sent.size();
+            }
+            QThread::msleep(1);
+        }
+        playing = false;
+        feeder.join();
+        const output::Scheduler::Stats stats = sched.stats();
+        sched.stop();
+        QVERIFY2(seen.size() >= 40, qPrintable(QString::number(seen.size())));
+        int worst = 0;
+        bool before = false, after = false;
+        for (const Seen& x : seen) {
+            QVERIFY2(x.shown == x.sent, qPrintable(QString("sent %1 shows %2").arg(x.sent).arg(x.shown)));
+            worst = std::max(worst, int(std::abs(x.due - x.sent)));
+            QVERIFY2(std::abs(x.due - x.sent) <= 1, qPrintable(QString("frame %1 sent when %2 was due").arg(x.sent).arg(x.due)));
+            QCOMPARE(x.level, x.sent >= 30 ? 255 : 0);
+            before = before || x.sent == 29;
+            after = after || x.sent == 30;
+        }
+        QVERIFY(before && after);
+        qInfo("%d frames sent while playing, %lld late, at most %d frame from due", int(seen.size()), qint64(stats.late), worst);
+        QVERIFY(!ografCached(job));
+    }
+
+    // ---- Phase 22: packaged Lottie, Lottie text in installed fonts, layered vector artwork ----------------------
+
+    // A zip archive with its entries deflated (or stored), as packaging tools write them.
+    static std::string zipArchive(const std::vector<std::pair<std::string, std::string>>& entries, bool store) {
+        std::string out, central;
+        auto u16 = [](std::string& s, uint32_t v) {
+            s += char(v & 255);
+            s += char((v >> 8) & 255);
+        };
+        auto u32 = [&](std::string& s, uint32_t v) {
+            u16(s, v & 0xffff);
+            u16(s, v >> 16);
+        };
+        for (const auto& [name, data] : entries) {
+            std::string body = data;
+            if (!store) {
+                const QByteArray z = qCompress(QByteArray::fromStdString(data), 9);  // (a length, then zlib: its header, the data, a check)
+                body = z.mid(6, z.size() - 10).toStdString();
+            }
+            const uint32_t crc = montage::crc32(data.data(), data.size()), offset = uint32_t(out.size());
+            std::string h;
+            u32(h, 0x04034b50), u16(h, 20), u16(h, 0), u16(h, store ? 0 : 8), u16(h, 0), u16(h, 0x21);
+            u32(h, crc), u32(h, uint32_t(body.size())), u32(h, uint32_t(data.size())), u16(h, uint32_t(name.size())), u16(h, 0);
+            out += h + name + body;
+            std::string c;
+            u32(c, 0x02014b50), u16(c, 20), u16(c, 20), u16(c, 0), u16(c, store ? 0 : 8), u16(c, 0), u16(c, 0x21);
+            u32(c, crc), u32(c, uint32_t(body.size())), u32(c, uint32_t(data.size())), u16(c, uint32_t(name.size()));
+            u16(c, 0), u16(c, 0), u16(c, 0), u16(c, 0), u32(c, 0), u32(c, offset);
+            central += c + name;
+        }
+        const uint32_t at = uint32_t(out.size());
+        out += central;
+        std::string end;
+        u32(end, 0x06054b50), u16(end, 0), u16(end, 0), u16(end, uint32_t(entries.size())), u16(end, uint32_t(entries.size()));
+        u32(end, uint32_t(central.size())), u32(end, at), u16(end, 0);
+        return out + end;
+    }
+
+    static void writeBytes(const std::string& file, const std::string& bytes) {
+        QDir().mkpath(QFileInfo(QString::fromStdString(file)).absolutePath());
+        std::ofstream f(file, std::ios::binary);
+        f << bytes;
+    }
+
+    // A 200x100 Lottie, 2 s at 25 fps: a 30 px square in `rgb` moving across, over a 16x16 picture asset.
+    static std::string boxLottie(const char* rgb) {
+        return std::string(R"({"v":"5.7.4","fr":25,"ip":0,"op":50,"w":200,"h":100,"nm":"box","ddd":0,
+          "assets":[{"id":"img","w":16,"h":16,"u":"images/","p":"img_0.png","e":0}],
+          "layers":[
+            {"ddd":0,"ind":1,"ty":4,"nm":"box","sr":1,"ao":0,"ip":0,"op":50,"st":0,"bm":0,
+             "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]},
+                   "p":{"a":1,"k":[{"t":0,"s":[20,50,0],"o":{"x":[0.3],"y":[0]},"i":{"x":[0.7],"y":[1]}},{"t":50,"s":[120,50,0]}]}},
+             "shapes":[{"ty":"gr","nm":"g","it":[
+               {"ty":"rc","nm":"r","d":1,"s":{"a":0,"k":[30,30]},"p":{"a":0,"k":[0,0]},"r":{"a":0,"k":4}},
+               {"ty":"fl","nm":"f","c":{"a":0,"k":)") + rgb + R"(},"o":{"a":0,"k":100},"r":1},
+               {"ty":"tr","p":{"a":0,"k":[0,0]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":1,"k":[{"t":0,"s":[0]},{"t":50,"s":[90]}]},"o":{"a":0,"k":100}}]}]},
+            {"ddd":0,"ind":2,"ty":2,"nm":"picture","refId":"img","sr":1,"ao":0,"ip":0,"op":50,"st":0,"bm":0,
+             "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[200,200,100]},"p":{"a":0,"k":[160,30,0]}}}]})";
+    }
+
+    void dotLottiePackages() {
+        if (!vectorSupport()) QSKIP("Built without ThorVG");
+        // The picture the animation uses: a gradient, so a wrong one shows.
+        QImage pic(16, 16, QImage::Format_ARGB32);
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x) pic.setPixel(x, y, qRgba(x * 16, 255 - y * 16, 128, 255));
+        QByteArray png;
+        {
+            QBuffer b(&png);
+            b.open(QIODevice::WriteOnly);
+            pic.save(&b, "PNG");
+        }
+        const std::string json = boxLottie("[1,0,0,1]"), other = boxLottie("[0,0,1,1]");
+        // Unpacked: the JSON beside its images folder.
+        const std::string plain = path("lottie-plain/anim.json");
+        writeBytes(plain, json);
+        writeBytes(path("lottie-plain/images/img_0.png"), png.toStdString());
+        // Packaged in the first layout (animations/, images/), stored; and in the second (a/, i/), deflated, holding two
+        // animations and starting on the second.
+        const std::string v1 = path("first.lottie"), v2 = path("second.lottie");
+        writeBytes(v1, zipArchive({{"manifest.json", R"({"version":"1.0","animations":[{"id":"anim","speed":1}]})"},
+                                   {"animations/anim.json", json},
+                                   {"images/img_0.png", png.toStdString()}},
+                                  true));
+        writeBytes(v2, zipArchive({{"manifest.json", R"({"version":"2","animations":[{"id":"other"},{"id":"main"}],"initial":{"animation":"main"}})"},
+                                   {"a/other.json", other},
+                                   {"a/main.json", json},
+                                   {"i/img_0.png", png.toStdString()}},
+                                  false));
+        for (const std::string& f : {v1, v2}) QVERIFY(isVectorPath(f) && isDotLottiePath(f));
+        // The same facts as the JSON's.
+        MediaItem ref, a, b;
+        std::string err;
+        QVERIFY2(probeMedia(plain, ref, &err), err.c_str());
+        QVERIFY2(probeMedia(v1, a, &err), err.c_str());
+        QVERIFY2(probeMedia(v2, b, &err), err.c_str());
+        for (const MediaItem* m : {&a, &b}) {
+            QCOMPARE(m->width, 200);
+            QCOMPARE(m->height, 100);
+            QCOMPARE(m->fps.num, 25);
+            QVERIFY(std::fabs(m->duration - 2.0) < 1e-6);
+            QCOMPARE(m->videoCodec, std::string("lottie"));
+        }
+        // And the same pictures, bit for bit, at several times and sizes.
+        VideoDecoder dr, d1, d2;
+        QVERIFY2(dr.open(plain, &err), err.c_str());
+        QVERIFY2(d1.open(v1, &err), err.c_str());
+        QVERIFY2(d2.open(v2, &err), err.c_str());
+        for (double t : {0.0, 0.52, 1.0, 1.96})
+            for (int scale : {1, 3}) {
+                Frame16Ptr r = dr.frameAt(t, 200 * scale, 100 * scale), x = d1.frameAt(t, 200 * scale, 100 * scale),
+                           y = d2.frameAt(t, 200 * scale, 100 * scale);
+                QVERIFY(r && x && y);
+                QVERIFY2(r->px == x->px, qPrintable(QStringLiteral("first layout differs at %1 s").arg(t)));
+                QVERIFY2(r->px == y->px, qPrintable(QStringLiteral("second layout differs at %1 s").arg(t)));
+                // (The picture is there, from the package: at its middle, (8, 8) of it, its corner at (160, 30) and twice
+                // its size.)
+                const uint16_t* c = &r->px[(size_t(46 * scale) * size_t(200 * scale) + size_t(176 * scale)) * 4];
+                QVERIFY2(c[3] > 65000 && std::abs(int(c[0] >> 8) - 128) <= 16 && std::abs(int(c[1] >> 8) - 127) <= 16,
+                         qPrintable(QStringLiteral("%1 %2 %3 %4").arg(c[0] >> 8).arg(c[1] >> 8).arg(c[2] >> 8).arg(c[3] >> 8)));
+                // (The square is red: the animation the manifest starts on, not the blue one listed first.)
+                if (t == 0.0) {
+                    const uint16_t* s = &y->px[(size_t(50 * scale) * size_t(200 * scale) + size_t(20 * scale)) * 4];
+                    QVERIFY(s[0] > 65000 && s[2] < 500);
+                }
+            }
+        // Packages that are not right say why.
+        const std::string empty = path("empty.lottie"), junk = path("junk.lottie");
+        writeBytes(empty, zipArchive({{"manifest.json", R"({"animations":[]})"}, {"images/x.png", png.toStdString()}}, false));
+        writeBytes(junk, "{\"not\": \"a zip\"}");
+        QVERIFY(!probeMedia(empty, a, &err));
+        QVERIFY2(err.find("holds no animation") != std::string::npos, err.c_str());
+        QVERIFY(!probeMedia(junk, a, &err));
+        QVERIFY2(err.find("not a zip") != std::string::npos, err.c_str());
+
+        // On the timeline, like any animation: the package over a background matches the JSON.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 200, s.height = 100, s.fps = {25, 1};
+        MediaItem pm = probeOrFail(p, v2), jm = probeOrFail(p, plain);
+        p.media.push_back(pm);
+        p.media.push_back(jm);
+        QVERIFY(edit::placeMedia(p, s, pm.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        const Image packaged = renderSequenceFrame(p, s, 13, {});
+        s.videoTracks[0].clips.clear();
+        QVERIFY(edit::placeMedia(p, s, jm.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        const Image unpacked = renderSequenceFrame(p, s, 13, {});
+        QVERIFY(packaged.px.size() == unpacked.px.size() && std::equal(packaged.px.begin(), packaged.px.end(), unpacked.px.begin()));
+    }
+
+    // A 240x120 Lottie with a text layer "Title" in Oswald (not in the file: no glyphs, nothing embedded), 40 px, at
+    // (20, 70), white; its words keyed: `first` from 0, `second` from frame 25.
+    static std::string textLottie(const char* first, const char* second, bool withGlyphs = false) {
+        auto put = [](std::string text, const std::string& mark, const std::string& with) {
+            for (size_t at = text.find(mark); at != std::string::npos; at = text.find(mark, at + with.size())) text.replace(at, mark.size(), with);
+            return text;
+        };
+        std::string chars;
+        if (withGlyphs) {
+            // (Glyphs of its own for every letter: a square each, 50 wide.)
+            std::set<char> letters;
+            for (const char* c = first; *c; ++c) letters.insert(*c);
+            for (const char* c = second; *c; ++c) letters.insert(*c);
+            for (char c : letters)
+                chars += std::string(chars.empty() ? "" : ",") + put(R"({"ch":"@C@","size":100,"style":"Regular","w":50,"fFamily":"Oswald",
+                  "data":{"shapes":[{"ty":"gr","it":[{"ty":"sh","ks":{"a":0,"k":{"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]],
+                  "v":[[0,0],[40,0],[40,-60],[0,-60]],"c":true}}}]}]}})", "@C@", std::string(1, c));
+        }
+        // (Each raw string holds its quotes in pairs: the moc reads one with an odd number as an open string.)
+        std::string json = R"({"v":"5.7.4","fr":25,"ip":0,"op":50,"w":240,"h":120,"nm":"title","ddd":0,"assets":[],
+          "fonts":{"list":[{"fName":"Oswald-Regular","fFamily":"Oswald","fStyle":"Regular","ascent":72}]},@CHARS@
+          "layers":[{"ddd":0,"ind":1,"ty":5,"nm":"Title","sr":1,"ao":0,"ip":0,"op":50,"st":0,"bm":0,
+            "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]},"p":{"a":0,"k":[20,70,0]}},
+            "t":{"d":{"k":[{"t":0,"s":{"s":40,"f":"Oswald-Regular","t":"@FIRST@","j":0,"tr":0,"lh":48,"ls":0,"fc":[1,1,1]}},
+                           {"t":25,"s":{"s":40,"f":"Oswald-Regular","t":"@SECOND@","j":0,"tr":0,"lh":48,"ls":0,"fc":[1,1,1]}}]},
+                 "p":{},"m":{"g":1,"a":{"a":0,"k":[0,0]}},"a":[]}}]})";
+        json = put(json, "@CHARS@", withGlyphs ? R"("chars":[)" + chars + "]," : std::string());
+        return put(put(json, "@FIRST@", first), "@SECOND@", second);
+    }
+
+    // Words in an installed font, as the glyph outlines draw them: at `size` px, the baseline starting at (x, y).
+    static QImage wordsReference(const QString& words, double size, double x, double y, int w, int h) {
+        QFont font(QStringLiteral("Oswald"));
+        font.setStyleName(QStringLiteral("Regular"));
+        font.setPixelSize(100);
+        font.setHintingPreference(QFont::PreferNoHinting);
+        font.setKerning(false);
+        const QRawFont raw = QRawFont::fromFont(font);
+        QPainterPath outline;
+        double cursor = 0;
+        for (const QChar ch : words) {
+            const quint32 g = raw.glyphIndexesForString(QString(ch)).value(0);
+            outline.addPath(raw.pathForGlyph(g).translated(cursor, 0));
+            cursor += raw.advancesForGlyphIndexes(QList<quint32>{g}).value(0).x();
+        }
+        QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(x, y);
+        p.scale(size / 100, size / 100);
+        p.fillPath(outline, Qt::white);
+        return img;
+    }
+
+    // How far a picture's coverage is from a reference's: the mean difference (code values), and the ink's bounds.
+    static double coverageDifference(const Frame16& f, const QImage& ref, QRect* ink = nullptr, QRect* refInk = nullptr) {
+        double sum = 0;
+        QRect a, b;
+        for (int y = 0; y < f.height; ++y)
+            for (int x = 0; x < f.width; ++x) {
+                const int fa = f.px[(size_t(y) * size_t(f.width) + size_t(x)) * 4 + 3] >> 8, ra = qAlpha(ref.pixel(x, y));
+                sum += std::abs(fa - ra);
+                if (fa > 127) a |= QRect(x, y, 1, 1);
+                if (ra > 127) b |= QRect(x, y, 1, 1);
+            }
+        if (ink) *ink = a;
+        if (refInk) *refInk = b;
+        return sum / (double(f.width) * f.height);
+    }
+
+    void lottieTextInstalledFonts() {
+        if (!vectorSupport()) QSKIP("Built without ThorVG");
+        QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fonts/Oswald-wght.ttf")) >= 0);
+        const std::string file = path("lottie-title.json");
+        writeBytes(file, textLottie("Hello", "Hello"));
+        // Its text layers, words and font.
+        std::string json, err;
+        QVERIFY2(readLottieJson(file, json, &err), err.c_str());
+        const std::vector<LottieTextLayer> layers = lottieTextLayers(json);
+        QCOMPARE(layers.size(), size_t(1));
+        QCOMPARE(layers[0].name, std::string("Title"));
+        QCOMPARE(layers[0].text, std::string("Hello"));
+        QCOMPARE(layers[0].family, std::string("Oswald"));
+        QCOMPARE(layers[0].style, std::string("Regular"));
+        // The installed font's glyphs are put in (the file had none to draw the words with).
+        std::vector<std::string> notes;
+        const std::string prepared = prepareLottie(json, {}, &notes);
+        QVERIFY(prepared != json);
+        QVERIFY2(notes.empty(), notes.empty() ? "" : notes.front().c_str());
+        const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(prepared)).object();
+        QCOMPARE(root.value("chars").toArray().size(), qsizetype(4));  // H e l o
+        // Drawn as the font's outlines draw the words.
+        VideoDecoder dec;
+        QVERIFY2(dec.open(file, &err), err.c_str());
+        Frame16Ptr hello = dec.frameAt(0.0);
+        QVERIFY(hello);
+        QRect ink, refInk;
+        const double d = coverageDifference(*hello, wordsReference("Hello", 40, 20, 70, 240, 120), &ink, &refInk);
+        QVERIFY2(!ink.isEmpty() && d < 1.0, qPrintable(QString::number(d)));
+        QVERIFY2(std::abs(ink.left() - refInk.left()) <= 1 && std::abs(ink.right() - refInk.right()) <= 1 &&
+                     std::abs(ink.top() - refInk.top()) <= 1 && std::abs(ink.bottom() - refInk.bottom()) <= 1,
+                 qPrintable(QStringLiteral("%1,%2 %3x%4 vs %5,%6 %7x%8").arg(ink.x()).arg(ink.y()).arg(ink.width()).arg(ink.height())
+                                .arg(refInk.x()).arg(refInk.y()).arg(refInk.width()).arg(refInk.height())));
+
+        // A clip's own words (its layer string): every key of the layer takes them, in the same font.
+        const std::string words = lottieTextsLayer({{"Title", "World 22"}});
+        LottieTexts back;
+        QVERIFY(parseLottieTextsLayer(words, back) && back.at("Title") == "World 22");
+        QVERIFY(!parseLottieTextsLayer("beauty", back));  // (an OpenEXR layer's name)
+        VectorInfo vi;
+        auto edited = openVector(file, vi, &err, words);
+        QVERIFY2(edited, err.c_str());
+        Frame16Ptr world = renderVector(*edited, 0.0, 240, 120), later = renderVector(*edited, 1.5, 240, 120);
+        QVERIFY(world && later && world->px != hello->px && later->px == world->px);
+        const double dw = coverageDifference(*world, wordsReference("World 22", 40, 20, 70, 240, 120), &ink, &refInk);
+        QVERIFY2(dw < 1.0 && std::abs(ink.right() - refInk.right()) <= 1, qPrintable(QString::number(dw)));
+
+        // Keyed words: each key keeps its own until the clip gives words of its own.
+        const std::string keyed = path("lottie-keyed.json");
+        writeBytes(keyed, textLottie("One", "Two"));
+        VideoDecoder kd;
+        QVERIFY2(kd.open(keyed, &err), err.c_str());
+        Frame16Ptr one = kd.frameAt(0.2), two = kd.frameAt(1.5);
+        QVERIFY(one && two && one->px != two->px);
+        QVERIFY(coverageDifference(*one, wordsReference("One", 40, 20, 70, 240, 120)) < 1.0);
+        QVERIFY(coverageDifference(*two, wordsReference("Two", 40, 20, 70, 240, 120)) < 1.0);
+
+        // A file with glyphs of its own for its words is left as it is (and so drawn as before).
+        const std::string own = textLottie("Hi", "Hi", true);
+        QCOMPARE(prepareLottie(own), own);
+        // A font that is not installed is drawn in the nearest, and said so.
+        std::string missing = textLottie("Hi", "Hi");
+        missing.replace(missing.find("\"fFamily\":\"Oswald\""), 18, "\"fFamily\":\"No Such Font 22\"");
+        notes.clear();
+        prepareLottie(missing, {}, &notes);
+        QVERIFY(!notes.empty() && notes.front().find("not installed") != std::string::npos);
+
+        // On the timeline: the clip's words, in the project file and the picture.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 240, s.height = 120, s.fps = {25, 1};
+        MediaItem m = probeOrFail(p, file);
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        const Image before = renderSequenceFrame(p, s, 5, {});
+        s.videoTracks[0].clips[0].layer = words;
+        const std::string saved = path("lottie-words.montage");
+        QVERIFY(saveProject(p, saved));
+        Project q;
+        QVERIFY(loadProject(saved, q, &err));
+        QCOMPARE(q.active()->videoTracks[0].clips[0].layer, words);
+        const Image after = renderSequenceFrame(q, *q.active(), 5, {});
+        QVERIFY(!std::equal(before.px.begin(), before.px.end(), after.px.begin()));
+        // (Right of where "Hello" ends, "World 22" is drawn.)
+        double right = 0;
+        for (int y = 30; y < 75; ++y)
+            for (int x = 125; x < 200; ++x) right += after.at(x, y)[0];
+        QVERIFY2(right > 50, qPrintable(QString::number(right)));
+    }
+
+    // A sequence frame and a straight-alpha picture over black, as 8-bit code values: the largest difference.
+    // (Each as the 8-bit code value it shows as; `where` says where the worst is, and the two values there.)
+    static int largestDifference(const Image& frame, const Frame16& flat, QString* where = nullptr, int* overOne = nullptr) {
+        int worst = 0;
+        if (overOne) *overOne = 0;
+        for (int y = 0; y < flat.height; ++y)
+            for (int x = 0; x < flat.width; ++x) {
+                const uint16_t* f = &flat.px[(size_t(y) * size_t(flat.width) + size_t(x)) * 4];
+                const float* s = frame.at(x, y);
+                for (int c = 0; c < 3; ++c) {
+                    const long want = std::lround(f[c] / 65535.0 * (f[3] / 65535.0) * 255), got = std::lround(double(s[c]) * 255);
+                    if (overOne && std::labs(got - want) > 1) ++*overOne;
+                    if (std::labs(got - want) <= worst) continue;
+                    worst = int(std::labs(got - want));
+                    if (where) *where = QStringLiteral("%1 at (%2, %3) channel %4: %5, flat %6 (alpha %7)").arg(worst).arg(x).arg(y).arg(c).arg(got).arg(want).arg(f[3] >> 8);
+                }
+            }
+        return worst;
+    }
+
+    // A PDF the test writes: a 200x100 page with three optional content groups (layers), its objects compressed in an
+    // object stream and found through a cross-reference stream, then an update appended renaming the third layer.
+    static std::string layeredPdf() {
+        auto flate = [](const std::string& s) { return qCompress(QByteArray::fromStdString(s), 9).mid(4).toStdString(); };
+        const std::string content =
+            "/OC /L1 BDC 0 0 1 rg 0 0 200 100 re f EMC\n"
+            "/OC /L2 BDC 1 0 0 rg 20 20 80 50 re f 0.5 G 0 J 4 w 10 95 m 190 95 l S EMC\n"
+            "/OC /L3 BDC q /Half gs 0 1 0 rg 0.5 0 0 0.5 60 30 cm 0 0 200 80 re f Q\n"
+            "BT /F1 24 Tf 1 1 1 rg 20 20 Td (Hel) Tj [(l) -10 (o)] TJ ET EMC\n";
+        const std::vector<std::pair<int, std::string>> packed = {
+            {1, "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R] /D << /Order [5 0 R 6 0 R 7 0 R] >> >> >>"},
+            {2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"},
+            {3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /Properties << /L1 5 0 R /L2 6 0 R "
+                "/L3 7 0 R >> /ExtGState << /Half << /ca 0.5 >> >> /Font << /F1 8 0 R >> >> >>"},
+            {5, "<< /Type /OCG /Name (Back) >>"},
+            {6, "<< /Type /OCG /Name (Middle) >>"},
+            {7, "<< /Type /OCG /Name (Front) >>"},
+            {8, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"}};
+        std::string head, body;
+        for (const auto& [n, text] : packed) {
+            head += std::to_string(n) + " " + std::to_string(body.size()) + " ";
+            body += text + "\n";
+        }
+        std::string pdf = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+        std::map<int, size_t> at;
+        auto object = [&](int n, const std::string& dict, const std::string& stream) {
+            at[n] = pdf.size();
+            pdf += std::to_string(n) + " 0 obj\n" + dict + "\nstream\n" + stream + "\nendstream\nendobj\n";
+        };
+        const std::string c = flate(content);
+        object(4, "<< /Length " + std::to_string(c.size()) + " /Filter /FlateDecode >>", c);
+        const std::string objs = flate(head + body);
+        object(9, "<< /Type /ObjStm /N " + std::to_string(packed.size()) + " /First " + std::to_string(head.size()) + " /Length " +
+                      std::to_string(objs.size()) + " /Filter /FlateDecode >>",
+               objs);
+        // The cross-reference stream: in the file (1), in the object stream (2), free (0).
+        std::string xref;
+        auto entry = [&](int type, uint32_t a, int b) {
+            xref += char(type);
+            for (int k = 3; k >= 0; --k) xref += char((a >> (8 * k)) & 255);
+            xref += char((b >> 8) & 255), xref += char(b & 255);
+        };
+        at[10] = pdf.size();
+        int index = 0;
+        std::map<int, int> inStream;
+        for (const auto& [n, text] : packed) inStream[n] = index++;
+        for (int n = 0; n <= 10; ++n) {
+            if (n == 0) entry(0, 0, 65535);
+            else if (inStream.count(n)) entry(2, 9, inStream[n]);
+            else entry(1, uint32_t(at[n]), 0);
+        }
+        const std::string x = flate(xref);
+        object(10, "<< /Type /XRef /Size 11 /W [1 4 2] /Root 1 0 R /Length " + std::to_string(x.size()) + " /Filter /FlateDecode >>", x);
+        pdf += "startxref\n" + std::to_string(at[10]) + "\n%%EOF\n";
+        // The update: the third layer renamed.
+        const size_t prev = at[10], seven = pdf.size();
+        pdf += "7 0 obj\n<< /Type /OCG /Name (Top) >>\nendobj\n";
+        const size_t xr = pdf.size();
+        char line[32];
+        std::snprintf(line, sizeof line, "%010zu 00000 n \n", seven);
+        pdf += "xref\n7 1\n" + std::string(line) + "trailer\n<< /Size 11 /Root 1 0 R /Prev " + std::to_string(prev) + " >>\nstartxref\n" +
+               std::to_string(xr) + "\n%%EOF\n";
+        return pdf;
+    }
+
+    void layeredVectorImport() {
+        if (!vectorSupport()) QSKIP("Built without ThorVG");
+        QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fonts/Oswald-wght.ttf")) >= 0);
+        std::string err;
+        // ---- An SVG with three layers (labelled groups): a background, shapes with soft edges, and see-through ones over them.
+        const std::string art = path("layers.svg");
+        // (The namespaces in a plain string and each '#' written '@': in a class the moc reads a raw string's two slashes
+        // as a comment and its '#' as a directive.)
+        auto hashed = [](std::string text) {
+            std::replace(text.begin(), text.end(), '@', '#');
+            return text;
+        };
+        const std::string namespaces = "xmlns=\"http://www.w3.org/2000/svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\"";
+        writeBytes(art, "<?xml version=\"1.0\"?>\n<svg " + namespaces + hashed(R"~( width="200" height="100" viewBox="0 0 400 200">
+  <defs><linearGradient id="g"><stop offset="0" stop-color="@ff0000"/><stop offset="1" stop-color="@0000ff"/></linearGradient></defs>
+  <g inkscape:groupmode="layer" inkscape:label="Back" id="layer1"><rect width="400" height="200" fill="@203040"/></g>
+  <g inkscape:groupmode="layer" inkscape:label="Middle" id="layer2"><circle cx="120" cy="100" r="70" fill="url(@g)"/>
+    <path d="M 220 20 L 380 180 L 220 180 Z" fill="@ffcc00" stroke="@ffffff" stroke-width="6"/></g>
+  <g inkscape:groupmode="layer" inkscape:label="Front" id="layer3" opacity="0.6"><rect x="60" y="60" width="250" height="80" rx="20" fill="@00ff80"/>
+    <ellipse cx="300" cy="50" rx="60" ry="30" fill="@ffffff" fill-opacity="0.5"/></g>
+</svg>)~"));
+        std::vector<VectorArtLayer> layers;
+        QVERIFY2(readVectorLayers(art, layers, &err), err.c_str());
+        QCOMPARE(layers.size(), size_t(3));
+        QCOMPARE(layers[0].name, std::string("Back"));
+        QCOMPARE(layers[2].name, std::string("Front"));
+        Project p = makeDefaultProject();
+        const std::vector<Id> ids = importVectorLayers(p, art, 2, &err);
+        QVERIFY2(ids.size() == 4, err.c_str());
+        const MediaItem* seqItem = p.findMedia(ids.back());
+        QVERIFY(seqItem && seqItem->kind == MediaKind::Sequence);
+        const Sequence* s = p.findSequence(seqItem->sequenceId);
+        QVERIFY(s && s->width == 200 && s->height == 100);
+        // Three clips in order, bottom up, each its layer.
+        QCOMPARE(s->videoTracks.size(), size_t(3));
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(s->videoTracks[size_t(i)].name, layers[size_t(i)].name);
+            QCOMPARE(s->videoTracks[size_t(i)].clips.size(), size_t(1));
+            const MediaItem* m = p.findMedia(s->videoTracks[size_t(i)].clips[0].mediaId);
+            QVERIFY(m && m->path == vectorLayerPath(art, i) && m->width == 200 && m->height == 100);
+            QCOMPARE(mediaFileOnDisk(m->path), art);
+        }
+        // Their composite is the drawing as a whole.
+        VideoDecoder whole;
+        QVERIFY2(whole.open(art, &err), err.c_str());
+        Frame16Ptr flat = whole.frameAt(0, 200, 100);
+        QVERIFY(flat);
+        const Image composite = renderSequenceFrame(p, *s, 10, {});
+        // (Within one code value but at a few antialiased edges, where the flat drawing's 8-bit blending in ThorVG and
+        // the layers' own rounding can each be a code value out: two at most there.)
+        QString where;
+        int overOne = 0;
+        int worst = largestDifference(composite, *flat, &where, &overOne);
+        qInfo("layers over the flat drawing: worst %s; %d of %d values over one", qPrintable(where), overOne, 200 * 100 * 3);
+        QVERIFY2(worst <= 2 && overOne <= 200 * 100 * 3 / 1000, qPrintable(where));
+
+        // ---- Text comes in as titles, a hidden layer comes in disabled.
+        const std::string words = path("words.svg");
+        writeBytes(words, "<svg " + namespaces + hashed(R"~( width="240" height="120">
+  <g inkscape:groupmode="layer" inkscape:label="Art"><rect width="240" height="120" fill="@000000"/></g>
+  <g inkscape:groupmode="layer" inkscape:label="Words"><rect x="200" y="10" width="20" height="20" fill="@ff0000"/>
+    <text x="20" y="80" font-family="Oswald" font-size="40" fill="@ffffff">Hello</text></g>
+  <g inkscape:groupmode="layer" inkscape:label="Notes" style="display:none"><rect x="0" y="0" width="50" height="50" fill="@00ff00"/></g>
+</svg>)~"));
+        Project q = makeDefaultProject();
+        const std::vector<Id> wids = importVectorLayers(q, words, 2, &err);
+        QVERIFY2(wids.size() == 4, err.c_str());
+        Sequence* ws = q.findSequence(q.findMedia(wids.back())->sequenceId);
+        QVERIFY(ws);
+        // Art, Words, its text, Notes (disabled).
+        QCOMPARE(ws->videoTracks.size(), size_t(4));
+        QCOMPARE(ws->videoTracks[2].name, std::string("Words text"));
+        QVERIFY(!ws->videoTracks[3].clips.at(0).enabled);
+        QVERIFY(ws->videoTracks[1].clips.at(0).enabled);
+        // The hidden layer's own picture shows it (for when its clip is turned on).
+        VideoDecoder notes;
+        QVERIFY2(notes.open(vectorLayerPath(words, 2), &err), err.c_str());
+        Frame16Ptr n = notes.frameAt(0, 240, 120);
+        QVERIFY(n && n->px[(size_t(10) * 240 + 10) * 4 + 1] > 65000);
+        // The layer's picture leaves its text to the title.
+        std::string layerSvg;
+        QVERIFY(vectorLayerSvg(words, 1, true, layerSvg) && layerSvg.find("<text") == std::string::npos && layerSvg.find("#ff0000") != std::string::npos);
+        const Clip& title = ws->videoTracks[2].clips.at(0);
+        QVERIFY(title.isGenerator() && title.generator.type == "title");
+        QCOMPARE(title.generator.s("text"), std::string("Hello"));
+        QCOMPARE(title.generator.s("font"), std::string("Oswald"));
+        QVERIFY(std::fabs(title.generator.p("size", 0) - 40) < 1e-6);
+        QVERIFY(title.generator.p("color.r", 0) > 0.99 && title.generator.p("color.g", 0) > 0.99);
+        // Where the file has it: the words' ink from x 20 on, sitting on the baseline at y 80.
+        const Image shown = renderSequenceFrame(q, *ws, 5, {});
+        QRect ink;
+        for (int y = 0; y < 120; ++y)
+            for (int x = 0; x < 190; ++x)
+                if (shown.at(x, y)[0] > 0.5) ink |= QRect(x, y, 1, 1);
+        QVERIFY2(!ink.isEmpty() && std::abs(ink.left() - 21) <= 2 && std::abs(ink.bottom() - 79) <= 2,
+                 qPrintable(QStringLiteral("%1,%2 %3x%4").arg(ink.x()).arg(ink.y()).arg(ink.width()).arg(ink.height())));
+        // Edited, the picture changes.
+        ws->videoTracks[2].clips[0].generator.strings["text"] = "Hi";
+        const Image edited = renderSequenceFrame(q, *ws, 5, {});
+        QVERIFY(!std::equal(shown.px.begin(), shown.px.end(), edited.px.begin()));
+
+        // ---- A PDF: three optional content groups, compressed objects, an update renaming one.
+        const std::string pdf = path("layers.pdf");
+        writeBytes(pdf, layeredPdf());
+        QVERIFY(isVectorPath(pdf));
+        std::string svg;
+        QVERIFY2(pdfToSvg(pdf, svg, &err), err.c_str());
+        QVERIFY2(readVectorLayers(pdf, layers, &err), err.c_str());
+        QCOMPARE(layers.size(), size_t(3));
+        QCOMPARE(layers[0].name, std::string("Back"));
+        QCOMPARE(layers[1].name, std::string("Middle"));
+        QCOMPARE(layers[2].name, std::string("Top"));  // (the update's name)
+        // Drawn as the test paints it.
+        VideoDecoder pd;
+        QVERIFY2(pd.open(pdf, &err), err.c_str());
+        QCOMPARE(pd.displayWidth(), 200);
+        Frame16Ptr page = pd.frameAt(0, 200, 100);
+        QVERIFY(page);
+        QImage painted(200, 100, QImage::Format_ARGB32_Premultiplied);
+        {
+            QPainter g(&painted);
+            g.fillRect(QRect(0, 0, 200, 100), QColor(0, 0, 255));
+            g.fillRect(QRect(20, 30, 80, 50), QColor(255, 0, 0));
+            g.fillRect(QRect(10, 3, 180, 4), QColor(128, 128, 128));
+            g.fillRect(QRect(60, 30, 100, 40), QColor(0, 255, 0, 128));
+        }
+        worst = 0;
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 200; ++x) {
+                const uint16_t* f = &page->px[(size_t(y) * 200 + size_t(x)) * 4];
+                const QRgb r = painted.pixel(x, y);
+                worst = std::max({worst, std::abs(int(f[0] >> 8) - qRed(r)), std::abs(int(f[1] >> 8) - qGreen(r)), std::abs(int(f[2] >> 8) - qBlue(r)),
+                                  std::abs(int(f[3] >> 8) - 255)});
+            }
+        QVERIFY2(worst <= 1, qPrintable(QString::number(worst)));
+        // Its layers as clips, their composite the page; its text a title.
+        Project r = makeDefaultProject();
+        const std::vector<Id> pids = importVectorLayers(r, pdf, 2, &err);
+        QVERIFY2(pids.size() == 4, err.c_str());
+        const Sequence* ps = r.findSequence(r.findMedia(pids.back())->sequenceId);
+        QVERIFY(ps && ps->videoTracks.size() == 4);
+        QCOMPARE(ps->videoTracks[2].name, std::string("Top"));
+        const Clip& hello = ps->videoTracks[3].clips.at(0);
+        QCOMPARE(hello.generator.s("text"), std::string("Hello"));
+        QCOMPARE(hello.generator.s("font"), std::string("Helvetica"));
+        QVERIFY(std::fabs(hello.generator.p("size", 0) - 24) < 1e-6);
+        Sequence noText = *ps;
+        noText.videoTracks[3].clips[0].enabled = false;
+        worst = largestDifference(renderSequenceFrame(r, noText, 3, {}), *page, &where, &overOne);
+        QVERIFY2(worst <= 2 && overOne <= page->width * page->height * 3 / 1000, qPrintable(where));
+    }
+
+    // The largest difference between two pictures (code values), and the mean.
+    // (Each as the 8-bit code value it shows as.)
+    static int largestImageDifference(const Image& a, const Image& b, double* mean = nullptr) {
+        int worst = 0;
+        double sum = 0;
+        for (size_t i = 0; i < a.px.size() && i < b.px.size(); ++i) {
+            const long d = std::labs(std::lround(double(a.px[i]) * 255) - std::lround(double(b.px[i]) * 255));
+            sum += double(d);
+            worst = std::max(worst, int(d));
+        }
+        if (mean) *mean = sum / std::max<size_t>(1, a.px.size());
+        return a.px.size() == b.px.size() ? worst : 255;
+    }
+
+    // A QPainter picture as the compositor's (premultiplied, 0 to 1).
+    static Image imageOfPainting(const QImage& q) {
+        Image out(q.width(), q.height());
+        const QImage pm = q.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        for (int y = 0; y < q.height(); ++y)
+            for (int x = 0; x < q.width(); ++x) {
+                const QRgb c = pm.pixel(x, y);
+                float* o = out.row(y) + size_t(x) * 4;
+                o[0] = qRed(c) / 255.0f, o[1] = qGreen(c) / 255.0f, o[2] = qBlue(c) / 255.0f, o[3] = qAlpha(c) / 255.0f;
+            }
+        return out;
+    }
+
+    void shapeContentsKeyedSizesAndDashes() {
+        Project p = makeDefaultProject();
+        const int W = 400, H = 300;
+        auto item = [](const char* type, const char* id) {
+            ShapeItem it;
+            it.type = type, it.id = id;
+            return it;
+        };
+        // Plain shapes whose sizes are keyed (eased, and a star's inner radius too), made into contents, draw as they
+        // did at every frame: a polygon, a star, a line and an arrow.
+        int worstShape = 0, worstExact = 0;
+        double worstMean = 0;
+        for (const double shape : {2.0, 3.0, 4.0, 5.0}) {
+            Effect plain = makeEffect(p, "shape");
+            plain.params["shape"] = Param(shape);
+            plain.params["points"] = 6.0, plain.params["rotation"] = 15.0, plain.params["pos_x"] = 20.0, plain.params["stroke"] = 5.0;
+            Param w, h, inner;
+            w.addKey(0, 120, Interp::Bezier), w.addKey(20, 300);
+            h.addKey(4, 80), h.addKey(12, 220, Interp::Hold), h.addKey(16, 140);
+            inner.addKey(0, 30), inner.addKey(24, 70);
+            plain.params["width"] = w, plain.params["height"] = h;
+            if (shape == 3) plain.params["inner"] = inner;
+            Effect made = plain;
+            QVERIFY(!plainShapeAsContents(made).empty());
+            for (const FrameTime t : {0, 3, 5, 11, 12, 14, 17, 20, 23, 30}) {
+                // The reference: the shape at that frame's sizes, unkeyed, made into contents. Keyed, the contents draw
+                // exactly that.
+                Effect still = plain;
+                for (const char* k : {"width", "height", "inner"})
+                    if (still.params.count(k)) still.params[k] = Param(plain.p(k, t, 0));
+                QVERIFY(!plainShapeAsContents(still).empty());
+                const Image keyed = renderShape(made, t, W, H, 1);
+                const int exact = largestImageDifference(keyed, renderShape(still, t, W, H, 1));
+                QVERIFY2(exact <= 1, qPrintable(QStringLiteral("shape %1 at frame %2: %3 from its sizes unkeyed").arg(shape).arg(t).arg(exact)));
+                // And as the plain shape draws them, by another sum (as the shapes made into contents unkeyed are): a
+                // code value out along its edges, more at a few pixels of its sharpest corners.
+                double mean = 0;
+                const int worst = largestImageDifference(renderShape(plain, t, W, H, 1), keyed, &mean);
+                QVERIFY2(mean < 0.005, qPrintable(QStringLiteral("shape %1 at frame %2: %3 (mean %4)").arg(shape).arg(t).arg(worst).arg(mean)));
+                worstShape = std::max(worstShape, worst), worstMean = std::max(worstMean, mean), worstExact = std::max(worstExact, exact);
+            }
+        }
+        qInfo("keyed shapes as contents: %d from their sizes unkeyed; from the plain shapes at most %d, mean at most %g", worstExact,
+              worstShape, worstMean);
+
+        // A dash pattern of three dashes and gaps, offset: as QPainter draws it.
+        {
+            Effect g = makeEffect(p, "shape");
+            ShapeItem path = item("path", "path"), stroke = item("stroke", "st");
+            path.closed = false;
+            setShapeContents(g, {path, stroke});
+            setShapePathPoints(g, "path", 0, {{-150, 0}, {150, 0}});
+            g.params["st.width"] = Param(6.0);
+            g.params["st.dash_offset"] = Param(7.0);
+            const std::vector<double> pattern{20, 10, 5, 10, 40, 15};
+            setStrokeDashes(g, "st", pattern);
+            QCOMPARE(strokeDashes(g, "st"), pattern);
+            QCOMPARE(strokeDashParams(g, "st").size(), size_t(4));  // (the second and third pairs)
+            QImage ref(W, H, QImage::Format_ARGB32_Premultiplied);
+            ref.fill(Qt::transparent);
+            {
+                QPainter qp(&ref);
+                qp.setRenderHint(QPainter::Antialiasing);
+                QPen pen(Qt::white, 6, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin);
+                QList<qreal> dashes;
+                for (double d : pattern) dashes << d / 6;
+                pen.setDashPattern(dashes);
+                pen.setDashOffset(7.0 / 6);
+                qp.setPen(pen);
+                QPainterPath line;
+                line.moveTo(W / 2 - 150, H / 2);
+                line.lineTo(W / 2 + 150, H / 2);
+                qp.drawPath(line);
+            }
+            double mean = 0;
+            const int worst = largestImageDifference(renderShape(g, 0, W, H, 1), imageOfPainting(ref), &mean);
+            QVERIFY2(worst <= 1, qPrintable(QStringLiteral("dashes: %1 (mean %2)").arg(worst).arg(mean)));
+            // Shortened, its extra pairs go; set solid, it has none.
+            setStrokeDashes(g, "st", {20, 10});
+            QVERIFY(!g.params.count("st.dash2") && strokeDashes(g, "st").size() == 2);
+            setStrokeDashes(g, "st", {});
+            QVERIFY(strokeDashes(g, "st").empty());
+        }
+
+        // Two fills of their own opacities, one over the other: as QPainter lays them down.
+        {
+            Effect g = makeEffect(p, "shape");
+            ShapeItem a = item("group", "a"), b = item("group", "b");
+            a.items = {item("rect", "ra"), item("fill", "fa")};
+            b.items = {item("rect", "rb"), item("fill", "fb")};
+            setShapeContents(g, {a, b});
+            g.params["ra.width"] = Param(120.0), g.params["ra.height"] = Param(80.0), g.params["ra.pos_x"] = Param(-60.0);
+            g.params["rb.width"] = Param(120.0), g.params["rb.height"] = Param(80.0), g.params["rb.pos_x"] = Param(20.0), g.params["rb.pos_y"] = Param(20.0);
+            for (const char* c : {"fa.color.g", "fa.color.b", "fb.color.r", "fb.color.g"}) g.params[c] = Param(0.0);
+            g.params["fa.color.r"] = Param(1.0), g.params["fb.color.b"] = Param(1.0);
+            g.params["fa.opacity"] = Param(50.0), g.params["fb.opacity"] = Param(30.0);
+            QImage ref(W, H, QImage::Format_ARGB32_Premultiplied);
+            ref.fill(Qt::transparent);
+            {
+                QPainter qp(&ref);
+                qp.setOpacity(0.3);
+                qp.fillRect(QRectF(W / 2 + 20 - 60, H / 2 + 20 - 40, 120, 80), Qt::blue);
+                qp.setOpacity(0.5);
+                qp.fillRect(QRectF(W / 2 - 60 - 60, H / 2 - 40, 120, 80), Qt::red);
+            }
+            double mean = 0;
+            const int worst = largestImageDifference(renderShape(g, 0, W, H, 1), imageOfPainting(ref), &mean);
+            QVERIFY2(worst <= 1, qPrintable(QStringLiteral("opacities: %1 (mean %2)").arg(worst).arg(mean)));
+        }
+
+        // A gradient's stops keyed from red-blue to green-white: halfway, the colours halfway, as QPainter draws them.
+        {
+            Effect g = makeEffect(p, "shape");
+            std::vector<ShapeItem> its{item("rect", "r"), item("fill", "f")};
+            g.params["r.width"] = Param(200.0), g.params["r.height"] = Param(100.0);
+            g.params["f.gradient"] = Param(1.0);
+            g.params["f.start_x"] = Param(-100.0), g.params["f.end_x"] = Param(100.0);
+            keyGradientStops(g, its[1], 0, {{0, 1, 0, 0, 1}, {1, 0, 0, 1, 1}});
+            keyGradientStops(g, its[1], 10, {{0, 0, 1, 0, 1}, {1, 1, 1, 1, 1}});
+            setShapeContents(g, its);
+            QImage ref(W, H, QImage::Format_ARGB32_Premultiplied);
+            ref.fill(Qt::transparent);
+            {
+                QPainter qp(&ref);
+                QLinearGradient grad(W / 2 - 100, H / 2, W / 2 + 100, H / 2);
+                grad.setColorAt(0, QColor::fromRgbF(0.5, 0.5, 0));
+                grad.setColorAt(1, QColor::fromRgbF(0.5, 0.5, 1));
+                qp.fillRect(QRectF(W / 2 - 100, H / 2 - 50, 200, 100), grad);
+            }
+            double mean = 0;
+            const int worst = largestImageDifference(renderShape(g, 5, W, H, 1), imageOfPainting(ref), &mean);
+            QVERIFY2(worst <= 1, qPrintable(QStringLiteral("gradient keys: %1 (mean %2)").arg(worst).arg(mean)));
+        }
+
+        // Through MCP: a stroke's dashes.
+        const QString project = QString::fromStdString(path("dashes.montage"));
+        QVERIFY(saveProject(makeDefaultProject(), project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_add_shape"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QJsonObject r = call({{"project", project}, {"at", 0},
+                              {"items", QJsonArray{QJsonObject{{"type", "ellipse"}},
+                                                   QJsonObject{{"type", "stroke"}, {"dashes", QJsonArray{12, 4, 2, 4, 30, 8}}}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QVERIFY(call({{"project", project}, {"at", 0}, {"items", QJsonArray{QJsonObject{{"type", "fill"}, {"dashes", QJsonArray{1, 2}}}}}})
+                    .value("isError").toBool());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const Clip* made = nullptr;
+        for (const Track& t : back.active()->videoTracks)
+            for (const Clip& c : t.clips)
+                if (c.isGenerator() && !c.generator.s("contents").empty()) made = &c;
+        QVERIFY(made);
+        std::string strokeId;
+        for (const ShapeItem& it : shapeContents(made->generator))
+            if (it.type == "stroke") strokeId = it.id;
+        QCOMPARE(strokeDashes(made->generator, strokeId), (std::vector<double>{12, 4, 2, 4, 30, 8}));
     }
 
     void multicamSpeakerSwitchAndAudioAngles() {
@@ -44372,6 +46161,335 @@ private slots:
         QVERIFY(cat.textures.size() == 1 && cat.textures[0].levels[0].width > 16 && cat.materials.at(0).baseTexture == 0);
     }
 
+    void usdCompositionArcs() {
+        // A stage whose prims inherit and specialize class prims (in its layer stack, and across references: the
+        // referencing layer's class is stronger than what a reference brings for an inherit, and weaker than
+        // everything for a specialize), with variants, a payload and sublayer and reference time offsets, composes to
+        // the same prims, attributes and relationships as its twin flattened by hand by USD's rules; so does a stage
+        // with a layer's relocate and a prim's.
+        const std::string dir = MONTAGE_TEST_DATA_DIR "/usd-arcs/";
+        auto notesOf = [](const usd::Stage& s) {
+            QStringList l;
+            for (const std::string& n : s.notes) l << QString::fromStdString(n);
+            return l.join("; ");
+        };
+        const std::pair<const char*, const char*> twins[] = {{"arcs.usda", "arcs-flat.usda"}, {"arcs-relocates.usda", "arcs-relocates-flat.usda"}};
+        for (const auto& [arcs, flat] : twins) {
+            usd::Stage a, b;
+            std::string err;
+            QVERIFY2(usd::openStage(dir + arcs, a, &err), err.c_str());
+            QVERIFY2(usd::openStage(dir + flat, b, &err), err.c_str());
+            QVERIFY2(a.notes.empty() && b.notes.empty(), qPrintable(notesOf(a) + " | " + notesOf(b)));
+            const QString diff = testing::usdStageDifference(a, b);
+            QVERIFY2(diff.isEmpty(), qPrintable(QString(arcs) + ": " + diff));
+            // As models: every node where the flattened twin puts it, at its rest and through the animation, and the
+            // same triangles in the same places.
+            Model ma, mb;
+            QVERIFY2(loadModel(dir + arcs, ma, &err), err.c_str());
+            QVERIFY2(loadModel(dir + flat, mb, &err), err.c_str());
+            auto paths = [](const Model& m) {
+                std::map<std::string, int> out;
+                std::function<void(int, const std::string&)> walk = [&](int n, const std::string& at) {
+                    const std::string here = at + "/" + m.nodes[size_t(n)].name;
+                    out[here] = n;
+                    for (const int c : m.nodes[size_t(n)].children) walk(c, here);
+                };
+                for (const int r : m.roots) walk(r, "");
+                return out;
+            };
+            const auto na = paths(ma), nb = paths(mb);
+            QCOMPARE(na.size(), nb.size());
+            QVERIFY(na.size() >= 5);
+            QCOMPARE(ma.triangles(), mb.triangles());
+            QCOMPARE(ma.animations.size(), mb.animations.size());
+            for (const double sec : {-1.0, 0.0, 0.7, 1.2, 2.0}) {
+                const ModelPose pa = poseModel(ma, sec < 0 ? -1 : 0, std::max(0.0, sec)), pb = poseModel(mb, sec < 0 ? -1 : 0, std::max(0.0, sec));
+                for (const auto& [name, n] : na) {
+                    QVERIFY2(nb.count(name), name.c_str());
+                    for (int e = 0; e < 16; ++e)
+                        QVERIFY2(std::fabs(pa.world.at(size_t(n))[size_t(e)] - pb.world.at(size_t(nb.at(name)))[size_t(e)]) < 1e-9,
+                                 qPrintable(QString("%1 at %2 s").arg(name.c_str()).arg(sec)));
+                }
+                const PosedTriangles ta = posedTriangles(ma, pa), tb = posedTriangles(mb, pb);
+                QCOMPARE(ta.positions.size(), tb.positions.size());
+                std::multiset<std::array<long, 3>> ca, cb;  // (corners, as the nodes' order may differ)
+                for (size_t i = 0; i + 2 < ta.positions.size(); i += 3) {
+                    ca.insert({std::lround(ta.positions[i] * 1e4), std::lround(ta.positions[i + 1] * 1e4), std::lround(ta.positions[i + 2] * 1e4)});
+                    cb.insert({std::lround(tb.positions[i] * 1e4), std::lround(tb.positions[i + 1] * 1e4), std::lround(tb.positions[i + 2] * 1e4)});
+                }
+                QVERIFY(ca == cb);
+            }
+        }
+        // The cases that tell the arcs apart, read where they show: the referencing layer's class override beats the
+        // referenced asset's own opinion through an inherit (TreeB's height, Gold's tint) but not through a
+        // specialize (Metal keeps its tint and takes the override's roughness); the relocated arm is gone from its
+        // old place, and the path into it moved with it.
+        usd::Stage s;
+        std::string err;
+        QVERIFY2(usd::openStage(dir + "arcs.usda", s, &err), err.c_str());
+        auto number = [&](const char* prim, const char* attr, size_t i = 0) {
+            const usd::Prim* p = s.prim(prim);
+            const usd::Attribute* a = p ? p->attribute(attr) : nullptr;
+            return a ? a->value.number(i, -1) : -1;
+        };
+        QCOMPARE(number("/World/TreeB", "height"), 5.0);
+        QCOMPARE(number("/World/TreeB", "xformOp:scale"), 2.0);
+        QCOMPARE(number("/World/TreeB", "girth"), 2.0);
+        QCOMPARE(number("/World/TreeA", "xformOp:translate"), 1.0);
+        QCOMPARE(number("/Looks/Gold", "tint", 1), 0.0);
+        QCOMPARE(number("/Looks/Metal", "tint", 1), double(0.8f));
+        QCOMPARE(number("/Looks/Metal", "roughness"), double(0.9f));
+        QVERIFY(s.prim("/World/TreeB")->inherits == std::vector<std::string>{"/_class_Tree"});
+        QVERIFY(s.prim("/Looks/Metal")->specializes == std::vector<std::string>{"/Looks/Base"});
+        QVERIFY(s.prim("/_class_Tree")->specifier == usd::Prim::Specifier::Class);
+        usd::Stage r;
+        QVERIFY2(usd::openStage(dir + "arcs-relocates.usda", r, &err), err.c_str());
+        QVERIFY(!r.prim("/Char/Rig/Arm") && r.prim("/Char/Arm/Hand") && !r.prim("/Char2/Rig/Leg") && r.prim("/Char2/Leg"));
+        QVERIFY(*r.prim("/Char/Arm/Hand")->relationship("montage:skin") == std::vector<std::string>{"/Char/Arm/Skin"});
+
+        // Arcs made to do harm: a prim inheriting itself, classes inheriting and specializing each other in loops, a
+        // relocate into itself and one from nowhere: read at once, each noted, the rest composed.
+        writeTextFile(path("loops.usda"), "#usda 1.0\n(\n    relocates = {\n        </A>: </A/B>,\n        </Nowhere>: </C>\n    }\n)\n"
+                                          "def \"A\" (\n    inherits = </A>\n)\n{\n}\n"
+                                          "class \"C1\" (\n    inherits = </C2>\n)\n{\n    float x = 1\n}\n"
+                                          "class \"C2\" (\n    inherits = </C1>\n)\n{\n    float y = 2\n}\n"
+                                          "def \"D\" (\n    inherits = </C1>\n    specializes = </S1>\n)\n{\n}\n"
+                                          "class \"S1\" (\n    specializes = </S2>\n)\n{\n    float s = 1\n}\n"
+                                          "class \"S2\" (\n    specializes = </S1>\n)\n{\n    float t = 2\n}\n"
+                                          "def \"E\" (\n    specializes = </E/F>\n)\n{\n    def \"F\"\n    {\n    }\n}\n");
+        usd::Stage loops;
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY2(usd::openStage(path("loops.usda"), loops, &err), err.c_str());
+        QVERIFY(clock.elapsed() < 10000);
+        const usd::Prim* d = loops.prim("/D");
+        QVERIFY(d && d->attribute("x") && d->attribute("y") && d->attribute("s") && d->attribute("t"));
+        QVERIFY(loops.prim("/A") && loops.prim("/E/F"));
+        auto noted = [&](const char* what) {
+            return std::any_of(loops.notes.begin(), loops.notes.end(), [&](const std::string& n) { return n.find(what) != std::string::npos; });
+        };
+        QVERIFY2(noted("loop at /C") && noted("loop at /S") && noted("/A takes opinions from /A") && noted("/E specializes /E/F") &&
+                     noted("relocate from /A to /A/B") && noted("Nothing to relocate at /Nowhere"),
+                 qPrintable(notesOf(loops)));
+    }
+
+    void usdLayersKeptWhenWritten() {
+        // A stage with a sublayer, references, a payload, variants, inherits, specializes, relocates and a texture,
+        // read and written again with its layers kept: the written root still names its sublayer and its arcs, every
+        // layer it reaches is written as USDA beside it with its own arcs, the texture copied, and it composes to the
+        // same stage (assets compared by their bytes), as files and packed in a USDZ.
+        const std::string dir = MONTAGE_TEST_DATA_DIR "/usd-arcs/";
+        auto join = [](const std::vector<std::string>& v) {
+            QStringList l;
+            for (const std::string& n : v) l << QString::fromStdString(n);
+            return l.join("; ");
+        };
+        auto raw = [](const std::string& file, usd::Layer& l) {
+            QFile f(QString::fromStdString(file));
+            std::string err;
+            return f.open(QIODevice::ReadOnly) && usd::parseLayer(f.readAll().toStdString(), l, &err);
+        };
+        for (const char* name : {"arcs.usda", "arcs-relocates.usda"}) {
+            const std::string out = path((std::string("kept-") + name).c_str());
+            std::vector<std::string> notes;
+            std::string err;
+            QVERIFY2(usd::writeStageLayers(dir + name, out, &notes, &err), err.c_str());
+            QVERIFY2(notes.empty(), qPrintable(join(notes)));
+            usd::Stage a, b;
+            QVERIFY2(usd::openStage(dir + name, a, &err), err.c_str());
+            QVERIFY2(usd::openStage(out, b, &err), err.c_str());
+            QVERIFY2(b.notes.empty(), qPrintable(join(b.notes)));
+            const QString diff = testing::usdStageDifference(a, b, true);
+            QVERIFY2(diff.isEmpty(), qPrintable(QString(name) + ": " + diff));
+            // Not flattened: each written layer holds its own opinions and arcs, as read.
+            for (const std::string& file : a.files) {
+                usd::Layer original, written;
+                const std::string base = QFileInfo(QString::fromStdString(file)).fileName().toStdString();
+                const std::string copy = file == dir + name ? out : path((std::string("kept-") + name).c_str()).substr(0, out.size() - 5) + "_layers/" + base;
+                QVERIFY2(raw(file, original) && raw(copy, written), copy.c_str());
+                QCOMPARE(written.subLayers.size(), original.subLayers.size());
+                QCOMPARE(written.subLayerOffsets, original.subLayerOffsets);
+                QCOMPARE(written.relocates, original.relocates);
+                QCOMPARE(written.defaultPrim, original.defaultPrim);
+                std::function<void(const usd::Prim&, const usd::Prim&)> same = [&](const usd::Prim& x, const usd::Prim& y) {
+                    QCOMPARE(y.name, x.name);
+                    QVERIFY(y.specifier == x.specifier);
+                    QCOMPARE(y.inherits, x.inherits);
+                    QCOMPARE(y.specializes, x.specializes);
+                    QCOMPARE(y.relocates, x.relocates);
+                    QCOMPARE(y.variantSelection, x.variantSelection);
+                    QCOMPARE(y.references.size(), x.references.size());
+                    QCOMPARE(y.payloads.size(), x.payloads.size());
+                    for (size_t r = 0; r < x.references.size(); ++r)
+                        QVERIFY(y.references[r].prim == x.references[r].prim && y.references[r].offset == x.references[r].offset &&
+                                y.references[r].scale == x.references[r].scale && !y.references[r].asset.empty());
+                    QCOMPARE(y.variantSets.size(), x.variantSets.size());
+                    for (const auto& [set, variants] : x.variantSets) {
+                        QVERIFY(y.variantSets.count(set) && y.variantSets.at(set).size() == variants.size());
+                        for (const auto& [vn, v] : variants) same(v, y.variantSets.at(set).at(vn));
+                    }
+                    QCOMPARE(y.attributes.size(), x.attributes.size());
+                    QCOMPARE(y.relationships, x.relationships);
+                    QCOMPARE(y.children.size(), x.children.size());
+                    for (size_t c = 0; c < x.children.size(); ++c) same(x.children[c], y.children[c]);
+                };
+                same(original.root, written.root);
+            }
+        }
+        // The root written as it was read: its sublayer (and offset) and arcs named, pointing at the copies.
+        {
+            usd::Layer root;
+            QVERIFY(raw(path("kept-arcs.usda"), root));
+            QVERIFY(root.subLayers == std::vector<std::string>{"./kept-arcs_layers/arcs-classes.usda"});
+            const usd::Prim* world = root.root.child("World");
+            QVERIFY(world && world->child("TreeB") && world->child("Rock"));
+            QCOMPARE(world->child("TreeB")->references.at(0).asset, std::string("./kept-arcs_layers/arcs-tree.usda"));
+            QCOMPARE(world->child("Rock")->payloads.at(0).asset, std::string("./kept-arcs_layers/arcs-rock.usda"));
+            QCOMPARE(world->child("Rock")->payloads.at(0).prim, std::string("/Rock"));
+            usd::Layer tree;
+            QVERIFY(raw(path("kept-arcs_layers/arcs-tree.usda"), tree));
+            const usd::Attribute* file = tree.root.child("Tree")->child("Bark")->attribute("inputs:file");
+            QVERIFY(file && file->value.text() == "./checker.png");
+            QFile a(MONTAGE_TEST_DATA_DIR "/models/checker.png"), b(QString::fromStdString(path("kept-arcs_layers/checker.png")));
+            QVERIFY(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly) && a.readAll() == b.readAll());
+        }
+        // Packed: the same files in a USDZ, the root first, compose the same.
+        {
+            std::vector<usd::LayerFile> files;
+            std::vector<std::string> notes;
+            std::string err;
+            QVERIFY2(usd::collectStageLayers(dir + "arcs.usda", "kept.usda", "kept_layers", files, &notes, &err), err.c_str());
+            QVERIFY(!files.empty() && files.front().name == "kept.usda" && notes.empty());
+            ZipWriter zip;
+            for (const usd::LayerFile& f : files) zip.add(f.name, f.bytes, 64);
+            writeTextFile(path("kept.usdz"), zip.finish());
+            usd::Stage a, b;
+            QVERIFY2(usd::openStage(dir + "arcs.usda", a, &err), err.c_str());
+            QVERIFY2(usd::openStage(path("kept.usdz"), b, &err), err.c_str());
+            QVERIFY2(b.notes.empty(), qPrintable(join(b.notes)));
+            QVERIFY2(testing::usdStageDifference(a, b, true).isEmpty(), qPrintable(testing::usdStageDifference(a, b, true)));
+            // and read from the package, written out again as files: the same once more.
+            QVERIFY2(usd::writeStageLayers(path("kept.usdz"), path("unpacked/kept.usda"), &notes, &err), err.c_str());
+            usd::Stage c;
+            QVERIFY2(usd::openStage(path("unpacked/kept.usda"), c, &err), err.c_str());
+            QVERIFY2(notes.empty() && c.notes.empty(), qPrintable(join(notes) + join(c.notes)));
+            QVERIFY2(testing::usdStageDifference(a, c, true).isEmpty(), qPrintable(testing::usdStageDifference(a, c, true)));
+        }
+        // A sublayer that cannot be read: the layer still written, the sublayer's path made absolute and noted.
+        {
+            writeTextFile(path("lost.usda"), "#usda 1.0\n(\n    subLayers = [@./not-there.usda@]\n)\ndef \"X\"\n{\n}\n");
+            std::vector<std::string> notes;
+            std::string err;
+            QVERIFY2(usd::writeStageLayers(path("lost.usda"), path("lost-out/lost.usda"), &notes, &err), err.c_str());
+            QVERIFY2(notes.size() == 1 && notes[0].find("not-there.usda") != std::string::npos, qPrintable(join(notes)));
+            usd::Layer l;
+            QVERIFY(raw(path("lost-out/lost.usda"), l));
+            QCOMPARE(QString::fromStdString(l.subLayers.at(0)), QDir::cleanPath(QString::fromStdString(path("not-there.usda"))));
+            QVERIFY(l.root.child("X"));
+        }
+    }
+
+    void usdModelsKeptInSolvedScenes() {
+        // A 3D Model clip of a USD file (sublayers, references, payloads, inherits, specializes; an animated part),
+        // placed in a solved shot and exported with the solve: written as references to the file's own layers (kept as
+        // they are, beside the scene or in its package), not as a flattened mesh, and drawn from the export where the
+        // clip draws it at every frame, as the file animates; so is a Z-up file. A clip the references cannot show as
+        // it plays (looping within the shot) is still written as its mesh.
+        const int W = 320, H = 180, frames = 40;
+        CameraSolve solve;
+        solve.width = W, solve.height = H, solve.focal = 250, solve.fps = 25, solve.start = 0, solve.oriented = true;
+        for (int i = 0; i < frames; ++i) {
+            const std::array<double, 3> C{-1 + 0.05 * i, 1.6, 8};
+            const ModelCamera c = lookAt(C, {0, 0.5, 0}, 1, 1, 1);
+            SolvedCamera sc;
+            sc.valid = true;
+            std::copy(c.R.begin(), c.R.end(), sc.R.begin());
+            sc.C = {C[0], C[1], C[2]};
+            solve.cameras.push_back(sc);
+        }
+        const QString dir = QString::fromStdString(path("kept-shot"));
+        QDir().mkpath(dir);
+        QImage grey(W, H, QImage::Format_RGB32);
+        grey.fill(qRgb(100, 100, 100));
+        for (int i = 1; i <= frames; ++i) QVERIFY(grey.save(dir + QStringLiteral("/plate_%1.png").arg(i, 4, 10, QLatin1Char('0'))));
+        ImageSequence seq;
+        QVERIFY(detectImageSequence((dir + "/plate_0001.png").toStdString(), seq));
+        seq.fps = Rational{25, 1};
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = {25, 1};
+        MediaItem m = probeOrFail(p, imageSequencePath(seq));
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, frames, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Effect track = makeEffect(p, "camera_track");
+        track.strings["solve"] = cameraSolveToString(solve);
+        s.videoTracks[0].clips.at(0).effects.push_back(track);
+        writeTextFile(path("zup.usda"), "#usda 1.0\n(\n    upAxis = \"Z\"\n)\ndef Xform \"Post\"\n{\n    double3 xformOp:translate = (0.5, 0.2, 1)\n"
+                                        "    uniform token[] xformOpOrder = [\"xformOp:translate\"]\n    def Mesh \"Top\"\n    {\n"
+                                        "        int[] faceVertexCounts = [3]\n        int[] faceVertexIndices = [0, 1, 2]\n"
+                                        "        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 0, 1)]\n        uniform token subdivisionScheme = \"none\"\n    }\n}\n");
+        auto modelClip = [&](const std::string& file, double x, double loop) {
+            Clip c;
+            c.id = p.newId();
+            c.start = 0, c.duration = frames;
+            c.generator = makeEffect(p, "model3d");
+            c.generator.strings["file"] = file;
+            c.generator.params["camera"] = 1.0, c.generator.params["scale"] = 40.0, c.generator.params["pos_x"] = x;
+            c.generator.params["rot_y"] = 25.0, c.generator.params["loop"] = loop, c.generator.params["anim_offset"] = 0.3;
+            return c;
+        };
+        while (s.videoTracks.size() < 4) s.videoTracks.emplace_back();
+        s.videoTracks[1].clips = {modelClip(MONTAGE_TEST_DATA_DIR "/usd-arcs/arcs.usda", -0.5, 0)};
+        s.videoTracks[2].clips = {modelClip(path("zup.usda"), 0.8, 0)};
+        const std::vector<SolvedSceneMesh> kept = solvedSceneModels(p, s, 0, s.videoTracks[0].clips[0]);
+        QCOMPARE(kept.size(), size_t(2));
+        QVERIFY(!kept[0].usdFile.empty() && kept[0].indices.empty() && kept[0].usdPrims == (std::vector<std::string>{"/World", "/Looks"}));
+        QVERIFY(!kept[1].usdFile.empty() && kept[1].usdPrims == std::vector<std::string>{"/Post"});
+        for (const char* name : {"kept-shot.usda", "kept-shot.usdz"}) {
+            std::string err;
+            QVERIFY2(writeSolveUsda(solve, path(name), kept, &err), err.c_str());
+            Model shot;
+            QVERIFY2(loadModel(path(name), shot, &err), err.c_str());
+            for (int f = 0; f < frames; f += 7) {
+                // (the clips' own triangles in the scene at this frame, against the export's at this time code)
+                std::multiset<std::array<long, 3>> want, got;
+                for (size_t t = 1; t <= 2; ++t) {
+                    ModelScene scene;
+                    ModelCamera cam;
+                    std::shared_ptr<const Model> model;
+                    QVERIFY2(modelClipScene(p, s, s.videoTracks[t].clips[0], f, W, H, 1, {}, scene, cam, model, &err), err.c_str());
+                    for (size_t i = 0; i + 2 < scene.triangles.positions.size(); i += 3)
+                        want.insert({std::lround(scene.triangles.positions[i] * 1e4), std::lround(scene.triangles.positions[i + 1] * 1e4),
+                                     std::lround(scene.triangles.positions[i + 2] * 1e4)});
+                }
+                const PosedTriangles tr = posedTriangles(shot, poseModel(shot, shot.animations.empty() ? -1 : 0, f / 25.0));
+                for (size_t i = 0; i + 2 < tr.positions.size(); i += 3)
+                    got.insert({std::lround(tr.positions[i] * 1e4), std::lround(tr.positions[i + 1] * 1e4), std::lround(tr.positions[i + 2] * 1e4)});
+                QVERIFY(want.size() >= 12);
+                QVERIFY2(want == got, qPrintable(QString("%1 at frame %2").arg(name).arg(f)));
+            }
+        }
+        // The file's layers kept beside the scene: its root still names its sublayer and arcs; the scene references it.
+        usd::Layer root, scene;
+        auto raw = [](const std::string& file, usd::Layer& l) {
+            QFile f(QString::fromStdString(file));
+            std::string err;
+            return f.open(QIODevice::ReadOnly) && usd::parseLayer(f.readAll().toStdString(), l, &err);
+        };
+        QVERIFY(raw(path("kept-shot_Model_1/arcs.usda"), root) && raw(path("kept-shot.usda"), scene));
+        QVERIFY(root.subLayers == std::vector<std::string>{"./arcs-classes.usda"});
+        QVERIFY(root.root.child("World")->child("TreeA")->inherits == std::vector<std::string>{"/_class_Tree"});
+        const usd::Prim* world = scene.root.child("Solve")->child("Models")->child("Model_1")->child("World");
+        QVERIFY(world && world->references.size() == 1 && world->references[0].asset == "./kept-shot_Model_1/arcs.usda" && world->references[0].prim == "/World");
+        // (the file's 24 time codes a second play as the shot's 25 by themselves; it starts 0.3 s into the file)
+        QVERIFY(world->references[0].scale == 1 && std::fabs(world->references[0].offset + 7.5) < 1e-9);
+        QVERIFY(QFile::exists(QString::fromStdString(path("kept-shot_Model_1/arcs-tree.usda"))) && QFile::exists(QString::fromStdString(path("kept-shot_Model_2/zup.usda"))));
+        // Looping within the shot: written as its mesh, as before.
+        s.videoTracks[1].clips = {modelClip(MONTAGE_TEST_DATA_DIR "/usd-arcs/arcs.usda", -0.5, 1)};
+        const std::vector<SolvedSceneMesh> looped = solvedSceneModels(p, s, 0, s.videoTracks[0].clips[0]);
+        QVERIFY(looped.size() >= 2 && looped[0].usdFile.empty() && !looped[0].indices.empty());
+    }
+
     void modelFilesRefused() {
         // A glTF whose buffer says 100 MB beside a 16-byte file: refused, not read past the file's end.
         auto writeGltf = [&](const std::string& name, const QJsonObject& gltf) {
@@ -44640,6 +46758,599 @@ private slots:
         one.serial = true;
         const Image serial = renderModel(scene, bc, bw, bh, nullptr, one);
         QVERIFY(std::memcmp(serial.px.data(), shadowImg.px.data(), shadowImg.px.size() * sizeof(float)) == 0);
+    }
+
+    void openPbrMaterials() {
+        // Open physically based surfaces (media/OpenPbr.h) against a reference worked out here from OpenPBR's own
+        // lobes: GGX with the height-correlated Smith term, Fresnel's equations for the dielectric's index (its
+        // specular weight taken into the index), F82-tinted metal, and the base's diffuse under one minus the
+        // specular's directional albedo, each albedo integrated here numerically over the hemisphere.
+        std::string err;
+        writeTextFile(path("pbr.mtl"), "newmtl m\nKd 0.8 0.3 0.2\nPr 0.5\nPm 0\n");
+        writeTextFile(path("pbr.obj"), sphereObj(256, 128, "pbr.mtl"));
+        Model sphere;
+        QVERIFY2(loadModel(path("pbr.obj"), sphere, &err), err.c_str());
+        const PosedTriangles tris = posedTriangles(sphere, poseModel(sphere, -1, 0));
+        const int W = 256, H = 256;
+        const double f = 100 * std::sqrt(15.0);
+        const ModelCamera cam = lookAt({0, 0, 4}, {0, 0, 0}, f, W, H);
+        struct Ref {
+            double base[3] = {0.8, 0.3, 0.2};
+            double metal = 0, rough = 0.3, ior = 1.5, specWeight = 1, spec[3] = {1, 1, 1};
+            double coatWeight = 0, coatRough = 0.25, coatIor = 1.6;
+        };
+        auto fresnel = [](double c, double eta) {
+            const double g2 = eta * eta - 1 + c * c;
+            if (g2 <= 0) return 1.0;
+            const double g = std::sqrt(g2), a = (g - c) / (g + c), b = (c * (g + c) - 1) / (c * (g - c) + 1);
+            return 0.5 * a * a * (1 + b * b);
+        };
+        auto lobe = [](double nh, double nl, double nv, double r) {
+            const double a2 = std::pow(r, 4), dd = nh * nh * (a2 - 1) + 1;
+            return a2 / (M_PI * dd * dd) * 0.5 / (nl * std::sqrt(nv * nv * (1 - a2) + a2) + nv * std::sqrt(nl * nl * (1 - a2) + a2));
+        };
+        // The dielectric's index under air or the coat, its specular weight taken in as a change of index.
+        auto etaOf = [](const Ref& r) {
+            const double above = 1 + (r.coatIor - 1) * r.coatWeight, n = r.ior / above;
+            const double f0 = std::min(0.9999, std::pow((n - 1) / (n + 1), 2) * r.specWeight), s = std::sqrt(f0);
+            return (1 + s) / (1 - s);
+        };
+        auto metalF = [](double f0, double tint, double c) {
+            const double mu = 1.0 / 7, schlick = f0 + (1 - f0) * std::pow(1 - mu, 5);
+            const double a = schlick * (1 - tint) / (mu * std::pow(1 - mu, 6));
+            return std::max(0.0, f0 + (1 - f0) * std::pow(1 - c, 5) - a * c * std::pow(1 - c, 6));
+        };
+        // A lobe's directional albedo towards an eye at cosine mu: the reflectance `F(VdotH)` times the lobe, times
+        // NdotL, over the hemisphere (midpoints of a 192 x 96 grid in GGX's own measure of the half-way vector).
+        auto albedo = [&](double mu, double rough, const std::function<double(double)>& F) {
+            const double a2 = std::pow(rough, 4);
+            const double V[3] = {std::sqrt(1 - mu * mu), 0, mu};
+            double sum = 0;
+            const int NT = 192, NP = 96;
+            for (int i = 0; i < NT; ++i) {
+                const double e = (i + 0.5) / NT, ch = std::sqrt((1 - e) / (1 + (a2 - 1) * e)), sh = std::sqrt(1 - ch * ch);
+                for (int j = 0; j < NP; ++j) {
+                    const double ph = 2 * M_PI * (j + 0.5) / NP;
+                    const double Hv[3] = {sh * std::cos(ph), sh * std::sin(ph), ch};
+                    const double vh = V[0] * Hv[0] + V[1] * Hv[1] + V[2] * Hv[2];
+                    const double lz = 2 * vh * Hv[2] - V[2];
+                    if (lz <= 0 || vh <= 0) continue;
+                    // (the lobe times NdotL over its pdf, D NdotH / (4 VdotH))
+                    const double D = a2 / (M_PI * std::pow(ch * ch * (a2 - 1) + 1, 2));
+                    sum += F(vh) * lobe(ch, lz, mu, rough) * lz * 4 * vh / (D * ch);
+                }
+            }
+            return sum / (NT * NP);
+        };
+        // The specular's and coat's albedos at 129 cosines, read between them.
+        struct Albedos {
+            std::vector<double> spec, coat, metal[3];
+        };
+        auto tables = [&](const Ref& r) {
+            Albedos t;
+            const double eta = etaOf(r);
+            for (int i = 0; i <= 128; ++i) {
+                const double mu = std::max(i / 128.0, 1e-3);
+                t.spec.push_back(albedo(mu, std::max(0.03, r.rough), [&](double c) { return fresnel(c, eta); }));
+                t.coat.push_back(r.coatWeight > 0 ? albedo(mu, std::max(0.03, r.coatRough), [&](double c) { return fresnel(c, r.coatIor); }) : 0.0);
+                for (int k = 0; k < 3; ++k) t.metal[k].push_back(albedo(mu, std::max(0.03, r.rough), [&](double c) { return metalF(r.base[k], r.spec[k], c); }));
+            }
+            return t;
+        };
+        auto at = [](const std::vector<double>& v, double mu) {
+            const double x = std::clamp(mu, 0.0, 1.0) * 128;
+            const int i = std::min(127, int(x));
+            return v[size_t(i)] + (v[size_t(i) + 1] - v[size_t(i)]) * (x - i);
+        };
+        // Channel k of the light the reference surface sends towards V from a sun along L (unit illuminance pi), or
+        // (L null) from an even white light all round.
+        auto reference = [&](const Ref& r, const Albedos& t, const double* N, const double* V, const double* L, int k) {
+            const double nv = std::max(1e-4, N[0] * V[0] + N[1] * V[1] + N[2] * V[2]);
+            const double es = r.spec[k] * at(t.spec, nv), ec = r.coatWeight * at(t.coat, nv);
+            const double tint = 1;  // (a white coat)
+            if (!L) {
+                const double dielectric = es + (1 - es) * r.base[k];
+                const double metal = r.specWeight * at(t.metal[k], nv);
+                return ec + (dielectric + (metal - dielectric) * r.metal) * tint * (1 - ec);
+            }
+            const double nl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
+            if (nl <= 0) return 0.0;
+            double Hv[3] = {L[0] + V[0], L[1] + V[1], L[2] + V[2]};
+            const double hl = std::sqrt(Hv[0] * Hv[0] + Hv[1] * Hv[1] + Hv[2] * Hv[2]);
+            for (double& c : Hv) c /= hl;
+            const double nh = N[0] * Hv[0] + N[1] * Hv[1] + N[2] * Hv[2], vh = V[0] * Hv[0] + V[1] * Hv[1] + V[2] * Hv[2];
+            const double D = lobe(nh, nl, nv, std::max(0.03, r.rough));
+            const double dielectric = fresnel(vh, etaOf(r)) * r.spec[k] * D + r.base[k] / M_PI * (1 - es);
+            const double metal = r.specWeight * metalF(r.base[k], r.spec[k], vh) * D;
+            const double coat = r.coatWeight * fresnel(vh, r.coatIor) * lobe(nh, nl, nv, std::max(0.03, r.coatRough));
+            return (coat + (dielectric + (metal - dielectric) * r.metal) * tint * (1 - ec)) * M_PI * nl;
+        };
+        auto surfaceOf = [](const Ref& r) {
+            auto o = std::make_shared<OpenPbrMaterial>();
+            o->inputs[OpenPbrMaterial::BaseColor].value = {float(r.base[0]), float(r.base[1]), float(r.base[2])};
+            o->inputs[OpenPbrMaterial::BaseMetalness].value[0] = float(r.metal);
+            o->inputs[OpenPbrMaterial::SpecularRoughness].value[0] = float(r.rough);
+            o->inputs[OpenPbrMaterial::SpecularIor].value[0] = float(r.ior);
+            o->inputs[OpenPbrMaterial::SpecularWeight].value[0] = float(r.specWeight);
+            o->inputs[OpenPbrMaterial::SpecularColor].value = {float(r.spec[0]), float(r.spec[1]), float(r.spec[2])};
+            o->inputs[OpenPbrMaterial::CoatWeight].value[0] = float(r.coatWeight);
+            o->inputs[OpenPbrMaterial::CoatRoughness].value[0] = float(r.coatRough);
+            o->inputs[OpenPbrMaterial::CoatIor].value[0] = float(r.coatIor);
+            return o;
+        };
+        const std::array<double, 3> L0{-0.4, 0.6, 0.7};
+        const double ll = std::sqrt(L0[0] * L0[0] + L0[1] * L0[1] + L0[2] * L0[2]);
+        const double L[3] = {L0[0] / ll, L0[1] / ll, L0[2] / ll};
+        auto white = std::make_shared<ModelEnvironment>();
+        white->width = 64, white->height = 32;
+        white->rgb.assign(64 * 32 * 3, 1.0f);
+        // Every pixel the true sphere fills (the eye and the light far enough from its edge) against the reference,
+        // in code values of the display (BT.1886): at worst `sunLimit` under the sun, `allRound` in the even light
+        // (at every eighth pixel each way); and on average under one code value under the sun.
+        auto check = [&](const Ref& r, const QString& what, double sunLimit, double allRound) {
+            const Albedos t = tables(r);
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            scene.surface = surfaceOf(r);
+            ModelLight sun;
+            sun.direction = {-L[0], -L[1], -L[2]};
+            sun.shadows = false;
+            scene.lights = {sun};
+            const Image lit = renderModel(scene, cam, W, H);
+            scene.lights.clear();
+            scene.environment = white;
+            const Image even = renderModel(scene, cam, W, H);
+            double worstSun = 0, worstEven = 0, sum = 0;
+            int tested = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const std::array<double, 3> d = cam.ray(x + 0.5, y + 0.5);
+                    const double dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    const double dx = d[0] / dl, dy = d[1] / dl, dz = d[2] / dl;
+                    const double bq = 2 * (dz * 4), disc = bq * bq - 4 * 15;
+                    if (disc <= 0) continue;
+                    const double tt = (-bq - std::sqrt(disc)) / 2;
+                    const double N[3] = {dx * tt, dy * tt, 4 + dz * tt}, V[3] = {-dx, -dy, -dz};
+                    const double nv = N[0] * V[0] + N[1] * V[1] + N[2] * V[2], nl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
+                    if (nv < 0.3) continue;
+                    for (int k = 0; k < 3; ++k) {
+                        auto code = [](double v) { return 255 * fromLinear(Transfer::Bt1886, std::clamp(v, 0.0, 1.0)); };
+                        if (nl >= 0.15) {
+                            const double got = lit.at(x, y)[k] / lit.at(x, y)[3], want = reference(r, t, N, V, L, k);
+                            const double diff = std::fabs(code(got) - code(want));
+                            worstSun = std::max(worstSun, diff), sum += diff, ++tested;
+                            QVERIFY2(diff <= sunLimit, qPrintable(QString("%1, sun, (%2, %3) channel %4: %5 against %6").arg(what).arg(x).arg(y).arg(k).arg(got).arg(want)));
+                        }
+                        if (x % 8 == 0 && y % 8 == 0) {
+                            const double got = even.at(x, y)[k] / even.at(x, y)[3], want = reference(r, t, N, V, nullptr, k);
+                            const double diff = std::fabs(code(got) - code(want));
+                            worstEven = std::max(worstEven, diff);
+                            QVERIFY2(diff <= allRound, qPrintable(QString("%1, all round, (%2, %3) channel %4: %5 against %6").arg(what).arg(x).arg(y).arg(k).arg(got).arg(want)));
+                        }
+                    }
+                }
+            QVERIFY(tested > 20000);
+            QVERIFY2(sum / tested < 1, qPrintable(QString("%1: %2 code values on average").arg(what).arg(sum / tested)));
+            qInfo("%s: at worst %.2f code values under the sun (%.3f on average), %.2f in an even light", qPrintable(what), worstSun, sum / tested, worstEven);
+        };
+        // Spheres across roughness and metalness.
+        for (const double metal : {0.0, 1.0})
+            for (const double rough : {0.1, 0.35, 0.65, 0.95}) {
+                Ref r;
+                r.metal = metal, r.rough = rough;
+                check(r, QString("metalness %1, roughness %2").arg(metal).arg(rough), 3, 3);
+            }
+        // A tinted metal (F82's tint), a dielectric of another index weighted down and tinted, and a coat over red.
+        {
+            Ref r;
+            r.metal = 1, r.rough = 0.4, r.base[0] = 0.95, r.base[1] = 0.64, r.base[2] = 0.54, r.spec[0] = 0.9, r.spec[1] = 0.6, r.spec[2] = 0.5;
+            check(r, "tinted metal", 3, 3);
+        }
+        {
+            Ref r;
+            r.rough = 0.3, r.ior = 2.2, r.specWeight = 0.6, r.spec[1] = 0.5;
+            check(r, "index 2.2, weight 0.6, tinted", 3, 3);
+        }
+        {
+            Ref r;
+            r.rough = 0.6, r.coatWeight = 1, r.coatRough = 0.25;
+            check(r, "coat over red", 3, 3);
+        }
+        // Specular weight 0: the base's diffuse alone (Lambert's), as much as the sun brings.
+        {
+            Ref r;
+            r.specWeight = 0;
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            scene.surface = surfaceOf(r);
+            ModelLight sun;
+            sun.direction = {0, 0, -1};
+            sun.shadows = false;
+            scene.lights = {sun};
+            const Image img = renderModel(scene, cam, W, H);
+            for (int k = 0; k < 3; ++k)
+                QVERIFY2(std::fabs(img.at(W / 2, H / 2)[k] - r.base[k]) < 2e-3, qPrintable(QString("channel %1: %2").arg(k).arg(img.at(W / 2, H / 2)[k])));
+        }
+        // Emission: 100 nits shows as 1.0 (linear) where nothing lights it; under a whole coat, less what the coat
+        // reflects straight on, its own reflection of the dark round it adding nothing.
+        {
+            auto o = std::make_shared<OpenPbrMaterial>();
+            o->inputs[OpenPbrMaterial::BaseColor].value = {0, 0, 0};
+            o->inputs[OpenPbrMaterial::SpecularWeight].value[0] = 0;
+            o->inputs[OpenPbrMaterial::EmissionLuminance].value[0] = 100;
+            o->inputs[OpenPbrMaterial::EmissionColor].value = {1, 0.5f, 0.25f};
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            scene.surface = o;
+            const Image glow = renderModel(scene, cam, W, H);
+            QVERIFY(std::fabs(glow.at(W / 2, H / 2)[0] - 1) < 1e-4 && std::fabs(glow.at(W / 2, H / 2)[1] - 0.5f) < 1e-4 &&
+                    std::fabs(glow.at(W / 2, H / 2)[2] - 0.25f) < 1e-4);
+            auto coated = std::make_shared<OpenPbrMaterial>(*o);
+            coated->inputs[OpenPbrMaterial::CoatWeight].value[0] = 1;
+            scene.surface = coated;
+            const Image under = renderModel(scene, cam, W, H);
+            const double f0 = std::pow(0.6 / 2.6, 2);  // (the coat's reflectance straight on, index 1.6)
+            QVERIFY2(std::fabs(under.at(W / 2, H / 2)[0] - (1 - f0)) < 0.01, qPrintable(QString::number(under.at(W / 2, H / 2)[0])));
+        }
+        // Transmission: a whole one lets through what is behind it but what its specular reflects (a share as wide
+        // as Fresnel's equations make it straight on, about 4% at index 1.5), its colour's luminance less of it.
+        {
+            auto o = std::make_shared<OpenPbrMaterial>();
+            o->inputs[OpenPbrMaterial::TransmissionWeight].value[0] = 1;
+            o->inputs[OpenPbrMaterial::SpecularRoughness].value[0] = 0.05f;
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            scene.surface = o;
+            const Image glass = renderModel(scene, cam, W, H);
+            const float a = glass.at(W / 2, H / 2)[3];
+            QVERIFY2(std::fabs(a - 0.04f) < 0.01f, qPrintable(QString::number(a)));
+            o->inputs[OpenPbrMaterial::TransmissionColor].value = {0.5f, 0.5f, 0.5f};
+            const float half = renderModel(scene, cam, W, H).at(W / 2, H / 2)[3];
+            QVERIFY2(std::fabs(half - (1 - 0.5f * (1 - 0.04f))) < 0.01f, qPrintable(QString::number(half)));
+            // (opacity: what is not there lets everything through)
+            o->inputs[OpenPbrMaterial::TransmissionWeight].value[0] = 0;
+            o->inputs[OpenPbrMaterial::GeometryOpacity].value[0] = 0.25f;
+            QVERIFY(std::fabs(renderModel(scene, cam, W, H).at(W / 2, H / 2)[3] - 0.25f) < 1e-5f);
+        }
+        // Models' own materials draw as they did: a surface set on a material none of the triangles use leaves the
+        // picture the same bit for bit, and a glTF-equivalent open surface draws within a few code values of the
+        // file's metallic-roughness material where it faces the camera, and within one on average (their diffuse under
+        // the specular differs only in how it is shared out, most at the rim).
+        {
+            sphere.materials[0].metallic = 0, sphere.materials[0].roughness = 0.5f;
+            ModelScene scene;
+            scene.triangles = tris;
+            scene.model = &sphere;
+            ModelLight sun;
+            sun.direction = {-L[0], -L[1], -L[2]};
+            sun.shadows = false;
+            scene.lights = {sun};
+            scene.ambient = {0.2f, 0.2f, 0.2f};
+            const Image before = renderModel(scene, cam, W, H);
+            Ref r;
+            r.rough = 0.5;
+            for (int k = 0; k < 3; ++k) r.base[k] = sphere.materials[0].baseColor[size_t(k)];
+            scene.surface = surfaceOf(r);
+            scene.surfaceMaterial = 7;
+            const Image other = renderModel(scene, cam, W, H);
+            QVERIFY(std::memcmp(other.px.data(), before.px.data(), before.px.size() * sizeof(float)) == 0);
+            scene.surfaceMaterial = 0;
+            const Image open = renderModel(scene, cam, W, H);
+            // (where the sphere faces the camera, n.v at least a half; at its rim, where the diffuse is shared out
+            // most differently, only reported)
+            double worst = 0, facing = 0, sum = 0;
+            int tested = 0;
+            for (int y = 0; y < H; y += 2)
+                for (int x = 0; x < W; x += 2) {
+                    if (before.at(x, y)[3] <= 0.99f) continue;
+                    const std::array<double, 3> d = cam.ray(x + 0.5, y + 0.5);
+                    const double dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    const double dx = d[0] / dl, dy = d[1] / dl, dz = d[2] / dl;
+                    const double bq = 2 * (dz * 4), disc = bq * bq - 4 * 15;
+                    if (disc <= 0) continue;
+                    const double tt = (-bq - std::sqrt(disc)) / 2;
+                    const double nv = -(dx * tt * dx + dy * tt * dy + (4 + dz * tt) * dz);
+                    for (int k = 0; k < 3; ++k) {
+                        const double diff = 255 * std::fabs(fromLinear(Transfer::Bt1886, std::clamp(double(open.at(x, y)[k]), 0.0, 1.0)) -
+                                                            fromLinear(Transfer::Bt1886, std::clamp(double(before.at(x, y)[k]), 0.0, 1.0)));
+                        worst = std::max(worst, diff), sum += diff, ++tested;
+                        if (nv >= 0.5) facing = std::max(facing, diff);
+                    }
+                }
+            QVERIFY(tested > 1000);
+            QVERIFY2(facing < 3 && sum / tested < 1, qPrintable(QString("%1 code values apart facing the camera, %2 on average").arg(facing).arg(sum / tested)));
+            qInfo("a glTF material and its open surface: at worst %.2f code values apart facing the camera (%.2f at its rim), %.2f on average",
+                  facing, worst, sum / tested);
+        }
+
+        // A glTF file's coat, transmission, index, specular and emission strength (Khronos's material extensions) read
+        // into an open surface, their textures in its inputs; a material without them keeps the metallic-roughness model.
+        {
+            QImage tex(2, 2, QImage::Format_RGB32);
+            tex.fill(qRgb(128, 64, 32));
+            QVERIFY(tex.save(QString::fromStdString(path("coat.png"))));
+            QByteArray buf;
+            const float pos[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0}, uv[6] = {0, 0, 1, 0, 0, 1};
+            buf.append(reinterpret_cast<const char*>(pos), sizeof(pos));
+            buf.append(reinterpret_cast<const char*>(uv), sizeof(uv));
+            const QJsonObject gltf{
+                {"asset", QJsonObject{{"version", "2.0"}}},
+                {"extensionsUsed", QJsonArray{"KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
+                                              "KHR_materials_specular", "KHR_materials_emissive_strength"}},
+                {"buffers", QJsonArray{QJsonObject{{"byteLength", buf.size()}, {"uri", "data:application/octet-stream;base64," + QString(buf.toBase64())}}}},
+                {"bufferViews", QJsonArray{QJsonObject{{"buffer", 0}, {"byteOffset", 0}, {"byteLength", 36}},
+                                           QJsonObject{{"buffer", 0}, {"byteOffset", 36}, {"byteLength", 24}}}},
+                {"accessors", QJsonArray{QJsonObject{{"bufferView", 0}, {"componentType", 5126}, {"count", 3}, {"type", "VEC3"},
+                                                     {"min", QJsonArray{0, 0, 0}}, {"max", QJsonArray{1, 1, 0}}},
+                                         QJsonObject{{"bufferView", 1}, {"componentType", 5126}, {"count", 3}, {"type", "VEC2"}}}},
+                {"images", QJsonArray{QJsonObject{{"uri", "coat.png"}}}},
+                {"textures", QJsonArray{QJsonObject{{"source", 0}}}},
+                {"materials",
+                 QJsonArray{QJsonObject{{"pbrMetallicRoughness", QJsonObject{{"baseColorFactor", QJsonArray{0.5, 0.6, 0.7, 1}}, {"metallicFactor", 0.25},
+                                                                             {"roughnessFactor", 0.75}}},
+                                        {"emissiveFactor", QJsonArray{1, 1, 1}},
+                                        {"extensions",
+                                         QJsonObject{{"KHR_materials_clearcoat", QJsonObject{{"clearcoatFactor", 0.8}, {"clearcoatRoughnessFactor", 0.2},
+                                                                                             {"clearcoatTexture", QJsonObject{{"index", 0}}}}},
+                                                     {"KHR_materials_transmission", QJsonObject{{"transmissionFactor", 0.5}}},
+                                                     {"KHR_materials_ior", QJsonObject{{"ior", 1.33}}},
+                                                     {"KHR_materials_specular", QJsonObject{{"specularFactor", 0.7},
+                                                                                            {"specularColorFactor", QJsonArray{1, 0.9, 0.8}},
+                                                                                            {"specularColorTexture", QJsonObject{{"index", 0}}}}},
+                                                     {"KHR_materials_emissive_strength", QJsonObject{{"emissiveStrength", 4}}}}}},
+                            QJsonObject{{"pbrMetallicRoughness", QJsonObject{{"metallicFactor", 0.0}}}}}},
+                {"meshes", QJsonArray{QJsonObject{{"primitives", QJsonArray{QJsonObject{{"attributes", QJsonObject{{"POSITION", 0}, {"TEXCOORD_0", 1}}},
+                                                                                        {"material", 0}},
+                                                                            QJsonObject{{"attributes", QJsonObject{{"POSITION", 0}}}, {"material", 1}}}}}}},
+                {"nodes", QJsonArray{QJsonObject{{"mesh", 0}}}},
+                {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0}}}}},
+                {"scene", 0}};
+            writeTextFile(path("coated.gltf"), QJsonDocument(gltf).toJson().toStdString());
+            Model m;
+            QVERIFY2(loadModel(path("coated.gltf"), m, &err), err.c_str());
+            QCOMPARE(m.materials.size(), size_t(2));
+            QVERIFY(!m.materials[1].open);
+            QVERIFY(m.materials[0].open);
+            const OpenPbrMaterial& o = *m.materials[0].open;
+            auto value = [&](OpenPbrMaterial::Input i, int k = 0) { return o.inputs[i].value[size_t(k)]; };
+            QCOMPARE(value(OpenPbrMaterial::BaseColor, 1), 0.6f);
+            QCOMPARE(value(OpenPbrMaterial::BaseMetalness), 0.25f);
+            QCOMPARE(value(OpenPbrMaterial::SpecularRoughness), 0.75f);
+            QCOMPARE(value(OpenPbrMaterial::CoatWeight), 0.8f);
+            QCOMPARE(value(OpenPbrMaterial::CoatRoughness), 0.2f);
+            QCOMPARE(value(OpenPbrMaterial::CoatIor), 1.5f);
+            QCOMPARE(value(OpenPbrMaterial::TransmissionWeight), 0.5f);
+            QCOMPARE(value(OpenPbrMaterial::TransmissionColor, 2), 0.7f);  // (tinted by the base colour)
+            QCOMPARE(value(OpenPbrMaterial::SpecularIor), 1.33f);
+            QCOMPARE(value(OpenPbrMaterial::SpecularWeight), 0.7f);
+            QCOMPARE(value(OpenPbrMaterial::SpecularColor, 2), 0.8f);
+            QCOMPARE(value(OpenPbrMaterial::EmissionLuminance), 400.0f);
+            // (the coat's weight from the texture's red, linear; the specular colour from it as a colour, made linear)
+            const OpenPbrInput& coat = o.inputs[OpenPbrMaterial::CoatWeight];
+            QVERIFY(coat.texture >= 0 && coat.channel == 0 && !m.textures[size_t(coat.texture)].srgb);
+            const OpenPbrInput& spec = o.inputs[OpenPbrMaterial::SpecularColor];
+            QVERIFY(spec.texture >= 0 && m.textures[size_t(spec.texture)].srgb);
+            QVERIFY(o.inputs[OpenPbrMaterial::BaseMetalness].channel == 2 && o.inputs[OpenPbrMaterial::SpecularRoughness].channel == 1);
+            // Drawn: the coat's 0.8 times the texture's red (128 of 255) is the coat's weight there.
+            ModelScene scene;
+            scene.triangles = posedTriangles(m, poseModel(m, -1, 0));
+            scene.model = &m;
+            ModelCamera c2 = lookAt({0.3, 0.3, 3}, {0.3, 0.3, 0}, 400, 64, 64);
+            const Image img = renderModel(scene, c2, 64, 64);
+            QVERIFY(img.at(32, 32)[3] > 0.5f && img.at(32, 32)[3] < 1.0f);  // (half of it lets light through)
+        }
+    }
+
+    void openPbrInputsFromClips() {
+        // An open surface's inputs taken from clips: a track's picture as a model's base colour follows the clip showing
+        // there (red, then green) and draws as that colour set by hand does, the track itself hidden; a still in the bin
+        // as roughness or metalness draws as its grey's value (as the display shows it) set by hand; a connection to a
+        // track or a picture that is not there leaves the value alone. A 3D title takes them too.
+        const int W = 320, H = 180;
+        Project p = makeDefaultProject();
+        const Id seqId = p.active()->id;
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = {25, 1};
+        while (s.videoTracks.size() < 3) edit::addTrack(p, s, TrackKind::Video);
+        RenderOptions o;
+        auto colour = [&](double r, double g, double b, FrameTime start, FrameTime duration) {
+            Clip c;
+            c.id = p.newId();
+            c.start = start, c.duration = duration;
+            c.generator = makeEffect(p, "color");
+            c.generator.params["color.r"] = r, c.generator.params["color.g"] = g, c.generator.params["color.b"] = b;
+            return c;
+        };
+        auto maxDiff = [](const Image& a, const Image& b) {
+            float d = a.width == b.width && a.height == b.height ? 0.0f : 1e9f;
+            for (size_t i = 0; d < 1e9f && i < a.px.size(); ++i) d = std::max(d, std::fabs(a.px[i] - b.px[i]));
+            return d;
+        };
+        const std::string v1 = "track:" + std::to_string(s.videoTracks[0].id);
+        s.videoTracks[0].clips.push_back(colour(1, 0, 0, 0, 5));
+        s.videoTracks[0].clips.push_back(colour(0, 1, 0, 5, 5));
+        Clip plane;
+        plane.id = p.newId();
+        plane.duration = 10;
+        plane.generator = makeEffect(p, "model3d");
+        Effect& g = plane.generator;
+        g.params["shape"] = 1.0, g.params["size"] = W / 2.0, g.params["rot_x"] = 0.0, g.params["rot_y"] = 0.0, g.params["ground"] = 0.0;
+        g.params["pbr"] = 1.0, g.params["pbr_specular_weight"] = 0.0;
+        g.params["pbr_base_color.r"] = 1.0, g.params["pbr_base_color.g"] = 1.0, g.params["pbr_base_color.b"] = 1.0;
+        g.strings["pbr_base_color_map"] = v1;
+        s.videoTracks[1].clips.push_back(plane);
+        // (the same plane on its own, its colour set by hand)
+        Project byHand = p;
+        Sequence& hs = *byHand.active();
+        hs.videoTracks[0].clips.clear();
+        Effect& hg = hs.videoTracks[1].clips[0].generator;
+        hg.strings["pbr_base_color_map"] = "";
+        for (const int t : {2, 7}) {
+            hg.params["pbr_base_color.r"] = t < 5 ? 1.0 : 0.0, hg.params["pbr_base_color.g"] = t < 5 ? 0.0 : 1.0, hg.params["pbr_base_color.b"] = 0.0;
+            const Image got = renderSequenceFrame(p, s, t, o), want = renderSequenceFrame(byHand, hs, t, o);
+            QVERIFY2(maxDiff(got, want) < 2e-3f, qPrintable(QString("frame %1: %2 from the plane painted by hand").arg(t).arg(maxDiff(got, want))));
+            const float* mid = got.at(W / 2, H / 2);
+            QVERIFY2(mid[t < 5 ? 0 : 1] > 0.1f && mid[t < 5 ? 1 : 0] < 1e-3f && mid[2] < 1e-3f,
+                     qPrintable(QString("frame %1: %2 %3 %4 in the middle").arg(t).arg(mid[0]).arg(mid[1]).arg(mid[2])));
+            QVERIFY2(got.at(5, 5)[0] < 1e-3f && got.at(5, 5)[1] < 1e-3f, "the picture's track hidden round the plane");
+        }
+        // A track that is not there: the value as set, the same bit for bit as with nothing connected.
+        {
+            Effect& pg = s.videoTracks[1].clips[0].generator;
+            pg.strings["pbr_base_color_map"] = "track:987654";
+            const Image missing = renderSequenceFrame(p, s, 2, o);
+            pg.strings["pbr_base_color_map"] = "";
+            QVERIFY(missing.px == renderSequenceFrame(p, s, 2, o).px);
+            pg.strings["pbr_base_color_map"] = v1;
+        }
+
+        // A still in the bin (a grey of 128) as a sphere's roughness, then its metalness.
+        {
+            QImage grey(16, 16, QImage::Format_RGB32);
+            grey.fill(qRgb(128, 128, 128));
+            QVERIFY(grey.save(QString::fromStdString(path("surface-grey.png"))));
+        }
+        MediaItem still;
+        still.id = p.newId();
+        QVERIFY(probeMedia(path("surface-grey.png"), still));
+        p.media.push_back(still);
+        const std::string media = "media:" + std::to_string(still.id);
+        {
+            Sequence& ms = *p.findSequence(seqId);
+            Effect& mg = ms.videoTracks[1].clips[0].generator;
+            mg.params["shape"] = 3.0, mg.params["pbr_specular_weight"] = 100.0;
+            mg.params["pbr_base_color.r"] = 0.5, mg.params["pbr_base_color.g"] = 0.5, mg.params["pbr_base_color.b"] = 0.5;
+            mg.strings["pbr_base_color_map"] = "";
+            for (const char* input : {"pbr_specular_roughness", "pbr_base_metalness"}) {
+                const std::string name = input, map = name + "_map";
+                mg.params[name] = 100.0;
+                mg.strings[map] = media;
+                const Image mapped = renderSequenceFrame(p, ms, 2, o);
+                mg.strings[map] = "media:987654";
+                const Image missing = renderSequenceFrame(p, ms, 2, o);
+                mg.strings[map] = "";
+                const Image full = renderSequenceFrame(p, ms, 2, o);
+                QVERIFY2(missing.px == full.px, input);
+                mg.params[name] = 100 * 128 / 255.0;
+                const Image valued = renderSequenceFrame(p, ms, 2, o);
+                // (within what a code value of the grey either way changes: the still as decoded)
+                mg.params[name] = 100 * 127 / 255.0;
+                const Image below = renderSequenceFrame(p, ms, 2, o);
+                mg.params[name] = 100 * 129 / 255.0;
+                const Image above = renderSequenceFrame(p, ms, 2, o);
+                const float step = std::max(maxDiff(below, valued), maxDiff(above, valued));
+                QVERIFY2(maxDiff(mapped, valued) < step && maxDiff(mapped, full) > 0.01f,
+                         qPrintable(QString("%1: %2 from its value set by hand (a code value: %3), %4 from the whole of it")
+                                        .arg(input)
+                                        .arg(maxDiff(mapped, valued))
+                                        .arg(step)
+                                        .arg(maxDiff(mapped, full))));
+                mg.params[name] = name == "pbr_base_metalness" ? 0.0 : 30.0;
+                mg.strings[map] = name == "pbr_base_metalness" ? "" : media;
+            }
+            // The picture comes with the sequence: collected, brought into another project under its new id.
+            const std::vector<Id> used = usedMedia(p, {seqId});
+            QVERIFY(std::find(used.begin(), used.end(), still.id) != used.end());
+            Project other = makeDefaultProject();
+            const std::vector<Id> brought = importFromProject(other, p, {seqId});
+            QCOMPARE(int(brought.size()), 1);
+            const Sequence* bs = other.findSequence(brought[0]);
+            QVERIFY(bs);
+            const std::string link = bs->videoTracks[1].clips.at(0).generator.s("pbr_specular_roughness_map");
+            QVERIFY2(link.rfind("media:", 0) == 0, link.c_str());
+            const MediaItem* there = other.findMedia(Id(std::strtoull(link.c_str() + 6, nullptr, 10)));
+            QVERIFY(there && there->path == still.path);
+            mg.strings["pbr_specular_roughness_map"] = "";
+            mg.params["shape"] = 1.0, mg.params["pbr_specular_weight"] = 0.0;
+            mg.params["pbr_base_color.r"] = 1.0, mg.params["pbr_base_color.g"] = 1.0, mg.params["pbr_base_color.b"] = 1.0;
+            mg.strings["pbr_base_color_map"] = v1;
+        }
+        // Duplicated, the sequence's copy reads its own copy of the track.
+        {
+            const Id dup = edit::duplicateSequence(p, seqId);
+            const Sequence* ds = p.findSequence(dup);
+            QVERIFY(ds);
+            QCOMPARE(ds->videoTracks[1].clips.at(0).generator.s("pbr_base_color_map"), "track:" + std::to_string(ds->videoTracks[0].id));
+            QVERIFY(ds->videoTracks[0].id != p.findSequence(seqId)->videoTracks[0].id);
+        }
+
+        // A 3D title (drawn alone) with an open surface without its specular: its letters take the track's colour as
+        // it changes, the track hidden; lit otherwise than without it; its text still its own.
+        {
+            Sequence& ts = *p.findSequence(seqId);
+            ts.videoTracks[1].clips.clear();
+            Clip title = makeGeneratorClip(p, "title3d", 10);
+            title.generator.strings["text"] = "Hi";
+            title.generator.params["size"] = 90.0;
+            ts.videoTracks[2].clips.push_back(title);
+            const Image before = renderSequenceFrame(p, ts, 2, o);
+            Effect& tg = ts.videoTracks[2].clips[0].generator;
+            tg.params["pbr"] = 1.0;
+            tg.params["pbr_specular_weight"] = 0.0;  // (no white highlights: only the picture's colour)
+            tg.strings["pbr_base_color_map"] = v1;
+            for (const int t : {2, 7}) {
+                const Image img = renderSequenceFrame(p, ts, t, o);
+                int ours = 0, theirs = 0;
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x) {
+                        const float* q = img.at(x, y);
+                        if (q[t < 5 ? 0 : 1] > 0.05f) ++(q[t < 5 ? 1 : 0] < 1e-3f && q[2] < 1e-3f ? ours : theirs);
+                    }
+                QVERIFY2(ours > 500 && theirs == 0, qPrintable(QString("frame %1: %2 pixels its colour, %3 not").arg(t).arg(ours).arg(theirs)));
+                QVERIFY2(img.at(5, 5)[0] < 1e-3f && img.at(5, 5)[1] < 1e-3f, "the picture's track hidden round the title");
+            }
+            tg.strings["pbr_base_color_map"] = "";
+            const Image open = renderSequenceFrame(p, ts, 2, o);
+            QVERIFY(maxDiff(open, before) > 0.01f);
+            tg.strings["text"] = "Ho";
+            QVERIFY(maxDiff(renderSequenceFrame(p, ts, 2, o), open) > 0.01f);
+        }
+    }
+
+    void openSurfacesInProjectsSavedBefore() {
+        // A project as a build before open surfaces wrote it (the fixture: a card and a turned 3D title in the scene of
+        // a Camera clip, and a box model, none with a Surface setting). Opened, they have no surface settings, and the
+        // frames render byte for byte as with Surface set to the file's materials by hand; with an open surface the
+        // title and the model look different. Saved again and opened, it renders the same.
+        const QString fixturePath = QString(MONTAGE_TEST_DATA_DIR) + "/projects/open-surface-before-8-dec.montage";
+        Project opened;
+        std::string err;
+        QVERIFY2(loadProject(fixturePath.toStdString(), opened, &err), err.c_str());
+        Sequence& os = *opened.active();
+        QCOMPARE(int(os.videoTracks.size()), 4);
+        for (const size_t k : {size_t(2), size_t(3)}) {
+            const Effect& g = os.videoTracks[k].clips.at(0).generator;
+            QVERIFY(std::none_of(g.params.begin(), g.params.end(), [](const auto& kv) { return kv.first.rfind("pbr", 0) == 0; }));
+            QVERIFY(!usesSurface(g, 0));
+        }
+        RenderOptions o;
+        Project off = opened;
+        for (const size_t k : {size_t(2), size_t(3)}) off.active()->videoTracks[k].clips[0].generator.params["pbr"] = Param(0.0);
+        for (FrameTime t : {FrameTime(0), FrameTime(4), FrameTime(9)}) {
+            const Image a = renderSequenceFrame(opened, os, t, o), b = renderSequenceFrame(off, *off.active(), t, o);
+            QVERIFY2(a.px == b.px, qPrintable(QString("frame %1").arg(t)));
+        }
+        const Image base = renderSequenceFrame(opened, os, 4, o);
+        { Project nobox = opened; nobox.active()->videoTracks[3].clips.clear(); const Image nb = renderSequenceFrame(nobox, *nobox.active(), 4, o); float md = 0; for (size_t i = 0; i < nb.px.size(); ++i) md = std::max(md, std::fabs(nb.px[i] - base.px[i])); qInfo("DBG box shows %f, size %dx%d", md, base.width, base.height);
+          Project on = opened; on.active()->videoTracks[3].clips[0].generator.params["pbr"] = Param(1.0);
+          const Clip& bc = on.active()->videoTracks[3].clips[0];
+          const Image a = renderModelClip(on, *on.active(), bc, 4, 320, 180, 1, {}); const Image b = renderModelClip(opened, *opened.active(), opened.active()->videoTracks[3].clips[0], 4, 320, 180, 1, {});
+          float d2 = 0, mx = 0; for (size_t i = 0; i < a.px.size(); ++i) d2 = std::max(d2, std::fabs(a.px[i] - b.px[i])), mx = std::max(mx, a.px[i]);
+          qInfo("DBG direct %f (max %f) uses %d", d2, mx, int(usesSurface(bc.generator, 4)));
+          auto dump = [](const Image& im, const char* f) { QImage q(im.width, im.height, QImage::Format_RGB32); for (int y = 0; y < im.height; ++y) for (int x = 0; x < im.width; ++x) { const float* v = im.at(x, y); q.setPixel(x, y, qRgb(int(std::clamp(v[0], 0.f, 1.f) * 255), int(std::clamp(v[1], 0.f, 1.f) * 255), int(std::clamp(v[2], 0.f, 1.f) * 255))); } q.save(f); };
+          dump(base, "/dev/shm/d-base.png"); dump(nb, "/dev/shm/d-nobox.png"); dump(a, "/dev/shm/d-direct.png"); }
+        for (const size_t k : {size_t(2), size_t(3)}) {
+            Project on = opened;
+            on.active()->videoTracks[k].clips[0].generator.params["pbr"] = Param(1.0);
+            QVERIFY2(renderSequenceFrame(on, *on.active(), 4, o).px != base.px, qPrintable(QString("track %1").arg(k + 1)));
+        }
+        Project again;
+        QVERIFY2(projectFromJson(projectToJson(opened), again, &err), err.c_str());
+        QVERIFY(renderSequenceFrame(again, *again.active(), 4, o).px == base.px);
     }
 
     void modelInTheShot() {
@@ -45869,10 +48580,10 @@ private slots:
                 Effect g = e;
                 g.params["ground"] = ground ? 1.0 : 0.0;
                 auto w = std::make_shared<ModelShadowWorld>();
-                w->casters.push_back({own, nullptr, -1, 0});
+                w->casters.push_back({own, nullptr, -1, 0, {}});
                 w->reach(own);
                 w->reach(nearer);  // (the same bounds either way)
-                if (withNearer) w->casters.push_back({nearer, nullptr, -1, 1});
+                if (withNearer) w->casters.push_back({nearer, nullptr, -1, 1, {}});
                 SceneShadows sh;
                 sh.world = w;
                 sh.ground[card.id] = {0};
@@ -49812,6 +52523,340 @@ private slots:
                 QVERIFY2(loadSplats(file, a, &err) && loadSplats(path("lizard.ply"), b, &err), err.c_str());
                 QVERIFY2(same(a, b, 1e-5), "their version 2 sample read here as they read it");
             }
+        }
+    }
+
+    void splatsLitShadowedExported() {
+        // Splats lit by the scene's lights, shadowed by it and shadowing it, and a scene's splats written out.
+        std::string err;
+        auto dcFor = [](double colour) { return float((colour - 0.5) / kSplatSh0); };
+        auto toLinear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        auto toDisplay = [](double v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(std::max(0.0, v), 1 / 2.4) - 0.055; };
+        // (a flat splat at p whose shortest axis, its own z, lies along unit n)
+        auto flatSplat = [](SplatCloud& c, const std::array<double, 3>& p, const std::array<double, 3>& n, float size, float thin, float opacity, float dc) {
+            c.positions.insert(c.positions.end(), {float(p[0]), float(p[1]), float(p[2])});
+            c.scales.insert(c.scales.end(), {size, size, thin});
+            const double ax[3] = {-n[1], n[0], 0}, al = std::sqrt(ax[0] * ax[0] + ax[1] * ax[1]);
+            const double angle = std::acos(std::clamp(n[2], -1.0, 1.0));
+            if (al < 1e-9) c.rotations.insert(c.rotations.end(), {n[2] > 0 ? 0.0f : 1.0f, 0.0f, 0.0f, n[2] > 0 ? 1.0f : 0.0f});
+            else c.rotations.insert(c.rotations.end(), {float(ax[0] / al * std::sin(angle / 2)), float(ax[1] / al * std::sin(angle / 2)), 0.0f, float(std::cos(angle / 2))});
+            c.opacities.push_back(opacity);
+            c.colors.insert(c.colors.end(), {dc, dc, dc});
+            ++c.count;
+        };
+
+        // ---- A sphere of 40,000 flat splats (radius 1, grey 0.6 as trained) under a sun from +x, with a fifth of
+        // its light from all round: each splat's colour is the albedo (0.6 made linear) times (0.2 + n.l) made display
+        // values again, every pixel within half a code value of the same splats coloured so by hand; its own shadow
+        // falls on its far side and none on its lit side. Against the sphere's own shading, the far side (the albedo
+        // times 0.2) is within a code value and the lit side within 8 (the splats seen nearest the camera are those
+        // turned a little further towards it, so a little less towards the light).
+        {
+            SplatCloud ball;
+            const int N = 40000;
+            const double golden = M_PI * (3 - std::sqrt(5.0));
+            for (int i = 0; i < N; ++i) {
+                const double y = 1 - 2 * (i + 0.5) / N, r = std::sqrt(1 - y * y), phi = golden * i;
+                const std::array<double, 3> n{r * std::cos(phi), y, r * std::sin(phi)};
+                flatSplat(ball, n, n, 0.03f, 0.002f, 0.9f, dcFor(0.6));
+            }
+            ball.sh.clear();
+            const int W = 256, H = 256;
+            const ModelCamera cam = lookAt({0, 0, 5}, {0, 0, 0}, 500, W, H);
+            ModelLight sun;
+            sun.direction = {-1, 0, 0};
+            auto world = std::make_shared<ModelShadowWorld>();
+            ModelShadowWorld::Caster caster;
+            caster.draw = [&ball](const ModelShadowView& v, std::vector<float>& d) { splatShadowDepth(ball, identity4(), {}, v, d); };
+            world->casters.push_back(caster);
+            world->reach({-1.1, -1.1, -1.1}, {1.1, 1.1, 1.1});
+            auto lighting = std::make_shared<SplatLighting>();
+            lighting->lights = {sun};
+            lighting->maps = {world->map(sun, 2048)};
+            lighting->ambient = {0.2f, 0.2f, 0.2f};
+            QVERIFY(lighting->maps[0]);
+            SplatRenderOptions lit;
+            lit.lighting = lighting;
+            const Image img = renderSplats(ball, identity4(), cam, W, H, nullptr, lit);
+            const double albedo = toLinear(0.6);
+            // (the same splats unlit, each coloured by hand as its own normal, turned to the eye, takes the light)
+            SplatCloud byHand = ball;
+            for (size_t i = 0; i < byHand.count; ++i) {
+                std::array<double, 3> nn{ball.positions[i * 3], ball.positions[i * 3 + 1], ball.positions[i * 3 + 2]};
+                if (nn[0] * (0 - nn[0]) + nn[1] * (0 - nn[1]) + nn[2] * (5 - nn[2]) < 0)
+                    for (double& v : nn) v = -v;
+                const float dc = dcFor(toDisplay(albedo * (0.2 + std::max(0.0, nn[0]))));
+                for (int k = 0; k < 3; ++k) byHand.colors[i * 3 + size_t(k)] = dc;
+            }
+            const Image handLit = renderSplats(byHand, identity4(), cam, W, H);
+            double worst[2] = {0, 0}, sum[2] = {0, 0}, worstHand = 0;
+            int n[2] = {0, 0};
+            QString where[2];
+            bool covered = true;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const std::array<double, 3> d = cam.ray(x + 0.5, y + 0.5);
+                    const double dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    const double dx = d[0] / dl, dy = d[1] / dl, dz = d[2] / dl;
+                    const double b = 2 * 5 * dz, disc = b * b - 4 * 24;
+                    if (disc <= 0) continue;
+                    const double t = (-b - std::sqrt(disc)) / 2;
+                    const double N3[3] = {dx * t, dy * t, 5 + dz * t};
+                    const double nv = -(N3[0] * dx + N3[1] * dy + N3[2] * dz), nl = N3[0];
+                    if (nv < 0.5 || std::fabs(nl) < 0.2) continue;
+                    const int side = nl > 0 ? 0 : 1;
+                    const double want = 255 * toDisplay(albedo * (0.2 + std::max(0.0, nl)));
+                    const float *q = img.at(x, y), *h = handLit.at(x, y);
+                    covered = covered && q[3] > 0.99f && std::fabs(q[3] - h[3]) < 1e-6f;
+                    for (int k = 0; k < 3; ++k) {
+                        const double diff = std::fabs(255 * q[k] / q[3] - want);
+                        if (diff > worst[side])
+                            worst[side] = diff, where[side] = QString("(%1, %2), n.l %3: %4 against %5").arg(x).arg(y).arg(nl).arg(255 * q[k] / q[3]).arg(want);
+                        sum[side] += diff, ++n[side];
+                        worstHand = std::max(worstHand, 255.0 * std::fabs(q[k] - h[k]));
+                    }
+                }
+            QVERIFY(covered);
+            QVERIFY(n[0] > 3000 && n[1] > 3000);
+            QVERIFY2(worstHand < 0.5, qPrintable(QString("%1 code values from the splats lit by hand").arg(worstHand)));
+            QVERIFY2(worst[0] <= 8 && worst[1] <= 1, qPrintable("lit side " + where[0] + ", far side " + where[1]));
+            qInfo("lit sphere of splats: at worst %.2f code values from the splats lit by hand; from the sphere's own shading %.2f on its lit "
+                  "side (%.3f on average), %.2f on its far side (%.3f)",
+                  worstHand, worst[0], sum[0] / n[0], worst[1], sum[1] / n[1]);
+            // Unlit: as trained.
+            const Image plain = renderSplats(ball, identity4(), cam, W, H);
+            QVERIFY(std::fabs(plain.at(W / 2, H / 2)[0] / plain.at(W / 2, H / 2)[3] - 0.6f) < 1e-3f);
+            // The GPU's records carry the colours lit as the CPU lights them.
+            SplatCloud few;
+            for (int i = 0; i < 5; ++i) {
+                const double a = (i - 2) * 0.3;
+                flatSplat(few, {std::sin(a), 0, std::cos(a)}, {std::sin(a), 0, std::cos(a)}, 0.05f, 0.005f, 0.9f, dcFor(0.6));
+            }
+            SplatRenderOptions bare;
+            auto noShadows = std::make_shared<SplatLighting>(*lighting);
+            noShadows->maps.clear();
+            bare.lighting = noShadows;
+            std::vector<float> records, depths;
+            QCOMPARE(splatsForBlending(few, identity4(), cam, W, H, bare, records, depths), size_t(5));
+            for (int i = 0; i < 5; ++i) {
+                const double want = toDisplay(albedo * (0.2 + std::max(0.0, std::sin((i - 2) * 0.3))));
+                QVERIFY2(std::fabs(records[size_t(i) * 12 + 8] - want) < 1e-5, qPrintable(QString("splat %1: %2 against %3").arg(i).arg(records[size_t(i) * 12 + 8]).arg(want)));
+            }
+        }
+
+        // ---- In a sequence: a card of splats (a flat 1.6 x 0.9 grid, white) in front of a wall (a model's plane 100
+        // pixels behind), a sun from 50° to the right. The card's shadow on the wall has its edges within 1 px of
+        // the shadow of a model's card whose edges are where the splat card covers half its pixels. Lit off (as
+        // projects saved before it): no shadow, and the card drawn as trained. A box between the sun and the card
+        // shadows it: its colour there the albedo times the light from all round.
+        const int W = 320, H = 180;
+        Project p = makeDefaultProject();
+        const Id seqId = p.active()->id;
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = {25, 1};
+        while (s.videoTracks.size() < 4) edit::addTrack(p, s, TrackKind::Video);
+        RenderOptions o;
+        auto light = [](Effect& g) {
+            g.params["light_kind"] = 0.0, g.params["light_angle"] = 50.0, g.params["light_height"] = 0.0, g.params["ground"] = 0.0;
+        };
+        {
+            SplatCloud card;
+            for (int y = 0; y < 90; ++y)
+                for (int x = 0; x < 160; ++x) flatSplat(card, {(x + 0.5) * 0.01 - 0.8, (y + 0.5) * 0.01 - 0.45, 0}, {0, 0, 1}, 0.008f, 0.0005f, 0.9f, dcFor(1.0));
+            QVERIFY2(saveSplats(card, path("card.ply"), &err), err.c_str());
+        }
+        Clip wall;
+        wall.id = p.newId();
+        wall.duration = 10;
+        wall.generator = makeEffect(p, "model3d");
+        wall.generator.params["shape"] = 1.0, wall.generator.params["size"] = 1200.0, wall.generator.params["pos_z"] = -100.0;
+        wall.generator.params["ambient"] = 0.0;
+        light(wall.generator);
+        s.videoTracks[0].clips.push_back(wall);
+        Clip splats;
+        splats.id = p.newId();
+        splats.duration = 10;
+        splats.generator = makeEffect(p, "model3d");
+        splats.generator.strings["file"] = path("card.ply");
+        splats.generator.params["size"] = 80.0, splats.generator.params["ambient"] = 20.0;
+        light(splats.generator);
+        s.videoTracks[1].clips.push_back(splats);
+        auto wallOnly = [&](const Project& q) {
+            const Sequence& qs = *q.findSequence(seqId);
+            return renderModelClip(q, qs, qs.videoTracks[0].clips[0], 2, W, H, 1, {});
+        };
+        // (the dark run on the middle row: where the wall is less than half lit)
+        auto shadowEdges = [&](const Image& img, double& left, double& right) {
+            const float full = img.at(W - 2, H / 2)[0];
+            std::vector<double> v(static_cast<size_t>(W));
+            for (int x = 0; x < W; ++x) v[size_t(x)] = img.at(x, H / 2)[0] - full / 2;
+            left = right = -1;
+            for (int x = 1; x < W; ++x) {
+                if (v[size_t(x - 1)] >= 0 && v[size_t(x)] < 0 && left < 0) left = x - 1 + v[size_t(x - 1)] / (v[size_t(x - 1)] - v[size_t(x)]) + 0.5;
+                if (v[size_t(x - 1)] < 0 && v[size_t(x)] >= 0 && left >= 0) right = x - 1 + v[size_t(x - 1)] / (v[size_t(x - 1)] - v[size_t(x)]) + 0.5;
+            }
+            return left >= 0 && right > left;
+        };
+        // Lit off: the wall as with no splats at all, the card as renderSplats draws it with the clip's own settings.
+        {
+            Project none = p;
+            none.findSequence(seqId)->videoTracks[1].clips.clear();
+            QVERIFY(wallOnly(p).px == wallOnly(none).px);
+            const Clip& c = s.videoTracks[1].clips[0];
+            std::shared_ptr<const SplatCloud> cloud;
+            Mat4 place;
+            ModelCamera cam;
+            SplatRenderOptions so;
+            QVERIFY(splatClipScene(p, s, c, 2, 1, cloud, place, cam, so));
+            QVERIFY(!so.lighting);
+            QVERIFY(renderModelClip(p, s, c, 2, W, H, 1, {}).px == renderSplats(*cloud, place, cam, W, H, nullptr, so).px);
+        }
+        s.videoTracks[1].clips[0].generator.params["splat_lit"] = 1.0;
+        // Where the card covers half its pixels (the frame's plane, a pixel a unit, its middle at the frame's).
+        double cardLeft = -1, cardRight = -1;
+        {
+            const Image card = renderModelClip(p, s, s.videoTracks[1].clips[0], 2, W, H, 1, {});
+            for (int x = 1; x < W; ++x) {
+                const double a = card.at(x - 1, H / 2)[3] - 0.5, b = card.at(x, H / 2)[3] - 0.5;
+                if (a < 0 && b >= 0) cardLeft = x - 1 + a / (a - b) + 0.5;
+                if (a >= 0 && b < 0) cardRight = x - 1 + a / (a - b) + 0.5;
+            }
+            { QString a, b; for (int x = 116; x < 126; ++x) a += QString::number(card.at(x, H / 2)[3], 'f', 3) + " "; for (int x = 196; x < 206; ++x) b += QString::number(card.at(x, H / 2)[3], 'f', 3) + " "; qInfo("DBG left %s right %s", qPrintable(a), qPrintable(b));
+              QString c2; for (int y = 40; y < 140; y += 10) c2 += QString::number(card.at(124, y)[3], 'f', 2) + " "; qInfo("DBG col124 %s", qPrintable(c2)); }
+            QVERIFY2(cardLeft > 100 && cardRight < 220 && std::fabs((cardLeft + cardRight) / 2 - W / 2.0) < 0.05,
+                     qPrintable(QString("card from %1 to %2").arg(cardLeft).arg(cardRight)));
+            // (lit: its middle the albedo times 0.2 and n.l, cos 50°)
+            const double want = toDisplay(0.2 + std::cos(50 * M_PI / 180));
+            QVERIFY2(std::fabs(card.at(W / 2, H / 2)[0] / card.at(W / 2, H / 2)[3] - want) < 2e-3,
+                     qPrintable(QString("lit card: %1 against %2").arg(card.at(W / 2, H / 2)[0] / card.at(W / 2, H / 2)[3]).arg(want)));
+        }
+        double sl, sr, ml, mr;
+        QVERIFY2(shadowEdges(wallOnly(p), sl, sr), "the splats' shadow on the wall");
+        {
+            Project mesh = p;
+            Clip& m = mesh.findSequence(seqId)->videoTracks[1].clips[0];
+            m.generator.strings["file"] = "";
+            m.generator.params["shape"] = 1.0, m.generator.params["size"] = cardRight - cardLeft;
+            QVERIFY2(shadowEdges(wallOnly(mesh), ml, mr), "the model card's shadow on the wall");
+        }
+        QVERIFY2(std::fabs(sl - ml) <= 1 && std::fabs(sr - mr) <= 1 && sr - sl > 50,
+                 qPrintable(QString("splats' shadow %1..%2, the model card's %3..%4").arg(sl).arg(sr).arg(ml).arg(mr)));
+        qInfo("a card of splats' shadow: %.2f..%.2f px, a model card's: %.2f..%.2f px", sl, sr, ml, mr);
+        // A box between the sun and the card: the card's middle lit by the light from all round alone.
+        {
+            Clip box;
+            box.id = p.newId();
+            box.duration = 10;
+            box.generator = makeEffect(p, "model3d");
+            box.generator.params["shape"] = 2.0, box.generator.params["size"] = 40.0;
+            box.generator.params["pos_x"] = 60 * std::sin(50 * M_PI / 180), box.generator.params["pos_z"] = 60 * std::cos(50 * M_PI / 180);
+            light(box.generator);
+            s.videoTracks[2].clips.push_back(box);
+            const Image card = renderModelClip(p, s, s.videoTracks[1].clips[0], 2, W, H, 1, {});
+            const double want = toDisplay(0.2);
+            QVERIFY2(std::fabs(card.at(W / 2, H / 2)[0] / card.at(W / 2, H / 2)[3] - want) < 2e-3,
+                     qPrintable(QString("shadowed card: %1 against %2").arg(card.at(W / 2, H / 2)[0] / card.at(W / 2, H / 2)[3]).arg(want)));
+            s.videoTracks[2].clips.clear();
+        }
+
+        // ---- Exported: a cloud with harmonics (degree 1), turned, sized and moved by its clip, a crop box and an
+        // opacity test dropping some, at 80% opacity, written as PLY and read back: the splats placed in the world as
+        // they are drawn (centres, covariances, harmonics turned, opacities times the clip's), within float precision.
+        {
+            SplatCloud cloud;
+            cloud.shDegree = 1;
+            uint32_t seed = 99;
+            auto rnd = [&]() {
+                seed = seed * 1664525u + 1013904223u;
+                return double(seed >> 8) / double(1u << 24);
+            };
+            for (int i = 0; i < 400; ++i) {
+                const double a = rnd() * 2 * M_PI, b = rnd() * 2 - 1;
+                flatSplat(cloud, {rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1}, {std::sqrt(1 - b * b) * std::cos(a), std::sqrt(1 - b * b) * std::sin(a), b},
+                          float(0.02 + rnd() * 0.05), float(0.005 + rnd() * 0.01), float(0.05 + rnd() * 0.9), dcFor(rnd()));
+                cloud.scales[size_t(i) * 3] *= float(1 + rnd());  // (not round)
+                for (int k = 0; k < 9; ++k) cloud.sh.push_back(float(rnd() - 0.5) * 0.3f);
+            }
+            QVERIFY2(saveSplats(cloud, path("export-in.ply"), &err), err.c_str());
+            Clip c;
+            c.id = p.newId();
+            c.duration = 10;
+            c.generator = makeEffect(p, "model3d");
+            c.generator.strings["file"] = path("export-in.ply");
+            Effect& g = c.generator;
+            g.params["size"] = 150.0, g.params["rot_x"] = 20.0, g.params["rot_y"] = 35.0, g.params["rot_z"] = -10.0;
+            g.params["pos_x"] = 12.0, g.params["pos_y"] = -7.0, g.params["pos_z"] = 30.0, g.params["opacity"] = 80.0;
+            g.params["crop"] = 1.0, g.params["crop_x0"] = -0.8, g.params["crop_x1"] = 0.9, g.params["crop_y0"] = -2.0, g.params["crop_y1"] = 2.0;
+            g.params["crop_z0"] = -2.0, g.params["crop_z1"] = 2.0, g.params["clean_opacity"] = 20.0;
+            Sequence& es = *p.findSequence(seqId);
+            for (Track& tr : es.videoTracks) tr.clips.clear();
+            es.videoTracks[0].clips.push_back(c);
+            std::shared_ptr<const SplatCloud> read;
+            Mat4 place;
+            ModelCamera cam;
+            SplatRenderOptions so;
+            QVERIFY(splatClipScene(p, es, es.videoTracks[0].clips[0], 3, 1, read, place, cam, so));
+            const std::vector<uint8_t> keep = splatKeep(*read, splatClipFilter(es.videoTracks[0].clips[0], 3));
+            SplatCloud want = keptSplats(*read, keep);
+            QVERIFY(want.count > 100 && want.count < read->count);
+            SplatCloud got;
+            QVERIFY2(sceneSplats(p, es, 3, 0, got, &err), err.c_str());
+            QVERIFY2(saveSplats(got, path("export-out.ply"), &err), err.c_str());
+            SplatCloud back;
+            QVERIFY2(loadSplats(path("export-out.ply"), back, &err), err.c_str());
+            QCOMPARE(back.count, want.count);
+            QCOMPARE(back.shDegree, 1);
+            // (the placing's turn: its matrix over its scale, as it is uniform here)
+            const double k = std::cbrt(place[0] * (place[5] * place[10] - place[9] * place[6]) - place[4] * (place[1] * place[10] - place[9] * place[2]) +
+                                       place[8] * (place[1] * place[6] - place[5] * place[2]));
+            SplatCloud turned = want;
+            rotateSplatHarmonics(turned, {place[0] / k, place[4] / k, place[8] / k, place[1] / k, place[5] / k, place[9] / k, place[2] / k, place[6] / k, place[10] / k});
+            auto covariance = [](const SplatCloud& sc, size_t i, const Mat4& m) {
+                const Mat4 rs = m * trsMatrix({0, 0, 0}, {sc.rotations[i * 4], sc.rotations[i * 4 + 1], sc.rotations[i * 4 + 2], sc.rotations[i * 4 + 3]},
+                                              {sc.scales[i * 3], sc.scales[i * 3 + 1], sc.scales[i * 3 + 2]});
+                std::array<double, 9> S{};
+                for (int a = 0; a < 3; ++a)
+                    for (int b = 0; b < 3; ++b) S[size_t(a * 3 + b)] = rs[a] * rs[b] + rs[4 + a] * rs[4 + b] + rs[8 + a] * rs[8 + b];
+                return S;
+            };
+            double worstPos = 0, worstCov = 0, worstSh = 0, worstOpacity = 0, worstColour = 0;
+            for (size_t i = 0; i < want.count; ++i) {
+                const std::array<double, 3> at = transformPoint(place, {want.positions[i * 3], want.positions[i * 3 + 1], want.positions[i * 3 + 2]});
+                for (size_t a = 0; a < 3; ++a) worstPos = std::max(worstPos, std::fabs(back.positions[i * 3 + a] - at[a]) / k);
+                const std::array<double, 9> Sw = covariance(want, i, place), Sb = covariance(back, i, identity4());
+                const double size2 = k * k * std::pow(std::max({want.scales[i * 3], want.scales[i * 3 + 1], want.scales[i * 3 + 2]}), 2);
+                for (size_t a = 0; a < 9; ++a) worstCov = std::max(worstCov, std::fabs(Sw[a] - Sb[a]) / size2);
+                worstOpacity = std::max(worstOpacity, double(std::fabs(back.opacities[i] - want.opacities[i] * 0.8f)));
+                for (size_t a = 0; a < 3; ++a) worstColour = std::max(worstColour, double(std::fabs(back.colors[i * 3 + a] - want.colors[i * 3 + a])));
+                for (size_t a = 0; a < 9; ++a) worstSh = std::max(worstSh, double(std::fabs(back.sh[i * 9 + a] - turned.sh[i * 9 + a])));
+            }
+            QVERIFY2(worstPos < 1e-5 && worstCov < 1e-5 && worstOpacity < 1e-5 && worstColour < 1e-5 && worstSh < 1e-5,
+                     qPrintable(QString("positions %1, covariances %2, opacities %3, colours %4, harmonics %5").arg(worstPos).arg(worstCov).arg(worstOpacity)
+                                    .arg(worstColour).arg(worstSh)));
+            qInfo("exported splats read back: positions %.2g, covariances %.2g (shares of a splat's size), opacities %.2g, harmonics %.2g", worstPos,
+                  worstCov, worstOpacity, worstSh);
+            // Drawn from the file as it is, through the clip's camera, the picture the clip draws.
+            SplatRenderOptions fromFile;
+            const Image a = renderSplats(back, identity4(), cam, W, H, nullptr, fromFile), b = renderSplats(*read, place, cam, W, H, nullptr, so);
+            double most = 0;
+            for (size_t i = 0; i < a.px.size(); ++i) most = std::max(most, double(std::fabs(a.px[i] - b.px[i])));
+            QVERIFY2(most < 2e-3, qPrintable(QString("drawn from the file, %1 from the clip").arg(most)));
+            // Over MCP.
+            const QString project = QString::fromStdString(path("export-splats.montage"));
+            QVERIFY(saveProject(p, project.toStdString()));
+            McpServer server;
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_export_splats"},
+                                                         {"arguments", QJsonObject{{"project", project}, {"at", 3}, {"output", QString::fromStdString(path("mcp.ply"))}}},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            const QJsonObject r = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            SplatCloud viaMcp;
+            QVERIFY2(loadSplats(path("mcp.ply"), viaMcp, &err), err.c_str());
+            QCOMPARE(viaMcp.count, want.count);
+            QVERIFY(viaMcp.positions == back.positions);
         }
     }
 
@@ -57767,6 +60812,181 @@ private slots:
         // (the hazy hills' crest drops in and out of the sky frame by frame, and the grain moves the edge about)
         QVERIFY2(steady < 0.75, qPrintable(QString::number(steady)));
         QVERIFY2(steady < 0.7 * jumpy, qPrintable(QString("%1 vs %2").arg(steady).arg(jumpy)));
+    }
+
+    void steadySkyMatteStatic() {
+        // A locked-off shot of the same sky over hazy hills and trees, only its grain different on each frame: held
+        // steady through the shot, the matte changes from frame to frame by less than a set bound (a mean of 0.002 a
+        // pixel: the sky's edge moving under 0.4 px on average) and by at most half as much as found frame by frame.
+        const int W = 320, H = 180, N = 9;
+        std::vector<QImage> frames;
+        for (int i = 0; i < N; ++i) frames.push_back(skyFrame(W, H, 0, 0, uint32_t(i + 11)));
+        const std::string video = path("sky-static.mp4");
+        writeFrames(video, frames, 25, 0);
+        ImageSequence run;
+        QVERIFY(detectImageSequence(path("sky-static.mp4.frame0.png"), run));
+        QCOMPARE(run.frames(), N);
+        run.fps = {25, 1};
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{25, 1};
+        MediaItem m = probeOrFail(p, imageSequencePath(run));
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip& clip = s.videoTracks[0].clips.at(0);
+        Effect sky = makeEffect(p, "sky_replace");
+        sky.params["source"] = Param(1.0);  // (a gradient)
+        sky.params["view"] = Param(1.0);    // the matte
+        sky.params["use_depth"] = Param(0.0);
+        clip.effects.push_back(sky);
+        // The mean change of the matte from each frame to the next, a pixel (the frames at either end have fewer
+        // neighbours to be held by: the middle ones are measured).
+        auto change = [&](bool steady) {
+            clip.effects.back().params["steady"] = Param(steady ? 1.0 : 0.0);
+            std::vector<Image> mattes;
+            for (int i = 2; i < N - 2; ++i) mattes.push_back(renderSequenceFrame(p, s, i, {}));
+            double sum = 0;
+            for (size_t i = 1; i < mattes.size(); ++i)
+                for (size_t k = 1; k < mattes[i].px.size(); k += 4) sum += std::fabs(mattes[i].px[k] - mattes[i - 1].px[k]);
+            return sum / double(mattes.size() - 1) / (double(W) * H);
+        };
+        const double jumpy = change(false), steady = change(true);
+        qInfo("static shot: the matte changes %.5f a pixel frame by frame, %.5f held steady (%.3f px of edge)", jumpy, steady, steady * H);
+        QVERIFY2(steady < 0.002, qPrintable(QString::number(steady)));
+        QVERIFY2(steady <= 0.5 * jumpy, qPrintable(QString("%1 vs %2").arg(steady).arg(jumpy)));
+    }
+
+    void faceMotionOverTime() {
+        // A made-up mesh: points spread over a face, the eyes 30 px wide and 10 px open, each iris in its eye's middle
+        // (radius 3), over 60 frames. It blinks over frames 20 to 22 (shut on 21) and looks 30° to the right from frame 40.
+        auto face = [](int f, bool blink, bool glance, double move) {
+            FaceMesh m;
+            m.points.assign(size_t(kFaceMeshAllPoints) * 3, 0);
+            auto set = [&](int i, double x, double y) { m.points[size_t(i) * 3] = float(x), m.points[size_t(i) * 3 + 1] = float(y); };
+            for (int i = 0; i < kFaceMeshPoints; ++i) {
+                const double r = std::sqrt((i + 0.5) / kFaceMeshPoints);
+                set(i, 200 + 60 * r * std::cos(i * 2.4), 150 + 80 * r * std::sin(i * 2.4));
+                m.points[size_t(i) * 3 + 2] = float(-20 * (1 - r));
+            }
+            const double gap = !blink ? 5 : f == 21 ? 0.2 : f == 20 || f == 22 ? 1.5 : 5;
+            const double look = glance && f >= 40 ? 6 : 0;
+            for (const auto& [outer, inner, upper, lower, iris, cx] : {std::array<int, 6>{33, 133, 159, 145, 468, 175}, {263, 362, 386, 374, 473, 225}}) {
+                set(outer, cx + (cx < 200 ? -15 : 15), 130), set(inner, cx + (cx < 200 ? 15 : -15), 130);
+                set(upper, cx, 130 - gap), set(lower, cx, 130 + gap);
+                set(iris, cx + look, 130);
+                for (int k = 0; k < 4; ++k) set(iris + 1 + k, cx + look + 3 * std::cos(k * M_PI / 2), 130 + 3 * std::sin(k * M_PI / 2));
+            }
+            // (the head moving: across and down, and turning a little)
+            const double a = move * 0.004 * f, c = std::cos(a), s = std::sin(a);
+            for (int i = 0; i < kFaceMeshAllPoints; ++i) {
+                const double x = m.points[size_t(i) * 3] - 200, y = m.points[size_t(i) * 3 + 1] - 150;
+                set(i, 200 + c * x - s * y + move * 1.5 * f, 150 + s * x + c * y + move * 0.5 * f);
+            }
+            faceMeshPose(m);
+            return m;
+        };
+        const int N = 60;
+        auto track = [&](bool blink, bool glance, double move, double noise) {
+            std::vector<FaceMesh> out;
+            std::mt19937 rng(7);
+            std::normal_distribution<float> jitter(0, float(noise));
+            for (int f = 0; f < N; ++f) {
+                out.push_back(face(f, blink, glance, move));
+                if (noise > 0)
+                    for (int i = 0; i < kFaceMeshAllPoints; ++i) out.back().points[size_t(i) * 3] += jitter(rng), out.back().points[size_t(i) * 3 + 1] += jitter(rng);
+            }
+            return out;
+        };
+        auto found = [&](const std::vector<FaceMesh>& t, std::vector<Blink>& blinks, std::vector<int>& turns) {
+            std::vector<double> open, right, up;
+            for (const FaceMesh& m : t) {
+                open.push_back((eyeOpenness(m, false) + eyeOpenness(m, true)) / 2);
+                double r, u;
+                eyeGaze(m, r, u);
+                right.push_back(r), up.push_back(u);
+            }
+            blinks = findBlinks(open);
+            turns = findGazeTurns(right, up);
+        };
+        // Clean: open a third, looking ahead; the blink and the turn found at their frames.
+        const FaceMesh still = face(0, false, false, 0);
+        double r, u;
+        eyeGaze(still, r, u);
+        QVERIFY(std::fabs(eyeOpenness(still, false) - 1.0 / 3) < 1e-6 && std::fabs(eyeOpenness(still, true) - 1.0 / 3) < 1e-6);
+        QVERIFY(std::fabs(r) < 1e-6 && std::fabs(u) < 1e-6);
+        eyeGaze(face(45, false, true, 0), r, u);
+        QVERIFY2(std::fabs(r - 30) < 1e-4 && std::fabs(u) < 1e-6, qPrintable(QString::number(r)));
+        std::vector<Blink> blinks;
+        std::vector<int> turns;
+        found(track(true, true, 1, 0), blinks, turns);
+        QCOMPARE(int(blinks.size()), 1);
+        QVERIFY(blinks[0].first == 20 && blinks[0].last == 22 && blinks[0].deepest == 21);
+        QCOMPARE(turns, std::vector<int>{40});
+        // Eyes shut for a second is not a blink.
+        std::vector<double> shut(60, 0.3);
+        std::fill(shut.begin() + 10, shut.begin() + 40, 0.02);
+        QVERIFY(findBlinks(shut).empty());
+
+        // A still face, each point fitted with 0.5 px of noise each way: steadied, the points are within 0.2 px of
+        // where they are (root mean square, the frames with a whole window either side).
+        auto error = [&](const std::vector<FaceMesh>& got, const std::vector<FaceMesh>& truth, int from, int to, double* drift = nullptr) {
+            double sum = 0, dx = 0, dy = 0;
+            long n = 0;
+            for (int f = from; f < to; ++f)
+                for (int i = 0; i < kFaceMeshAllPoints; ++i) {
+                    const double ex = got[size_t(f)].x(i) - truth[size_t(f)].x(i), ey = got[size_t(f)].y(i) - truth[size_t(f)].y(i);
+                    sum += ex * ex + ey * ey, dx += ex, dy += ey, ++n;
+                }
+            if (drift) *drift = std::hypot(dx / n, dy / n);
+            return std::sqrt(sum / n);
+        };
+        const MeshSteadying settings;
+        const int from = settings.radius, to = N - settings.radius;
+        std::vector<FaceMesh> noisy = track(false, false, 0, 0.5);
+        const std::vector<FaceMesh> truth = track(false, false, 0, 0);
+        const double before = error(noisy, truth, from, to);
+        steadyMeshes(noisy);
+        const double after = error(noisy, truth, from, to), ends = error(noisy, truth, 0, N);
+        qInfo("still face: %.3f px off fitted frame by frame, %.3f px steadied (%.3f px with the ends)", before, after, ends);
+        QVERIFY2(after < 0.2, qPrintable(QString::number(after)));
+        QVERIFY2(ends < 0.3, qPrintable(QString::number(ends)));
+        // Moving (1.6 px a frame and turning), blinking and glancing: followed with no lag (the mean offset of the
+        // points under a twentieth of a pixel), its noise as much reduced, and the blink and the turn still found at
+        // their frames, the eyes still shut at the blink's deepest (under a third of open).
+        std::vector<FaceMesh> moving = track(true, true, 1, 0.5);
+        const std::vector<FaceMesh> movingTruth = track(true, true, 1, 0);
+        steadyMeshes(moving);
+        double drift = 0;
+        const double movingError = error(moving, movingTruth, from, to, &drift);
+        qInfo("moving face: %.3f px steadied, the points %.4f px behind on average", movingError, drift);
+        QVERIFY2(drift < 0.05 && movingError < 0.25, qPrintable(QString("%1 %2").arg(drift).arg(movingError)));
+        found(moving, blinks, turns);
+        QCOMPARE(int(blinks.size()), 1);
+        QVERIFY(blinks[0].first == 20 && blinks[0].last == 22 && blinks[0].deepest == 21);
+        QCOMPARE(turns, std::vector<int>{40});
+        QVERIFY2((eyeOpenness(moving[21], false) + eyeOpenness(moving[21], true)) / 2 < 0.1,
+                 qPrintable(QString::number(eyeOpenness(moving[21], false))));
+
+        // Two faces in a shot (the second 240 px to the right, listed first on even frames), as Lip Sync steadies them
+        // from four frames either side: each face's middle frame comes back steadied by its own frames, not the other's.
+        std::vector<std::vector<FaceMesh>> shot;
+        std::vector<FaceMesh> plain = track(false, false, 0, 0);
+        std::vector<FaceMesh> jittered = track(false, false, 0, 0.5);
+        for (int f = 20; f <= 28; ++f) {
+            FaceMesh other = jittered[size_t(f + 20)];
+            for (int i = 0; i < kFaceMeshAllPoints; ++i) other.points[size_t(i) * 3] += 240;
+            shot.push_back(f % 2 ? std::vector<FaceMesh>{jittered[size_t(f)], other} : std::vector<FaceMesh>{other, jittered[size_t(f)]});
+        }
+        MeshSteadying four;
+        four.radius = 4;
+        const std::vector<FaceMesh> steadied = steadyFacesAt(shot, 4, four);
+        QCOMPARE(int(steadied.size()), 2);
+        FaceMesh right = plain[24];
+        for (int i = 0; i < kFaceMeshAllPoints; ++i) right.points[size_t(i) * 3] += 240;
+        const double leftBefore = error({shot[4][1]}, {plain[24]}, 0, 1), leftAfter = error({steadied[1]}, {plain[24]}, 0, 1);
+        const double rightBefore = error({shot[4][0]}, {right}, 0, 1), rightAfter = error({steadied[0]}, {right}, 0, 1);
+        qInfo("two faces: %.3f and %.3f px fitted, %.3f and %.3f px steadied", leftBefore, rightBefore, leftAfter, rightAfter);
+        QVERIFY(leftAfter < 0.6 * leftBefore && rightAfter < 0.6 * rightBefore);
     }
 
     void bandwidthExtension() {

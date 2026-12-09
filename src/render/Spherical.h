@@ -19,6 +19,10 @@ enum class SphereView { Flat = 0, LittlePlanet = 1, Tunnel = 2 };
 // covers: 360 for the whole sphere, 180 for VR180 footage (the half in front; outside it the view is transparent).
 Image reframeEquirect(const Image& equirect, double yaw, double pitch, double roll, double fov, SphereView view, int w,
                       int h, double span = 360);
+// Where the point (u, v) of such a view (fractions of its width and height; `aspect` its height over its width) is in
+// the equirectangular picture (fractions); false behind a VR180 camera.
+bool reframeSourcePoint(double yaw, double pitch, double roll, double fov, SphereView view, double span, double aspect, double u, double v,
+                        double& fx, double& fy);
 // The longitude a 360° media item's picture covers ("vr180": 180, else 360).
 double projectionSpan(const std::string& projection);
 

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "ShaderProgram.h"
 #include "render/ColorSpace.h"
 
 namespace montage {
@@ -71,6 +72,50 @@ StringParamInfo str(std::string name, std::string label, StringKind kind, std::s
     s.kind = kind;
     s.def = std::move(def);
     return s;
+}
+
+// An open physically based surface (render/SurfaceInputs.h) for a 3D title or model: each input's value and the picture
+// its texture is taken from (a video track, or a clip or still in the bin). Off (as projects saved before it have it):
+// a model's file materials, a title's own lighting.
+void addSurfaceSettings(EffectInfo& e, bool model) {
+    e.params.push_back(choice("pbr", "Surface", {model ? "The file's materials" : "Lit as drawn", "Open physically based"}, 0));
+    if (model) e.params.push_back(num("pbr_material", "Open surface on material (0: all)", 0, 999, 0, 1));
+    const double base = model ? 0.8 : 1;
+    for (ParamInfo p : {pct("pbr_base_weight", "Base weight", 0, 100, 100),
+                        color("pbr_base_color", model ? "Base colour" : "Base colour (times the title's colours)", base, base, base),
+                        pct("pbr_base_metalness", "Metalness", 0, 100, 0),
+                        pct("pbr_specular_weight", "Specular weight", 0, 100, 100),
+                        color("pbr_specular_color", "Specular colour", 1, 1, 1),
+                        pct("pbr_specular_roughness", "Specular roughness", 0, 100, 30),
+                        num("pbr_specular_ior", "Specular index of refraction", 1, 3, 1.5, 0.01),
+                        pct("pbr_transmission_weight", "Transmission", 0, 100, 0),
+                        color("pbr_transmission_color", "Transmission colour", 1, 1, 1),
+                        pct("pbr_coat_weight", "Coat", 0, 100, 0),
+                        color("pbr_coat_color", "Coat colour", 1, 1, 1),
+                        pct("pbr_coat_roughness", "Coat roughness", 0, 100, 0),
+                        num("pbr_coat_ior", "Coat index of refraction", 1, 3, 1.6, 0.01),
+                        num("pbr_emission_luminance", "Emission (nits)", 0, 100000, 0, 1),
+                        color("pbr_emission_color", "Emission colour", 1, 1, 1),
+                        pct("pbr_opacity", "Surface opacity", 0, 100, 100),
+                        num("pbr_normal_scale", "Normal map strength", 0, 10, 1, 0.01)})
+        e.params.push_back(std::move(p));
+    for (const auto& [name, label] : std::vector<std::pair<const char*, const char*>>{
+             {"pbr_base_weight_map", "Base weight from"},
+             {"pbr_base_color_map", "Base colour from"},
+             {"pbr_base_metalness_map", "Metalness from"},
+             {"pbr_specular_weight_map", "Specular weight from"},
+             {"pbr_specular_color_map", "Specular colour from"},
+             {"pbr_specular_roughness_map", "Specular roughness from"},
+             {"pbr_transmission_weight_map", "Transmission from"},
+             {"pbr_transmission_color_map", "Transmission colour from"},
+             {"pbr_coat_weight_map", "Coat from"},
+             {"pbr_coat_color_map", "Coat colour from"},
+             {"pbr_coat_roughness_map", "Coat roughness from"},
+             {"pbr_emission_luminance_map", "Emission from"},
+             {"pbr_emission_color_map", "Emission colour from"},
+             {"pbr_opacity_map", "Surface opacity from"},
+             {"pbr_normal_map", "Normal map from"}})
+        e.strings.push_back(str(name, label, StringKind::PictureInput));
 }
 
 std::vector<EffectInfo> buildCatalog() {
@@ -148,9 +193,22 @@ std::vector<EffectInfo> buildCatalog() {
                  {choice("matte", "Mask Input", {"Alpha", "Luma", "Inverted Alpha", "Inverted Luma"}, 0)}, {}});
     c.back().hidden = true;
     c.push_back({"composite_track", "Track", EffectCategory::VideoFilter, "Composite",
-                 {choice("follow", "Follow", {"Position", "Position and Scale", "Position, Scale and Rotation", "Corner Pin"}, 2),
+                 {choice("follow", "Follow", {"Position", "Position and Scale", "Position, Scale and Rotation", "Corner Pin", "Surface Track"}, 2),
                   num("reference", "Reference Frame", -1000000, 1000000, 0, 1)},
                  {}});
+    c.back().hidden = true;
+    // A shader node's program (core/ShaderProgram.h); its parameters are listed from it (effectParams).
+    c.push_back({"composite_shader", "Shader", EffectCategory::VideoFilter, "Composite", {},
+                 {str("code", "Program", StringKind::MultilineText,
+                      "// A fragment program: each uniform sampler2D is an input, each other uniform a setting.\n"
+                      "uniform sampler2D source;\n"
+                      "uniform float amount = 1.0; // range 0 1\n"
+                      "\n"
+                      "void main() {\n"
+                      "    vec4 c = texture(source, uv);\n"
+                      "    vec3 inverted = c.a - c.rgb;  // (colours are premultiplied)\n"
+                      "    fragColor = vec4(mix(c.rgb, inverted, amount), c.a);\n"
+                      "}\n")}});
     c.back().hidden = true;
     c.push_back({"color_correct", "Color Correct (Primaries)", EffectCategory::VideoFilter, "Color",
                  {
@@ -352,10 +410,15 @@ std::vector<EffectInfo> buildCatalog() {
     // 3D Camera Tracker (Fusion's Camera Tracker, After Effects' 3D Camera Tracker): the camera that filmed the clip,
     // solved from its footage (media/CameraSolve.h) and kept in strings["solve"]; the picture is untouched. Its tracked
     // points show in the viewer, and titles are placed in the scene from the Inspector (render/ClipAnalysis.h).
+    // Solving: a zoom's focal length for every frame; its mask and a matte track (its alpha or luma) leave what they
+    // cover (something moving on its own) out of the solve, or keep only that (render/ClipAnalysis.h cameraTrackOptions).
     c.push_back({"camera_track", "3D Camera Tracker", EffectCategory::VideoFilter, "Transform",
                  {boolean("show_points", "Show Tracked Points", true), pct("place_x", "Place At X", 0, 100, 50),
                   pct("place_y", "Place At Y", 0, 100, 70), pct("place_size", "Title Width (% of its distance)", 1, 300, 40),
-                  boolean("place_upright", "Stand Upright"), num("place_turn", "Turn (degrees)", -180, 180, 0, 1)},
+                  boolean("place_upright", "Stand Upright"), num("place_turn", "Turn (degrees)", -180, 180, 0, 1),
+                  boolean("zoom", "Zoom Lens (focal length solved for every frame)"),
+                  choice("solve_mask", "The Mask and Matte", {"Leave Out What They Cover", "Keep Only What They Cover"}, 0),
+                  num("matte_track", "Matte Track (0: none)", 0, 99, 0, 1), choice("matte_from", "Matte From", {"Alpha", "Luma"}, 0)},
                  {}});
     for (auto& pi : c.back().params) pi.keyframeable = false;
     // Rolling Shutter Repair (Premiere's, Final Cut's): the same analysis; each row is moved back to where the
@@ -476,6 +539,14 @@ std::vector<EffectInfo> buildCatalog() {
                   pct("follow_amount", "Follow Amount", 0, 200, 100), num("sky_exposure", "Sky Exposure (stops)", -4, 4, 0),
                   num("sky_blur", "Sky Defocus (px)", 0, 50, 0, 0.5), pct("match", "Match Foreground", 0, 100, 30),
                   pct("wrap", "Light Wrap", 0, 100, 20), num("wrap_width", "Light Wrap Width (px)", 1, 100, 20, 0.5),
+                  boolean("water", "Reflect in Water", false), pct("water_left", "Water Left (% of width)", 0, 100, 0),
+                  pct("water_right", "Water Right (% of width)", 0, 100, 100), pct("water_top", "Water Top (% of height)", 0, 100, 60),
+                  pct("water_bottom", "Water Bottom (% of height)", 0, 100, 100),
+                  num("water_feather", "Water Edge Softness (px)", 0, 100, 4, 0.5),
+                  choice("mirror", "Mirror About", {"The Water's Top Edge", "A Set Line"}, 0),
+                  pct("mirror_line", "Mirror Line (% of height)", 0, 100, 60), pct("reflect_darken", "Reflection Darkening", 0, 100, 30),
+                  pct("reflect_strength", "Reflection Strength", 0, 100, 100), pct("reflect_fade", "Reflection Fade Toward Camera", 0, 100, 0),
+                  pct("water_detail", "Keep Water Detail", 0, 100, 50), num("reflect_blur", "Reflection Blur (px)", 0, 50, 0, 0.5),
                   choice("view", "View", {"Composite", "Sky Matte"}, 0)},
                  {}});
     c.push_back({"luma_key", "Luma Key", EffectCategory::VideoFilter, "Keying",
@@ -511,11 +582,25 @@ std::vector<EffectInfo> buildCatalog() {
                  {pct("amount", "Amount", 0, 100, 100), num("limit", "Largest Gaze Corrected (degrees)", 5, 40, 20, 1),
                   boolean("show", "Show Irises Found")},
                  {}});
-    // The largest face's mouth and jaw drawn again to speak an audio track's sound (a dub), with MuseTalk (media/LipSync.h).
+    // The largest face's mouth and jaw drawn again to speak an audio track's sound (a dub), with MuseTalk (media/LipSync.h);
+    // or every face's, counted from the left, each from its own track (the first's when none is chosen). Smoothing
+    // draws each frame's mouth from the sound of the frames either side as well. (Projects from before have neither:
+    // the largest face, unsmoothed.)
     {
         StringParamInfo sound = str("track", "Sound From", StringKind::Track);
         sound.choices = {"Every Track"};  // (shown for "": every audio track)
-        c.push_back({"lip_sync", "Lip Sync", EffectCategory::VideoFilter, "Refine", {pct("amount", "Amount", 0, 100, 100)}, {sound}});
+        std::vector<StringParamInfo> sounds{sound};
+        const char* names[] = {"Second Face's Sound", "Third Face's Sound", "Fourth Face's Sound"};
+        for (int k = 0; k < 3; ++k) {
+            StringParamInfo more = str("track_" + std::to_string(k + 2), names[k], StringKind::Track);
+            more.choices = {"As the First Face"};  // (shown for "")
+            sounds.push_back(more);
+        }
+        c.push_back({"lip_sync", "Lip Sync", EffectCategory::VideoFilter, "Refine",
+                     {pct("amount", "Amount", 0, 100, 100), choice("faces", "Faces", {"The Largest Face", "Every Face, From the Left"}, 0),
+                      num("smooth", "Smoothing (frames either side)", 0, 4, 0, 1)},
+                     sounds});
+        for (auto& pi : c.back().params) pi.keyframeable = pi.name == "amount";
     }
     // Spots, pimples and small marks on faces found and healed from the skin round them.
     c.push_back({"blemish_remover", "Blemish Remover", EffectCategory::VideoFilter, "Refine",
@@ -1128,9 +1213,16 @@ std::vector<EffectInfo> buildCatalog() {
                       choice("polarity", "Scratches", {"Dark and Light", "Dark", "Light"}, 0),
                       boolean("follow", "Follow Slanting Scratches", true), boolean("show", "Show Detected")},
                      {}});
+        // With Follow the Planar Track, the mask and source as they are on the track's reference frame are carried by the
+        // surface's homography, from the corners (tl_x .. bl_y, as Corner Pin's) tracked over it.
         c.push_back({"patch_fill", "Patch Fill", EffectCategory::VideoFilter, "Repair",
                      {num("source_x", "Source X (of the width)", -1, 1, 0.15, 0.001), num("source_y", "Source Y (of the height)", -1, 1, 0, 0.001),
-                      choice("blend", "Blend", {"Seamless", "Copy"}, 0)},
+                      choice("blend", "Blend", {"Seamless", "Copy"}, 0), boolean("planar", "Follow the Planar Track", false),
+                      num("plane_ref", "Planar Track's Reference Frame", 0, 10000000, 0, 1),
+                      num("tl_x", "Plane Top Left X", -1, 2, 0, 0.001), num("tl_y", "Plane Top Left Y", -1, 2, 0, 0.001),
+                      num("tr_x", "Plane Top Right X", -1, 2, 1, 0.001), num("tr_y", "Plane Top Right Y", -1, 2, 0, 0.001),
+                      num("br_x", "Plane Bottom Right X", -1, 2, 1, 0.001), num("br_y", "Plane Bottom Right Y", -1, 2, 1, 0.001),
+                      num("bl_x", "Plane Bottom Left X", -1, 2, 0, 0.001), num("bl_y", "Plane Bottom Left Y", -1, 2, 1, 0.001)},
                      {}});
         c.push_back({"paint", "Paint (Clone and Heal)", EffectCategory::VideoFilter, "Repair",
                      {choice("tool", "Brush", {"Clone", "Heal"}, 0), num("brush", "Brush Size (px)", 2, 400, 30, 1),
@@ -1142,7 +1234,8 @@ std::vector<EffectInfo> buildCatalog() {
         for (size_t i = c.size() - 5; i < c.size(); ++i)
             for (auto& pi : c[i].params)
                 if (pi.name != "sensitivity")
-                    pi.keyframeable = c[i].type == "patch_fill" && (pi.name == "source_x" || pi.name == "source_y");
+                    pi.keyframeable = c[i].type == "patch_fill" && (pi.name == "source_x" || pi.name == "source_y" ||
+                                                                     (pi.name.size() == 4 && pi.name[2] == '_'));  // (the plane's corners)
         // Frame Repair (render/FrameRepair.h): the source frames listed as damaged ("frames" as text, from Clip › Repair
         // Damaged Frames… or MCP) rebuilt where the source frame is read, before anything else runs on it.
         c.push_back({"frame_repair", "Frame Repair", EffectCategory::VideoFilter, "Repair", {boolean("show", "Show Repaired")}, {}});
@@ -1431,6 +1524,7 @@ std::vector<EffectInfo> buildCatalog() {
                            {str("text", "Text", StringKind::MultilineText, "3D Title"),
                             str("font", "Font", StringKind::Font, "Sans Serif"),
                             str("camera_file", "Look Through a Camera in (USD, glTF)", StringKind::File)}};
+        addSurfaceSettings(title3d, false);
         c.push_back(title3d);
         // A glTF, OBJ or USD model in the shot (render/ModelClip.h): through its own camera (pixels), the camera the 3D
         // Camera Tracker solved on another track (the solved scene's units, its ground at height 0) or a camera in the
@@ -1516,11 +1610,15 @@ std::vector<EffectInfo> buildCatalog() {
                          pct("clean_color_range", "Colour Range Width (each channel)", 0, 100, 10),
                          choice("draft", "While Editing, Draw",
                                 {"Every Splat", "Half the Splats", "A Quarter of the Splats", "An Eighth of the Splats", "Their Centres as Points"}, 0),
+                         // Splats lit by the clip's light and the ambient light, taking the shadows of their scene and
+                         // casting theirs into it (off, as projects saved before it have it: drawn as trained).
+                         boolean("splat_lit", "Splats lit by the scene", false),
                      },
                      {str("file", "Model (glTF, GLB, OBJ, USD) or Splats (PLY, SPZ, glTF)", StringKind::File),
                       str("camera_file", "Take The File's Camera From (USD, glTF; else the model)", StringKind::File),
                       str("proj_camera_file", "Projector: Take The Camera From (USD, glTF)", StringKind::File),
                       str("clean_removed", "Splats Removed by Hand (their numbers in the file)", StringKind::Text)}});
+        addSurfaceSettings(c.back(), true);
         // The scene's camera (render/ModelClip.h): 3D layers, models and splats that choose The Scene's Camera are seen
         // through the one on the highest track at the time. Draws nothing itself.
         c.push_back({"camera3d", "Camera", EffectCategory::Generator, "Titles",
@@ -1633,6 +1731,31 @@ const EffectInfo& maskInfo() {
                     pct("mask.depth_low", "Depth From (far)", 0, 100, 50),
                     pct("mask.depth_high", "Depth To (near)", 0, 100, 100),
                     pct("mask.depth_soft", "Depth Softness", 0, 100, 10),
+                    // A volume in the scene's space (render/VolumeMask.h): a sphere, box or noise field selecting each
+                    // pixel by its point in 3D, from a depth or position pass on another track or the estimated depth.
+                    boolean("mask.volume", "Volume Mask (3D)"),
+                    choice("mask.volume_shape", "Volume Shape", {"Sphere", "Box", "Noise"}, 0),
+                    choice("mask.volume_source", "Positions From", {"Depth Pass Track", "Position Pass Track", "Estimated Depth"}, 0),
+                    num("mask.volume_track", "Pass Track (V number, 0: the one above)", 0, 99, 0, 1),
+                    boolean("mask.volume_hide", "Hide the Pass Track", true),
+                    choice("mask.volume_map", "Depth Pass Values", {"Values Are Depth", "White Is Near", "White Is Far"}, 0),
+                    num("mask.volume_near", "Nearest Depth", 0, 1000000, 1),
+                    num("mask.volume_far", "Farthest Depth", 0, 1000000, 100),
+                    num("mask.volume_fov", "Camera Field of View (degrees across)", 1, 170, 50, 0.1),
+                    num("mask.volume_x", "Volume Center X", -1000000, 1000000, 0),
+                    num("mask.volume_y", "Volume Center Y", -1000000, 1000000, 0),
+                    num("mask.volume_z", "Volume Center Z (away from the camera)", -1000000, 1000000, 10),
+                    num("mask.volume_radius", "Sphere Radius", 0, 1000000, 2),
+                    num("mask.volume_w", "Box Width", 0, 1000000, 4),
+                    num("mask.volume_h", "Box Height", 0, 1000000, 4),
+                    num("mask.volume_d", "Box Depth", 0, 1000000, 4),
+                    angle("mask.volume_rx", "Box Tilt (X)"),
+                    angle("mask.volume_ry", "Box Turn (Y)"),
+                    angle("mask.volume_rz", "Box Roll (Z)"),
+                    num("mask.volume_soft", "Volume Softness", 0, 1000000, 0.5),
+                    num("mask.volume_scale", "Noise Size", 0.001, 1000000, 1),
+                    pct("mask.volume_threshold", "Noise Threshold", 0, 100, 50),
+                    num("mask.volume_evolution", "Noise Evolution", -1000000, 1000000, 0),
                     boolean("mask.show", "Show Mask")};
         return m;
     }();
@@ -1645,7 +1768,7 @@ bool supportsMask(const std::string& effectType) {
 }
 
 bool hasMask(const Effect& e, FrameTime t) {
-    return e.p("mask.shape", t) > 0.5 || e.p("mask.qualify", t) > 0.5 || e.p("mask.depth", t) > 0.5;
+    return e.p("mask.shape", t) > 0.5 || e.p("mask.qualify", t) > 0.5 || e.p("mask.depth", t) > 0.5 || e.p("mask.volume", t) > 0.5;
 }
 
 bool needsFaces(const Effect& e) {
@@ -1665,7 +1788,8 @@ bool needsCryptomatte(const Effect& e, FrameTime t) {
 
 bool needsDepth(const Effect& e, FrameTime t) {
     if (!e.enabled) return false;
-    return e.type == "depth_blur" || e.type == "depth_fog" || e.type == "depth_map" || e.type == "relight" || e.p("mask.depth", t) > 0.5;
+    return e.type == "depth_blur" || e.type == "depth_fog" || e.type == "depth_map" || e.type == "relight" || e.p("mask.depth", t) > 0.5 ||
+           (e.p("mask.volume", t) > 0.5 && std::lround(e.p("mask.volume_source", t, 0)) == 2);  // (a volume placed by the estimated depth)
 }
 
 const std::vector<HdrZone>& hdrZones() {
@@ -1684,6 +1808,14 @@ const EffectInfo* findEffectInfo(const std::string& type) {
     for (const auto& e : effectCatalog())
         if (e.type == type) return &e;
     return nullptr;
+}
+
+bool isPictureInput(const Effect& e, const std::string& key) {
+    if (e.type == "ofx") return key.rfind("input.", 0) == 0;
+    if (const EffectInfo* info = e.type.empty() ? nullptr : findEffectInfo(e.type))
+        for (const StringParamInfo& sp : info->strings)
+            if (sp.kind == StringKind::PictureInput && sp.name == key) return true;
+    return false;
 }
 
 std::vector<const EffectInfo*> effectsInCategory(EffectCategory c) {
@@ -2091,6 +2223,40 @@ std::vector<ParamInfo> gridWarpParams(const Effect& e) {
     return out;
 }
 
+// A shader node's parameters, as its program declares them (none while it does not compile): a vec3 as a colour, a
+// vec4 as a colour and its alpha, other vectors a row a component; sliders over the "range" given, else from 0 (or
+// below the default) to 1 (or twice the default).
+static std::vector<ParamInfo> shaderParams(const Effect& e) {
+    std::vector<ParamInfo> out;
+    auto code = e.strings.find("code");
+    const auto compiled = shader::compile(code == e.strings.end() ? std::string() : code->second);
+    if (!compiled->ok) return out;
+    for (const shader::Param& p : compiled->params) {
+        const std::vector<std::string> names = shader::paramSettings(p);
+        const bool isInt = p.type.base == shader::Base::Int;
+        auto range = [&](double def) {
+            if (p.ranged) return std::pair{p.min, p.max};
+            return std::pair{std::min(0.0, def * 2), std::max(1.0, def * 2)};
+        };
+        if (p.type.base == shader::Base::Bool) {
+            out.push_back(boolean(names[0], p.name, p.def[0] > 0.5));
+            continue;
+        }
+        if (p.type.base == shader::Base::Float && p.type.n >= 3) {
+            ParamInfo c = color("u." + p.name, p.name, p.def[0], p.def[1], p.def[2]);
+            out.push_back(c);
+            if (p.type.n == 4) out.push_back(num(names[3], p.name + " alpha", 0, 1, p.def[3]));
+            continue;
+        }
+        static const char* const kAxis[] = {" X", " Y", " Z", " W"};
+        for (size_t k = 0; k < names.size(); ++k) {
+            const auto [lo, hi] = range(p.def[k]);
+            out.push_back(num(names[k], p.name + (names.size() > 1 ? kAxis[k] : ""), lo, hi, p.def[k], isInt ? 1 : 0.001));
+        }
+    }
+    return out;
+}
+
 std::vector<ParamInfo> effectParams(const Effect& e) {
     if (e.type != "plugin" && e.type != "ofx") {
         const EffectInfo* info = findEffectInfo(e.type);
@@ -2110,6 +2276,8 @@ std::vector<ParamInfo> effectParams(const Effect& e) {
             for (ParamInfo& pi : gridWarpParams(e)) out.push_back(std::move(pi));
         if (e.type == "convolution_reverb" && hasConvolutionReverbRight(e))
             for (ParamInfo& pi : convolutionReverbRightParams()) out.push_back(std::move(pi));
+        if (e.type == "composite_shader")
+            for (ParamInfo& pi : shaderParams(e)) out.push_back(std::move(pi));
         if (e.type == "parametric_eq")
             for (const std::string& band : eqBands(e))
                 for (ParamInfo& pi : eqBandParams(band, eqBandType(e, band), e.params.count(band + "_dyn") ? eqBandDynamics(e, band) : -1))

@@ -14,6 +14,9 @@
 #include <thorvg.h>
 #endif
 
+#include "LottieDocument.h"
+#include "VectorLayers.h"
+
 namespace montage {
 
 namespace {
@@ -88,22 +91,40 @@ void initThorvg() {
 bool vectorSupport() { return true; }
 
 bool isVectorPath(const std::string& path) {
+    std::string file;
+    int layer = 0;
+    if (parseVectorLayerPath(path, file, layer)) return true;  // one layer of a layered SVG or PDF
     const std::string ext = lowerExtension(path);
-    if (ext == "svg") return true;
+    if (ext == "svg" || ext == "lottie" || ext == "pdf") return true;
     return ext == "json" && looksLikeLottie(path);
 }
 
-std::shared_ptr<VectorDocument> openVector(const std::string& path, VectorInfo& info, std::string* error) {
+std::shared_ptr<VectorDocument> openVector(const std::string& path, VectorInfo& info, std::string* error, const std::string& layer) {
     initThorvg();
-    QFile f(QString::fromStdString(path));
-    if (!f.open(QIODevice::ReadOnly)) {
-        if (error) *error = "Cannot open " + path;
-        return nullptr;
-    }
     auto doc = std::make_shared<VectorDocument>();
-    const QByteArray bytes = f.readAll();
-    doc->data.assign(bytes.constData(), size_t(bytes.size()));
-    doc->mime = lowerExtension(path) == "svg" ? "svg" : "lot";
+    std::string file = path;
+    int layerIndex = -1;
+    const bool oneLayer = parseVectorLayerPath(path, file, layerIndex);
+    const std::string ext = lowerExtension(file);
+    doc->mime = ext == "svg" || ext == "pdf" ? "svg" : "lot";
+    if (oneLayer || ext == "pdf") {
+        // One layer of a drawing (its text left out: titles draw it), or a PDF read into SVG (media/Pdf.h).
+        if (!vectorLayerSvg(file, layerIndex, oneLayer, doc->data, error)) return nullptr;
+    } else if (doc->mime == "lot") {
+        // A Lottie: unpacked from its package, with the clip's words and the glyphs of fonts it does not carry put in.
+        if (!readLottieJson(path, doc->data, error)) return nullptr;
+        LottieTexts texts;
+        parseLottieTextsLayer(layer, texts);
+        doc->data = prepareLottie(doc->data, texts);
+    } else {
+        QFile f(QString::fromStdString(path));
+        if (!f.open(QIODevice::ReadOnly)) {
+            if (error) *error = "Cannot open " + path;
+            return nullptr;
+        }
+        const QByteArray bytes = f.readAll();
+        doc->data.assign(bytes.constData(), size_t(bytes.size()));
+    }
     // Images a Lottie or SVG refers to by name are found beside it.
     doc->dir = QFileInfo(QString::fromStdString(path)).absolutePath().toStdString() + "/";
     std::unique_ptr<tvg::Animation> probe(tvg::Animation::gen());
@@ -116,6 +137,7 @@ std::shared_ptr<VectorDocument> openVector(const std::string& path, VectorInfo& 
     float w = 0, h = 0;
     pic->size(&w, &h);
     VectorInfo vi;
+    vi.codec = ext == "pdf" ? "pdf" : doc->mime == "svg" ? "svg" : "lottie";
     vi.width = std::max(1, int(std::lround(w)));
     vi.height = std::max(1, int(std::lround(h)));
     const float frames = probe->totalFrame(), seconds = probe->duration();
@@ -171,7 +193,7 @@ class VectorDocument {};
 
 bool vectorSupport() { return false; }
 bool isVectorPath(const std::string&) { return false; }
-std::shared_ptr<VectorDocument> openVector(const std::string& path, VectorInfo&, std::string* error) {
+std::shared_ptr<VectorDocument> openVector(const std::string& path, VectorInfo&, std::string* error, const std::string&) {
     if (error) *error = "Built without ThorVG: cannot open " + path;
     return nullptr;
 }

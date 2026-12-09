@@ -37,6 +37,7 @@
 #include "core/KeyframeEdit.h"
 #include "core/GradeVersions.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/GradeGraph.h"
 #include "core/AudioChannels.h"
 #include "core/TakeLanes.h"
@@ -101,6 +102,7 @@
 #include "media/MediaPool.h"
 #include "render/Ofx.h"
 #include "media/Psd.h"
+#include "media/VectorLayers.h"
 #include "media/Exr.h"
 #include "core/AutoTag.h"
 #include "core/Automation.h"
@@ -2680,7 +2682,7 @@ void McpServer::Impl::addTools() {
             "image_sequence":{"type":"boolean","default":false,"description":"media is one frame of a numbered image sequence (EXR, DPX, PNG...): place the whole run"},
             "fps":{"type":"number","description":"The image sequence's frame rate; default the sequence's"},
             "psd_mode":{"type":"string","enum":["merged","layer","sequence"],"default":"merged",
-                        "description":"A Photoshop file: merged as one still, one `layer` of it, or its layers as a nested sequence (a track per layer with its blend mode, opacity, visibility, group and clipping)"},
+                        "description":"A Photoshop file: merged as one still, one `layer` of it, or its layers as a nested sequence (a track per layer with its blend mode, opacity, visibility, group and clipping). A layered SVG or PDF: sequence for its layers as a nested sequence, a track each, its text as titles"},
             "layer":{"type":["number","string"],"description":"With psd_mode layer: the layer's name or index (0 = the bottom). For an OpenEXR render: the layer (AOV) the clip shows, as montage_probe_media lists them"},
             "mode":{"type":"string","enum":["overwrite","insert","place_on_top","ripple_overwrite","smart_insert"],
                     "description":"Default overwrite (insert, when insert is true)"}},
@@ -2691,9 +2693,15 @@ void McpServer::Impl::addTools() {
             Id psdMedia = 0;
             if (const QString pm = str(a, "psd_mode", "merged"); pm != QLatin1String("merged")) {
                 const std::string file = absolute(need(a, "media")).toStdString();
-                if (!isPsdFile(file)) throw ArgError{"psd_mode is for Photoshop files (.psd, .psb)"};
+                const bool layeredVector = isLayeredVectorFile(file) && pm == QLatin1String("sequence");
+                if (!isPsdFile(file) && !layeredVector) throw ArgError{"psd_mode is for Photoshop files (.psd, .psb), and sequence for layered SVG and PDF"};
                 std::string err;
-                if (pm == QLatin1String("sequence")) {
+                if (layeredVector) {
+                    // A layered SVG or PDF: a sequence of its layers, its text as titles.
+                    const std::vector<Id> ids = importVectorLayers(l.project, file, 5, &err);
+                    if (ids.empty()) throw ArgError{QString::fromStdString(err)};
+                    psdMedia = ids.back();
+                } else if (pm == QLatin1String("sequence")) {
                     const std::vector<Id> ids = importPsd(l.project, file, PsdImport::Sequence, 5, &err);
                     if (ids.empty()) throw ArgError{QString::fromStdString(err)};
                     psdMedia = ids.back();
@@ -3714,25 +3722,30 @@ void McpServer::Impl::addTools() {
         "scale, rotation, anchor_x, crop_left..., opacity); mask (input 0 the picture, input 1 an optional mask picture; "
         "settings matte 0 alpha 1 luma 2 inverted alpha 3 inverted luma, and mask.* shapes as montage_add_effect's); key "
         "(its keyers: a Keyer to begin with); track (moves its input as clip `follow`'s transform moves from settings "
-        "reference (a clip frame): follow 0 position, 1 + scale, 2 + rotation, 3 through that clip's Corner Pin); effect "
-        "(any video effects); grade (colour effects, or a clip's whole grade with its colour nodes via action grade_from). "
+        "reference (a clip frame): follow 0 position, 1 + scale, 2 + rotation, 3 through that clip's Corner Pin, 4 carried "
+        "on that clip's surface track); effect (any video effects); grade (colour effects, or a clip's whole grade with its "
+        "colour nodes via action grade_from); shader (up to 8 inputs, made by `code`: a fragment program in a subset of "
+        "GLSL, each uniform sampler2D an input in the order declared, each other uniform a setting u.<name> (a vec2's "
+        "u.<name>.x/.y, a vec3's .r/.g/.b, a vec4's .r/.g/.b/.a), built-in values uv, pixel, resolution, time and frame, "
+        "writing fragColor premultiplied; one that does not compile passes its first input on, and list gives "
+        "shader_error with its line). "
         "`action`: list; add (`kind`, after node `after`, default the one feeding the output: a one-input node goes in "
         "series, a merge takes it as its background, an input becomes the next layer of merge `after`; a clip without a "
         "graph gets one: an input of itself into the output); remove (`node`); connect (`from`, `to` 0 the output, "
         "`input`); disconnect (`to`, `input`); set (`node`: `label`, `enabled`, `x`/`y`, `source`, `media`, `track`, "
-        "`offset`, `generator`, `blend`, `follow`, `settings` numbers; with `effect` and `params`, that effect of the "
+        "`offset`, `generator`, `blend`, `follow`, `code`, `settings` numbers; with `effect` and `params`, that effect of the "
         "node's); grade_from (`node`, clip `from`); clear (no graph); get_json / apply_json (`graph`: the graph as JSON "
         "text, a preset). Add effects to a node with montage_add_effect's `composite_node`.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
             "action":{"type":"string","enum":["list","add","remove","connect","disconnect","set","grade_from","clear","get_json","apply_json"]},
-            "kind":{"type":"string","enum":["input","merge","transform","mask","key","track","effect","grade"]},
+            "kind":{"type":"string","enum":["input","merge","transform","mask","key","track","effect","grade","shader"]},
             "node":{"type":"integer"},"after":{"type":"integer"},"from":{"type":"number"},"to":{"type":"integer"},"input":{"type":"integer"},
             "label":{"type":"string"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},
             "source":{"type":"string","enum":["clip","media","track","generator"]},"media":{"type":"number"},"track":{"type":"integer"},
             "offset":{"type":"number"},"generator":{"type":"string"},
             "generator_params":{"type":"object","additionalProperties":{"type":"number"}},
             "generator_strings":{"type":"object","additionalProperties":{"type":"string"}},
-            "blend":{"type":"string"},"follow":{"type":"number"},
+            "blend":{"type":"string"},"follow":{"type":"number"},"code":{"type":"string"},
             "settings":{"type":"object","additionalProperties":{"type":"number"}},
             "effect":{"type":"number"},"params":{"type":"object","additionalProperties":{"type":"number"}},
             "graph":{"type":"string"}},"required":["project","clip","action"]})json",
@@ -3786,6 +3799,11 @@ void McpServer::Impl::addTools() {
                 r = edit::setCompositeNode(l.project, s, id, changed);
                 if (!r.ok && !r.error.empty()) throw ArgError{QString::fromStdString(r.error)};
                 bool changedAny = r.ok;
+                if (a.contains("code")) {
+                    const edit::Result coded = edit::setCompositeShaderCode(s, id, key, str(a, "code").toStdString());
+                    if (!coded.ok && !coded.error.empty()) throw ArgError{QString::fromStdString(coded.error)};
+                    changedAny = changedAny || coded.ok;
+                }
                 const QJsonObject settings = a.value("settings").toObject();
                 if (!settings.isEmpty()) {
                     std::vector<std::pair<std::string, double>> values;
@@ -3837,6 +3855,15 @@ void McpServer::Impl::addTools() {
                 }
                 if (n.kind == "merge") o["blend"] = QString::fromStdString(n.blend), what = QString::fromStdString(n.blend);
                 if (n.kind == "track") o["follow"] = double(n.follow);
+                if (const Effect* st = compositeSettings(n); st && n.kind == "shader") {
+                    const auto program = shader::compile(st->s("code"));
+                    o["code"] = QString::fromStdString(st->s("code"));
+                    QJsonArray inputs;
+                    for (const std::string& in : program->inputs) inputs.append(QString::fromStdString(in));
+                    o["inputs"] = inputs;
+                    if (!program->ok) o["shader_error"] = QString::fromStdString(program->error), o["shader_error_line"] = program->line;
+                    what = program->ok ? QStringLiteral("program") : QString::fromStdString(program->error);
+                }
                 if (const Effect* st = compositeSettings(n)) {
                     QJsonObject settings;
                     for (const auto& [name, prm] : st->params) settings[QString::fromStdString(name)] = prm.value;
@@ -4641,6 +4668,39 @@ void McpServer::Impl::addTools() {
             return ok(QStringLiteral("%1 of %2 splats kept").arg(qulonglong(counts.kept)).arg(qulonglong(cloud->count)), out);
         });
 
+    add("montage_export_splats", "Export a scene's splats",
+        "Write the Gaussian splats showing at a time (at: a frame or a time code; the sequence's start when left out) "
+        "as one file in the world they are drawn in: each splat clip's (montage_add_model) cleaned and cropped splats "
+        "(montage_clean_splats), every one of them whatever is drawn while editing, placed as the clip places them "
+        "(turned, scaled and moved, a non-uniform scale kept in each splat's shape), their harmonics turned with them "
+        "and their opacities times the clip's. clip: that clip's alone; otherwise every splat clip on a shown track. "
+        "output: a .ply, .spz, .gltf or .glb file. Returns how many splats were written.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},"output":{"type":"string"},"clip":{"type":"number"},
+            "at":{"type":["number","string"]}},"required":["project","output"]})json",
+        true, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            const Sequence& s = l.seq();
+            const QString to = absolute(need(a, "output"));
+            const QString suffix = QFileInfo(to).suffix().toLower();
+            if (suffix != "ply" && suffix != "spz" && suffix != "glb" && suffix != "gltf") throw ArgError{"Splats are written as .ply, .spz, .gltf or .glb"};
+            Id clip = 0;
+            if (a.contains("clip")) {
+                const Clip& c = clipArg(l, a);
+                if (c.generator.type != "model3d" || !isSplatFile(c.generator.s("file"))) throw ArgError{"That clip is not Gaussian splats"};
+                clip = c.id;
+            }
+            const FrameTime at = a.contains("at") ? timeArg(a.value("at"), s, "at") : 0;
+            SplatCloud cloud;
+            std::string err;
+            if (!sceneSplats(l.project, s, at, clip, cloud, &err)) throw ArgError{QString::fromStdString(err)};
+            if (!saveSplats(cloud, to.toStdString(), &err)) return fail(QString::fromStdString(err));
+            QJsonObject out{{"output", to}, {"splats", double(cloud.count)}, {"degree", cloud.shDegree}};
+            QJsonArray notes;
+            for (const std::string& n : cloud.notes) notes.append(QString::fromStdString(n));
+            if (!notes.isEmpty()) out["notes"] = notes;
+            return ok(QStringLiteral("%1 splats written").arg(qulonglong(cloud.count)), out);
+        });
+
     add("montage_add_camera", "Add a 3D camera",
         "Add the scene's Camera: 3D layers (montage_add_effect layer_3d), models and splats whose camera is The Scene's "
         "Camera (camera 3) are seen through it, the one on the highest track when there are several (or the track their "
@@ -4755,7 +4815,8 @@ void McpServer::Impl::addTools() {
         "{type, settings?, name?} with type a shape (rect, ellipse, polygon, star, or path with points [[x, y] or {x, y, "
         "in: [dx, dy], out: [dx, dy]}], closed, and keys [{frame, points}] to morph it), a paint (fill, stroke: settings "
         "color \"#rrggbb\", width, gradient 1 linear or 2 radial from start_x/y to end_x/y with color2, or stops "
-        "[[offset, \"#rrggbb\", opacity]], and gradient_keys [{frame, stops}] to animate the stops), an operator changing the paths above it in its group (merge: mode 0 keep "
+        "[[offset, \"#rrggbb\", opacity]], and gradient_keys [{frame, stops}] to animate the stops; a stroke's dashes [dash, gap, "
+        "dash, gap...] in pixels for a dash pattern of any length), an operator changing the paths above it in its group (merge: mode 0 keep "
         "each, 1 union, 2 subtract, 3 intersect, 4 exclude; offset: amount, join; round: radius; pucker: amount -100..100; "
         "twist: angle; zigzag: size, ridges, points 1 smooth; wiggle: size, spacing, speed, correlation, seed; trim: "
         "start, end, offset; repeater: copies, offset, pos_x/y, anchor_x/y, scale, rotation, start_opacity, end_opacity) "
@@ -4843,6 +4904,18 @@ void McpServer::Impl::addTools() {
                             if (stops.size() < 2) throw ArgError{"Each gradient key has two or more stops"};
                             if (!it.stops.empty() && stops.size() != it.stops.size()) throw ArgError{"Each gradient key has as many stops as the gradient"};
                             keyGradientStops(built, it, FrameTime(roundedArg(ko.value("frame").toDouble(), "frame")), stops);
+                        }
+                        // A stroke's dash pattern of any length: dash, gap, dash, gap... (pixels).
+                        if (o.contains("dashes")) {
+                            const QJsonArray dashes = o.value("dashes").toArray();
+                            if (it.type != "stroke") throw ArgError{"\"dashes\" is for a stroke"};
+                            std::vector<double> pattern;
+                            for (const QJsonValue& d : dashes) {
+                                if (!d.isDouble() || d.toDouble() < 0) throw ArgError{"\"dashes\" is lengths in pixels: dash, gap, dash, gap..."};
+                                pattern.push_back(d.toDouble());
+                            }
+                            if (pattern.size() > 128) throw ArgError{"\"dashes\" has up to 64 dashes and gaps"};
+                            setStrokeDashes(built, it.id, pattern);
                         }
                         if (it.type == "path") {
                             auto pointsOf = [](const QJsonArray& arr) {
@@ -5254,7 +5327,11 @@ void McpServer::Impl::addTools() {
         "of the height), refine, shift and soften shape its key, view 1 shows it; steady (on by default) carries the sky from the frames around each so its edge holds through the shot; the sky follows the camera (follow 1, "
         "measured when added; follow 2 uses the clip's camera_track solve) by follow_amount; sky_exposure, sky_blur, "
         "match (the foreground's colour moved toward the new sky's) and wrap / wrap_width (its light round the "
-        "foreground's edges) tie it in; a mask limits where the sky may be. "
+        "foreground's edges) tie it in; a mask limits where the sky may be; water 1 also shows the new sky in a water box "
+        "(water_left, water_right, water_top, water_bottom, % of the picture; water_feather px) mirrored about its top "
+        "edge (mirror 0) or mirror_line (mirror 1, % of the height), darkened by reflect_darken, over reflect_strength of "
+        "the water, fading by reflect_fade toward the bottom, keeping water_detail of its ripples, reflect_blur px "
+        "smeared up and down. "
         "face_shape reshapes each face by its mesh (percent, -100..100): face_width, jaw, chin, forehead, nose_width, "
         "nose_length, eye_size, eye_distance, mouth_width, mouth_height; show draws the mesh. look_at_lens turns each open "
         "eye's iris to the lens (amount; limit, the largest gaze off the lens in degrees it corrects, fading over the next "
@@ -5264,7 +5341,8 @@ void McpServer::Impl::addTools() {
         "frame counted from the clip's start in sequence frames, the centre as fractions of the frame's width and height, "
         "the radius as a fraction of its width); scratch_removal fills thin vertical scratches (follow 1, the default, also slanting and "
         "wandering ones); patch_fill covers its mask "
-        "with the picture source_x / source_y away (fractions of the frame), blended seamlessly; paint draws clone or heal "
+        "with the picture source_x / source_y away (fractions of the frame), blended seamlessly (planar 1 carries the mask and "
+        "source drawn on frame plane_ref with the plane its corners tl_x .. bl_y outline, keyed as corner_pin's); paint draws clone or heal "
         "strokes (strings.strokes, lines of \"clone|heal frame hold track dx dy radius softness x y x y ...\": frame as for "
         "spots, hold 1 for every frame, track 1 to follow the mask's track, dx dy to where it copies from and the points "
         "as fractions of the frame's width and height, radius a fraction of its width, softness 0-1). "
@@ -5279,7 +5357,9 @@ void McpServer::Impl::addTools() {
         "in above it by amount, where the speech is; a clip whose role is Music or Effects is left alone; it needs the "
         "models for the clip's cut-off (scripts/fetch-models.sh --bwe). "
         "lip_sync redraws the largest face's mouth and jaw to speak an audio track's sound (strings.track, e.g. \"A2\"; "
-        "every track when empty), as a dub needs (MuseTalk; amount mixes it); it needs consent: true (the person shown has "
+        "every track when empty), as a dub needs (MuseTalk; amount mixes it); faces 1 dubs every face, counted from the left, "
+        "the second to fourth with strings.track_2 .. track_4 (the first's when empty); smooth (0-4 frames either side) "
+        "steadies each face's mesh and the sound over the frames around; it needs consent: true (the person shown has "
         "agreed) and its models (scripts/fetch-models.sh --lipsync), and runs in exports and renders (about 4 s a frame on four cores). "
         "parametric_eq (audio) starts flat with no bands: `bands` adds up to 16, each {type (bell, low_shelf, high_shelf, "
         "low_cut, high_cut, notch, band_pass, tilt), hz, db (bell, shelves, tilt), q, slope (cuts: 12, 24, 36 or 48 dB an "
@@ -14864,14 +14944,22 @@ void McpServer::Impl::addTools() {
         "The camera that filmed a video clip, solved from its footage (as Fusion's Camera Tracker and After Effects' 3D "
         "Camera Tracker do): features followed through the clip, the camera's path and focal length and the features' "
         "places in the scene, stood on the ground the most features lie on (y up, the first solved frame's camera 1.6 high). "
-        "The camera needs to move (not only turn) over a scene with depth. solve keeps it on the clip in a 3D Camera "
+        "The camera needs to move (not only turn) over a scene with depth. A zoom lens (zoom) has its focal length solved "
+        "for every frame; what moves on its own is left out by the effect's mask (its mask.* settings, as montage_add_effect "
+        "and montage_set_effect set them) or a matte track. "
+        "solve keeps it on the clip in a 3D Camera "
         "Tracker effect (redoing it replaces it); info reports it; place puts a title in the scene: on the ground where "
         "the point (x, y) of the picture at `at` is (or standing there, `upright`), pinned to it in every frame; export "
         "writes the camera as a Nuke .chan file, the points as a PLY, and/or a USD scene (.usda) holding the camera (time "
         "codes 0, 1, 2... a frame), the points and the 3D models placed in the shot.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
             "action":{"type":"string","enum":["solve","info","place","export"],"default":"solve"},
-            "field_of_view":{"type":"number","description":"solve: the lens's horizontal field of view in degrees, when known (else it is solved)"},
+            "field_of_view":{"type":"number","description":"solve: the lens's horizontal field of view in degrees, when known (else it is solved; with zoom, where it starts)"},
+            "zoom":{"type":"boolean","description":"solve: the lens zooms, so its focal length is solved for every frame (kept on the effect)"},
+            "matte_track":{"type":"integer","minimum":0,"description":"solve: a video track (1-based; 0 none) whose picture covers what moves on its own, left out of the solve as the effect's own mask is (kept on the effect)"},
+            "matte_from":{"type":"string","enum":["alpha","luma"],"description":"solve: what of the matte track's picture covers"},
+            "keep_only":{"type":"boolean","description":"solve: keep only what the effect's mask and matte cover, leaving the rest out (default: leave out what they cover)"},
+            "params":{"type":"object","additionalProperties":{"type":"number"},"description":"solve: the 3D Camera Tracker's settings set before it solves, its mask's among them (mask.shape, mask.x, mask.y, mask.w, mask.h, mask.invert...; keys with montage_keyframes)"},
             "text":{"type":"string","default":"Title","description":"place: the title's text"},
             "at":{"type":["number","string"],"description":"place: when on the timeline to pick the point (default the clip's start)"},
             "x":{"type":"number","default":0.5,"description":"place: across the picture, 0 to 1"},
@@ -14891,20 +14979,61 @@ void McpServer::Impl::addTools() {
             auto summary = [](const CameraSolve& cs) {
                 int solved = 0;
                 for (const SolvedCamera& k : cs.cameras) solved += k.valid ? 1 : 0;
-                return QJsonObject{{"focal_px", cs.focal}, {"field_of_view", cs.fieldOfView()}, {"width", cs.width}, {"height", cs.height},
-                                   {"error_px", cs.error}, {"frames", int(cs.cameras.size())}, {"frames_solved", solved},
-                                   {"keyframes", cs.keyframes}, {"points", int(cs.points.size())}, {"on_ground", cs.oriented}};
+                QJsonObject r{{"focal_px", cs.focal}, {"field_of_view", cs.fieldOfView()}, {"width", cs.width}, {"height", cs.height},
+                              {"error_px", cs.error}, {"frames", int(cs.cameras.size())}, {"frames_solved", solved},
+                              {"keyframes", cs.keyframes}, {"points", int(cs.points.size())}, {"on_ground", cs.oriented}, {"zoom", cs.zoom}};
+                if (cs.zoom) {  // (each frame's focal length, null where the camera is not solved)
+                    double shortest = 0, longest = 0;
+                    cs.focalRange(shortest, longest);
+                    QJsonArray each;
+                    for (int i = 0; i < int(cs.cameras.size()); ++i) each.append(cs.cameras[size_t(i)].valid ? QJsonValue(cs.focalAt(i)) : QJsonValue());
+                    r["focal_px_shortest"] = shortest;
+                    r["focal_px_longest"] = longest;
+                    r["focal_px_each_frame"] = each;
+                }
+                return r;
             };
             auto line = [](const CameraSolve& cs) {
-                return QStringLiteral("Focal length %1 px (%2° across), error %3 px, %4 points%5")
+                return QStringLiteral("Focal length %1 px (%2° across)%6, error %3 px, %4 points%5")
                     .arg(cs.focal, 0, 'f', 1)
                     .arg(cs.fieldOfView(), 0, 'f', 1)
                     .arg(cs.error, 0, 'f', 2)
                     .arg(cs.points.size())
-                    .arg(cs.oriented ? QString() : QStringLiteral(" (no ground found: titles cannot be placed)"));
+                    .arg(cs.oriented ? QString() : QStringLiteral(" (no ground found: titles cannot be placed)"))
+                    .arg(cs.zoom ? QStringLiteral(" at the first frame, zooming") : QString());
             };
             if (action == "solve") {
-                CameraSolveOptions o;
+                // The effect first: its Zoom Lens, mask and matte track say how it is solved.
+                Effect* e = nullptr;
+                for (Effect& x : c.effects)
+                    if (!e && x.type == "camera_track") e = &x;
+                if (!e) {
+                    c.effects.push_back(makeEffect(l.project, "camera_track"));
+                    e = &c.effects.back();
+                }
+                const QJsonObject params = a.value("params").toObject();
+                const EffectInfo* info = findEffectInfo("camera_track");
+                for (auto it = params.begin(); it != params.end(); ++it) {
+                    const std::string name = it.key().toStdString();
+                    const bool known = name.rfind("mask.", 0) == 0 ||
+                                       std::any_of(info->params.begin(), info->params.end(), [&](const ParamInfo& pi) { return pi.name == name; });
+                    if (!known || !it.value().isDouble()) throw ArgError{QStringLiteral("The 3D Camera Tracker has no setting \"%1\" (a number)").arg(it.key())};
+                    e->params[name] = Param(it.value().toDouble());
+                }
+                if (a.contains("zoom")) e->params["zoom"] = Param(a.value("zoom").toBool() ? 1.0 : 0.0);
+                if (a.contains("keep_only")) e->params["solve_mask"] = Param(a.value("keep_only").toBool() ? 1.0 : 0.0);
+                if (a.contains("matte_track")) {
+                    const int mt = a.value("matte_track").toInt(-1);
+                    if (!a.value("matte_track").isDouble() || mt < 0 || mt > int(s.videoTracks.size()))
+                        throw ArgError{QStringLiteral("\"matte_track\" is a video track from 1 to %1, or 0 for none").arg(s.videoTracks.size())};
+                    e->params["matte_track"] = Param(double(mt));
+                }
+                if (a.contains("matte_from")) {
+                    const QString from = a.value("matte_from").toString();
+                    if (from != "alpha" && from != "luma") throw ArgError{"\"matte_from\" is alpha or luma"};
+                    e->params["matte_from"] = Param(from == "luma" ? 1.0 : 0.0);
+                }
+                CameraSolveOptions o = cameraTrackOptions(l.project, s, c, *e);
                 if (a.contains("field_of_view")) {
                     const double fov = a.value("field_of_view").toDouble();
                     if (!(fov > 1 && fov < 179)) throw ArgError{"\"field_of_view\" is degrees, between 1 and 179"};
@@ -14913,13 +15042,6 @@ void McpServer::Impl::addTools() {
                 CameraSolve cs;
                 if (!solveClipCamera(l.project, s, c, o, cs, {}, cancelFlag(), &err))
                     return fail(QStringLiteral("Could not solve the camera: %1").arg(QString::fromStdString(err)));
-                Effect* e = nullptr;
-                for (Effect& x : c.effects)
-                    if (!e && x.type == "camera_track") e = &x;
-                if (!e) {
-                    c.effects.push_back(makeEffect(l.project, "camera_track"));
-                    e = &c.effects.back();
-                }
                 e->strings["solve"] = cameraSolveToString(cs);
                 QJsonObject r = summary(cs);
                 r["effect_id"] = double(e->id);
@@ -15168,8 +15290,11 @@ void McpServer::Impl::addTools() {
         "of its data with their defaults. add puts one on a video track at `at` for `duration` (default 5 s), its data the "
         "defaults with `data` over them; it plays in at its start, steps on every `advance` seconds when it has steps, and "
         "plays out `out` seconds before its end (default 1, 0 never), or follows `actions` instead ([{\"at\": seconds, "
-        "\"type\": \"playAction\" | \"stopAction\" | \"updateAction\" | \"customAction\", \"params\": {...}}]). set changes a "
-        "clip's data (merged), graphic or actions. render renders a clip's frames now (they are otherwise rendered the "
+        "\"type\": \"playAction\" | \"stopAction\" | \"updateAction\" | \"customAction\", \"params\": {...}}]). `keys` keys "
+        "fields of the data over the clip ({\"field\": [{\"frame\": clip frame, \"value\": ..., \"hold\": true}]}, replacing "
+        "that field's keys; [] removes them): numbers go in a straight line between keys unless held, anything else holds, "
+        "and the graphic is sent the data (updateAction) at each frame it changes. set changes a "
+        "clip's data (merged), graphic, actions or keys. render renders a clip's frames now (they are otherwise rendered the "
         "first time they are shown) and says why when the graphic fails. Graphics render offline in an installed Chrome, "
         "Chromium or Edge (or MONTAGE_CHROMIUM).",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -15179,6 +15304,7 @@ void McpServer::Impl::addTools() {
             "at":{"type":["number","string"]},"duration":{"type":["number","string"],"default":5},"track":{"type":"string"},
             "data":{"type":"object","description":"Values for the graphic's fields (see info)"},
             "actions":{"type":"array","items":{"type":"object"}},
+            "keys":{"type":"object","description":"Keyed fields: {field: [{frame, value, hold}]}"},
             "out":{"type":"number","default":1},"advance":{"type":"number","default":0}},
             "required":[]})json",
         false, [](const QJsonObject& a) {
@@ -15228,6 +15354,16 @@ void McpServer::Impl::addTools() {
             }
             for (const char* key : {"out", "advance"})
                 if (a.contains(key) && !a.value(key).isDouble()) throw ArgError{QStringLiteral("\"%1\" is a number").arg(key)};
+            if (a.contains("keys")) {
+                if (!a.value("keys").isObject()) throw ArgError{"\"keys\" is an object: {field: [{frame, value, hold}]}"};
+                const QJsonObject keys = a.value("keys").toObject();
+                for (auto it = keys.begin(); it != keys.end(); ++it) {
+                    if (!it.value().isArray()) throw ArgError{QStringLiteral("The keys of %1 are a list").arg(it.key())};
+                    for (const QJsonValue& v : it.value().toArray())
+                        if (!v.toObject().value("frame").isDouble() || !v.toObject().contains("value"))
+                            throw ArgError{QStringLiteral("Each key of %1 has \"frame\" (a clip frame) and \"value\"").arg(it.key())};
+                }
+            }
             // The data, the actions and the timing onto a generator.
             auto apply = [&](Effect& e, const QJsonObject& base) {
                 QJsonObject data = base;
@@ -15240,6 +15376,21 @@ void McpServer::Impl::addTools() {
                 }
                 if (a.contains("out")) e.params["out"] = Param(std::clamp(a.value("out").toDouble(), 0.0, 30.0));
                 if (a.contains("advance")) e.params["advance"] = Param(std::clamp(a.value("advance").toDouble(), 0.0, 60.0));
+                if (a.contains("keys")) {
+                    OGrafDataKeys keys = ografDataKeys(e);
+                    const QJsonObject given = a.value("keys").toObject();
+                    for (auto it = given.begin(); it != given.end(); ++it) {
+                        std::vector<OGrafDataKey>& list = keys[it.key().toStdString()];
+                        list.clear();
+                        for (const QJsonValue& v : it.value().toArray()) {
+                            const QJsonObject k = v.toObject();
+                            const QByteArray value = QJsonDocument(QJsonArray{k.value("value")}).toJson(QJsonDocument::Compact);
+                            list.push_back({FrameTime(std::llround(k.value("frame").toDouble())), value.mid(1, value.size() - 2).toStdString(),
+                                            k.value("hold").toBool(false)});
+                        }
+                    }
+                    setOGrafDataKeys(e, keys);
+                }
             };
             Loaded l = open(a);
             Sequence& s = l.seq();
@@ -15839,7 +15990,8 @@ void McpServer::Impl::addTools() {
         "Ambisonic (spatial) sound, as Premiere's VR audio, Fairlight and YouTube's spatial audio take it: AmbiX (ACN, SN3D) "
         "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to fifth (36 channels), found from a file's "
         "spatial audio metadata or marked here with `media` and `ambisonic` (to `order`, default the highest its channels "
-        "hold). With `clip` (an audio clip of ambisonic media): turn its field with `yaw` (degrees right), `pitch` (up) and "
+        "hold; `format` \"fuma\" for Furse-Malham channels, to third order, or \"n3d\" for N3D ones, read as AmbiX; "
+        "\"ambix\" the default). With `clip` (an audio clip of ambisonic media): turn its field with `yaw` (degrees right), `pitch` (up) and "
         "`roll` (clockwise), keyed at `at` when given; `follow_view` (default true) turns it with the linked picture's "
         "Reframe 360° view so the sound follows the picture; `decode` binaural (headphones, the default) or stereo "
         "(speakers) in a stereo mix (a surround mix decodes it to its speakers, AllRAD). A sequence whose audio layout is "
@@ -15849,6 +16001,7 @@ void McpServer::Impl::addTools() {
         "spherical-head model), \"ku100\" (SADIE II's measured KU100 dummy head, once downloaded) or a SOFA file's path.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"media":{"type":"number"},"ambisonic":{"type":"boolean"},
             "order":{"type":"integer","minimum":1,"maximum":5},
+            "format":{"type":"string","enum":["ambix","fuma","n3d"]},
             "clip":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"roll":{"type":"number"},"at":{"type":"integer"},
             "follow_view":{"type":"boolean"},"decode":{"type":"string","enum":["binaural","stereo"]},"hrtf":{"type":"string"}},"required":["project"]})json",
         false, [](const QJsonObject& a) {
@@ -15859,13 +16012,19 @@ void McpServer::Impl::addTools() {
                 if (!m || !m->hasAudio || m->kind == MediaKind::Sequence) throw ArgError{"No such sound media"};
                 const bool on = a.value("ambisonic").toBool(true);
                 if (on && m->channels < kFoaChannels) throw ArgError{"Ambisonic sound has at least four channels"};
-                const int most = ambisonicOrderForChannels(m->channels);
+                const QString format = a.value("format").toString(m->ambisonicNorm.empty() ? QStringLiteral("ambix") : QString::fromStdString(m->ambisonicNorm));
+                if (format != "ambix" && format != "fuma" && format != "n3d") throw ArgError{"format is ambix, fuma or n3d"};
+                const int most = std::min(ambisonicOrderForChannels(m->channels), format == "fuma" ? 3 : kMaxAmbisonicOrder);
                 const int order = a.contains("order") ? a.value("order").toInt() : most;
                 if (on && (order < 1 || order > most))
-                    throw ArgError{QStringLiteral("Its %1 channels hold orders 1 to %2").arg(m->channels).arg(most)};
+                    throw ArgError{QStringLiteral("Its %1 channels hold orders 1 to %2%3").arg(m->channels).arg(most).arg(format == "fuma" ? QStringLiteral(" in FuMa") : QString())};
                 m->ambisonic = on ? order : 0;
+                m->ambisonicNorm = on && format != "ambix" ? format.toStdString() : std::string();
                 for (MediaItem& sub : l.project.media)
-                    if (sub.subclipOf == m->id) sub.ambisonic = m->ambisonic;
+                    if (sub.subclipOf == m->id) {
+                        sub.ambisonic = m->ambisonic;
+                        sub.ambisonicNorm = m->ambisonicNorm;
+                    }
                 done << QStringLiteral("%1 is %2").arg(QString::fromStdString(m->name),
                                                        on ? QStringLiteral("an ambisonic field (order %1)").arg(order) : QStringLiteral("channels for speakers"));
             }

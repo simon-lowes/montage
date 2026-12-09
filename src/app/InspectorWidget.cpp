@@ -3,6 +3,7 @@
 #include "SpellUi.h"
 #include "core/ColorGroups.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/GradeGraph.h"
 
 #include <QAbstractItemView>
@@ -56,6 +57,8 @@
 #include "media/DepthMap.h"
 #include "media/VideoDepth.h"
 #include "media/Exr.h"
+#include "media/ImageSequence.h"
+#include "media/LottieDocument.h"
 #include "media/Faces.h"
 #include "media/Matting.h"
 #include "media/MotionData.h"
@@ -184,6 +187,11 @@ QString InspectorWidget::signature() const {
         const std::string& contents = c->generator.s("contents");
         sig += QString("|S%1").arg(qHash(QByteArrayView(contents.data(), qsizetype(contents.size()))));
         if (const auto sel = shapeSelection_.find(c->id); sel != shapeSelection_.end()) sig += QString::fromStdString(":" + sel->second);
+        // (and a dash added to or taken off a stroke's pattern)
+        for (const auto& [name, param] : c->generator.params)
+            if (const size_t at = name.rfind(".dash"); at != std::string::npos && at + 5 < name.size() &&
+                                                       name.find_first_not_of("0123456789", at + 5) == std::string::npos)
+                sig += QString::fromStdString("|" + name);
     }
     // A title's text animations: rebuild when one is added or removed.
     if (c->generator.type == "title" || c->generator.type == "title3d") {
@@ -196,8 +204,9 @@ QString InspectorWidget::signature() const {
         for (const TemplateField& f : liveFields(*g))
             sig += QString(":%1/%2/%3").arg(QString::fromStdString(f.id), QString::fromStdString(f.kind), QString::fromStdString(f.label));
     }
-    // The OpenEXR layer it shows (a missing one is listed only while chosen).
-    sig += "|L" + QString::fromStdString(c->layer);
+    // The OpenEXR layer it shows (a missing one is listed only while chosen); not a Lottie clip's words, typed in place
+    // (none and some alike: the box typed in stays).
+    sig += "|L" + QString::fromStdString(c->layer.rfind("text:", 0) == 0 ? std::string() : c->layer);
     // Object, Bézier and Cryptomatte masks have their own controls: rebuild when one is chosen.
     for (const auto& e : c->effects) {
         const long shape = std::lround(e.p("mask.shape", 0));
@@ -235,6 +244,13 @@ QString InspectorWidget::signature() const {
             sig += QString(":%1%2%3%4/%5").arg(n.key).arg(QString::fromStdString(n.kind)).arg(n.enabled ? "+" : "-")
                        .arg(QString::fromStdString(n.label)).arg(QString::fromStdString(n.source + n.generator.type));
             for (const auto& e : n.effects) sig += QString(";%1%2").arg(e.id).arg(e.enabled ? "+" : "-");
+            // A shader node's program: rebuild when its parameters change (or it stops compiling).
+            if (const Effect* e = compositeSettings(n); e && e->type == "composite_shader") {
+                const auto c = shader::compile(e->s("code"));
+                sig += c->ok ? QStringLiteral("s") : QStringLiteral("x");
+                for (const shader::Param& p : c->params)
+                    sig += QString::fromStdString("," + p.name + shader::typeName(p.type)) + QString("%1/%2/%3").arg(p.ranged).arg(p.min).arg(p.max);
+            }
         }
     }
     // Its colour groups: rebuild when it joins or leaves one, or a group's effects change.
@@ -533,6 +549,51 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
                 QSignalBlocker b(layers);
                 layers->setCurrentIndex(std::max(0, layers->findData(QString::fromStdString(c->layer))));
             });
+        }
+        // A Lottie's text layers: the clip's own words for each (its style, font and animation kept).
+        std::string lottieJson;
+        const std::string lottieFile = em ? mediaFileOnDisk(em->path) : std::string();
+        const QString lottieExt = QFileInfo(QString::fromStdString(lottieFile)).suffix().toLower();
+        if (em && em->kind != MediaKind::Sequence && (lottieExt == "json" || lottieExt == "lottie") && readLottieJson(lottieFile, lottieJson)) {
+            const std::vector<LottieTextLayer> texts = lottieTextLayers(lottieJson);
+            for (const LottieTextLayer& t : texts) {
+                auto* edit = new QPlainTextEdit(content_);
+                edit->setObjectName(QStringLiteral("lottieText_") + QString::fromStdString(t.name));
+                edit->setFixedHeight(48);
+                edit->setToolTip(tr("The words of the text layer \"%1\" in this clip (in %2)")
+                                     .arg(QString::fromStdString(t.name), QString::fromStdString(t.family + (t.style.empty() ? "" : " " + t.style))));
+                form->addRow(t.name.empty() ? tr("Text") : tr("Text: %1").arg(QString::fromStdString(t.name)), edit);
+                const std::string layerName = t.name, original = t.text;
+                auto read = [this, clipId, layerName, original]() -> QString {
+                    const Sequence* s = state_->sequence();
+                    const Clip* c = s ? edit::clipById(*s, clipId) : nullptr;
+                    LottieTexts words;
+                    if (c && parseLottieTextsLayer(c->layer, words) && words.count(layerName)) return QString::fromStdString(words[layerName]);
+                    return QString::fromStdString(original);
+                };
+                edit->setPlainText(read());
+                connect(edit, &QPlainTextEdit::textChanged, this, [this, edit, clipId, layerName, original] {
+                    const std::string words = edit->toPlainText().toStdString();
+                    state_->edit(tr("Edit Text"), [clipId, layerName, original, words](Project&, Sequence& s) {
+                        Clip* c = edit::clipById(s, clipId);
+                        if (!c) return false;
+                        LottieTexts all;
+                        parseLottieTextsLayer(c->layer, all);
+                        // (the file's own words again: nothing of the clip's own for the layer)
+                        if (words == original) all.erase(layerName);
+                        else all[layerName] = words;
+                        const std::string layer = lottieTextsLayer(all);
+                        if (c->layer == layer) return false;
+                        c->layer = layer;
+                        return true;
+                    }, QStringLiteral("lottieText:%1:%2").arg(clipId).arg(QString::fromStdString(layerName)));
+                });
+                refreshers_.push_back([edit, read] {
+                    if (edit->hasFocus() || edit->toPlainText() == read()) return;
+                    QSignalBlocker b(edit);
+                    edit->setPlainText(read());
+                });
+            }
         }
     }
     refreshers_.push_back([=, this] {
@@ -1413,7 +1474,15 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
             status->setObjectName(QStringLiteral("cameraTrackStatus"));
             status->setWordWrap(true);
             CameraSolve cs;
-            if (cameraSolveFromString(e.s("solve"), cs))
+            double shortest = 0, longest = 0;
+            if (cameraSolveFromString(e.s("solve"), cs) && cs.zoom && (cs.focalRange(shortest, longest), longest > shortest))
+                // (a zoom: the widest and narrowest the lens was over the shot)
+                status->setText(tr("Solved: a zoom from %1° to %2°, %3 px error, %n point(s)%4", "", int(cs.points.size()))
+                                    .arg(2 * std::atan(cs.width / 2.0 / shortest) * 180 / M_PI, 0, 'f', 1)
+                                    .arg(2 * std::atan(cs.width / 2.0 / longest) * 180 / M_PI, 0, 'f', 1)
+                                    .arg(cs.error, 0, 'f', 2)
+                                    .arg(cs.oriented ? QString() : tr("; no ground found")));
+            else if (cs.focal > 0)
                 status->setText(tr("Solved: %1° lens, %2 px error, %n point(s)%3", "", int(cs.points.size()))
                                     .arg(cs.fieldOfView(), 0, 'f', 1)
                                     .arg(cs.error, 0, 'f', 2)
@@ -1496,8 +1565,9 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
             connect(choose, &QPushButton::clicked, this,
                     [this, owner] { QTimer::singleShot(0, this, [this, owner] { correctLens(window(), state_, owner); }); });
         }
-        if (e.type == "corner_pin" && onClip) {
-            // Planar tracking: the corners follow a flat surface (a screen, a sign) in the footage.
+        if ((e.type == "corner_pin" || e.type == "patch_fill") && onClip) {
+            // Planar tracking: the corners follow a flat surface (a screen, a sign) in the footage; a Patch Fill's patch
+            // then keeps to the surface it is on as the camera moves round it.
             auto* row = new QWidget(content_);
             auto* rh = new QHBoxLayout(row);
             rh->setContentsMargins(0, 0, 0, 0);
@@ -1508,9 +1578,16 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
             auto* fwd = new QToolButton(row);
             fwd->setText(tr("Track ▶"));
             fwd->setObjectName(QStringLiteral("trackCornersForward"));
-            fwd->setToolTip(tr("Track the surface under the corners from the playhead on.\n"
-                               "Drag the corners onto it in the Program monitor first; the clip beneath "
-                               "this one is tracked, or this clip's own footage if nothing is beneath."));
+            if (e.type == "patch_fill") {
+                back->setToolTip(tr("Track the surface the patch is on backwards from the playhead"));
+                fwd->setToolTip(tr("Track the surface the patch is on from the playhead on, so the patch keeps to it in "
+                                   "perspective.\nDraw the mask on this frame first; the surface round it is tracked, and its "
+                                   "corners can then be dragged in the Program monitor and tracked again."));
+            } else {
+                fwd->setToolTip(tr("Track the surface under the corners from the playhead on.\n"
+                                   "Drag the corners onto it in the Program monitor first; the clip beneath "
+                                   "this one is tracked, or this clip's own footage if nothing is beneath."));
+            }
             rh->addWidget(back);
             rh->addWidget(fwd);
             rh->addStretch(1);
@@ -3295,6 +3372,49 @@ void InspectorWidget::addShapeContents(QFormLayout* form, const Clip& clip, cons
         info.params.push_back(pi);
     }
     addParamRows(section, info, target);
+    // A stroke's dash pattern past its first dash and gap: each further pair keyed like any setting; Add Dash puts one
+    // after the last (as long as it), Remove Dash takes the last away.
+    if (picked->type == "stroke") {
+        if (const std::vector<ParamInfo> more = strokeDashParams(clip.generator, id); !more.empty()) {
+            EffectInfo dashes;
+            dashes.type = "shape";
+            for (ParamInfo pi : more) {
+                pi.name = id + "." + pi.name;
+                dashes.params.push_back(pi);
+            }
+            addParamRows(addSection(tr("Dash Pattern")), dashes, target);
+        }
+        auto* buttons = new QWidget(content_);
+        auto* lay = new QHBoxLayout(buttons);
+        lay->setContentsMargins(0, 0, 0, 0);
+        auto* addDash = new QPushButton(tr("Add Dash"), buttons);
+        addDash->setObjectName(QStringLiteral("addStrokeDash"));
+        addDash->setToolTip(tr("Add a dash and gap to the end of the stroke's dash pattern"));
+        auto* removeDash = new QPushButton(tr("Remove Dash"), buttons);
+        removeDash->setObjectName(QStringLiteral("removeStrokeDash"));
+        removeDash->setToolTip(tr("Take the last dash and gap off the stroke's dash pattern"));
+        removeDash->setEnabled(strokeDashes(clip.generator, id).size() > 2);
+        lay->addWidget(addDash);
+        lay->addWidget(removeDash);
+        section->addRow(QString(), buttons);
+        for (auto* b : {addDash, removeDash})
+            connect(b, &QPushButton::clicked, this, [change, id, target, adding = b == addDash] {
+                const FrameTime t = target.time ? target.time() : 0;
+                change(adding ? tr("Add Dash") : tr("Remove Dash"), [id, t, adding](Effect& e, std::vector<ShapeItem>&, std::string&) {
+                    std::vector<double> pattern = strokeDashes(e, id, t);
+                    if (adding) {
+                        if (pattern.size() >= 128) return false;
+                        if (pattern.empty()) pattern = {10, 10};
+                        else pattern.insert(pattern.end(), {pattern[pattern.size() - 2], pattern.back()});
+                    } else {
+                        if (pattern.size() <= 2) return false;
+                        pattern.resize(pattern.size() - 2);
+                    }
+                    setStrokeDashes(e, id, pattern);
+                    return true;
+                });
+            });
+    }
     // A gradient's stops: each one's place, colour and opacity, keyed like any setting; Add Stop puts one between
     // the last two (a gradient of two colours made a list of its two first).
     if (picked->type == "fill" || picked->type == "stroke") {
@@ -3338,6 +3458,21 @@ void InspectorWidget::addShapeContents(QFormLayout* form, const Clip& clip, cons
     }
 }
 
+namespace {
+// Calls `fn` when the widget it watches loses the keyboard focus.
+class FocusOutWatch : public QObject {
+public:
+    FocusOutWatch(QObject* parent, std::function<void()> fn) : QObject(parent), fn_(std::move(fn)) {}
+    bool eventFilter(QObject* watched, QEvent* e) override {
+        if (e->type() == QEvent::FocusOut) fn_();
+        return QObject::eventFilter(watched, e);
+    }
+
+private:
+    std::function<void()> fn_;
+};
+}  // namespace
+
 void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si, const Target& target) {
     const std::string name = si.name;
     const QString label = language::engine(si.label);
@@ -3361,6 +3496,69 @@ void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si,
             return true;
         }, mergeKey);
     };
+    const Sequence* seqNow = state_->sequence();
+    const Effect* effectNow = seqNow && target.resolve ? target.resolve(const_cast<Sequence&>(*seqNow)) : nullptr;
+    if (si.kind == StringKind::MultilineText && name == "code" && effectNow && effectNow->type == "composite_shader") {
+        // A shader node's program: checked as it is typed, and taken (one undo step) by Apply or on leaving the box, so
+        // its settings' rows change only then.
+        auto* box = new QWidget(content_);
+        auto* v = new QVBoxLayout(box);
+        v->setContentsMargins(0, 0, 0, 0);
+        auto* edit = new QPlainTextEdit(box);
+        edit->setObjectName(QStringLiteral("shaderCode"));
+        edit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        edit->setLineWrapMode(QPlainTextEdit::NoWrap);
+        edit->setTabStopDistance(4 * edit->fontMetrics().horizontalAdvance(QLatin1Char(' ')));
+        edit->setMinimumHeight(220);
+        edit->setPlainText(read());
+        auto* row = new QWidget(box);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        auto* status = new QLabel(row);
+        status->setObjectName(QStringLiteral("shaderStatus"));
+        status->setWordWrap(true);
+        auto* apply = new QPushButton(tr("Apply"), row);
+        apply->setObjectName(QStringLiteral("shaderApply"));
+        apply->setToolTip(tr("Use the program as typed (also done on leaving the box)"));
+        h->addWidget(status, 1);
+        h->addWidget(apply, 0, Qt::AlignTop);
+        v->addWidget(edit);
+        v->addWidget(row);
+        form->addRow(box);
+        auto check = [status, edit] {
+            const auto c = shader::compile(edit->toPlainText().toStdString());
+            if (!c->ok) {
+                status->setText(tr("Does not compile: %1. Until it does, the node passes its first input on.").arg(QString::fromStdString(c->error)));
+                status->setStyleSheet(QString("color: %1;").arg(theme::kMeterRed.name()));
+                return;
+            }
+            QStringList inputs;
+            for (const std::string& n : c->inputs) inputs << QString::fromStdString(n);
+            status->setText(inputs.isEmpty() ? tr("Compiles. It reads no inputs.") : tr("Compiles. Its inputs, in order: %1.").arg(inputs.join(QStringLiteral(", "))));
+            status->setStyleSheet(QString("color: %1;").arg(theme::kTextDim.name()));
+        };
+        check();
+        auto take = [this, edit, read, target, label] {
+            const std::string code = edit->toPlainText().toStdString();
+            if (edit->toPlainText() == read()) return;
+            state_->edit(tr("Change %1").arg(label), [target, code](Project&, Sequence& s) {
+                Effect* e = target.resolve(s);
+                if (!e) return false;
+                e->strings["code"] = code;
+                return true;
+            });
+        };
+        connect(edit, &QPlainTextEdit::textChanged, this, check);
+        connect(apply, &QPushButton::clicked, this, take);
+        edit->installEventFilter(new FocusOutWatch(edit, take));
+        refreshers_.push_back([edit, read, check] {
+            if (edit->hasFocus() || edit->toPlainText() == read()) return;
+            QSignalBlocker b(edit);
+            edit->setPlainText(read());
+            check();
+        });
+        return;
+    }
     switch (si.kind) {
         case StringKind::MultilineText: {
             auto* edit = new QPlainTextEdit(content_);
@@ -3587,16 +3785,18 @@ void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si,
             break;
         }
         case StringKind::PictureInput: {
-            // An OpenFX input: nothing, a video track (not the clip's own), the effect's own mask, or a picture in the bin.
+            // An OpenFX input: nothing, a video track (not the clip's own), the effect's own mask, or a picture in the bin;
+            // an open surface's picture the same but the mask.
+            const bool ofxInput = name.rfind("input.", 0) == 0;
             auto* combo = new QComboBox(content_);
-            combo->setObjectName(QString::fromStdString("input_" + name.substr(6)));
+            combo->setObjectName(QString::fromStdString(ofxInput ? "input_" + name.substr(6) : name));
             form->addRow(label, combo);
             connect(combo, &QComboBox::activated, this, [combo, write](int i) { write(combo->itemData(i).toString()); });
-            refreshers_.push_back([this, combo, read, target] {
+            refreshers_.push_back([this, combo, read, target, ofxInput] {
                 QSignalBlocker b(combo);
                 combo->clear();
                 combo->addItem(tr("None"), QString());
-                combo->addItem(tr("Effect's Mask"), QStringLiteral("mask"));
+                if (ofxInput) combo->addItem(tr("Effect's Mask"), QStringLiteral("mask"));
                 if (const Sequence* s = state_->sequence()) {
                     Id own = 0;
                     for (Id clip : {target.clip, target.owner})
@@ -3672,21 +3872,33 @@ void InspectorWidget::addOGrafFields(QFormLayout* form, const Clip& clip, const 
         about->setText(g.description.empty() ? QString::fromStdString(g.name) : QString::fromStdString(g.name + ": " + g.description));
     // The data: one row per field of its schema, each writing its key into the data's JSON.
     const QJsonObject defaults = QJsonDocument::fromJson(QByteArray::fromStdString(ografDefaultData(g))).object();
+    // (Keyed data: its value at the playhead; render/OGraf.h.)
     auto read = [this, target, defaults](const QString& key) -> QJsonValue {
         const Sequence* s = state_->sequence();
         const Effect* e = s ? target.resolve(const_cast<Sequence&>(*s)) : nullptr;
         if (!e) return {};
-        const QJsonObject data = QJsonDocument::fromJson(QByteArray::fromStdString(e->s("data"))).object();
+        const QJsonObject data = QJsonDocument::fromJson(QByteArray::fromStdString(ografDataAt(*e, target.time ? target.time() : 0))).object();
         return data.contains(key) ? data.value(key) : defaults.value(key);
+    };
+    auto keyed = [this, target](const QString& key) {
+        const Sequence* s = state_->sequence();
+        const Effect* e = s ? target.resolve(const_cast<Sequence&>(*s)) : nullptr;
+        return e && ografDataKeys(*e).count(key.toStdString()) > 0;
     };
     for (const OGrafField& f : g.fields) {
         const QString key = QString::fromStdString(f.key);
         const QString label = f.title.empty() ? key : QString::fromStdString(f.title);
         const QString mergeKey = target.key + ":ograf:" + key;
         auto write = [this, target, key, label, mergeKey](const QJsonValue& v) {
-            state_->edit(tr("Change %1").arg(label), [target, key, v](Project&, Sequence& s) {
+            const FrameTime t = target.time ? target.time() : 0;
+            state_->edit(tr("Change %1").arg(label), [target, key, v, t](Project&, Sequence& s) {
                 Effect* e = target.resolve(s);
                 if (!e) return false;
+                // A keyed field is keyed at the playhead.
+                if (ografDataKeys(*e).count(key.toStdString())) {
+                    const QByteArray json = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
+                    return setOGrafDataKey(*e, key.toStdString(), t, json.mid(1, json.size() - 2).toStdString());
+                }
                 QJsonObject data = QJsonDocument::fromJson(QByteArray::fromStdString(e->s("data"))).object();
                 if (data.value(key) == v) return false;
                 data[key] = v;
@@ -3786,7 +3998,45 @@ void InspectorWidget::addOGrafFields(QFormLayout* form, const Clip& clip, const 
         }
         w->setObjectName("ograf_" + key);
         if (!f.description.empty()) w->setToolTip(QString::fromStdString(f.description));
-        form->addRow(label, w);
+        // Keyed over the clip: a key at the playhead added or taken away (the graphic is sent each change).
+        auto* row = new QWidget(content_);
+        auto* rl = new QHBoxLayout(row);
+        rl->setContentsMargins(0, 0, 0, 0);
+        rl->addWidget(w, 1);
+        auto* keyButton = new QToolButton(row);
+        keyButton->setObjectName("ografKey_" + key);
+        keyButton->setCheckable(true);
+        keyButton->setAutoRaise(true);
+        keyButton->setAccessibleName(tr("Key %1").arg(label));
+        rl->addWidget(keyButton);
+        connect(keyButton, &QToolButton::clicked, this, [this, target, key, label, read] {
+            const FrameTime t = target.time ? target.time() : 0;
+            const QByteArray json = QJsonDocument(QJsonArray{read(key)}).toJson(QJsonDocument::Compact);
+            const std::string value = json.mid(1, json.size() - 2).toStdString();
+            state_->edit(tr("Key %1").arg(label), [target, key, t, value](Project&, Sequence& s) {
+                Effect* e = target.resolve(s);
+                if (!e) return false;
+                const OGrafDataKeys keys = ografDataKeys(*e);
+                const auto f = keys.find(key.toStdString());
+                const bool there = f != keys.end() && std::any_of(f->second.begin(), f->second.end(), [t](const OGrafDataKey& k) { return k.frame == t; });
+                return there ? removeOGrafDataKey(*e, key.toStdString(), t) : setOGrafDataKey(*e, key.toStdString(), t, value);
+            });
+        });
+        refreshers_.push_back([this, keyButton, target, key, keyed] {
+            const Sequence* s = state_->sequence();
+            const Effect* e = s ? target.resolve(const_cast<Sequence&>(*s)) : nullptr;
+            const FrameTime t = target.time ? target.time() : 0;
+            bool on = false;
+            if (e)
+                for (const auto& [field, list] : ografDataKeys(*e))
+                    if (field == key.toStdString())
+                        on = std::any_of(list.begin(), list.end(), [t](const OGrafDataKey& k) { return k.frame == t; });
+            QSignalBlocker b(keyButton);
+            keyButton->setChecked(on);
+            keyButton->setText(on ? QStringLiteral("◆") : QStringLiteral("◇"));
+            keyButton->setToolTip(on ? tr("Remove the key at the playhead") : keyed(key) ? tr("Key at the playhead") : tr("Key over the clip, starting at the playhead"));
+        });
+        form->addRow(label, row);
     }
     // Rendering ahead: otherwise its frames render the first time they are shown.
     auto* row = new QWidget(content_);
@@ -4065,7 +4315,8 @@ bool runInspectorAnalysis(TaskRun& t) {
         }
     } else if (what == "solve") {
         CameraSolve cs;
-        ok = solveClipCamera(p, *sq, *cl, {}, cs, [&](double f, const char*) { progress(f); }, cancel, err);
+        // (its Zoom Lens, and what its mask and matte track leave out)
+        ok = solveClipCamera(p, *sq, *cl, cameraTrackOptions(p, *sq, *cl, *ef), cs, [&](double f, const char*) { progress(f); }, cancel, err);
         if (ok) {
             after.strings["solve"] = cameraSolveToString(cs);
             r["oriented"] = cs.oriented;

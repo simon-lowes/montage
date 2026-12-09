@@ -55,14 +55,24 @@ bool trackClipCorners(const Project& p, const Sequence& s, const Clip& c, const 
                       std::string* error = nullptr);
 // The effect's corners at clip-local `t`, and writing tracked keys into its
 // eight corner parameters (replacing the keyframes in the tracked range).
+// A Patch Fill (whose corners outline the surface its patch is on, tracked over its own clip's footage, and which
+// starts following its plane, from the frame the first track started on, when its keys are written) is tracked the
+// same way.
 TrackQuad cornerPinQuad(const Effect& e, FrameTime t);
 void applyCornerTrack(Effect& e, const std::vector<std::pair<FrameTime, TrackQuad>>& keys);
+// Where a Patch Fill's plane is looked for first: twice its mask's box each way, within the frame.
+TrackQuad patchPlaneStart(const Effect& e, FrameTime t);
 
 // ---- 3D camera tracking (media/CameraSolve.h) -------------------------------------
 // The camera of video clip `c`, solved over the part of its media it shows and stood on its ground (orientScene) when
 // the scene has one.
 bool solveClipCamera(const Project& p, const Sequence& s, const Clip& c, const CameraSolveOptions& options, CameraSolve& out,
                      const SolveProgress& progress = {}, const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
+// The options clip c's 3D Camera Tracker `tracker` solves with: Zoom Lens (a focal length for every frame), and what its
+// mask (any the mask system draws, on each frame as it is analysed) and its matte track (its alpha or luma, rendered
+// alone and taken onto the footage's frame through the clips' transforms) cover left out of the solve, or (The Mask
+// and Matte: Keep Only What They Cover) everything else left out. Its leaveOut reads p, s and c: use it while they live.
+CameraSolveOptions cameraTrackOptions(const Project& p, const Sequence& s, const Clip& c, const Effect& tracker);
 // The solve a clip's 3D Camera Tracker effect holds (its strings["solve"]); false when it has none. `effect` gets the
 // effect's id.
 bool clipCameraSolve(const Clip& c, CameraSolve& out, Id* effect = nullptr);

@@ -41,6 +41,7 @@
 #include "core/GradeVersions.h"
 #include "core/GradeGraph.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "render/CompositeRender.h"
 #include "core/Captions.h"
 #include "core/EditOps.h"
@@ -51,6 +52,7 @@
 #include "core/ShapeContents.h"
 #include "render/MeshWarp.h"
 #include "render/SurfaceTrack.h"
+#include "render/VolumeMask.h"
 #include "render/ColorChart.h"
 #include "render/CleanPlate.h"
 #include "render/Fdl.h"
@@ -73,6 +75,9 @@
 #include "render/Particles.h"
 #include "render/Titles.h"
 #include "render/Title3D.h"
+#include "render/SceneView3D.h"
+#include "render/Layer3D.h"
+#include "render/ModelClip.h"
 #include "core/Expression.h"
 #include "render/GpuCompositor.h"
 #include "render/SplatRender.h"
@@ -240,6 +245,9 @@
 #include <numeric>
 #include <random>
 #include "render/Restoration.h"
+#include "render/ClipAnalysis.h"
+#include "render/MarkMapping.h"
+#include "media/LipSync.h"
 #include "render/FilmScan.h"
 #include "render/LensBlur.h"
 #include "render/TransferTables.h"
@@ -5493,6 +5501,346 @@ colorspaces:
             detectLastingDirt(once, before, after, prev2, next2, toPrev, toNext, toPrev2, toNext2, ds, &count);
             QCOMPARE(count, 0);
         }
+    }
+
+    void restorationAgainstOneFrame() {
+        // Detail panning 3 px across and 1 down a frame, with a little noise in each frame.
+        auto tex = [](double x, double y) {
+            return 0.45 + 0.12 * std::sin(x * 0.21) * std::cos(y * 0.17) + 0.08 * std::sin((x + 2 * y) * 0.07);
+        };
+        const int W = 200, H = 144;  // (eight bands of 18 rows: the detector leaves a last band under 8 rows alone)
+        auto frame = [&](int k) {
+            Image f(W, H);
+            std::mt19937 rng(unsigned(k + 40));
+            std::normal_distribution<float> noise(0, 0.004f);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const float v = float(tex(x + 3 * k, y + k));
+                    float* q = f.at(x, y);
+                    q[0] = v + noise(rng), q[1] = v * 0.9f + noise(rng), q[2] = v * 0.8f + noise(rng), q[3] = 1;
+                }
+            return f;
+        };
+        // The mean and largest error left near the damage (what the repair put back against the clean picture).
+        auto errors = [&](const Image& fixed, const Image& clean, const std::function<bool(int, int)>& near, double& mean, double& worst) {
+            mean = worst = 0;
+            long n = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    if (near(x, y)) {
+                        const double e = std::fabs(fixed.at(x, y)[0] - clean.at(x, y)[0]);
+                        mean += e, worst = std::max(worst, e), ++n;
+                    }
+            mean /= std::max(1L, n);
+        };
+
+        // An upright scratch, one slanting a third of a pixel a row and one wandering either way, each two pixels wide
+        // and as dark: the slanting and wandering ones are found and repaired within the upright one's error.
+        const Image clean = frame(0);
+        auto scratch = [&](const std::function<int(int)>& at, double& mean, double& worst) {
+            Image dirty = clean;
+            for (int y = 0; y < H; ++y)
+                for (int k = 0; k < 2; ++k)
+                    for (int c = 0; c < 3; ++c) dirty.at(at(y) + k, y)[c] -= 0.25f;
+            ScratchSettings ss;
+            ss.follow = true;
+            Image fixed = dirty;
+            fillAcross(fixed, detectScratches(dirty, ss));
+            errors(fixed, clean, [&](int x, int y) { return std::abs(x - at(y)) <= 4; }, mean, worst);
+        };
+        double uprightMean, uprightWorst, slantMean, slantWorst, wanderMean, wanderWorst;
+        scratch([](int) { return 100; }, uprightMean, uprightWorst);
+        scratch([](int y) { return 60 + y / 3; }, slantMean, slantWorst);
+        scratch([](int y) { return int(std::lround(100 + 10 * std::sin(y / 20.0))); }, wanderMean, wanderWorst);
+        qInfo("scratch repair error, mean / largest: upright %.4f / %.4f, slanting %.4f / %.4f, wandering %.4f / %.4f", uprightMean,
+              uprightWorst, slantMean, slantWorst, wanderMean, wanderWorst);
+        QVERIFY2(uprightWorst < 0.03, qPrintable(QString::number(uprightWorst)));
+        for (double m : {slantMean, wanderMean}) QVERIFY2(m <= 1.25 * uprightMean + 0.001, qPrintable(QString("%1 vs %2").arg(m).arg(uprightMean)));
+        for (double w : {slantWorst, wanderWorst}) QVERIFY2(w <= 1.25 * uprightWorst + 0.003, qPrintable(QString("%1 vs %2").arg(w).arg(uprightWorst)));
+
+        // Specks on this frame alone, and the same specks on this frame and the next: the two-frame dirt is found and
+        // repaired (from the frames two away) within the one-frame dirt's error (from the frames either side).
+        const Image prev2 = frame(-2), prev = frame(-1), next2 = frame(2);
+        const Image nextClean = frame(1);
+        const MotionFn toPrev = [](double, double) { return Point2{3, 1}; }, toNext = [](double, double) { return Point2{-3, -1}; };
+        const MotionFn toPrev2 = [](double, double) { return Point2{6, 2}; }, toNext2 = [](double, double) { return Point2{-6, -2}; };
+        const std::vector<std::array<int, 2>> specks = {{30, 30}, {90, 70}, {150, 40}, {60, 110}};
+        auto spotted = [&](Image f, int shift) {  // (the next frame's speck where the picture has moved to)
+            for (const auto& sp : specks)
+                for (int y = sp[1] - 2; y <= sp[1] + 2; ++y)
+                    for (int x = sp[0] - 2; x <= sp[0] + 2; ++x)
+                        for (int k = 0; k < 3; ++k) f.at(x - 3 * shift, y - shift)[k] -= 0.3f;
+            return f;
+        };
+        auto nearSpeck = [&](int x, int y) {
+            for (const auto& sp : specks)
+                if (std::abs(x - sp[0]) <= 6 && std::abs(y - sp[1]) <= 6) return true;
+            return false;
+        };
+        DirtSettings ds;
+        const Image dirty = spotted(clean, 0);
+        int count = 0;
+        Image oneFixed = dirty;
+        fillFromNeighbours(oneFixed, detectDirt(dirty, prev, nextClean, toPrev, toNext, ds, &count), prev, nextClean, toPrev, toNext);
+        QCOMPARE(count, int(specks.size()));
+        double oneMean, oneWorst, twoMean, twoWorst;
+        errors(oneFixed, clean, nearSpeck, oneMean, oneWorst);
+        const Image nextDirty = spotted(nextClean, 1);
+        const std::vector<float> lasting =
+            detectLastingDirt(dirty, prev, nextDirty, prev2, next2, toPrev, toNext, toPrev2, toNext2, ds, &count);
+        QCOMPARE(count, int(specks.size()));
+        Image twoFixed = dirty;
+        fillFromNeighbours(twoFixed, lasting, prev2, next2, toPrev2, toNext2);
+        errors(twoFixed, clean, nearSpeck, twoMean, twoWorst);
+        qInfo("speck repair error, mean / largest: one frame %.4f / %.4f, two frames %.4f / %.4f", oneMean, oneWorst, twoMean, twoWorst);
+        QVERIFY2(oneWorst < 0.03, qPrintable(QString::number(oneWorst)));
+        QVERIFY2(twoMean <= 1.25 * oneMean + 0.001, qPrintable(QString("%1 vs %2").arg(twoMean).arg(oneMean)));
+        QVERIFY2(twoWorst <= 1.25 * oneWorst + 0.003, qPrintable(QString("%1 vs %2").arg(twoWorst).arg(oneWorst)));
+    }
+
+    void planarPatch() {
+        // The homography through four corner pairs is exact, and none comes from three corners in a line.
+        const Point2 unit[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const Point2 quad[4] = {{10, 12}, {90, 5}, {110, 80}, {3, 70}};
+        Homography h;
+        QVERIFY(quadHomography(unit, quad, h));
+        for (int k = 0; k < 4; ++k) {
+            const Point2 q = h.apply(unit[k]);
+            QVERIFY(std::fabs(q.x - quad[k].x) < 1e-9 && std::fabs(q.y - quad[k].y) < 1e-9);
+        }
+        const Point2 line[4] = {{0, 0}, {1, 1}, {2, 2}, {0, 5}};
+        QVERIFY(!quadHomography(line, quad, h));
+
+        // A flat surface (400 x 300 units of texture with a dark blemish at (200, 150) and a soft bright dot at (260,
+        // 150)) seen by a camera moving round it: its corners land on a different quad each frame.
+        const int W = 320, H = 240, N = 8;
+        auto texture = [](double u, double v) {
+            const double t = 0.45 + 0.1 * std::sin(u * 0.13) * std::cos(v * 0.11) + 0.06 * std::sin((u - 2 * v) * 0.05);
+            const double blemish = std::hypot(u - 200, v - 150) < 12 ? -0.3 : 0;
+            const double dot = 0.5 * std::exp(-((u - 260) * (u - 260) + (v - 150) * (v - 150)) / 8);
+            return t + blemish + dot;
+        };
+        const Point2 plane[4] = {{0, 0}, {400, 0}, {400, 300}, {0, 300}};
+        auto corners = [&](int k, Point2 out[4]) {
+            const Point2 q[4] = {{30.0 + 6 * k, 25.0 + 2 * k}, {290.0 - 3 * k, 15.0 + 4 * k}, {300.0 - 7 * k, 225.0 - 2 * k}, {20.0 + 9 * k, 205.0 + k}};
+            std::copy(q, q + 4, out);
+        };
+        std::vector<Homography> view(N);  // plane units to pixels
+        std::vector<Image> frames;
+        for (int k = 0; k < N; ++k) {
+            Point2 q[4];
+            corners(k, q);
+            QVERIFY(quadHomography(plane, q, view[size_t(k)]));
+            Homography back;
+            Point2 qq[4];
+            corners(k, qq);
+            QVERIFY(quadHomography(qq, plane, back));
+            Image f(W, H);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const Point2 uv = back.apply({x + 0.5, y + 0.5});
+                    const float v = float(texture(uv.x, uv.y));
+                    float* p = f.at(x, y);
+                    p[0] = p[1] = p[2] = v, p[3] = 1;
+                }
+            frames.push_back(std::move(f));
+        }
+        // Patch Fill drawn on frame 0 over the blemish (a 44 px circle), copied from the dot's place (Copy, so the dot
+        // shows where it lands), its plane's corners keyed on every frame.
+        Effect e = makeEffect("patch_fill", 1);
+        const Point2 at0 = view[0].apply({200, 150}), dot0 = view[0].apply({260, 150});
+        e.params["mask.shape"] = Param(1.0);
+        e.params["mask.x"] = Param(at0.x / W), e.params["mask.y"] = Param(at0.y / H);
+        e.params["mask.w"] = Param(44.0 / W), e.params["mask.h"] = Param(44.0 / H);
+        e.params["mask.feather"] = Param(0.0);
+        e.params["source_x"] = Param((dot0.x - at0.x) / W), e.params["source_y"] = Param((dot0.y - at0.y) / H);
+        e.params["blend"] = Param(1.0);
+        std::vector<std::pair<FrameTime, TrackQuad>> keys;
+        for (int k = 0; k < N; ++k) {
+            Point2 q[4];
+            corners(k, q);
+            TrackQuad tq;
+            for (int i = 0; i < 4; ++i) tq.p[i] = {q[i].x / W, q[i].y / H};
+            keys.push_back({k, tq});
+        }
+        applyCornerTrack(e, keys);
+        QCOMPARE(e.p("planar", 0, 0), 1.0);  // (following its plane from the first frame tracked)
+        QCOMPARE(e.p("plane_ref", 0, -1), 0.0);
+        QCOMPARE(planarPatchReference(e, 3), FrameTime(0));
+        // Where the bright copy lands (the centroid of what is well above the texture) near where the blemish was.
+        auto copied = [&](const Image& img, Point2 where, Point2& c) {
+            double sx = 0, sy = 0, sw = 0;
+            for (int y = std::max(0, int(where.y) - 25); y < std::min(H, int(where.y) + 25); ++y)
+                for (int x = std::max(0, int(where.x) - 25); x < std::min(W, int(where.x) + 25); ++x) {
+                    const double w = std::max(0.0, img.at(x, y)[0] - 0.7);
+                    sx += w * (x + 0.5), sy += w * (y + 0.5), sw += w;
+                }
+            if (sw <= 0) return false;
+            c = {sx / sw, sy / sw};
+            return true;
+        };
+        // The bright dot's own centroid as drawn on frame 0, its offset from the dot's middle (the copy keeps it).
+        Point2 own;
+        QVERIFY(copied(frames[0], dot0, own));
+        const Point2 bias{own.x - dot0.x, own.y - dot0.y};
+        double worstPlanar = 0, worstFixed = 0;
+        for (int k = 0; k < N; ++k) {
+            const Point2 here = view[size_t(k)].apply({200, 150});
+            Image img = frames[size_t(k)];
+            applyVideoEffect(e, k, img, 1.0, -1);
+            Point2 c;
+            QVERIFY2(copied(img, here, c), qPrintable(QString("frame %1").arg(k)));
+            const double off = std::hypot(c.x - bias.x - here.x, c.y - bias.y - here.y);
+            worstPlanar = std::max(worstPlanar, off);
+            // The blemish is gone: nothing within it is darker than the texture gets.
+            float darkest = 1;
+            for (int y = int(here.y) - 6; y <= int(here.y) + 6; ++y)
+                for (int x = int(here.x) - 6; x <= int(here.x) + 6; ++x) darkest = std::min(darkest, img.at(x, y)[0]);
+            QVERIFY2(darkest > 0.25f, qPrintable(QString("frame %1: %2").arg(k).arg(darkest)));
+            // Not following the plane, the patch stays where it was drawn with the same offset.
+            Effect fixed = e;
+            fixed.params["planar"] = Param(0.0);
+            Image still = frames[size_t(k)];
+            applyVideoEffect(fixed, k, still, 1.0, -1);
+            if (copied(still, here, c)) worstFixed = std::max(worstFixed, std::hypot(c.x - bias.x - here.x, c.y - bias.y - here.y));
+            else worstFixed = 1e9;
+        }
+        qInfo("the copied dot off where the blemish was: %.3f px on the plane, %.3f px not following it", worstPlanar, worstFixed);
+        QVERIFY2(worstPlanar < 1, qPrintable(QString::number(worstPlanar)));
+        QVERIFY2(worstFixed > 5, qPrintable(QString::number(worstFixed)));
+        // Seamless, the blemish is gone as well; the mask shown is where it is on that frame.
+        e.params["blend"] = Param(0.0);
+        Image img = frames[N - 1];
+        applyVideoEffect(e, N - 1, img, 1.0, -1);
+        const Point2 last = view[N - 1].apply({200, 150});
+        QVERIFY(img.at(int(last.x), int(last.y))[0] > 0.3f);
+        e.params["mask.show"] = Param(1.0);
+        img = frames[N - 1];
+        applyVideoEffect(e, N - 1, img, 1.0, -1);
+        QVERIFY(img.at(int(last.x), int(last.y))[0] > 0.99f && img.at(int(at0.x) - 30, int(at0.y))[0] < 0.01f);
+    }
+
+    void marksThroughGeometry() {
+        // Twenty frames of a textured picture, a dark speck on the sixth alone (dirt), on a sequence of their size; the
+        // speck as shown is found by its centroid.
+        const int W = 200, H = 120;
+        QTemporaryDir dir;
+        auto footage = [&](const QString& name, int w, int h, int px, int py, MediaItem& media) {
+            for (int k = 0; k < 20; ++k) {
+                QImage img(w, h, QImage::Format_RGBA64);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) {
+                        const bool dirt = k == 5 && std::abs(x - px) <= 2 && std::abs(y - py) <= 2;
+                        const double v = dirt ? 0.08 : 0.5 + 0.1 * std::sin(x * 0.3) * std::cos(y * 0.25);
+                        img.setPixelColor(x, y, QColor::fromRgbF(v, v, v, 1));
+                    }
+                if (!img.save(dir.filePath(QString("%1_%2.png").arg(name).arg(k, 4, 10, QChar('0'))))) return false;
+            }
+            ImageSequence run;
+            if (!detectImageSequence(dir.filePath(name + "_0000.png").toStdString(), run)) return false;
+            run.fps = Rational{25, 1};
+            return probeMedia(imageSequencePath(run), media) && media.kind == MediaKind::Video;
+        };
+        auto speck = [](const Image& img, double& cx, double& cy) {
+            double n = 0;
+            cx = cy = 0;
+            for (int y = 0; y < img.height; ++y)
+                for (int x = 0; x < img.width; ++x)
+                    if (const double d = 0.3 - img.at(x, y)[1]; d > 0) cx += d * (x + 0.5), cy += d * (y + 0.5), n += d;
+            if (n <= 0) return false;
+            cx /= n, cy /= n;
+            return true;
+        };
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{25, 1};
+        MediaItem media;
+        QVERIFY(footage("flat", W, H, 60, 40, media));
+        media.id = p.newId();
+        p.media.push_back(media);
+        QVERIFY(edit::placeMedia(p, s, media.id, 0, 0, 20, {TrackKind::Video, 0}, {}, false).ok);
+        Clip& c = s.videoTracks[0].clips.at(0);
+        // Dust Spot Removal (on the source frame), then Stabilize of a camera that shakes a few pixels each way.
+        c.effects.push_back(makeEffect(p, "dust_spots"));
+        Effect stab = makeEffect(p, "stabilize");
+        CameraMotion cm;
+        cm.fps = 25;
+        cm.steps.resize(20);
+        for (size_t i = 1; i < cm.steps.size(); ++i) cm.steps[i].tx = i % 2 ? 0.04 : -0.04, cm.steps[i].ty = i % 3 ? -0.02 : 0.04;
+        stab.strings["motion"] = cameraMotionToString(cm);
+        c.effects.push_back(stab);
+        RenderOptions o;
+        const FrameTime lt = 5;
+        // The mark is put where the speck shows; it lands on the speck in the source frame, and back again.
+        auto check = [&](const char* what, double sourceX, double sourceY, double frameW, double frameH) {
+            double sx, sy, mu, mv, u, v;
+            const Image shown = renderProgramFrame(p, s, lt, o);
+            if (!speck(shown, sx, sy)) return QString("%1: no speck shown").arg(what);
+            if (!marksMoved(s, c, c.effects[0])) return QString("%1: not moved").arg(what);
+            if (!shownToMarkPoint(p, s, c, c.effects[0], lt, sx / W, sy / H, mu, mv)) return QString("%1: not mapped").arg(what);
+            double fw, fh;
+            if (!markFrameSize(p, s, c, c.effects[0], fw, fh) || fw != frameW || fh != frameH)
+                return QString("%1: frame %2 x %3").arg(what).arg(fw).arg(fh);
+            const double off = std::hypot(mu * fw - sourceX, mv * fh - sourceY);
+            qInfo("%s: the speck shows %.2f px from its place, the mark lands %.3f px off it", what, std::hypot(sx - sourceX, sy - sourceY), off);
+            if (off > 1) return QString("%1: %2 px off").arg(what).arg(off);
+            if (!markToShownPoint(p, s, c, c.effects[0], lt, mu, mv, u, v) || std::hypot(u * W - sx, v * H - sy) > 0.01)
+                return QString("%1: back %2, %3 vs %4, %5").arg(what).arg(u * W).arg(v * H).arg(sx).arg(sy);
+            // A spot marked there takes the speck out.
+            c.effects[0].strings["spots"] = dustSpotsToString({{lt, mu, mv, 4.0 / fw}});
+            const Image fixed = renderProgramFrame(p, s, lt, o);
+            c.effects[0].strings["spots"].clear();
+            for (int y = int(sy) - 6; y <= int(sy) + 6; ++y)
+                for (int x = int(sx) - 6; x <= int(sx) + 6; ++x)
+                    if (x >= 0 && y >= 0 && x < W && y < H && fixed.at(x, y)[1] < 0.3f) return QString("%1: speck left at %2, %3").arg(what).arg(x).arg(y);
+            return QString();
+        };
+        double sx, sy;
+        QVERIFY(speck(renderProgramFrame(p, s, lt, o), sx, sy));
+        QVERIFY2(std::hypot(sx - 60.5, sy - 40.5) > 3, qPrintable(QString("%1 %2").arg(sx).arg(sy)));  // (steadied, it shows elsewhere)
+        QString why = check("Stabilize", 60.5, 40.5, W, H);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        // With Lens Correction after it as well.
+        QFile file(QStringLiteral(MONTAGE_TEST_DATA_DIR "/lensfun/test-lenses.xml"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        lens::Database db;
+        QVERIFY(db.addXml(file.readAll().toStdString()));
+        const lens::Lens* zoom = db.lens("FE 24-38mm f/2.8 Test");
+        QVERIFY(zoom);
+        Effect lc = makeEffect(p, "lens_correction");
+        lc.strings["profile"] = lens::lensXml(*zoom);
+        lc.params["focal"] = Param(24);
+        lc.params["camera_crop"] = Param(1);
+        lc.params["vignetting"] = Param(0);
+        c.effects.push_back(lc);
+        why = check("Stabilize and Lens Correction", 60.5, 40.5, W, H);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        // Paint after them works on the picture as shown; before them, through them.
+        Effect paint = makeEffect(p, "paint");
+        double mu, mv;
+        QVERIFY(!marksMoved(s, c, paint));
+        c.effects.push_back(paint);
+        QVERIFY(!marksMoved(s, c, c.effects.back()));
+        QVERIFY(shownToMarkPoint(p, s, c, c.effects.back(), lt, 0.3, 0.7, mu, mv) && mu == 0.3 && mv == 0.7);
+        c.effects.insert(c.effects.begin() + 1, paint);
+        c.effects[1].id = p.newId();
+        QVERIFY(marksMoved(s, c, c.effects[1]));
+        QVERIFY(shownToMarkPoint(p, s, c, c.effects[1], lt, sx / W, sy / H, mu, mv) && (std::fabs(mu * W - sx) > 1 || std::fabs(mv * H - sy) > 1));
+
+        // A 360° picture (400 x 200, the speck a little right of and above its middle) seen through Reframe 360°: the
+        // mark lands on the speck in the whole sphere.
+        MediaItem sphere;
+        QVERIFY(footage("sphere", 400, 200, 215, 92, sphere));
+        sphere.id = p.newId();
+        sphere.projection = "equirect";
+        p.media.push_back(sphere);
+        c.mediaId = sphere.id;
+        Effect view = makeEffect(p, "reframe_360");
+        view.params["yaw"] = Param(10.0);
+        view.params["fov"] = Param(90.0);
+        c.effects = {c.effects[0], view};
+        why = check("Reframe 360°", 215.5, 92.5, 400, 200);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
     }
 
     void effectMasks() {
@@ -17189,6 +17537,272 @@ colorspaces:
         QCOMPARE(run(none, grey).at(5, 5)[0], 0.0f);
     }
 
+    void sceneView3dContents() {
+        // A solve on V1 (a colour clip carrying a 3D Camera Tracker's solve), a card and a box seen through it, a lit
+        // card and a 3D title seen through the scene's Camera clip.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 640, s.height = 360, s.fps = {25, 1};
+        while (s.videoTracks.size() < 6) s.videoTracks.push_back(makeTrack(p, TrackKind::Video, "V" + std::to_string(s.videoTracks.size() + 1)));
+        CameraSolve solve;
+        solve.width = 640, solve.height = 360, solve.focal = 500, solve.fps = 25, solve.oriented = true;
+        for (int i = 0; i < 10; ++i) {
+            SolvedCamera c;
+            c.valid = i != 7;  // (one frame not solved)
+            c.C = {0.1 * i, -1.2, -0.05 * i};
+            const double a = 0.02 * i;
+            c.R = {std::cos(a), 0, -std::sin(a), 0, 1, 0, std::sin(a), 0, std::cos(a)};
+            solve.cameras.push_back(c);
+        }
+        for (int i = 0; i < 40; ++i) {
+            SolvedPoint q;
+            q.X = {std::sin(i * 1.7) * 3, -std::fabs(std::cos(i * 0.9)) * 2, 4 + (i % 7) * 0.8};
+            q.track = i, q.seen = 5, q.first = 0, q.last = 9;
+            solve.points.push_back(q);
+        }
+        Clip footage = makeGeneratorClip(p, "color", 10);
+        Effect tracker = makeEffect(p, "camera_track");
+        tracker.strings["solve"] = cameraSolveToString(solve);
+        CameraSolve parsed;  // (as the clip holds it)
+        QVERIFY(cameraSolveFromString(tracker.strings["solve"], parsed));
+        footage.effects.push_back(tracker);
+        s.videoTracks[0].clips.push_back(footage);
+        Clip card = makeGeneratorClip(p, "gradient", 10);
+        Effect cardLayer = makeEffect(p, "layer_3d");
+        cardLayer.params["camera"] = 1, cardLayer.params["width"] = 2;
+        cardLayer.params["pos_x"] = 0.5, cardLayer.params["pos_y"] = 0.2, cardLayer.params["pos_z"] = 3;
+        cardLayer.params["rot_y"] = 30, cardLayer.params["pivot_x"] = 100;
+        cardLayer.params["lit"] = 1, cardLayer.params["light_kind"] = 1;
+        card.effects.push_back(cardLayer);
+        s.videoTracks[1].clips.push_back(card);
+        Clip box = makeGeneratorClip(p, "model3d", 10);
+        box.generator.params["shape"] = 2, box.generator.params["camera"] = 1, box.generator.params["scale"] = 50;
+        box.generator.params["pos_x"] = 1, box.generator.params["pos_y"] = 0, box.generator.params["pos_z"] = 4;
+        box.generator.params["rot_y"] = 0;  // (turned by default)
+        s.videoTracks[2].clips.push_back(box);
+        Clip front = makeGeneratorClip(p, "gradient", 10);
+        front.effects.push_back(makeEffect(p, "layer_3d"));  // (through the scene's camera)
+        front.effects.back().params["pos_z"] = -200;
+        s.videoTracks[3].clips.push_back(front);
+        Clip title = makeGeneratorClip(p, "title3d", 10);
+        title.generator.strings["text"] = "Hi";
+        s.videoTracks[4].clips.push_back(title);
+        Clip camera = makeGeneratorClip(p, "camera3d", 10);
+        camera.generator.params["pos_x"] = 20, camera.generator.params["pos_z"] = 300;
+        s.videoTracks[5].clips.push_back(camera);
+        const FrameTime t = 3;
+
+        const std::vector<std::string> worlds = sceneViewWorlds(p, s, t);
+        QCOMPARE(worlds, (std::vector<std::string>{"front", "solve:0"}));
+
+        // The solve's world: each point where the solve put it, its path, the camera now, the card, the box and their
+        // lights.
+        const SceneView3D v = sceneView3D(p, s, t, "solve:0");
+        QCOMPARE(v.points.size(), solve.points.size());
+        for (size_t i = 0; i < v.points.size(); ++i) {
+            QVERIFY(v.points[i] == (std::array<double, 3>{parsed.points[i].X.x, parsed.points[i].X.y, parsed.points[i].X.z}));
+            QVERIFY(std::fabs(v.points[i][0] - solve.points[i].X.x) + std::fabs(v.points[i][2] - solve.points[i].X.z) < 1e-9);
+        }
+        QCOMPARE(v.path.size(), size_t(9));
+        QCOMPARE(v.pathNow, 3);
+        QVERIFY(v.haveCamera);
+        QVERIFY(std::fabs(v.camera.C[0] - 0.3) + std::fabs(v.camera.C[1] + 1.2) + std::fabs(v.camera.C[2] + 0.15) < 1e-9);
+        {
+            // The camera now sees each point where the solve projects it.
+            Point2 q;
+            QVERIFY(parsed.project(3, parsed.points[5].X, q));
+            double x, y;
+            QVERIFY(v.camera.project(v.points[5], x, y));
+            QVERIFY(std::hypot(x - q.x, y - q.y) < 1e-9);
+        }
+        const SceneViewItem *cardItem = nullptr, *boxItem = nullptr, *cardLight = nullptr, *boxLight = nullptr;
+        for (const SceneViewItem& it : v.items) {
+            if (it.kind == SceneViewItem::Kind::Card) cardItem = &it;
+            if (it.kind == SceneViewItem::Kind::Model) boxItem = &it;
+            if (it.kind == SceneViewItem::Kind::Light) (it.clip == card.id ? cardLight : boxLight) = &it;
+        }
+        QCOMPARE(v.items.size(), size_t(4));
+        QVERIFY(cardItem && boxItem && cardLight && boxLight);
+        // The card's corners where layer3dPlace lays the frame's corners.
+        const Layer3DPlace pl = layer3dPlace(cardLayer, t, 640, 360);
+        QCOMPARE(cardItem->corners.size(), size_t(4));
+        QVERIFY(cardItem->corners[0] == pl.point(0, 0) && cardItem->corners[1] == pl.point(640, 0) && cardItem->corners[2] == pl.point(640, 360) &&
+                cardItem->corners[3] == pl.point(0, 360));
+        QVERIFY(cardItem->at == pl.origin);
+        QCOMPARE(cardItem->effect, cardLayer.id);
+        // The unit box at half size, standing on y = 0 at (1, 0, 4).
+        QCOMPARE(boxItem->corners.size(), size_t(8));
+        for (int k = 0; k < 8; ++k) {
+            const std::array<double, 3> want{k & 1 ? 1.25 : 0.75, k & 2 ? 0.5 : 0.0, k & 4 ? 4.25 : 3.75};
+            for (size_t a = 0; a < 3; ++a)
+                QVERIFY(std::fabs(boxItem->corners[size_t(k)][a] - want[a]) < 1e-9);
+        }
+        QVERIFY(std::fabs(boxItem->at[1] - 0.25) < 1e-9);
+        // The lights where their settings put them.
+        const ModelLight cl = settingsLight(cardLayer, t, pl.origin, 640 * pl.unit);
+        QVERIFY(cardLight->at == cl.position && cardLight->lightKind == ModelLight::Kind::Point);
+        QVERIFY(boxLight->lightKind == ModelLight::Kind::Directional);
+        QVERIFY(v.bounded);
+
+        // Picked where they are seen from a free camera framing it all.
+        SceneOrbit orbit;
+        orbit.frame(v);
+        const ModelCamera cam = orbit.camera(800, 600);
+        for (const SceneViewItem* it : {cardItem, boxItem, cardLight}) {
+            double x, y;
+            QVERIFY(cam.project(it->at, x, y));
+            QCOMPARE(pickSceneViewItem(v, cam, x, y), int(it - v.items.data()));
+        }
+        QCOMPARE(pickSceneViewItem(v, cam, -500, -500), -1);
+        // A drag's point: in the plane facing the view through the handle, or the level one.
+        {
+            double x, y;
+            QVERIFY(cam.project(boxItem->at, x, y));
+            std::array<double, 3> at;
+            QVERIFY(sceneViewDragPoint(cam, x, y, boxItem->at, false, at));
+            for (size_t a = 0; a < 3; ++a) QVERIFY(std::fabs(at[a] - boxItem->at[a]) < 1e-6);
+            QVERIFY(sceneViewDragPoint(cam, x + 30, y - 20, boxItem->at, true, at));
+            QVERIFY(std::fabs(at[1] - boxItem->at[1]) < 1e-9);
+        }
+
+        // Moves: the parameters that put each handle where asked, set as the Inspector sets them.
+        auto movedEffect = [&](const SceneViewItem& it, const std::array<double, 3>& to) {
+            std::vector<std::pair<std::string, double>> values;
+            std::string why;
+            if (!sceneViewMove(p, s, t, it, to, values, &why)) qWarning("%s", why.c_str());
+            Clip* c = edit::clipById(s, it.clip);
+            Effect e = it.effect ? c->effects.at(0) : c->generator;
+            for (const auto& [n, val] : values) e.params[n].set(t - c->start, val);
+            return std::make_pair(values, e);
+        };
+        const std::array<double, 3> cardTo{cardItem->at[0] + 0.3, cardItem->at[1] - 0.2, cardItem->at[2] + 0.5};
+        {
+            const auto [values, e] = movedEffect(*cardItem, cardTo);
+            QCOMPARE(values.size(), size_t(3));
+            QCOMPARE(values[0].first, std::string("pos_x"));
+            const Layer3DPlace moved = layer3dPlace(e, t, 640, 360);
+            for (size_t a = 0; a < 3; ++a) QVERIFY(std::fabs(moved.origin[a] - cardTo[a]) < 1e-9);
+            QVERIFY(std::fabs(e.p("pos_x", t, 0) - 0.8) < 1e-9);
+        }
+        {
+            // A keyed Position: a key set at the frame, the others kept.
+            Clip* c = edit::clipById(s, box.id);
+            c->generator.params["pos_x"].addKey(0, 1);
+            c->generator.params["pos_x"].addKey(9, 3);
+            const SceneView3D keyed = sceneView3D(p, s, t, "solve:0");
+            const SceneViewItem* kb = nullptr;
+            for (const SceneViewItem& it : keyed.items)
+                if (it.kind == SceneViewItem::Kind::Model) kb = &it;
+            QVERIFY(kb);
+            const std::array<double, 3> to{kb->at[0] - 0.4, kb->at[1] + 0.1, kb->at[2]};
+            const auto [values, e] = movedEffect(*kb, to);
+            Clip moved = *c;
+            moved.generator = e;
+            QCOMPARE(e.params.at("pos_x").keys.size(), size_t(3));
+            Mat4 place;
+            std::array<double, 3> lo, hi;
+            bool splats = true;
+            QVERIFY(modelClipPlacement(s, moved, t, place, lo, hi, splats) && !splats);
+            const std::array<double, 3> mid = transformPoint(place, {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2});
+            for (size_t a = 0; a < 3; ++a) QVERIFY(std::fabs(mid[a] - to[a]) < 1e-9);
+            c->generator.params["pos_x"] = Param(1);
+        }
+        {
+            // A light: its direction, height and distance about what it lights put it there.
+            const std::array<double, 3> to{cl.position[0] + 0.5, cl.position[1] + 1.5, cl.position[2] - 0.7};
+            const auto [values, e] = movedEffect(*cardLight, to);
+            QCOMPARE(values.size(), size_t(3));
+            const ModelLight moved = settingsLight(e, t, pl.origin, 640 * pl.unit);
+            for (size_t a = 0; a < 3; ++a) QVERIFY2(std::fabs(moved.position[a] - to[a]) < 1e-9, qPrintable(QString::number(moved.position[a] - to[a])));
+        }
+
+        // The scene's camera's world: the Camera clip, the card through it and the title standing in the scene.
+        const SceneView3D fv = sceneView3D(p, s, t, "front");
+        const SceneViewItem *camItem = nullptr, *titleItem = nullptr, *frontCard = nullptr;
+        for (const SceneViewItem& it : fv.items) {
+            if (it.kind == SceneViewItem::Kind::Camera) camItem = &it;
+            if (it.kind == SceneViewItem::Kind::Title) titleItem = &it;
+            if (it.kind == SceneViewItem::Kind::Card) frontCard = &it;
+        }
+        QVERIFY(camItem && titleItem && frontCard);
+        QVERIFY(fv.points.empty() && fv.path.empty());
+        ModelCamera sc;
+        sceneCamera(p, s, s.videoTracks[5].clips[0], t, 1, sc);
+        QVERIFY(camItem->at == sc.C && fv.camera.C == sc.C);
+        QVERIFY(std::fabs(frontCard->at[2] + 200) < 1e-9);
+        {
+            const std::array<double, 3> to{sc.C[0] - 15, sc.C[1] + 40, sc.C[2] - 100};
+            const auto [values, e] = movedEffect(*camItem, to);
+            Clip moved = s.videoTracks[5].clips[0];
+            moved.generator = e;
+            ModelCamera after;
+            sceneCamera(p, s, moved, t, 1, after);
+            for (size_t a = 0; a < 3; ++a) QVERIFY(std::fabs(after.C[a] - to[a]) < 1e-9);
+        }
+        {
+            // The title by its Position X and Y: a place they reach is reached.
+            Effect there = s.videoTracks[4].clips[0].generator;
+            there.params["pos_x"] = Param(there.p("pos_x", t, 0) + 40);
+            there.params["pos_y"] = Param(there.p("pos_y", t, 0) - 25);
+            Title3DMesh mesh;
+            QVERIFY(title3dMesh(there, double(t), 640, 360, 10, 25, mesh));
+            std::array<double, 3> lo, hi;
+            QVERIFY(modelBounds(mesh.triangles, lo, hi));
+            const std::array<double, 3> to{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+            const auto [values, e] = movedEffect(*titleItem, to);
+            QCOMPARE(values.size(), size_t(2));
+            QVERIFY2(std::fabs(e.p("pos_x", t, 0) - there.p("pos_x", t, 0)) < 1e-3, qPrintable(QString::number(e.p("pos_x", t, 0))));
+            QVERIFY2(std::fabs(e.p("pos_y", t, 0) - there.p("pos_y", t, 0)) < 1e-3, qPrintable(QString::number(e.p("pos_y", t, 0))));
+        }
+        // A model seen through its file's camera stays where the file puts it.
+        s.videoTracks[2].clips[0].generator.params["camera"] = 2;
+        s.videoTracks[2].clips[0].generator.strings["camera_file"] = "elsewhere.usda";
+        int fixedModels = 0;
+        for (const SceneViewItem& it : sceneView3D(p, s, t, "file:elsewhere.usda").items) {
+            std::vector<std::pair<std::string, double>> values;
+            if (it.kind != SceneViewItem::Kind::Model) continue;
+            QVERIFY(!it.movable && !sceneViewMove(p, s, t, it, it.at, values));
+            ++fixedModels;
+        }
+        QCOMPARE(fixedModels, 1);
+    }
+
+    void cameraSolveFromEarlierProject() {
+        // A project as Montage saved it before the 3D Camera Tracker could solve a zoom or leave out what a mask or a
+        // matte covers (no zoom, solve_mask, matte_track or matte_from; its solve "c1" text): a box seen through it.
+        Project old;
+        QVERIFY(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/camera-solve-before-8-dec.montage", old));
+        const Sequence& os = *old.active();
+        const Clip& footage = os.videoTracks.at(0).clips.at(0);
+        const Effect& tracker = footage.effects.at(0);
+        QCOMPARE(tracker.type, std::string("camera_track"));
+        for (const char* n : {"zoom", "solve_mask", "matte_track", "matte_from"}) QVERIFY2(!tracker.params.count(n), n);
+        QVERIFY(tracker.s("solve").rfind("c1 ", 0) == 0);
+        // Its solve reads as it did: one lens for every frame.
+        CameraSolve solve;
+        QVERIFY(clipCameraSolve(footage, solve));
+        QVERIFY(!solve.zoom && solve.focal == 150 && solve.cameras.size() == 10);
+        for (int i = 0; i < 10; ++i) QCOMPARE(solve.focalAt(i), 150.0);
+        QCOMPARE(cameraSolveToString(solve).substr(0, 3), std::string("c1 "));
+        // Solved again, it would be solved as it was: no zoom, nothing left out.
+        const CameraSolveOptions again = cameraTrackOptions(old, os, footage, tracker);
+        QVERIFY(!again.zoom && !again.leaveOut);
+        // It renders as the same project made now (the tracker with its new settings as they come), the box's middle
+        // where the solve sees it.
+        Project now = old;
+        Effect& fresh = now.active()->videoTracks[0].clips[0].effects[0];
+        for (const auto& [name, param] : makeEffect(now, "camera_track").params)
+            if (!fresh.params.count(name)) fresh.params[name] = param;
+        RenderOptions o;
+        const Image a = renderSequenceFrame(old, os, 3, o), b = renderSequenceFrame(now, *now.active(), 3, o);
+        QVERIFY(!a.empty() && a.width == b.width && a.px == b.px);
+        Point2 middle;
+        QVERIFY(solve.project(3, {0.4, 0.5, 5}, middle));
+        const Image box = renderModelClip(old, os, os.videoTracks.at(1).clips.at(0), 3, 160, 90, 1, {});
+        QVERIFY(box.at(int(middle.x), int(middle.y))[3] > 0.99f);
+        QVERIFY(box.at(2, 2)[3] == 0.0f);
+    }
+
     void grainModel() {
         // A model's grain on flat linear grey: its kurtosis and the channels' correlation (yellow against blue) as set.
         const ColorSpace& linear = linearColorSpace(Primaries::Bt709);
@@ -25144,6 +25758,224 @@ colorspaces:
         rgb(frame, 200, 15, c);
         QVERIFY2(c[0] > 0.25f && c[0] > 2 * c[1], qPrintable(QString("%1 %2 %3 at %4").arg(c[0]).arg(c[1]).arg(c[2]).arg(mid)));
         QVERIFY(findEffectInfo("sky_replace") && findEffectInfo("sky_replace")->group == "Keying");
+    }
+
+    void skyWaterReflection() {
+        // A new sky with a pattern up and across (red grows down, green across), over a picture whose top 80 rows are
+        // sky (the matte) and whose rest is flat water.
+        const int W = 160, H = 120;
+        Image sky(W, H), water(W, H);
+        auto skyAt = [&](double x, double y, int k) {
+            return k == 0 ? 0.2 + 0.6 * y / H : k == 1 ? 0.2 + 0.6 * x / W : 0.9;
+        };
+        std::vector<float> matte(size_t(W) * H, 0.f);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                float* s = sky.at(x, y);
+                for (int k = 0; k < 3; ++k) s[k] = float(skyAt(x + 0.5, y + 0.5, k));
+                s[3] = 1;
+                float* w = water.at(x, y);
+                w[0] = 0.3f, w[1] = 0.4f, w[2] = 0.5f, w[3] = 1;
+                if (y < 40) matte[size_t(y) * W + x] = 1;
+            }
+        WaterReflection wr;
+        wr.top = 0.5, wr.bottom = 1, wr.left = 0, wr.right = 1, wr.feather = 0.5, wr.darken = 0.3, wr.detail = 0.5;
+        Image out = water;
+        reflectSky(out, sky, matte, wr);
+        // Each water pixel is the sky mirrored about the water's top (row 60) and darkened by 30 %; above it nothing
+        // changes, nor the sky's pixels.
+        double worst = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                for (int k = 0; k < 3; ++k) {
+                    const double want = y >= 60 ? 0.7 * skyAt(x + 0.5, 120 - (y + 0.5), k) : water.at(x, y)[k];
+                    worst = std::max(worst, std::fabs(out.at(x, y)[k] - want));
+                }
+        QVERIFY2(worst < 1e-5, qPrintable(QString::number(worst)));
+        // Mirrored about a set line (row 50): row 70 shows the sky's row 29, and row 110 the row 11 above the picture's top,
+        // mirrored back into it.
+        wr.mirrorRow = 50;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        QVERIFY(near(out.at(30, 70)[0], float(0.7 * skyAt(30.5, 29.5, 0)), 1e-5f));
+        QVERIFY(near(out.at(30, 110)[0], float(0.7 * skyAt(30.5, 11.5, 0)), 1e-5f));
+        wr.mirrorRow = -1;
+        // Strength 0 changes nothing; half the strength mixes half the reflection in.
+        wr.strength = 0;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        QVERIFY(out.px == water.px);
+        wr.strength = 0.5;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        QVERIFY(near(out.at(80, 90)[1], float(0.5 * 0.4 + 0.5 * 0.7 * skyAt(80.5, 29.5, 1)), 1e-5f));
+        wr.strength = 1;
+        // Fading toward the camera: the water's own picture shows more the lower it is.
+        wr.fade = 1;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        auto own = [&](int y) {  // (how far the pixel is still the water's own colour, 0..1, on its blue)
+            const double refl = 0.7 * skyAt(80.5, 120 - (y + 0.5), 2);
+            return (out.at(80, y)[2] - refl) / (0.5 - refl);
+        };
+        QVERIFY2(own(62) < 0.05 && own(90) > 0.45 && own(90) < 0.55 && own(119) > 0.95,
+                 qPrintable(QString("%1 %2 %3").arg(own(62)).arg(own(90)).arg(own(119))));
+        wr.fade = 0;
+        // A sky pixel in the box is left as it is.
+        for (int x = 0; x < W; ++x) matte[size_t(70) * W + x] = 1;
+        out = water;
+        reflectSky(out, sky, matte, wr);
+        QVERIFY(out.at(20, 70)[0] == water.at(20, 70)[0]);
+        for (int x = 0; x < W; ++x) matte[size_t(70) * W + x] = 0;
+        // Ripples: water striped bright and dark every other pair of rows keeps its stripes' contrast in the reflection
+        // with all its detail kept, and none with none.
+        Image ripples = water;
+        for (int y = 60; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                for (int k = 0; k < 3; ++k) ripples.at(x, y)[k] = (y / 2) % 2 ? 0.6f : 0.4f;
+        auto contrast = [&](double detail) {
+            wr.detail = detail;
+            out = ripples;
+            reflectSky(out, sky, matte, wr);
+            // (row 90 is bright, 92 dark; the sky's green is the same down a column)
+            return out.at(40, 90)[1] / out.at(40, 92)[1];
+        };
+        const double kept = contrast(1), none = contrast(0);
+        QVERIFY2(kept > 1.3 && kept < 1.6 && std::fabs(none - 1) < 1e-5, qPrintable(QString("%1 %2").arg(kept).arg(none)));
+        wr.detail = 0.5;
+        // Blurred up and down only: a sky that changes only across is reflected exactly still.
+        Image across = sky;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) across.at(x, y)[0] = float(skyAt(x + 0.5, 0, 1));
+        wr.blur = 6;
+        out = water;
+        reflectSky(out, across, matte, wr);
+        QVERIFY(near(out.at(50, 90)[0], float(0.7 * skyAt(50.5, 0, 1)), 1e-4f));
+        wr.blur = 0;
+
+        // In a sequence: a picture of sky over a dark far shore and flat water, the patterned sky on V2.
+        QTemporaryDir dir;
+        QImage scene(W, H, QImage::Format_RGBA64), newSky(W, H, QImage::Format_RGBA64);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const double v = double(y) / 50;
+                scene.setPixelColor(x, y, y < 50 ? QColor::fromRgbF(0.35 + 0.3 * v, 0.55 + 0.25 * v, 0.9, 1)
+                                          : y < 60 ? QColor::fromRgbF(0.12, 0.16, 0.1, 1)
+                                                   : QColor::fromRgbF(0.3, 0.4, 0.5, 1));
+                newSky.setPixelColor(x, y, QColor::fromRgbF(skyAt(x + 0.5, y + 0.5, 0), skyAt(x + 0.5, y + 0.5, 1), 0.9, 1));
+            }
+        QVERIFY(scene.save(dir.filePath("scene.png")) && newSky.save(dir.filePath("sky.png")));
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{25, 1};
+        for (const char* name : {"scene.png", "sky.png"}) {
+            MediaItem media;
+            QVERIFY(probeMedia(dir.filePath(name).toStdString(), media));
+            media.id = p.newId();
+            p.media.push_back(media);
+            QVERIFY(edit::placeMedia(p, s, media.id, 0, 0, 10, {TrackKind::Video, name[1] == 'c' ? 0 : 1}, {}, false).ok);
+        }
+        Clip& shot = s.videoTracks[0].clips.at(0);
+        shot.effects.push_back(makeEffect(p, "sky_replace"));
+        Effect& e = shot.effects.back();
+        e.params["use_depth"] = 0.0;
+        RenderOptions o;
+        const Image before = renderProgramFrame(p, s, 3, o);
+        // Reflect in Water off (as made) is the effect as it was before it had the setting.
+        Effect old = e;
+        for (const char* name : {"water", "water_left", "water_right", "water_top", "water_bottom", "water_feather", "mirror", "mirror_line",
+                                 "reflect_darken", "reflect_strength", "reflect_fade", "water_detail", "reflect_blur"})
+            old.params.erase(name);
+        std::swap(e, old);
+        QVERIFY(renderProgramFrame(p, s, 3, o).px == before.px);
+        std::swap(e, old);
+        // On, over the water from row 60, mirrored about the far shore's foot (row 60) and darkened 40 %.
+        e.params["water"] = 1.0;
+        e.params["water_top"] = 50.0;
+        e.params["mirror"] = 1.0, e.params["mirror_line"] = 50.0;
+        e.params["reflect_darken"] = 40.0;
+        e.params["water_feather"] = 0.0;
+        const Image after = renderProgramFrame(p, s, 3, o);
+        float c[4];
+        for (int y : {70, 90, 115}) {
+            rgb(after, 100, y, c);
+            const double sy = 120 - (y + 0.5);  // (the line at row 60)
+            QVERIFY2(near(c[0], float(0.6 * skyAt(100.5, sy, 0)), 0.01f) && near(c[1], float(0.6 * skyAt(100.5, sy, 1)), 0.01f) &&
+                         near(c[2], 0.54f, 0.01f),
+                     qPrintable(QString("row %1: %2 %3 %4").arg(y).arg(c[0]).arg(c[1]).arg(c[2])));
+        }
+        // The shore (above the line) and the new sky above it are as they were.
+        for (int y : {20, 55}) {
+            rgb(after, 100, y, c);
+            float b[4];
+            rgb(before, 100, y, b);
+            QVERIFY(near(c[0], b[0], 1e-6f) && near(c[1], b[1], 1e-6f) && near(c[2], b[2], 1e-6f));
+        }
+    }
+
+    void skyReplacementBeforeWater() {
+        // A project saved before Sky Replacement could reflect the sky in water (its effect has none of the water
+        // settings) opens with them off and renders as the same effect with Reflect in Water off.
+        Project old;
+        std::string err;
+        QVERIFY2(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/sky-replace-before-8-dec.montage", old, &err), err.c_str());
+        Sequence& s = *old.active();
+        Clip& c = s.videoTracks[0].clips.at(0);
+        QCOMPARE(c.effects.size(), size_t(1));
+        Effect& e = c.effects[0];
+        QCOMPARE(e.type, std::string("sky_replace"));
+        QVERIFY(!e.params.count("water") && !e.params.count("reflect_darken"));
+        RenderOptions o;
+        const Image then = renderProgramFrame(old, s, 2, o);
+        // (the gradient sky went in: the top is the fixture's zenith colour)
+        float top[4];
+        rgb(then, 160, 1, top);
+        QVERIFY2(near(top[0], 0.1f, 0.03f) && near(top[2], 0.7f, 0.05f), qPrintable(QString("%1 %2 %3").arg(top[0]).arg(top[1]).arg(top[2])));
+        e.params["water"] = 0.0;
+        QVERIFY(renderProgramFrame(old, s, 2, o).px == then.px);
+        // Turned on, its water changes the picture's lower part.
+        e.params["water"] = 1.0;
+        QVERIFY(renderProgramFrame(old, s, 2, o).px != then.px);
+    }
+
+    void lipSyncEveryFace() {
+        // A Lip Sync saved before it could dub every face (its sound from A2, track id 6) opens drawing the largest
+        // face alone, unsmoothed, from that track.
+        Project old;
+        std::string err;
+        QVERIFY2(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/lip-sync-before-8-dec.montage", old, &err), err.c_str());
+        Sequence& s = *old.active();
+        Effect& e = s.videoTracks[0].clips.at(0).effects.at(0);
+        QCOMPARE(e.type, std::string("lip_sync"));
+        QVERIFY(!e.params.count("faces") && !e.params.count("smooth") && !e.strings.count("track_2"));
+        QCOMPARE(e.p("faces", 0, 0), 0.0);
+        QCOMPARE(e.p("amount", 0, 100), 80.0);
+        for (int k = 0; k < 5; ++k) QCOMPARE(lipSyncTrackId(e, k), std::string("6"));
+        QCOMPARE(lipSyncTrack(s, lipSyncTrackId(e, 0)), 2);
+        // Made now: the largest face, unsmoothed, each other face's sound as the first's.
+        const Effect made = makeEffect("lip_sync", 1);
+        QCOMPARE(made.p("faces", 0), 0.0);
+        QCOMPARE(made.p("smooth", 0), 0.0);
+        for (const char* name : {"track_2", "track_3", "track_4"}) QVERIFY(made.s(name).empty());
+        // Two faces in one shot (and one too small to draw): the largest alone, or both from the left, each with its
+        // own track; a fifth face and on speak with the first's.
+        const std::vector<LipSyncBox> boxes = {{220, 40, 330, 150}, {30, 50, 110, 130}, {150, 60, 155, 64}};
+        QCOMPARE(lipSyncFaces(boxes, false), std::vector<int>{0});
+        QCOMPARE(lipSyncFaces(boxes, true), (std::vector<int>{1, 0}));
+        QVERIFY(lipSyncFaces({}, true).empty() && lipSyncFaces({boxes[2]}, false).empty());
+        e.params["faces"] = Param(1.0);
+        e.strings["track_2"] = "7";
+        QCOMPARE(lipSyncTrackId(e, 0), std::string("6"));
+        QCOMPARE(lipSyncTrackId(e, 1), std::string("7"));
+        QCOMPARE(lipSyncTrack(s, lipSyncTrackId(e, 1)), 3);
+        QCOMPARE(lipSyncTrackId(e, 2), std::string("6"));
+        QCOMPARE(lipSyncTrackId(e, 4), std::string("6"));
+        // (without its models it leaves the picture as it is, every face or not)
+        RenderOptions o;
+        o.highQuality = true;
+        const Image dubbed = renderProgramFrame(old, s, 2, o);
+        e.params["faces"] = Param(0.0);
+        QVERIFY(renderProgramFrame(old, s, 2, o).px == dubbed.px);
     }
 
     void monitorCalibration() {
@@ -44192,6 +45024,656 @@ colorspaces:
         QVERIFY2(near(px(32, 18)[1], 0.75f), show(px(32, 18)));
     }
 
+    void shaderNodeMatchesBuiltIns() { shaderNodeCase(false); }
+
+    void gpuShaderNode() {
+        // The shader node's case drawn on the GPU as well.
+        std::string why;
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::takesShaders()) QSKIP("this build or GPU compiles no shaders while running");
+        shaderNodeCase(true);
+    }
+
+    void volumeMasksInSequence() { volumeMasksInSequenceCase(false); }
+
+    void gpuVolumeMasks() {
+        // The volume masks' case in a sequence drawn on the GPU as well.
+        std::string why;
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        volumeMasksInSequenceCase(true);
+    }
+
+private:
+    void shaderNodeCase(bool onGpu) {
+        // Two pictures (16-bit PNGs, opaque) as a clip and a media input; the built-in nodes invert the clip (an Effect
+        // node with Invert) and merge the other over it at an opacity; a shader node written to do the same takes both.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 96, s.height = 54;
+        auto picture = [&](const char* name, const std::function<QColor(int, int)>& colour) {
+            QImage q(96, 54, QImage::Format_RGBA64);
+            for (int y = 0; y < 54; ++y)
+                for (int x = 0; x < 96; ++x) q.setPixelColor(x, y, colour(x, y));
+            const QString path = dir.filePath(name);
+            MediaItem m;
+            if (!q.save(path) || !probeMedia(path.toStdString(), m)) return Id{};
+            m.id = p.newId();
+            p.media.push_back(m);
+            return m.id;
+        };
+        const Id a = picture("a.png", [](int x, int y) { return QColor::fromRgbF(x / 96.0f, y / 54.0f, 0.4f, 1); });
+        const Id b = picture("b.png", [](int x, int y) {
+            return QColor::fromRgbF(0.5f + 0.4f * std::sin(x * 0.3f), 0.3f + 0.25f * std::cos(y * 0.4f), (x + y) % 7 / 7.0f, 1);
+        });
+        QVERIFY(a && b);
+        QVERIFY(edit::placeMedia(p, s, a, 0, 0, 20, {TrackKind::Video, 0}, {}, false).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        Clip& clip = *edit::clipById(s, id);
+        RenderOptions o;
+        auto worst = [](const Image& x, const Image& y) {
+            if (x.px.size() != y.px.size() || x.px.empty()) return 1.0;
+            double w = 0;
+            for (size_t i = 0; i < x.px.size(); ++i) w = std::max(w, double(std::fabs(x.px[i] - y.px[i])));
+            return w;
+        };
+        // The built-in nodes.
+        int in = 0, fx = 0, merge = 0, other = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "effect", in, &fx).ok);
+        findCompositeNode(clip.composite, fx)->effects = {makeEffect(p, "invert")};
+        QVERIFY(edit::addCompositeNode(p, s, id, "merge", fx, &merge).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", merge, &other).ok);
+        CompositeNode input = *findCompositeNode(clip.composite, other);
+        input.source = "media", input.media = b;
+        QVERIFY(edit::setCompositeNode(p, s, id, input).ok);
+        std::map<double, Image> builtIn;
+        for (double t : {0.0, 0.3, 1.0}) {
+            QVERIFY(edit::setCompositeNodeParams(s, id, merge, {{"opacity", t * 100}}).ok);
+            builtIn[t] = renderProgramFrame(p, s, 4, o);
+        }
+        // The shader node.
+        const std::string program = "uniform sampler2D picture;\n"
+                                    "uniform sampler2D over;\n"
+                                    "uniform float amount = 0.5; // range 0 1\n"
+                                    "void main() {\n"
+                                    "    vec4 c = texture(picture, uv);\n"
+                                    "    vec4 inverted = vec4(c.a - c.rgb, c.a);\n"
+                                    "    fragColor = mix(inverted, texelFetch(over, ivec2(pixel), 0), amount);\n"
+                                    "}\n";
+        clip.composite = {};
+        int sh = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "shader", in, &sh).ok);
+        QVERIFY(findCompositeNode(clip.composite, sh)->kind == "shader" && compositeSettings(*findCompositeNode(clip.composite, sh)));
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, program).ok);
+        QVERIFY(!edit::setCompositeShaderCode(s, id, sh, program).ok);  // (no change)
+        QVERIFY(edit::addCompositeNode(p, s, id, "input", sh, &other).ok);
+        input = *findCompositeNode(clip.composite, other);
+        input.source = "media", input.media = b;
+        QVERIFY(edit::setCompositeNode(p, s, id, input).ok);
+        QVERIFY(edit::connectCompositeNodes(s, id, {other, sh, 1}).ok);
+        std::string why;
+        QVERIFY2(validComposite(clip.composite, &why), why.c_str());
+        // Its setting as the Inspector lists it, and set as any node's.
+        const std::vector<ParamInfo> listed = effectParams(*compositeSettings(*findCompositeNode(clip.composite, sh)));
+        QVERIFY(listed.size() == 1 && listed[0].name == "u.amount" && listed[0].min == 0 && listed[0].max == 1 && listed[0].def == 0.5);
+        for (double t : {0.0, 0.3, 1.0}) {
+            QVERIFY(edit::setCompositeNodeParams(s, id, sh, {{"u.amount", t}}).ok);
+            const Image made = renderProgramFrame(p, s, 4, o);
+            QVERIFY2(worst(made, builtIn[t]) <= 1.0 / 1023, qPrintable(QString("%1: %2").arg(t).arg(worst(made, builtIn[t]))));
+        }
+        const Image mixed = renderProgramFrame(p, s, 4, o);
+        // With nothing linked to its second input, that reads transparent: mixed 30 % of the way to it, the inverted picture's
+        // colours at 70 % (over the frame's black).
+        QVERIFY(edit::disconnectCompositeNodes(s, id, sh, 1).ok);
+        QVERIFY(edit::setCompositeNodeParams(s, id, sh, {{"u.amount", 0.3}}).ok);
+        {
+            const Image inverted = builtIn[0.0], made = renderProgramFrame(p, s, 4, o);
+            double w = 0;
+            for (size_t i = 0; i < made.px.size() && i < inverted.px.size(); ++i)
+                if (i % 4 != 3) w = std::max(w, double(std::fabs(made.px[i] - 0.7f * inverted.px[i])));  // (the frame's own alpha 1)
+            QVERIFY2(!made.px.empty() && w < 1e-5, qPrintable(QString::number(w)));
+        }
+        QVERIFY(edit::setCompositeNodeParams(s, id, sh, {{"u.amount", 1.0}}).ok);
+        QVERIFY(edit::connectCompositeNodes(s, id, {other, sh, 1}).ok);
+        // Kept between frames like any node, and drawn again when its program or a setting changes.
+        const Id owner = findCompositeNode(clip.composite, sh)->id;
+        renderProgramFrame(p, s, 4, o);
+        const uint64_t drawn = compositeNodeRenders(owner);
+        QVERIFY(renderProgramFrame(p, s, 4, o).px == mixed.px && compositeNodeRenders(owner) == drawn);
+        // A program that does not compile says which line; the node passes its first input on and the graph renders.
+        std::string broken = program;
+        broken.replace(broken.find("c.rgb, c.a);"), 12, "c.rgb, c.a)");
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, broken).ok);
+        const auto failed = shader::compile(broken);
+        QVERIFY(!failed->ok && failed->line == 6 && failed->error.rfind("Line 6: ", 0) == 0);
+        QVERIFY(effectParams(*compositeSettings(*findCompositeNode(clip.composite, sh))).empty());
+        {
+            const Image passed = renderProgramFrame(p, s, 4, o);
+            Project plain = p;
+            edit::clipById(*plain.active(), id)->composite = {};
+            QVERIFY2(worst(passed, renderProgramFrame(plain, *plain.active(), 4, o)) < 1e-6, qPrintable(QString::number(worst(passed, renderProgramFrame(plain, *plain.active(), 4, o)))));
+            QVERIFY(compositeNodeRenders(owner) > drawn);
+        }
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, program).ok);
+        QVERIFY(worst(renderProgramFrame(p, s, 4, o), mixed) < 1e-6);
+        // Its time and frame are the clip's own.
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, "void main() { fragColor = vec4(time, frame / 100.0, resolution.x / 1000.0 + resolution.y / 100000.0, 1.0); }\n").ok);
+        {
+            const Image f = renderProgramFrame(p, s, 10, o);
+            QVERIFY2(std::fabs(f.at(3, 3)[0] - float(10 / s.fpsValue())) < 1e-5f && std::fabs(f.at(3, 3)[1] - 0.1f) < 1e-6f,
+                     qPrintable(QString("%1 %2").arg(f.at(3, 3)[0]).arg(f.at(3, 3)[1])));
+            QVERIFY2(std::fabs(f.at(3, 3)[2] - 0.09654f) < 1e-6f, qPrintable(QString::number(f.at(3, 3)[2])));  // (96 x 54)
+        }
+        QVERIFY(edit::setCompositeShaderCode(s, id, sh, program).ok);
+        // Saved and read again, the same picture.
+        {
+            Project back;
+            QVERIFY(projectFromJson(projectToJson(p), back));
+            const CompositeNode* n = findCompositeNode(edit::clipById(*back.active(), id)->composite, sh);
+            QVERIFY(n && n->kind == "shader" && compositeSettings(*n)->s("code") == program);
+            QVERIFY(worst(renderProgramFrame(back, *back.active(), 4, o), mixed) < 1e-6);
+        }
+        // On the GPU where one is built and compiles programs: the same picture within a code value, and no frame
+        // made on the CPU.
+        if (onGpu) {
+            RenderOptions g;
+            g.gpu = true;
+            gpu::resetStats();
+            for (double t : {0.0, 0.3, 1.0}) {
+                QVERIFY(edit::setCompositeNodeParams(s, id, sh, {{"u.amount", t}}).ok);
+                const Image made = renderProgramFrame(p, s, 4, g);
+                QVERIFY2(worst(made, builtIn[t]) <= 1.0 / 1023, qPrintable(QString("GPU %1: %2").arg(t).arg(worst(made, builtIn[t]))));
+            }
+            QVERIFY(edit::disconnectCompositeNodes(s, id, sh, 1).ok);
+            QVERIFY(worst(renderProgramFrame(p, s, 4, g), renderProgramFrame(p, s, 4, o)) <= 1.0 / 1023);
+            QVERIFY(edit::connectCompositeNodes(s, id, {other, sh, 1}).ok);
+            const std::string loops = "uniform sampler2D picture;\n"
+                                      "float wave(float x) { float s = 0.0; for (int k = 1; k < 6; ++k) s += sin(x * float(k)) / float(k); return s; }\n"
+                                      "void main() {\n"
+                                      "    vec4 c = texture(picture, uv * 0.75 + 0.1);\n"
+                                      "    int n = int(pixel.x) % 5;\n"
+                                      "    fragColor = vec4(clamp(c.rgb + 0.1 * wave(uv.x * 6.0) - float(n) * 0.02, 0.0, 1.0), 1.0);\n"
+                                      "}\n";
+            QVERIFY(edit::setCompositeShaderCode(s, id, sh, loops).ok);
+            QVERIFY2(worst(renderProgramFrame(p, s, 4, g), renderProgramFrame(p, s, 4, o)) <= 1.0 / 1023,
+                     qPrintable(QString::number(worst(renderProgramFrame(p, s, 4, g), renderProgramFrame(p, s, 4, o)))));
+            QVERIFY2(gpu::stats().cpuFrames == 0, gpu::stats().lastFallback.c_str());
+        }
+    }
+
+private slots:
+    void compositeGraphPlateAndSurface() {
+        // A shot of a red subject moving across an uneven green screen (brighter to the right, bluer lower down), as PNG
+        // frames, and the screen alone as a still on V2: the clean plate.
+        const int W = 96, H = 54, N = 8;
+        QTemporaryDir dir;
+        auto screenAt = [&](int x, int y, float* c) {
+            c[0] = 0.10f + 0.06f * x / W, c[1] = 0.45f + 0.40f * x / W, c[2] = 0.15f + 0.12f * y / H;
+        };
+        auto subjectAt = [&](int f, int x, int y) { return std::hypot(x + 0.5 - (20.0 + 6.0 * f), y + 0.5 - 27.0) <= 9.0; };
+        auto picture = [&](int f) {
+            QImage img(W, H, QImage::Format_RGB888);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    float c[3];
+                    screenAt(x, y, c);
+                    if (f >= 0 && subjectAt(f, x, y)) c[0] = 0.8f, c[1] = 0.3f, c[2] = 0.25f;
+                    img.setPixel(x, y, qRgb(int(std::lround(c[0] * 255)), int(std::lround(c[1] * 255)), int(std::lround(c[2] * 255))));
+                }
+            return img;
+        };
+        QDir().mkpath(dir.filePath("shot"));
+        for (int f = 0; f < N; ++f) QVERIFY(picture(f).save(dir.filePath(QStringLiteral("shot/shot_%1.png").arg(f, 4, 10, QChar('0')))));
+        QVERIFY(picture(-1).save(dir.filePath("plate.png")));
+        Project p = makeDefaultProject();
+        ImageSequence run;
+        QVERIFY(detectImageSequence(dir.filePath("shot/shot_0000.png").toStdString(), run));
+        MediaItem shot, plate;
+        QVERIFY(probeMedia(imageSequencePath(run), shot) && probeMedia(dir.filePath("plate.png").toStdString(), plate));
+        shot.id = p.newId(), plate.id = p.newId();
+        p.media.push_back(shot);
+        p.media.push_back(plate);
+        const Rational fps = shot.fps.valid() ? shot.fps : Rational{25, 1};
+        p.sequences.push_back(makeSequence(p, "Graph", W, H, fps));
+        Sequence& s = p.sequences.back();
+        while (s.videoTracks.size() < 2) edit::addTrack(p, s, TrackKind::Video);
+        QVERIFY(edit::placeMedia(p, s, shot.id, 0, 0, N, {TrackKind::Video, 0}, {}, false).ok);
+        QVERIFY(edit::placeMedia(p, s, plate.id, 0, 0, N, {TrackKind::Video, 1}, {}, false).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        Effect key = makeEffect(p, "screen_key");
+        key.params["key.r"] = 0.13, key.params["key.g"] = 0.65, key.params["key.b"] = 0.21;
+        key.params["clean_plate"] = 2.0;
+        RenderOptions o;
+        auto frames = [&]() {
+            std::vector<Image> out;
+            for (int f = 0; f < N; ++f) out.push_back(renderProgramFrame(p, s, f, o));
+            return out;
+        };
+        auto worstBetween = [](const std::vector<Image>& a, const std::vector<Image>& b) {
+            double w = 0;
+            for (size_t f = 0; f < a.size() && f < b.size(); ++f) {
+                if (a[f].px.size() != b[f].px.size()) return 1.0;
+                for (size_t i = 0; i < a[f].px.size(); ++i) w = std::max(w, double(std::fabs(a[f].px[i] - b[f].px[i])));
+            }
+            return a.size() == b.size() ? w : 1.0;
+        };
+        auto greenest = [](const Image& im) {
+            float m = 0;
+            for (size_t i = 0; i < im.px.size(); i += 4) m = std::max(m, im.px[i + 1]);
+            return m;
+        };
+        // The Keyer on the clip: against the hidden plate the whole uneven screen goes, the subject stays where it is on
+        // each frame.
+        edit::clipById(s, id)->effects = {key};
+        const std::vector<Image> perClip = frames();
+        for (int f = 0; f < N; ++f) {
+            const Image& im = perClip[size_t(f)];
+            float screenLeft = 0;
+            int subjectRight = 0, subjectPixels = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    if (!subjectAt(f, x, y)) screenLeft = std::max(screenLeft, im.at(x, y)[1]);
+                    else if (std::hypot(x + 0.5 - (20.0 + 6.0 * f), y + 0.5 - 27.0) < 7) subjectPixels++, subjectRight += im.at(x, y)[0] > 0.5f;
+                }
+            QVERIFY2(screenLeft < 0.02f && subjectRight == subjectPixels && subjectPixels > 100,
+                     qPrintable(QString("frame %1: %2 left, %3 of %4").arg(f).arg(screenLeft).arg(subjectRight).arg(subjectPixels)));
+        }
+        // The same Keyer in a graph's key node instead: the same frames.
+        edit::clipById(s, id)->effects.clear();
+        int in = 0, k = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "key", in, &k).ok);
+        auto keyNode = [&]() { return findCompositeNode(edit::clipById(s, id)->composite, k); };
+        key.id = p.newId();
+        keyNode()->effects = {key};
+        clearCompositeCache();
+        const std::vector<Image> inGraph = frames();
+        QVERIFY2(worstBetween(perClip, inGraph) < 1e-6, qPrintable(QString::number(worstBetween(perClip, inGraph))));
+        // Against the screen colour alone, parts of the uneven screen stay; with the plate track shown, it covers the frame.
+        keyNode()->effects[0].params["clean_plate"] = 0.0;
+        QVERIFY(greenest(renderProgramFrame(p, s, 3, o)) > 0.05f);
+        keyNode()->effects[0].params["clean_plate"] = 2.0;
+        keyNode()->effects[0].params["plate_hide"] = 0.0;
+        QVERIFY(greenest(renderProgramFrame(p, s, 3, o)) > 0.8f);
+        keyNode()->effects[0].params["plate_hide"] = 1.0;
+        // By its V number, the plate on V2 (and V3, empty, is no plate: the screen colour alone).
+        keyNode()->effects[0].params["plate_track"] = 2.0;
+        QVERIFY(worstBetween(perClip, frames()) < 1e-6);
+        keyNode()->effects[0].params["plate_track"] = 3.0;
+        QVERIFY(greenest(renderProgramFrame(p, s, 3, o)) > 0.05f);
+        keyNode()->effects[0].params["plate_track"] = 0.0;
+        // What is kept of the key node knows its plate: with the plate clip switched off the node is keyed again, as the
+        // clip's own Keyer is then.
+        const Id owner = keyNode()->id;
+        renderProgramFrame(p, s, 3, o);
+        const uint64_t before = compositeNodeRenders(owner);
+        renderProgramFrame(p, s, 3, o);
+        QCOMPARE(compositeNodeRenders(owner), before);
+        s.videoTracks[1].clips[0].enabled = false;
+        const Image noPlate = renderProgramFrame(p, s, 3, o);
+        QVERIFY(compositeNodeRenders(owner) > before);
+        QVERIFY(greenest(noPlate) > 0.05f);
+        {
+            const CompositeGraph graph = edit::clipById(s, id)->composite;
+            edit::clipById(s, id)->composite = {};
+            edit::clipById(s, id)->effects = {key};
+            QVERIFY(worstBetween({renderProgramFrame(p, s, 3, o)}, {noPlate}) < 1e-6);
+            edit::clipById(s, id)->effects.clear();
+            edit::clipById(s, id)->composite = graph;
+        }
+        s.videoTracks[1].clips[0].enabled = true;
+
+        // A surface track on the shot (made here: the surface sliding right and bulging about its middle) on the clip's
+        // Surface Tracker, which shows nothing itself.
+        s.videoTracks[1].clips.clear();
+        edit::clipById(s, id)->composite = {};
+        SurfaceTrack track;
+        track.width = W, track.height = H;
+        track.frameSeconds = 1.0 / fps.toDouble();
+        track.mesh = buildWarpMesh(W, H, 150);
+        for (int f = 0; f < N; ++f) {
+            std::vector<MeshPoint> at = track.mesh.rest;
+            for (MeshPoint& v : at) {
+                const double bulge = std::exp(-(std::pow(v[0] - 48, 2) + std::pow(v[1] - 27, 2)) / 400.0);
+                v[0] += f * 1.5 + f * 0.6 * bulge, v[1] += f * 0.5 * bulge;
+            }
+            track.frames.push_back(std::move(at));
+        }
+        Effect tracker = makeEffect(p, "surface_track");
+        tracker.params["mode"] = 4.0;
+        tracker.strings["track"] = surfaceTrackToString(track);
+        // An invert through an ellipse bent with the surface: in an effect node as on the clip.
+        Effect inv = makeEffect(p, "invert");
+        inv.params["mask.shape"] = 1.0, inv.params["mask.x"] = 0.5, inv.params["mask.w"] = 0.3, inv.params["mask.h"] = 0.4;
+        inv.params["mask.feather"] = 3.0, inv.params["mask.surface"] = 1.0;
+        edit::clipById(s, id)->effects = {tracker, inv};
+        const std::vector<Image> bentOnClip = frames();
+        edit::clipById(s, id)->effects = {tracker};
+        int fx = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "effect", in, &fx).ok);
+        inv.id = p.newId();
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects = {inv};
+        clearCompositeCache();
+        const std::vector<Image> bentInGraph = frames();
+        QVERIFY2(worstBetween(bentOnClip, bentInGraph) < 1e-6, qPrintable(QString::number(worstBetween(bentOnClip, bentInGraph))));
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects[0].params["mask.surface"] = 0.0;
+        QVERIFY(renderProgramFrame(p, s, N - 1, o).px != bentInGraph.back().px);  // (bent: not where the plain ellipse is)
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects[0].params["mask.surface"] = 1.0;
+        // The node's own Surface Tracker is the one it sees (the clip's being without one).
+        edit::clipById(s, id)->effects.clear();
+        tracker.id = p.newId();
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects = {tracker, inv};
+        QVERIFY(worstBetween(bentOnClip, frames()) < 1e-6);
+
+        // A track node following the clip's surface track: a dot on the track's reference frame carried with the surface,
+        // its centre within a pixel of where the track carries that point on each frame.
+        edit::clipById(s, id)->effects = {tracker};
+        edit::clipById(s, id)->composite = {};
+        QImage dot(W, H, QImage::Format_RGBA8888);
+        dot.fill(Qt::transparent);
+        const double dx = 44.5, dy = 25.5;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                if (std::hypot(x + 0.5 - dx, y + 0.5 - dy) <= 3.0) dot.setPixelColor(x, y, Qt::white);
+        QVERIFY(dot.save(dir.filePath("dot.png")));
+        MediaItem dotMedia;
+        QVERIFY(probeMedia(dir.filePath("dot.png").toStdString(), dotMedia));
+        dotMedia.id = p.newId();
+        p.media.push_back(dotMedia);
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        CompositeNode input = *findCompositeNode(edit::clipById(s, id)->composite, in);
+        input.source = "media", input.media = dotMedia.id;
+        QVERIFY(edit::setCompositeNode(p, s, id, input).ok);
+        int tr = 0;
+        QVERIFY(edit::addCompositeNode(p, s, id, "track", in, &tr).ok);
+        CompositeNode follow = *findCompositeNode(edit::clipById(s, id)->composite, tr);
+        follow.follow = id;
+        QVERIFY(edit::setCompositeNode(p, s, id, follow).ok);
+        compositeSettings(*findCompositeNode(edit::clipById(s, id)->composite, tr))->params["follow"] = 4.0;
+        for (int f = 0; f < N; ++f) {
+            const Image im = renderProgramFrame(p, s, f, o);
+            double sum = 0, sx = 0, sy = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double v = im.at(x, y)[1];
+                    sum += v, sx += v * (x + 0.5), sy += v * (y + 0.5);
+                }
+            const MeshPoint want = surfaceCarry(track, 0, f, {MeshPoint{dx, dy}})[0];
+            QVERIFY2(sum > 10 && std::hypot(sx / sum - want[0], sy / sum - want[1]) < 1.0,
+                     qPrintable(QString("frame %1: (%2, %3) for (%4, %5)").arg(f).arg(sx / std::max(sum, 1e-9)).arg(sy / std::max(sum, 1e-9)).arg(want[0]).arg(want[1])));
+            if (f == N - 1) QVERIFY(std::hypot(want[0] - dx, want[1] - dy) > 8);  // (it moved)
+        }
+    }
+
+    void volumeMasks() {
+        // A depth pass (the distance along the view: a plane leaning away to the right, with a bump) seen through a pinhole
+        // camera 50 degrees across, and the points it puts in 3D, worked out here on their own.
+        const int W = 96, H = 54;
+        const double fov = 50, f = (W / 2.0) / std::tan(fov * M_PI / 360);
+        auto zAt = [&](int x, int y) {
+            return double(float(8.0 + 4.0 * x / W + 1.5 * std::exp(-((x - 40.0) * (x - 40.0) + (y - 25.0) * (y - 25.0)) / 120.0)));
+        };
+        auto pointAt = [&](int x, int y, double z) {
+            return std::array<double, 3>{(x + 0.5 - W / 2.0) / f * z, -(y + 0.5 - H / 2.0) / f * z, z};
+        };
+        Image depthPass(W, H), positionPass(W, H), whiteNear(W, H), picture(W, H);
+        const double nearD = 5, farD = 20;
+        DepthMap estimated;
+        estimated.width = W, estimated.height = H;
+        estimated.values.resize(size_t(W) * H);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const double z = zAt(x, y);
+                const auto pt = pointAt(x, y, z);
+                const float v = float((farD - z) / (farD - nearD));
+                for (int k = 0; k < 3; ++k) {
+                    depthPass.at(x, y)[k] = float(z);
+                    positionPass.at(x, y)[k] = float(pt[size_t(k)]);
+                    whiteNear.at(x, y)[k] = v;
+                    picture.at(x, y)[k] = 0.2f;
+                }
+                depthPass.at(x, y)[3] = positionPass.at(x, y)[3] = whiteNear.at(x, y)[3] = picture.at(x, y)[3] = 1;
+                estimated.values[size_t(y) * W + x] = v;
+            }
+        Project p;
+        Effect e = makeEffect(p, "invert");
+        e.params["mask.volume"] = 1.0;
+        e.params["mask.volume_x"] = 0.5, e.params["mask.volume_y"] = -0.3, e.params["mask.volume_z"] = 10.2;
+        e.params["mask.volume_radius"] = 1.6, e.params["mask.volume_soft"] = 0.0, e.params["mask.volume_fov"] = fov;
+        std::shared_ptr<const Image> pass = std::make_shared<const Image>(depthPass);
+        std::vector<int> asked;
+        VolumePassScope scope({[&](int v) {
+            asked.push_back(v);
+            return pass;
+        }});
+        auto matte = [&](const Effect& fx) { return effectMatte(fx, 0, picture, 1.0); };
+        auto sphereOut = [&](const std::array<double, 3>& q) { return std::hypot(q[0] - 0.5, q[1] + 0.3, q[2] - 10.2) - 1.6; };
+        // A sphere with no softness selects exactly the pixels whose point is inside it.
+        std::vector<float> m = matte(e);
+        QCOMPARE(int(m.size()), W * H);
+        int inside = 0, wrong = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const bool in = sphereOut(pointAt(x, y, zAt(x, y))) <= 0;
+                inside += in;
+                wrong += (m[size_t(y) * W + x] == 1.0f) != in || (m[size_t(y) * W + x] != 0.0f && !in);
+            }
+        QVERIFY2(wrong == 0 && inside > 100 && inside < W * H - 100, qPrintable(QString("%1 wrong, %2 inside").arg(wrong).arg(inside)));
+        QVERIFY(!asked.empty() && asked.front() == 0);  // (the pass track: the one above)
+        // With a softness of 0.8 the field falls from 1 at the surface to 0 at 0.8 beyond it, smoothly (smoothstep).
+        e.params["mask.volume_soft"] = 0.8;
+        m = matte(e);
+        double worst = 0;
+        int between = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const double d = sphereOut(pointAt(x, y, zAt(x, y)));
+                const double k = std::clamp(1 - d / 0.8, 0.0, 1.0);
+                const double want = d <= 0 ? 1 : d >= 0.8 ? 0 : k * k * (3 - 2 * k);
+                worst = std::max(worst, std::fabs(m[size_t(y) * W + x] - want));
+                between += want > 0.1 && want < 0.9;
+            }
+        QVERIFY2(worst < 1e-5 && between > 50, qPrintable(QString("%1 off, %2 between").arg(worst).arg(between)));
+        const std::vector<float> softSphere = m;
+        // A position pass of the same points selects the same; so does a depth pass of white near and black far between the
+        // near and far distances, and the estimated depth mapped the same way.
+        auto worstAgainst = [&](const std::vector<float>& a) {
+            double w = 0;
+            for (size_t i = 0; i < a.size() && i < softSphere.size(); ++i) w = std::max(w, double(std::fabs(a[i] - softSphere[i])));
+            return a.size() == softSphere.size() ? w : 1.0;
+        };
+        Effect byPosition = e;
+        byPosition.params["mask.volume_source"] = 1.0;
+        pass = std::make_shared<const Image>(positionPass);
+        QVERIFY2(worstAgainst(matte(byPosition)) < 1e-3, qPrintable(QString::number(worstAgainst(matte(byPosition)))));
+        Effect mapped = e;
+        mapped.params["mask.volume_map"] = 1.0, mapped.params["mask.volume_near"] = nearD, mapped.params["mask.volume_far"] = farD;
+        pass = std::make_shared<const Image>(whiteNear);
+        QVERIFY2(worstAgainst(matte(mapped)) < 1e-3, qPrintable(QString::number(worstAgainst(matte(mapped)))));
+        Effect byEstimate = mapped;
+        byEstimate.params["mask.volume_source"] = 2.0;
+        QVERIFY(needsDepth(byEstimate, 0) && !needsDepth(e, 0));
+        {
+            DepthScope depth(std::make_shared<const DepthMap>(estimated));
+            QVERIFY2(worstAgainst(matte(byEstimate)) < 1e-3, qPrintable(QString::number(worstAgainst(matte(byEstimate)))));
+        }
+        pass = std::make_shared<const Image>(depthPass);
+        // A box turned about all three axes: exactly the points inside it, by its own axes worked out here as matrices.
+        Effect box = e;
+        box.params["mask.volume_shape"] = 1.0, box.params["mask.volume_soft"] = 0.0;
+        box.params["mask.volume_x"] = 0.0, box.params["mask.volume_y"] = 0.2, box.params["mask.volume_z"] = 10.0;
+        box.params["mask.volume_w"] = 3.0, box.params["mask.volume_h"] = 1.5, box.params["mask.volume_d"] = 2.0;
+        box.params["mask.volume_rx"] = 20.0, box.params["mask.volume_ry"] = 35.0, box.params["mask.volume_rz"] = -15.0;
+        auto rot = [](int axis, double deg) {
+            const double r = deg * M_PI / 180, c = std::cos(r), s = std::sin(r);
+            std::array<std::array<double, 3>, 3> mm{};
+            if (axis == 0) mm = {{{1, 0, 0}, {0, c, -s}, {0, s, c}}};
+            if (axis == 1) mm = {{{c, 0, s}, {0, 1, 0}, {-s, 0, c}}};
+            if (axis == 2) mm = {{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}};
+            return mm;
+        };
+        auto mul = [](const std::array<std::array<double, 3>, 3>& a, const std::array<std::array<double, 3>, 3>& b) {
+            std::array<std::array<double, 3>, 3> c{};
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    for (int k = 0; k < 3; ++k) c[size_t(i)][size_t(j)] += a[size_t(i)][size_t(k)] * b[size_t(k)][size_t(j)];
+            return c;
+        };
+        const auto R = mul(rot(2, -15), mul(rot(1, 35), rot(0, 20)));  // (turned about X, then Y, then Z)
+        m = matte(box);
+        inside = wrong = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const auto q = pointAt(x, y, zAt(x, y));
+                const double d[3] = {q[0], q[1] - 0.2, q[2] - 10};
+                double local[3] = {0, 0, 0};  // (R transposed, its inverse)
+                for (int i = 0; i < 3; ++i)
+                    for (int k = 0; k < 3; ++k) local[i] += R[size_t(k)][size_t(i)] * d[k];
+                const bool in = std::fabs(local[0]) <= 1.5 && std::fabs(local[1]) <= 0.75 && std::fabs(local[2]) <= 1.0;
+                inside += in;
+                wrong += (m[size_t(y) * W + x] == 1.0f) != in;
+            }
+        QVERIFY2(wrong == 0 && inside > 50, qPrintable(QString("box: %1 wrong, %2 inside").arg(wrong).arg(inside)));
+        // A noise field: about half in at a threshold of 50 %, the same each time, moving with its evolution, all in at 0 %.
+        Effect noise = e;
+        noise.params["mask.volume_shape"] = 2.0, noise.params["mask.volume_scale"] = 0.7, noise.params["mask.volume_soft"] = 0.0;
+        const std::vector<float> n1 = matte(noise);
+        QVERIFY(matte(noise) == n1);
+        const double share = std::count(n1.begin(), n1.end(), 1.0f) / double(n1.size());
+        QVERIFY2(share > 0.15 && share < 0.85 && std::count(n1.begin(), n1.end(), 0.0f) + std::count(n1.begin(), n1.end(), 1.0f) == long(n1.size()),
+                 qPrintable(QString::number(share)));
+        noise.params["mask.volume_evolution"] = 0.37;
+        const std::vector<float> n2 = matte(noise);
+        size_t moved = 0;
+        for (size_t i = 0; i < n1.size(); ++i) moved += n1[i] != n2[i];
+        QVERIFY2(moved > n1.size() / 20, qPrintable(QString::number(moved)));
+        noise.params["mask.volume_soft"] = 0.3;
+        const std::vector<float> n3 = matte(noise);
+        QVERIFY(std::any_of(n3.begin(), n3.end(), [](float v) { return v > 0.05f && v < 0.95f; }));
+        noise.params["mask.volume_threshold"] = 0.0;
+        for (float v : matte(noise)) QCOMPARE(v, 1.0f);
+        // Inverted, the outside; with no pass to read, nothing is selected (everything, inverted).
+        Effect inverted = e;
+        inverted.params["mask.invert"] = 1.0;
+        m = matte(inverted);
+        for (size_t i = 0; i < m.size(); ++i) QVERIFY(std::fabs(m[i] - (1 - softSphere[i])) < 1e-6f);
+        pass = nullptr;
+        for (float v : matte(e)) QCOMPARE(v, 0.0f);
+        for (float v : matte(inverted)) QCOMPARE(v, 1.0f);
+        pass = std::make_shared<const Image>(depthPass);
+        // The GPU's form of the mask (drawn here and sent as a texture) is the same field.
+        {
+            gpu::ColorOp op;
+            QVERIFY(gpuMask(e, 0, op, W, H, 1.0));
+            QVERIFY(op.mask == softSphere);
+        }
+        // Without the volume, masks are as before (an old project's effects have none of its settings).
+        Effect plain = makeEffect(p, "invert");
+        QVERIFY(!hasMask(plain, 0) && !hasVolumeMask(plain, 0));
+        plain.params["mask.shape"] = 1.0;
+        const std::vector<float> ellipse = matte(plain);
+        plain.params["mask.volume_radius"] = 5.0;  // (settings of a volume that is off change nothing)
+        QVERIFY(matte(plain) == ellipse);
+    }
+
+private:
+    void volumeMasksInSequenceCase(bool onGpu) {
+        // The depth pass as a 32-bit OpenEXR on V2 (read as the sequence's own colours, so its values stay as written),
+        // a grey clip on V1 inverted inside a sphere: exactly the pixels inside it, the pass track hidden.
+        const int W = 96, H = 54;
+        const double fov = 50, f = (W / 2.0) / std::tan(fov * M_PI / 360);
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H;
+        QTemporaryDir dir;
+        std::vector<ExrOutLayer> layers(1);
+        layers[0].channels = {"R", "G", "B", "A"};
+        layers[0].fullFloat = true;
+        layers[0].data.resize(size_t(W) * H * 4);
+        std::vector<double> zs(size_t(W) * H);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const float z = float(8.0 + 4.0 * x / W + 1.5 * std::exp(-((x - 40.0) * (x - 40.0) + (y - 25.0) * (y - 25.0)) / 120.0));
+                zs[size_t(y) * W + x] = z;
+                for (int k = 0; k < 3; ++k) layers[0].data[(size_t(y) * W + x) * 4 + size_t(k)] = z;
+                layers[0].data[(size_t(y) * W + x) * 4 + 3] = 1;
+            }
+        std::string err;
+        const std::string file = (dir.path() + "/depth.exr").toStdString();
+        QVERIFY2(writeExr(file, W, H, layers, "zip", {}, &err), err.c_str());
+        MediaItem depth;
+        QVERIFY(probeMedia(file, depth));
+        depth.id = p.newId();
+        depth.colorOverride = s.colorSpace;
+        p.media.push_back(depth);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, colorClip(p, 0.2f, 0.2f, 0.2f, 0, 20)).ok);
+        while (s.videoTracks.size() < 2) edit::addTrack(p, s, TrackKind::Video);
+        QVERIFY(edit::placeMedia(p, s, depth.id, 0, 0, 20, {TrackKind::Video, 1}, {}, false).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        Effect e = makeEffect(p, "invert");
+        e.params["mask.volume"] = 1.0;
+        e.params["mask.volume_x"] = 0.5, e.params["mask.volume_y"] = -0.3, e.params["mask.volume_z"] = 10.2;
+        e.params["mask.volume_radius"] = 1.6, e.params["mask.volume_soft"] = 0.0, e.params["mask.volume_fov"] = fov;
+        edit::clipById(s, id)->effects = {e};
+        RenderOptions o;
+        auto check = [&](const QString& what) {
+            const Image img = renderProgramFrame(p, s, 2, o);
+            int wrong = 0, inside = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double z = zs[size_t(y) * W + x];
+                    const double q[3] = {(x + 0.5 - W / 2.0) / f * z, -(y + 0.5 - H / 2.0) / f * z, z};
+                    const bool in = std::hypot(q[0] - 0.5, q[1] + 0.3, q[2] - 10.2) <= 1.6;
+                    inside += in;
+                    wrong += std::fabs(img.at(x, y)[0] - (in ? 0.8f : 0.2f)) > 2e-3f;
+                }
+            QVERIFY2(wrong == 0 && inside > 100, qPrintable(QString("%1: %2 wrong, %3 inside").arg(what).arg(wrong).arg(inside)));
+        };
+        check("the track above");
+        edit::clipById(s, id)->effects[0].params["mask.volume_track"] = 2.0;
+        check("V2 by number");
+        // The pass shown when it is not to be hidden; no pass where the track is empty: nothing inverted.
+        edit::clipById(s, id)->effects[0].params["mask.volume_hide"] = 0.0;
+        QVERIFY(renderProgramFrame(p, s, 2, o).at(5, 5)[0] > 1.0f);
+        edit::clipById(s, id)->effects[0].params["mask.volume_hide"] = 1.0;
+        QVERIFY(std::fabs(renderProgramFrame(p, s, 25, o).at(5, 5)[0]) < 1e-6f);  // (past both clips)
+        // A compositing graph's effect node with the same mask finds the pass by the graph's clip's track.
+        Effect moved = edit::clipById(s, id)->effects[0];
+        edit::clipById(s, id)->effects.clear();
+        int in = 0, fx = 0;
+        QVERIFY(edit::startComposite(p, s, id, &in).ok);
+        QVERIFY(edit::addCompositeNode(p, s, id, "effect", in, &fx).ok);
+        moved.id = p.newId();
+        findCompositeNode(edit::clipById(s, id)->composite, fx)->effects = {moved};
+        clearCompositeCache();
+        check("a graph's effect node");
+        // With the pass clip switched off the node is drawn again, with no pass: nothing inverted (what is kept of it is
+        // known by its pass too).
+        s.videoTracks[1].clips[0].enabled = false;
+        {
+            const Image img = renderProgramFrame(p, s, 2, o);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) QVERIFY(std::fabs(img.at(x, y)[0] - 0.2f) < 2e-3f);
+        }
+        s.videoTracks[1].clips[0].enabled = true;
+        check("the pass back");
+        // On the GPU: the same picture, made there.
+        if (onGpu) {
+            RenderOptions g;
+            g.gpu = true;
+            gpu::resetStats();
+            const Image a = renderProgramFrame(p, s, 2, o), b = renderProgramFrame(p, s, 2, g);
+            double worst = 0;
+            for (size_t i = 0; i < a.px.size(); ++i) worst = std::max(worst, double(std::fabs(a.px[i] - b.px[i])));
+            QVERIFY2(worst < 1.0 / 1023, qPrintable(QString::number(worst)));
+            QVERIFY2(gpu::stats().cpuFrames == 0, gpu::stats().lastFallback.c_str());
+        }
+    }
+
+private slots:
     void draftingAudioDescription() {
         if (!describeAvailable()) QSKIP("Built without ONNX Runtime");
         if (!describeModel().installed()) QSKIP("Picture description model not installed (set MONTAGE_DESCRIBE_MODEL)");

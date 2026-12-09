@@ -64,46 +64,74 @@ void equirectPoint(double yaw, double pitch, int w, int h, double& x, double& y)
     y = (0.5 - pitch / 180) * h;
 }
 
+namespace {
+
+// A view's way into the sphere: from a point of the view (fractions of its width and height) to the equirectangular
+// picture's (its longitude across `span`, its latitude down; fx may be past 0..1 for the whole sphere, where it wraps).
+struct ViewMap {
+    Mat3 turn;
+    bool flat = true, tunnel = false, littlePlanet = false, whole = true;
+    double half = 1, across = 2 * M_PI;
+    ViewMap(double yaw, double pitch, double roll, double fov, SphereView view, double span) : turn(cameraTurn(yaw, pitch, roll)) {
+        flat = view == SphereView::Flat, tunnel = view == SphereView::Tunnel, littlePlanet = view == SphereView::LittlePlanet;
+        across = std::clamp(span, 1.0, 360.0) * kDeg;
+        whole = across >= 2 * M_PI - 1e-9;
+        half = flat ? std::tan(std::clamp(fov, 1.0, 170.0) * kDeg / 2)          // the image plane at z = 1
+                    : 2 * std::tan(std::clamp(fov, 1.0, 330.0) * kDeg / 4);  // stereographic radius at the edge
+    }
+    // False behind a VR180 camera (nothing was shot there).
+    bool at(double fu, double fv, double aspect, double& fx, double& fy) const {
+        // Across the width -half..half, square pixels.
+        const double u = (fu * 2 - 1) * half, v = (1 - fv * 2) * half * aspect;
+        double x, y, z;
+        if (flat) {
+            x = u, y = v, z = 1;
+        } else {
+            // The angle from straight down (little planet) or up (tunnel): rho = 2 tan(angle / 2).
+            const double rho = std::hypot(u, v), a = 2 * std::atan(rho / 2);
+            const double s = rho > 1e-12 ? std::sin(a) / rho : 0;
+            x = u * s, z = v * s, y = littlePlanet ? -std::cos(a) : std::cos(a);
+            if (tunnel) z = -z;
+        }
+        turn.apply(x, y, z);
+        const double lon = std::atan2(x, z), lat = std::atan2(y, std::hypot(x, z));
+        fx = lon / across + 0.5;
+        fy = 0.5 - lat / M_PI;
+        return whole || (fx >= 0 && fx <= 1);
+    }
+};
+
+}  // namespace
+
 Image reframeEquirect(const Image& equirect, double yaw, double pitch, double roll, double fov, SphereView view, int w,
                       int h, double span) {
     if (equirect.empty() || w <= 0 || h <= 0) return {};
     Image out(w, h, Image::Uninitialized{});
-    const Mat3 turn = cameraTurn(yaw, pitch, roll);
-    const double W = equirect.width, H = equirect.height;
-    const bool flat = view == SphereView::Flat;
-    const double across = std::clamp(span, 1.0, 360.0) * kDeg;
-    const bool whole = across >= 2 * M_PI - 1e-9;
-    const double half = flat ? std::tan(std::clamp(fov, 1.0, 170.0) * kDeg / 2)          // the image plane at z = 1
-                             : 2 * std::tan(std::clamp(fov, 1.0, 330.0) * kDeg / 4);  // stereographic radius at the edge
+    const ViewMap map(yaw, pitch, roll, fov, view, span);
+    const double W = equirect.width, H = equirect.height, aspect = double(h) / w;
     parallelRows(h, [&](int y0, int y1) {
         for (int py = y0; py < y1; ++py) {
             float* row = out.row(py);
             for (int px = 0; px < w; ++px) {
-                // Across the width -half..half, square pixels.
-                const double u = ((px + 0.5) / w * 2 - 1) * half, v = (1 - (py + 0.5) / h * 2) * half * h / w;
-                double x, y, z;
-                if (flat) {
-                    x = u, y = v, z = 1;
-                } else {
-                    // The angle from straight down (little planet) or up (tunnel): rho = 2 tan(angle / 2).
-                    const double rho = std::hypot(u, v), a = 2 * std::atan(rho / 2);
-                    const double s = rho > 1e-12 ? std::sin(a) / rho : 0;
-                    x = u * s, z = v * s, y = view == SphereView::LittlePlanet ? -std::cos(a) : std::cos(a);
-                    if (view == SphereView::Tunnel) z = -z;
-                }
-                turn.apply(x, y, z);
-                const double lon = std::atan2(x, z), lat = std::atan2(y, std::hypot(x, z));
-                const double fx = lon / across + 0.5;
+                double fx, fy;
                 float* o = row + size_t(px) * 4;
-                if (!whole && (fx < 0 || fx > 1)) {
+                if (!map.at((px + 0.5) / w, (py + 0.5) / h, aspect, fx, fy)) {
                     o[0] = o[1] = o[2] = o[3] = 0;  // behind a VR180 camera: nothing was shot
                     continue;
                 }
-                sample(equirect, fx * W, (0.5 - lat / M_PI) * H, o, whole);
+                sample(equirect, fx * W, fy * H, o, map.whole);
             }
         }
     });
     return out;
+}
+
+bool reframeSourcePoint(double yaw, double pitch, double roll, double fov, SphereView view, double span, double aspect, double u, double v,
+                        double& fx, double& fy) {
+    const ViewMap map(yaw, pitch, roll, fov, view, span);
+    if (!map.at(u, v, aspect, fx, fy)) return false;
+    if (map.whole) fx -= std::floor(fx);  // (round the sphere)
+    return true;
 }
 
 namespace edit {

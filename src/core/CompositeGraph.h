@@ -20,8 +20,11 @@
 //              rotation) or put through that clip's Corner Pin (planar tracking keys it).
 //   effect     one input, through its effects (any video effects) in order.
 //   grade      one input, through its effects as a grade: in `grade`'s colour nodes when it has some (core/GradeGraph.h).
+//   shader     up to 8 inputs, made by a fragment program (core/ShaderProgram.h: its settings' "code", the inputs in the
+//              order the program declares them, its parameters as settings "u.<name>"); one that does not compile
+//              passes its first input on.
 // A node switched off passes its first input on unchanged (an input switched off gives nothing). Settings are the
-// node's first effect (merge, transform, mask, track); its other effects are its own.
+// node's first effect (merge, transform, mask, track, shader); its other effects are its own.
 #pragma once
 
 #include <string>
@@ -43,6 +46,12 @@ constexpr int kMaxCompositeKey = 1000000;
 int compositeInputCount(const CompositeNode& n);
 // The type of the settings effect a kind keeps first ("" for kinds without one).
 std::string compositeSettingsType(const std::string& kind);
+// A shader node's parameters' values at clip frame t (its settings, each parameter's default where unset), as
+// shader::valueBlock takes them.
+namespace shader {
+struct Compiled;
+}
+std::vector<std::vector<double>> compositeShaderValues(const Effect& settings, const shader::Compiled& program, FrameTime t);
 const Effect* compositeSettings(const CompositeNode& n);
 Effect* compositeSettings(CompositeNode& n);
 
@@ -88,6 +97,9 @@ Result disconnectCompositeNodes(Sequence& s, Id clip, int to, int input);
 // id, effects and grade are kept). An input's media, track and followed clip must be there; a track input cannot be
 // the clip's own track.
 Result setCompositeNode(Project& p, Sequence& s, Id clip, const CompositeNode& node);
+// A shader node's program (its settings' "code"): kept whether it compiles or not (one that does not passes its first
+// input on; shader::compile says why).
+Result setCompositeShaderCode(Sequence& s, Id clip, int key, const std::string& code);
 // Values for the node's settings effect (a generator input's: its generator's).
 Result setCompositeNodeParams(Sequence& s, Id clip, int key, const std::vector<std::pair<std::string, double>>& values);
 // A grade node given clip `from`'s grade: its colour effects and colour nodes (shared nodes still shared).

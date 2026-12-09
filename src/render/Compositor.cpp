@@ -12,6 +12,7 @@
 #include "core/ColorGroups.h"
 #include "core/FilmCount.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/Expression.h"
 #include "core/GradeGraph.h"
 #include "GradeGraph.h"
@@ -49,6 +50,7 @@
 #include "PaintFx.h"
 #include "Processing.h"
 #include "SurfaceTrack.h"
+#include "VolumeMask.h"
 #include "Restoration.h"
 #include "FilmScan.h"
 #include "FrameRepair.h"
@@ -94,6 +96,7 @@
 #include "media/Matting.h"
 #include "media/Faces.h"
 #include "media/FaceMesh.h"
+#include "media/FaceMotion.h"
 #include "media/LipSync.h"
 #include "media/MotionDeblur.h"
 #include "media/Rife.h"
@@ -101,6 +104,7 @@
 #include "core/Interpretation.h"
 #include "media/DeepImage.h"
 #include "media/Exr.h"
+#include "render/SurfaceInputs.h"
 
 namespace montage {
 
@@ -426,35 +430,52 @@ std::shared_ptr<const std::vector<float>> lipSyncFeatures(const std::vector<floa
     return features;
 }
 
-// Lip Sync on a clip's source picture (media/LipSync.h): the largest face's mouth drawn again to speak the chosen
-// track's sound. Like Motion Deblur it takes seconds a frame, so it runs in deliveries and previews rendered
-// ahead, and other views take a result already made (by the picture, the sound its window draws on, the frame and the
-// amount) or go without.
-void applyLipSync(const Project& p, const Sequence& seq, const Clip& c, const Effect& e, FrameTime lt, const RenderOptions& o, Image& src) {
+// Lip Sync on a clip's source picture (media/LipSync.h): the largest face's mouth (or every face's, each from its own
+// track) drawn again to speak the chosen track's sound. Like Motion Deblur it takes seconds a frame, so it runs in
+// deliveries and previews rendered ahead, and other views take a result already made (by the picture, the sound its
+// window draws on, the frame and the settings) or go without. Smoothed, each face's mesh is steadied by its meshes on
+// the source frames either side (`around(d)`: the source picture d frames on, empty where there is none).
+void applyLipSync(const Project& p, const Sequence& seq, const Clip& c, const Effect& e, FrameTime lt, const RenderOptions& o, Image& src,
+                  const std::function<Image(int)>& around = {}) {
     const double amount = std::clamp(e.p("amount", lt, 100) / 100, 0.0, 1.0);
     if (src.empty() || amount <= 0) return;
-    const int track = lipSyncTrack(seq, e.s("track"));
-    if (track < 0) return;  // (its track deleted: nothing to speak)
+    const bool every = std::lround(e.p("faces", lt, 0)) == 1;
+    // (each frame's window and those of the frames either side, the nearer weighing more)
+    const int smooth = std::clamp(int(std::lround(e.p("smooth", lt, 0))), 0, 4);
+    // Each face's track, by its order from the left (the first's for the rest).
+    std::vector<int> tracks;
+    for (int k = 0; k < (every ? 4 : 1); ++k) tracks.push_back(lipSyncTrack(seq, lipSyncTrackId(e, k)));
+    if (tracks[0] < 0) return;  // (its track deleted: nothing to speak)
     if (!lipSyncAvailable() || !lipSyncModel().installed() || !faceModel().installed() || !faceMeshModel().installed()) {
         if (o.issues && o.highQuality) o.issues->note("Lip Sync needs its models: add the effect once in the app or run scripts/fetch-models.sh --lipsync");
         return;
     }
     const double fps = std::max(1.0, seq.fpsValue());
     const bool run = o.highQuality || o.slowEffects;
-    // The stretches of sound the frame's window draws on (whisper hears each whole).
-    int64_t first = 0, last = 0;
-    lipSyncSegments(lt, fps, first, last);
-    std::map<int64_t, std::pair<std::vector<float>, uint64_t>> sounds;
+    // The stretches of sound the frames' windows draw on (whisper hears each whole), for each track spoken.
+    int64_t first = 0, last = 0, from = 0, to = 0;
+    lipSyncSegments(smooth > 0 ? std::max<int64_t>(0, lt - smooth) : lt, fps, first, to);
+    lipSyncSegments(lt + smooth, fps, from, last);
+    std::vector<int> heard(tracks);
+    std::sort(heard.begin(), heard.end());
+    heard.erase(std::unique(heard.begin(), heard.end()), heard.end());
+    std::erase_if(heard, [](int t) { return t < 0; });
+    std::map<std::pair<int, int64_t>, std::pair<std::vector<float>, uint64_t>> sounds;
     uint64_t key = std::hash<std::string_view>{}(std::string_view(reinterpret_cast<const char*>(src.px.data()), src.px.size() * sizeof(float)));
-    for (int64_t s = first; s <= last; ++s) {
-        std::vector<float> sound = lipSyncSound(p, seq, c, track, s);
-        const uint64_t h = soundHash(sound);
-        key = key * 1000003u ^ h;
-        sounds.emplace(s, std::make_pair(std::move(sound), h));
-    }
+    for (int t : heard)
+        for (int64_t s = first; s <= last; ++s) {
+            std::vector<float> sound = lipSyncSound(p, seq, c, t, s);
+            const uint64_t h = soundHash(sound);
+            key = key * 1000003u ^ h;
+            sounds.emplace(std::make_pair(t, s), std::make_pair(std::move(sound), h));
+        }
     key = key * 1000003u ^ std::hash<int64_t>{}(lt);
     key = key * 1000003u ^ std::hash<double>{}(fps);
     key = key * 1000003u ^ std::hash<double>{}(amount) ^ (uint64_t(src.width) << 32 | uint64_t(src.height));
+    if (every || smooth > 0) {
+        key = key * 1000003u ^ uint64_t(smooth * 2 + int(every));
+        for (int t : tracks) key = key * 1000003u ^ uint64_t(t + 1);
+    }
     static std::mutex m;
     static std::deque<std::pair<uint64_t, std::shared_ptr<const Image>>> cache;
     auto find = [&] {
@@ -475,36 +496,69 @@ void applyLipSync(const Project& p, const Sequence& seq, const Clip& c, const Ef
     std::lock_guard one(running);
     if (find()) return;
     std::string why;
-    std::map<int64_t, std::shared_ptr<const std::vector<float>>> segments;
-    for (const auto& [s, sound] : sounds) {
+    std::map<std::pair<int, int64_t>, std::shared_ptr<const std::vector<float>>> segments;
+    for (const auto& [at, sound] : sounds) {
         std::shared_ptr<const std::vector<float>> f = lipSyncFeatures(sound.first, sound.second, &why);
         if (!f) {
             if (o.issues) o.issues->note(why.empty() ? std::string("Lip Sync could not hear the sound") : why);
             return;
         }
-        segments.emplace(s, std::move(f));
+        segments.emplace(at, std::move(f));
     }
     const int64_t perSegment = int64_t(kLipSyncSegment) / kLipSyncRate * kLipSyncFeatureRate;
-    const std::vector<float> window = lipSyncWindow(lt, fps, [&](int64_t j) -> const float* {
-        const auto it = segments.find(j / perSegment);
-        return it == segments.end() ? nullptr : it->second->data() + size_t(j % perSegment) * kLipSyncLayers * kLipSyncWidth;
-    });
+    std::map<int, std::vector<float>> windows;
+    for (int t : heard) {
+        auto feature = [&](int64_t j) -> const float* {
+            const auto it = segments.find({t, j / perSegment});
+            return it == segments.end() ? nullptr : it->second->data() + size_t(j % perSegment) * kLipSyncLayers * kLipSyncWidth;
+        };
+        std::vector<float> window = lipSyncWindow(lt, fps, feature);
+        if (smooth > 0) {
+            double total = smooth + 1;
+            for (float& v : window) v *= float(smooth + 1);
+            for (int d = -smooth; d <= smooth; ++d) {
+                if (d == 0 || lt + d < 0) continue;
+                const std::vector<float> beside = lipSyncWindow(lt + d, fps, feature);
+                const float w = float(smooth + 1 - std::abs(d));
+                for (size_t i = 0; i < window.size() && i < beside.size(); ++i) window[i] += w * beside[i];
+                total += w;
+            }
+            for (float& v : window) v = float(v / total);
+        }
+        windows.emplace(t, std::move(window));
+    }
     if (o.cancel && o.cancel->load()) return;
     Image out = src;
     std::shared_ptr<const std::vector<FaceBox>> faces = cachedFaces(src);
     if (faces && !faces->empty())
         if (std::shared_ptr<const std::vector<FaceMesh>> meshes = cachedFaceMeshes(src, *faces)) {
-            // The largest face (the one speaking, as a rule); one too small to draw counts as none.
-            const FaceMesh* best = nullptr;
-            int64_t bestArea = 0;
-            for (const FaceMesh& f : *meshes) {
-                const LipSyncBox b = lipSyncBox(f, src.width, src.height);
-                const int64_t area = int64_t(b.x1 - b.x0) * (b.y1 - b.y0);
-                if (b.x1 - b.x0 >= 8 && b.y1 - b.y0 >= 8 && area > bestArea) best = &f, bestArea = area;
+            if (smooth > 0 && around) {
+                std::vector<std::vector<FaceMesh>> frames;
+                for (int d = -smooth; d <= smooth; ++d) {
+                    if (d == 0) {
+                        frames.push_back(*meshes);
+                        continue;
+                    }
+                    const Image beside = around(d);
+                    std::shared_ptr<const std::vector<FaceBox>> nf = beside.width == src.width && beside.height == src.height ? cachedFaces(beside) : nullptr;
+                    std::shared_ptr<const std::vector<FaceMesh>> nm = nf && !nf->empty() ? cachedFaceMeshes(beside, *nf) : nullptr;
+                    frames.push_back(nm ? *nm : std::vector<FaceMesh>{});
+                }
+                MeshSteadying steady;
+                steady.radius = smooth;
+                meshes = std::make_shared<const std::vector<FaceMesh>>(steadyFacesAt(frames, size_t(smooth), steady));
             }
-            if (best && !lipSyncFace(out, *best, window, amount, &why, o.cancel)) {
-                if (o.issues && !(o.cancel && o.cancel->load())) o.issues->note(why);
-                return;
+            // The largest face (the one speaking, as a rule), or each from the left; one too small to draw counts as none.
+            std::vector<LipSyncBox> boxes;
+            for (const FaceMesh& f : *meshes) boxes.push_back(lipSyncBox(f, src.width, src.height));
+            const std::vector<int> drawn = lipSyncFaces(boxes, every);
+            for (size_t k = 0; k < drawn.size(); ++k) {
+                const int t = tracks[k < tracks.size() ? k : 0];
+                if (t < 0) continue;  // (that face's track deleted)
+                if (!lipSyncFace(out, (*meshes)[size_t(drawn[k])], windows[t], amount, &why, o.cancel)) {
+                    if (o.issues && !(o.cancel && o.cancel->load())) o.issues->note(why);
+                    return;
+                }
             }
         }
     if (o.cancel && o.cancel->load()) return;
@@ -1182,6 +1236,8 @@ namespace {
 Image trackPicture(const Project& p, const Sequence& seq, size_t m, FrameTime t, const RenderOptions& o, int W, int H,
                    bool* displayReferred);  // (below)
 thread_local int tTitle3DPictureDepth = 0;
+// The pictures a 3D model's or title's open surface takes (render/SurfaceInputs.h) at t; none when it draws none.
+SurfacePictures surfacePictures(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o);  // (below)
 }  // namespace
 
 // The tracks' pictures a 3D title's faces show (render/Title3D.h): never its own track's, and a step deep at most where
@@ -1344,6 +1400,8 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                 gpu::countSplatsOnCpu(why);
             }
         }
+        // (the pictures an open surface takes, made on demand)
+        const SurfacePictureScope surfaceInputs(surfacePictures(p, seq, c, t, o));
         src = c.generator.type == "model3d"     ? renderModelClip(p, seq, c, t, w, h, double(w) / SW, modelLightLayer(p, seq, t, o), nullptr, &modelError,
                                                                       modelLayerAt(p, seq, o), !o.highQuality)
               : c.generator.type == "audio_viz" ? renderAudioVisualiser(p, seq, c, t, w, h)
@@ -1351,6 +1409,8 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
               : c.generator.type == "particles" ? renderParticles(c.generator, lt, w, h, SW, SH, seq.fpsValue())
               : c.generator.type == "title" ? renderTitle(c.generator, lt, w, h, double(w) / SW, c.duration, seq.fpsValue(), titlePathSource(p, seq, c, w, h),
                                                           titleLayerSource(p, seq, c, w, h))
+              : c.generator.type == "title3d" && usesSurface(c.generator, lt)
+                  ? renderSurfaceTitle(c.generator, lt, w, h, double(w) / SW, c.duration, seq)
               : c.generator.type == "title3d"
                   ? [&] {
                         const Title3DPictures pictures = title3dPictures(p, seq, c, t, o, w, h);
@@ -1691,7 +1751,14 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             // Motion Deblur, on the source frame as decoded (the size it is shown at); not on proxies, which are for speed.
             if (const Effect* db = enabledEffect(seq, c, "motion_deblur"); db && original) applyMotionDeblur(*db, lt, o, src);
             // Lip Sync, likewise (after the picture is cleaned up, before it is coloured).
-            if (const Effect* ls = enabledEffect(seq, c, "lip_sync"); ls && original) applyLipSync(p, seq, c, *ls, lt, o, src);
+            if (const Effect* ls = enabledEffect(seq, c, "lip_sync"); ls && original)
+                applyLipSync(p, seq, c, *ls, lt, o, src, [&](int d) {
+                    if (m->kind != MediaKind::Video || !m->fps.valid()) return Image();
+                    const double mf = m->fps.toDouble(), at = (std::floor(sec * mf + 1e-6) + d + 0.25) / mf;
+                    if (at < 0 || at >= m->duration) return Image();
+                    Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, w, h, o.highQuality);
+                    return nf ? toImage(*nf) : Image();
+                });
             // Motion Blur and Deflicker, from the source frames either side.
             const Effect* blur = enabledEffect(seq, c, "motion_blur");
             const Effect* flicker = enabledEffect(seq, c, "deflicker");
@@ -2001,6 +2068,52 @@ CleanPlateContext cleanPlateFor(const Project& p, const Sequence& seq, const Cli
     return out;
 }
 
+// The clean plate a compositing graph's Keyer `keyer` (Clean Plate: Track) of clip `c` keys against: the picture on its
+// plate track at t as its source gives it (as cleanPlateFor makes a clip's), in `space` (the colours the clip's layers
+// come in, where the graph is drawn).
+CleanPlateContext graphPlateFor(const Project& p, const Sequence& seq, const Clip& c, const Effect& keyer, FrameTime t, const RenderOptions& o,
+                                const ColorSpace* space) {
+    CleanPlateContext out;
+    out.space = space;
+    out.clip = uint64_t(c.id), out.media = uint64_t(c.mediaId);
+    const int m = compositePlateTrack(seq, c, keyer, t - c.start);
+    if (m < 0 || std::find(tMakingPlate.begin(), tMakingPlate.end(), &c) != tMakingPlate.end()) return out;
+    const Clip* pc = clipAt(seq.videoTracks[size_t(m)], t);
+    if (!pc || !pc->enabled) return out;
+    tMakingPlate.push_back(&c);
+    ClipSource ps;
+    const bool made = clipSource(p, seq, *pc, t, o, nullptr, false, ps) && !ps.src.empty();
+    tMakingPlate.pop_back();
+    if (made) out.plate = std::make_shared<const Image>(std::move(ps.src));
+    return out;
+}
+
+// The clips whose volume masks' passes are being made on this thread (as tMakingPlate).
+thread_local std::vector<Id> tMakingPass;
+
+// What the volume masks of clip `c` read their positions from (render/VolumeMask.h): the picture on each pass track at
+// t as its source gives it (before that clip's own effects, in the colours the sequence's clips come in), made when a
+// mask first asks for it, once a track. (`c`, `p`, `seq` and `o` must outlive the scope it is set in.)
+VolumePassContext volumePassesFor(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o) {
+    VolumePassContext out;
+    auto made = std::make_shared<std::map<int, std::shared_ptr<const Image>>>();
+    out.pass = [&p, &seq, &c, t, &o, made](int v) -> std::shared_ptr<const Image> {
+        const int m = volumePassTrack(seq, c, v);
+        if (m < 0) return nullptr;
+        if (auto it = made->find(m); it != made->end()) return it->second;
+        std::shared_ptr<const Image>& kept = (*made)[m];
+        const Clip* pc = clipAt(seq.videoTracks[size_t(m)], t);
+        if (!pc || !pc->enabled || std::find(tMakingPass.begin(), tMakingPass.end(), c.id) != tMakingPass.end()) return kept;
+        tMakingPass.push_back(c.id);
+        ClipSource ps;
+        const bool ok = clipSource(p, seq, *pc, t, o, nullptr, false, ps) && !ps.src.empty();
+        tMakingPass.pop_back();
+        if (ok) kept = std::make_shared<const Image>(std::move(ps.src));
+        return kept;
+    };
+    return out;
+}
+
 // `below` is what the tracks under the clip have made so far, for adjustment layers; `displayReferred` is told whether
 // the layer came in display-referred (graded scene-referred: graphics, a display-referred clip).
 Image clipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o,
@@ -2011,6 +2124,7 @@ Image clipLayer(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
     ClipSource cs;
     if (!clipSource(p, seq, c, t, o, below, false, cs)) return {};
     CleanPlateScope plateScope(cleanPlateFor(p, seq, c, t, o));
+    VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its volume masks' depth or position passes)
     Image layer = finishClipLayer(seq, c, o, cs);
     if (displayReferred) *displayReferred = cs.displayReferred;
     return layer;
@@ -2157,6 +2271,10 @@ std::vector<bool> hiddenMatteTracks(const Sequence& seq, FrameTime t) {
                 if (const int m = matteTrack(seq, ti, *c, *e, t); m >= 0) hidden[size_t(m)] = true;
             // A Keyer's clean plate.
             if (const int m = cleanPlateTrack(seq, *c, t, true); m >= 0) hidden[size_t(m)] = true;
+            // A volume mask's depth or position pass.
+            for (int m : volumePassTracks(seq, *c, t, true)) hidden[size_t(m)] = true;
+            // A compositing graph's Keyer's clean plate.
+            for (int m : compositePlateTracks(seq, *c, t, true)) hidden[size_t(m)] = true;
             // A track an OpenFX plugin takes as an input (a matte, a second picture), as a track matte's is.
             for (const Effect& e : c->effects)
                 if (e.enabled && e.type == "ofx")
@@ -2178,6 +2296,12 @@ std::vector<bool> hiddenMatteTracks(const Sequence& seq, FrameTime t) {
             // The picture on a 3D model's surface.
             if (c->isGenerator() && c->generator.type == "model3d" && c->generator.p("texture_hide", t - c->start, 1) > 0.5)
                 if (const int m = modelTextureTrack(seq, ti, *c, t); m >= 0) hidden[size_t(m)] = true;
+            // The tracks an open surface's inputs take their pictures from.
+            if (c->isGenerator() && usesSurface(c->generator, t - c->start))
+                for (const SurfaceSetting& in : surfaceSettings())
+                    if (in.mapped)
+                        if (const int m = ofxInputTrack(seq, c->generator.s(std::string("pbr_") + in.name + "_map")); m >= 0 && m != int(ti))
+                            hidden[size_t(m)] = true;
         }
     return hidden;
 }
@@ -2281,6 +2405,34 @@ thread_local int tOfxInputDepth = 0;
 
 bool clipGeometry(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, Geometry& g);  // (below)
 
+// What a picture on the canvas shows seen back through clip `c`'s transform at t: the part of it over each point of the
+// clip's own frame, as a mask drawn on the clip lines up (unchanged when the clip has no frame there).
+void canvasIntoFrame(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o, Image& canvas) {
+    const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
+    Geometry g;
+    if (canvas.empty() || !clipGeometry(p, seq, c, t, g) || g.mw <= 0 || g.mh <= 0) return;
+    const double cr = std::cos(g.rot), sn = std::sin(g.rot);
+    const int pw = std::clamp(int(std::lround(g.mw * std::fabs(g.sx) * o.scale)), 1, 4 * W);
+    const int ph = std::clamp(int(std::lround(g.mh * std::fabs(g.sy) * o.scale)), 1, 4 * H);
+    Image frame(pw, ph);
+    std::fill(frame.px.begin(), frame.px.end(), 0.0f);
+    for (int j = 0; j < ph; ++j)
+        for (int i = 0; i < pw; ++i) {
+            const double rx = ((i + 0.5) / pw * g.mw - g.mw / 2 - g.ax) * g.sx, ry = ((j + 0.5) / ph * g.mh - g.mh / 2 - g.ay) * g.sy;
+            const double X = (seq.width / 2.0 + g.px + rx * cr - ry * sn) * o.scale * canvas.width / W - 0.5;
+            const double Y = (seq.height / 2.0 + g.py + rx * sn + ry * cr) * o.scale * canvas.height / H - 0.5;
+            if (X < -0.5 || Y < -0.5 || X > canvas.width - 0.5 || Y > canvas.height - 0.5) continue;
+            const int x0 = std::clamp(int(std::floor(X)), 0, canvas.width - 1), y0 = std::clamp(int(std::floor(Y)), 0, canvas.height - 1);
+            const int x1 = std::min(x0 + 1, canvas.width - 1), y1 = std::min(y0 + 1, canvas.height - 1);
+            const float fx = float(std::clamp(X - x0, 0.0, 1.0)), fy = float(std::clamp(Y - y0, 0.0, 1.0));
+            float* d = frame.at(i, j);
+            for (int k = 0; k < 4; ++k)
+                d[k] = (canvas.at(x0, y0)[k] * (1 - fx) + canvas.at(x1, y0)[k] * fx) * (1 - fy) +
+                       (canvas.at(x0, y1)[k] * (1 - fx) + canvas.at(x1, y1)[k] * fx) * fy;
+        }
+    canvas = std::move(frame);
+}
+
 bool ofxInputPicture(const Project& p, const Sequence& seq, const Clip& c, const RenderOptions& o, const std::string& connection, double at,
                      Image& pic) {
     // (an input whose picture runs a plug-in connected back here ends after a step)
@@ -2291,32 +2443,8 @@ bool ofxInputPicture(const Project& p, const Sequence& seq, const Clip& c, const
     } depth;
     const FrameTime t = c.start + FrameTime(std::floor(at + 1e-6));
     const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
-    // What the input shows on the canvas, seen back through the clip's transform: the part of it over each point of the
-    // clip's own frame (where the effect works), as a mask drawn on the clip lines up.
-    auto intoFrame = [&](Image& canvas) {
-        Geometry g;
-        if (canvas.empty() || !clipGeometry(p, seq, c, t, g) || g.mw <= 0 || g.mh <= 0) return;
-        const double cr = std::cos(g.rot), sn = std::sin(g.rot);
-        const int pw = std::clamp(int(std::lround(g.mw * std::fabs(g.sx) * o.scale)), 1, 4 * W);
-        const int ph = std::clamp(int(std::lround(g.mh * std::fabs(g.sy) * o.scale)), 1, 4 * H);
-        Image frame(pw, ph);
-        std::fill(frame.px.begin(), frame.px.end(), 0.0f);
-        for (int j = 0; j < ph; ++j)
-            for (int i = 0; i < pw; ++i) {
-                const double rx = ((i + 0.5) / pw * g.mw - g.mw / 2 - g.ax) * g.sx, ry = ((j + 0.5) / ph * g.mh - g.mh / 2 - g.ay) * g.sy;
-                const double X = (seq.width / 2.0 + g.px + rx * cr - ry * sn) * o.scale * canvas.width / W - 0.5;
-                const double Y = (seq.height / 2.0 + g.py + rx * sn + ry * cr) * o.scale * canvas.height / H - 0.5;
-                if (X < -0.5 || Y < -0.5 || X > canvas.width - 0.5 || Y > canvas.height - 0.5) continue;
-                const int x0 = std::clamp(int(std::floor(X)), 0, canvas.width - 1), y0 = std::clamp(int(std::floor(Y)), 0, canvas.height - 1);
-                const int x1 = std::min(x0 + 1, canvas.width - 1), y1 = std::min(y0 + 1, canvas.height - 1);
-                const float fx = float(std::clamp(X - x0, 0.0, 1.0)), fy = float(std::clamp(Y - y0, 0.0, 1.0));
-                float* d = frame.at(i, j);
-                for (int k = 0; k < 4; ++k)
-                    d[k] = (canvas.at(x0, y0)[k] * (1 - fx) + canvas.at(x1, y0)[k] * fx) * (1 - fy) +
-                           (canvas.at(x0, y1)[k] * (1 - fx) + canvas.at(x1, y1)[k] * fx) * fy;
-            }
-        canvas = std::move(frame);
-    };
+    // What the input shows on the canvas, seen back through the clip's transform (where the effect works).
+    auto intoFrame = [&](Image& canvas) { canvasIntoFrame(p, seq, c, t, o, canvas); };
     if (const int m = ofxInputTrack(seq, connection); m >= 0) {
         // What the track shows (not the clip's own track).
         const auto own = edit::locate(seq, c.id);
@@ -2342,6 +2470,45 @@ bool ofxInputPicture(const Project& p, const Sequence& seq, const Clip& c, const
         return !pic.empty();
     }
     return false;
+}
+
+namespace {
+thread_local int tSurfaceInputDepth = 0;
+}
+
+// A track's picture as it shows on the canvas (never the clip's own track's), a bin item's placed as a new clip would be
+// over the clip's span and cut to its own frame; a step deep at most where such a picture holds an open surface taking
+// pictures in turn.
+SurfacePictures surfacePictures(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o) {
+    if (!c.isGenerator() || !usesSurface(c.generator, t - c.start)) return {};
+    return [&p, &seq, &c, &o, t](const std::string& connection) -> Image {
+        if (tSurfaceInputDepth >= 2) return {};
+        struct Depth {
+            Depth() { ++tSurfaceInputDepth; }
+            ~Depth() { --tSurfaceInputDepth; }
+        } depth;
+        if (const int m = ofxInputTrack(seq, connection); m >= 0) {
+            const auto own = edit::locate(seq, c.id);
+            if (own && own->track.kind == TrackKind::Video && int(own->track.index) == m) return {};
+            const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
+            return trackPicture(p, seq, size_t(m), t, o, W, H);
+        }
+        if (connection.rfind("media:", 0) == 0) {
+            const Id id = Id(std::strtoull(connection.c_str() + 6, nullptr, 10));
+            if (!p.findMedia(id)) return {};
+            Clip tc;
+            tc.mediaId = id;
+            tc.start = c.start;
+            tc.duration = c.duration;
+            tc.motion = makeEffect("transform", 0);
+            tc.timing = makeEffect("time", 0);
+            tc.audio = makeEffect("volume", 0);
+            Image pic = clipLayer(p, seq, tc, t, o, nullptr);
+            canvasIntoFrame(p, seq, tc, t, o, pic);
+            return pic;
+        }
+        return {};
+    };
 }
 
 bool clipGeometry(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, Geometry& g);  // (below)
@@ -2406,7 +2573,7 @@ bool maskSeesPicture(const Effect& e, FrameTime lt) {
     const int shape = int(std::lround(e.p("mask.shape", lt)));
     if (shape == 3 || shape == 4 || shape == 7 || (shape > 0 && shape != 6 && e.p("mask.refine", lt) > 0)) return true;  // (maskRefine's)
     if ((shape == 1 || shape == 2 || shape == 5) && e.p("mask.surface", lt) > 0.5) return true;
-    return e.p("mask.qualify", lt) > 0.5 || e.p("mask.depth", lt) > 0.5;
+    return e.p("mask.qualify", lt) > 0.5 || e.p("mask.depth", lt) > 0.5 || hasVolumeMask(e, lt);
 }
 
 // Displace by Layer's settings on clip `c` at t, with the edges of the clip's picture on a W x H canvas: false when
@@ -2638,6 +2805,7 @@ DeepFrame clipDeepFrame(const Project& p, const Sequence& seq, size_t ti, const 
         std::string error;
         Geometry g;
         if (!clipGeometry(p, seq, c, t, g)) return DeepFrame::blank(W, H);
+        const SurfacePictureScope surfaceInputs(surfacePictures(p, seq, c, t, o));
         Image layer = renderModelClip(p, seq, c, t, W, H, double(W) / seq.width, modelLightLayer(p, seq, t, o), &depth, &error,
                                       modelLayerAt(p, seq, o), !o.highQuality);
         if (!error.empty() && o.issues) o.issues->note(error);
@@ -2651,6 +2819,7 @@ DeepFrame clipDeepFrame(const Project& p, const Sequence& seq, size_t ti, const 
         Geometry g;
         if (!clipGeometry(p, seq, c, t, g)) return DeepFrame::blank(W, H);
         const Title3DPictures pictures = title3dPictures(p, seq, c, t, o, W, H);
+        const SurfacePictureScope surfaceInputs(surfacePictures(p, seq, c, t, o));
         Image layer = renderTitle3DInScene(p, seq, c, t, W, H, double(W) / seq.width, &depth, &pictures);
         if (layer.width != W || layer.height != H) return DeepFrame::blank(W, H);
         // (into Rec.709 as a model's picture is, straight then premultiplied again, then into the working space)
@@ -2905,6 +3074,8 @@ Image compositeLayer(const Project& p, const Sequence& seq, const Clip& c, Frame
     };
     host.shown = [](const Image& img) { return asShown(img); };
     host.drawing = [](Id id) { return std::find(tCompositing.begin(), tCompositing.end(), id) != tCompositing.end(); };
+    host.plate = [&, space = &currentWorkingSpace()](const Effect& keyer) { return graphPlateFor(p, seq, c, keyer, t, o, space); };
+    VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its nodes' volume masks' passes, by the clip's track)
     return renderCompositeGraph(p, seq, c, t, o, host, displayReferred);
 }
 
@@ -3328,6 +3499,7 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
     canvasSize.width = W, canvasSize.height = H;
     if (!clipSource(p, seq, c, t, o, adjustment ? &canvasSize : nullptr, true, cs)) return GpuLayerResult::Nothing;
     CleanPlateScope plateScope(cleanPlateFor(p, seq, c, t, o));  // (a Keyer's plate track, made here as clipLayer makes it)
+    VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its volume masks' passes, as clipLayer has them)
     // What the models find in the clip's picture, for the effects and masks that work from it, as finishClipLayer has
     // them: the source's picture is made on the CPU for a model to read (once, and only when one is asked), while the
     // GPU draws from the decoded frame. An adjustment layer's picture and a Shape layer's are the GPU's alone: theirs
@@ -3536,12 +3708,31 @@ struct GpuGraph {
         l.place = pl;
         return whole(std::move(l));
     }
-    // The node's effects (from `from`) as colour steps, as runEffects runs them on its picture.
-    bool effects(const std::vector<Effect>& fx, size_t from, std::vector<gpu::ColorOp>& ops) {
+    // Whether an effect works from the surface track (CompositeRender's seesSurface).
+    bool seesSurface(const Effect& e) const {
+        return e.enabled && (e.type == "surface_track" || e.p("mask.surface", lt) > 0.5 || (e.type == "paint" && e.p("surface", lt) > 0.5));
+    }
+    // The clip's media time at clip frame f (-1: it has no media), as the CPU's graph gives it to those effects.
+    double mediaSeconds(FrameTime f) const {
+        if (!c.mediaId) return -1;
+        return c.sourceFrameAt(c.start + std::clamp<FrameTime>(f, 0, std::max<FrameTime>(0, c.duration - 1))) / seq.fpsValue();
+    }
+    // The node's effects (from `from`) as colour steps, as runEffects runs them on its picture: a Keyer's clean plate
+    // from its plate track, and the surface track for those that follow it, as there.
+    bool effects(const std::vector<Effect>& fx, size_t from, std::vector<gpu::ColorOp>& ops, const CompositeNode* node = nullptr) {
+        SurfaceContext surface;
+        for (size_t i = from; i < fx.size() && !surface.track; ++i)
+            if (seesSurface(fx[i])) surface.track = compositeSurfaceTrack(seq, c, node);
+        if (surface.track) surface.mediaSeconds = [this](FrameTime f) { return mediaSeconds(f); };
+        const double seconds = surface.track ? mediaSeconds(lt) : -1;
+        SurfaceScope surfaceScope(std::move(surface));
         for (size_t i = from; i < fx.size(); ++i) {
             const Effect& e = fx[i];
             if (!e.enabled) continue;
             if (needsDepth(e, lt) || needsPersonMatte(e, lt) || needsFaces(e)) return refuse("a node's effect that finds depth, people or faces in its picture");
+            std::optional<CleanPlateScope> plate;
+            if (compositePlateTrack(seq, c, e, lt) >= 0) plate.emplace(graphPlateFor(p, seq, c, e, t, o, &currentWorkingSpace()));
+            const SourceSecondsScope time(seesSurface(e) ? seconds : -1);
             if (!gpuColorOps(e, lt, ops, W, H, o.scale)) {
                 const EffectInfo* info = findEffectInfo(e.type);
                 return refuse("a node's effect " + (info ? info->displayName : e.type));
@@ -3553,7 +3744,7 @@ struct GpuGraph {
     bool input(const CompositeNode& n, gpu::Layer& out) {
         if (!inputPicture(n, out)) return false;
         std::vector<gpu::ColorOp> ops;
-        if (!effects(n.effects, 0, ops)) return false;
+        if (!effects(n.effects, 0, ops, &n)) return false;
         if (!ops.empty()) out = withOps(std::move(out), std::move(ops));
         return true;
     }
@@ -3666,6 +3857,12 @@ struct GpuGraph {
                 if (needsDepth(*settings, lt) || needsPersonMatte(*settings, lt)) return refuse("a mask node's depth or people, found in its picture");
                 gpu::ColorOp cut;
                 cut.kind = gpu::ColorOp::Cut;
+                // (bent with the surface track when asked, as the CPU's mask node is)
+                SurfaceContext surface;
+                if (seesSurface(*settings)) surface.track = compositeSurfaceTrack(seq, c, n);
+                if (surface.track) surface.mediaSeconds = [this](FrameTime f) { return mediaSeconds(f); };
+                const SourceSecondsScope time(surface.track ? mediaSeconds(lt) : -1);
+                SurfaceScope surfaceScope(std::move(surface));
                 if (!gpuMask(*settings, lt, cut, W, H, o.scale, true, true)) return refuse("a mask node's mask");
                 std::vector<gpu::ColorOp> ops;
                 ops.push_back(std::move(cut));
@@ -3686,6 +3883,7 @@ struct GpuGraph {
             const Clip* f = edit::clipById(seq, n->follow);
             if (f && settings) {
                 const int follow = int(std::lround(settings->p("follow", lt, 2)));
+                if (follow == 4) return refuse("a track node following a surface track");
                 if (follow == 3) {
                     // (through the followed clip's Corner Pin, at that clip's own time)
                     for (const Effect& cp : f->effects)
@@ -3709,6 +3907,35 @@ struct GpuGraph {
                     }
                 }
             }
+        } else if (n->kind == "shader") {
+            // Its program on the GPU (the GLSL written from the same checked program the CPU runs), each input drawn the
+            // frame's size first; one that does not compile passes its first input on, as there.
+            const auto program = shader::compile(settings ? settings->s("code") : std::string());
+            if (!program->ok) {
+                made = first ? *first : blank();
+            } else {
+                const std::string key = "graph-shader-" + std::to_string(std::hash<std::string>()(program->glsl)) + "-" + std::to_string(program->glsl.size());
+                if (!gpu::takesShaders(key)) return refuse("a shader node (programs of its own are not compiled on this GPU)");
+                auto step = std::make_shared<gpu::ShaderStep>();
+                step->key = key, step->source = program->glsl, step->whole = true, step->inputs = int(program->inputs.size());
+                made = gpu::Layer();
+                made.program = std::move(step);
+                for (size_t k = 0; k < program->inputs.size(); ++k) {
+                    const gpu::Layer* x = inputAt(int(k));
+                    std::vector<gpu::Item> items;
+                    if (x && !isBlank(*x)) {
+                        gpu::Item it;
+                        it.a = whole(*x);
+                        items.push_back(std::move(it));
+                    }
+                    made.programInputs.push_back(std::make_shared<const std::vector<gpu::Item>>(std::move(items)));
+                }
+                made.programValues = shader::valueBlock(*program, compositeShaderValues(*settings, *program, lt), W, H, double(lt) / seq.fpsValue(), double(lt));
+                made.place.full = true;
+                std::vector<gpu::ColorOp> ops;
+                if (!effects(n->effects, 1, ops, n)) return false;
+                made = withOps(std::move(made), std::move(ops));
+            }
         } else if (n->kind == "grade" && !n->grade.empty()) {
             made = first ? *first : blank();
             // As a clip's grade with colour nodes runs: its effects outside the nodes in order, the nodes where the first of
@@ -3729,7 +3956,7 @@ struct GpuGraph {
             };
             for (const Effect& e : graded.effects) {
                 if (e.node) runGraph();
-                else if (e.enabled && !effects(std::vector<Effect>{e}, 0, ops)) return false;
+                else if (e.enabled && !effects(std::vector<Effect>{e}, 0, ops, n)) return false;
             }
             runGraph();
             if (!ok) return refuse("a grade node's colour nodes");
@@ -3742,7 +3969,7 @@ struct GpuGraph {
                 from = 1;
             }
             std::vector<gpu::ColorOp> ops;  // (a key's keyers, an effect node's effects, a grade's without colour nodes)
-            if (!effects(n->effects, from, ops)) return false;
+            if (!effects(n->effects, from, ops, n)) return false;
             made = withOps(std::move(made), std::move(ops));
         }
         done[key] = made;
@@ -3762,6 +3989,7 @@ GpuLayerResult gpuGraphLayer(const Project& p, const Sequence& seq, const Clip& 
         ~Inside() { tCompositing.pop_back(); }
     } inside(c.id);
     const SourceSecondsScope noMedia(-1);  // (a node's object mask has no media time, as on the CPU)
+    VolumePassScope passScope(volumePassesFor(p, seq, c, t, o));  // (its nodes' volume masks' passes, as on the CPU)
     const int W = std::max(1, int(std::lround(seq.width * o.scale))), H = std::max(1, int(std::lround(seq.height * o.scale)));
     GpuGraph g{p, seq, c, t, t - c.start, o, seq.width, seq.height, W, H, {}, {}, {}};
     std::optional<gpu::Layer> made;
@@ -5504,7 +5732,7 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                     src = nf.data();
                 }
             } else {
-                const std::string key = ambisonicAudioKey(m->path, order);
+                const std::string key = ambisonicAudioKey(m->path, order, m->ambisonicNorm);
                 fb = nonBlocking_ ? MediaPool::instance().audioIfReady(key, int(sr)) : MediaPool::instance().audio(key, int(sr));
                 if (!fb || fb->channels < nch || fb->frames() < 2) continue;
                 // Noise reduction and the like: W cleaned, and what that did done to the other channels

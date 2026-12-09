@@ -723,6 +723,25 @@ std::string shapePathItem(const Effect& g, const std::string& nameOrId) {
     return found.empty() ? byName : found;
 }
 
+namespace {
+
+// Every frame from the first key to the last of these settings (none when none is keyed): where a shape made from
+// them is keyed to draw the same at every frame.
+std::vector<FrameTime> keyedFrames(const Effect& g, std::initializer_list<std::string> names) {
+    FrameTime lo = 0, hi = -1;
+    for (const std::string& n : names) {
+        const auto it = n.empty() ? g.params.end() : g.params.find(n);
+        if (it == g.params.end() || it->second.keys.empty()) continue;
+        if (hi < lo) lo = it->second.keys.front().t, hi = it->second.keys.back().t;
+        lo = std::min(lo, it->second.keys.front().t), hi = std::max(hi, it->second.keys.back().t);
+    }
+    std::vector<FrameTime> out;
+    for (FrameTime t = lo; t <= hi && out.size() < 100000; ++t) out.push_back(t);
+    return out;
+}
+
+}  // namespace
+
 std::vector<ShapeItem> plainShapeAsContents(Effect& g) {
     if (!g.s("contents").empty()) return {};
     std::vector<ShapeItem> items;
@@ -766,29 +785,46 @@ std::vector<ShapeItem> plainShapeAsContents(Effect& g) {
     } else if (kind == 2 || kind == 3) {
         // (a ring as wide and high as the shape: one a unit high in a group stretching it)
         ShapeItem& group = add("group");
-        g.params[group.id + ".scale_y"] = Param(sw > 0 ? sh / sw * 100 : 100);
         ShapeItem ring;
         ring.type = kind == 2 ? "polygon" : "star";
         ring.id = newShapeItemId(items, ring.type);
-        g.params[ring.id + (kind == 2 ? ".radius" : ".outer")] = Param(sw / 2);
-        if (kind == 3) g.params[ring.id + ".inner"] = Param(sw / 2 * std::clamp(g.p("inner", 0, 45) / 100, 0.01, 1.0));
+        const std::string radius = ring.id + (kind == 2 ? ".radius" : ".outer");
+        // Its size (and a star's inner radius) keyed: the ring's keyed to match at every frame they change over.
+        const std::vector<FrameTime> frames = keyedFrames(g, {"width", "height", kind == 3 ? "inner" : ""});
+        for (const FrameTime t : frames.empty() ? std::vector<FrameTime>{0} : frames) {
+            const double w = std::max(0.0, g.p("width", t, 400)), h = std::max(0.0, g.p("height", t, 300));
+            const std::vector<std::pair<std::string, double>> values = {
+                {group.id + ".scale_y", w > 0 ? h / w * 100 : 100},
+                {radius, w / 2},
+                {kind == 3 ? ring.id + ".inner" : std::string(), w / 2 * std::clamp(g.p("inner", t, 45) / 100, 0.01, 1.0)}};
+            for (const auto& [name, v] : values) {
+                if (name.empty()) continue;
+                if (frames.empty()) g.params[name] = Param(v);
+                else g.params[name].addKey(t, v, Interp::Linear);
+            }
+        }
         copy("points", ring.id + ".points");
         copy("roundness", ring.id + ".roundness");
         group.items.push_back(ring);
         into = &group.items;
     } else {
-        // A line, or an arrow, as a path.
+        // A line, or an arrow, as a path (keyed at every frame its size changes over, when it is keyed).
         ShapeItem& path = add("path");
         path.closed = kind == 5;
-        std::vector<PathPoint> pts;
-        if (kind == 4) {
-            pts = {{-sw / 2, 0}, {sw / 2, 0}};
-        } else {
-            const double head = std::min(sh, sw * 0.4), shaft = sh * 0.35;
-            pts = {{-sw / 2, -shaft / 2}, {sw / 2 - head, -shaft / 2}, {sw / 2 - head, -sh / 2}, {sw / 2, 0}, {sw / 2 - head, sh / 2},
-                   {sw / 2 - head, shaft / 2}, {-sw / 2, shaft / 2}};
+        const std::string pathId = path.id;
+        const std::vector<FrameTime> frames = keyedFrames(g, {"width", "height"});
+        for (const FrameTime t : frames.empty() ? std::vector<FrameTime>{0} : frames) {
+            const double w = std::max(0.0, g.p("width", t, 400)), h = std::max(0.0, g.p("height", t, 300));
+            std::vector<PathPoint> pts;
+            if (kind == 4) {
+                pts = {{-w / 2, 0}, {w / 2, 0}};
+            } else {
+                const double head = std::min(h, w * 0.4), shaft = h * 0.35;
+                pts = {{-w / 2, -shaft / 2}, {w / 2 - head, -shaft / 2}, {w / 2 - head, -h / 2}, {w / 2, 0}, {w / 2 - head, h / 2},
+                       {w / 2 - head, shaft / 2}, {-w / 2, shaft / 2}};
+            }
+            setShapePathPoints(g, pathId, t, pts, !frames.empty());
         }
-        setShapePathPoints(g, path.id, 0, pts);
     }
     (void)into;
     if (trimmed) {

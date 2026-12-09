@@ -66,6 +66,7 @@ private:
     QToolButton* track_ = nullptr;
     QToolButton* effect_ = nullptr;
     QToolButton* grade_ = nullptr;
+    QToolButton* shader_ = nullptr;
     QToolButton* remove_ = nullptr;
     QToolButton* presets_ = nullptr;
     QMenu* inputMenu_ = nullptr;

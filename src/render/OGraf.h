@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -71,6 +72,25 @@ bool renderOGraf(const OGrafJob& job, const std::string& folder, const OGrafProg
 // Its strings: "manifest" (the graphic), "data" (JSON), "actions" (JSON, [{"at": seconds, "type": ..., "params":
 // {...}}], replacing the usual ones). Usually: playAction at the start, the next step every "advance" seconds when it
 // has steps, and stopAction "out" seconds before the end.
+//
+// Keyed data, "dataKeys": {"<field>": [{"frame": clip frame, "value": JSON, "hold": true}, ...]}. A keyed field takes
+// its first key's value before it and its last's after; between two keys a number goes in a straight line (an integer
+// field rounded) unless the first holds, and anything else holds. The graphic is loaded with the data at the clip's
+// first frame and sent an updateAction with the whole data at every frame where it changes. Its keys stay on their
+// pictures when the clip is trimmed or split (core/EditOps.cpp).
+struct OGrafDataKey {
+    FrameTime frame = 0;
+    std::string value = "null";  // JSON
+    bool hold = false;           // keeps its value until the next key (numbers; anything else always does)
+};
+using OGrafDataKeys = std::map<std::string, std::vector<OGrafDataKey>>;  // by field, each sorted by frame
+OGrafDataKeys ografDataKeys(const Effect& g);
+void setOGrafDataKeys(Effect& g, const OGrafDataKeys& keys);  // (empty lists dropped; none at all removes the string)
+// Sets (or replaces) a field's key at clip frame t; removes it. False when there was nothing to change.
+bool setOGrafDataKey(Effect& g, const std::string& field, FrameTime t, const std::string& valueJson, bool hold = false);
+bool removeOGrafDataKey(Effect& g, const std::string& field, FrameTime t);
+// The data at clip frame t: "data" with each keyed field's value there (integer fields of `graphic`, when given, rounded).
+std::string ografDataAt(const Effect& g, FrameTime t, const OGrafGraphic* graphic = nullptr);
 OGrafJob ografClipJob(const Effect& g, int width, int height, double fps, FrameTime duration);
 // Where the clip's frames are cached ("" when it has no graphic), and whether they all are.
 std::string ografCacheFolder(const OGrafJob& job);
@@ -81,8 +101,14 @@ bool prepareOGraf(const OGrafJob& job, const OGrafProgress& progress = {}, const
 // Why the job's last render failed ("" when it has not): renders that fail are tried again after two minutes, or now
 // by prepareOGraf. The cache is kept to MONTAGE_OGRAF_CACHE_MB (2048 by default), dropping the oldest renders.
 std::string ografFailure(const OGrafJob& job);
-// The generator's picture at clip frame t, w x h: rendered at the sequence's size (first if need be) and scaled.
-// Transparent when it cannot be.
-Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, int sequenceHeight, FrameTime duration, double fps);
+// The generator's picture at clip frame t, w x h: rendered at the sequence's size and scaled. Transparent when it
+// cannot be. Its cached frames when the whole clip is rendered; else, `live` (or on a thread playback marks as live,
+// plugins::RenderModeScope: the monitors and the reference output), drawn as it is asked for by a browser kept playing the graphic, each frame the same picture the whole render
+// gives; else the whole clip rendered first (an export).
+Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, int sequenceHeight, FrameTime duration, double fps,
+                 bool live = false);
+// Graphics being played live now (each a browser; let go after half a minute unasked, three at most), and all stopped.
+int ografLivePlayers();
+void ografStopLive();
 
 }  // namespace montage

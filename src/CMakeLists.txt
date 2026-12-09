@@ -65,6 +65,7 @@ add_library(montage_engine STATIC
   core/GradeVersions.h core/GradeVersions.cpp
   core/GradeGraph.h core/GradeGraph.cpp
   core/CompositeGraph.h core/CompositeGraph.cpp
+  core/ShaderProgram.h core/ShaderProgram.cpp
   core/AudioChannels.h core/AudioChannels.cpp
   core/TranscriptCorrect.h core/TranscriptCorrect.cpp
   core/SpellCheck.h core/SpellCheck.cpp
@@ -97,13 +98,14 @@ add_library(montage_engine STATIC
   media/YcbcrExact.h media/YcbcrExact.cpp
   media/Decoder.h media/Decoder.cpp
   media/DeepImage.h media/DeepImage.cpp
-  media/Model3D.h media/Model3D.cpp
+  media/Model3D.h media/Model3D.cpp media/OpenPbr.h
   media/Usd.h media/Usd.cpp media/UsdModel.cpp media/Splats.h media/Splats.cpp
   media/Exr.h media/Exr.cpp
   media/Jxl.h media/Jxl.cpp
   media/Av2.h media/Av2.cpp
   media/JpegXs.h media/JpegXs.cpp
-  media/Vector.h media/Vector.cpp
+  media/Vector.h media/Vector.cpp media/LottieDocument.h media/LottieDocument.cpp media/VectorLayers.h media/VectorLayers.cpp
+  media/Pdf.h media/Pdf.cpp
   media/CameraRaw.h media/CameraRaw.cpp
   media/DngOpcodes.h media/DngOpcodes.cpp
   media/ProResRaw.h media/ProResRaw.cpp
@@ -114,6 +116,7 @@ add_library(montage_engine STATIC
   media/LearnedEffect.h media/LearnedEffect.cpp
   media/Faces.h media/Faces.cpp
   media/FaceMesh.h media/FaceMesh.cpp
+  media/FaceMotion.h media/FaceMotion.cpp
   media/FaceTracks.h media/FaceTracks.cpp
   media/DepthMap.h media/DepthMap.cpp
   media/Matting.h media/Matting.cpp
@@ -199,6 +202,7 @@ add_library(montage_engine STATIC
   render/RateConversion.h render/RateConversion.cpp
   render/VideoDenoise.h render/VideoDenoise.cpp
   render/Restoration.h render/Restoration.cpp
+  render/MarkMapping.h render/MarkMapping.cpp
   render/FilmScan.h render/FilmScan.cpp
   render/FrameRepair.h render/FrameRepair.cpp render/Intelligibility.h render/Intelligibility.cpp
   render/LensBlur.h render/LensBlur.cpp
@@ -209,7 +213,9 @@ add_library(montage_engine STATIC
   render/Titles.h render/Titles.cpp
   render/ModelRender.h render/ModelRender.cpp
   render/ModelClip.h render/ModelClip.cpp
+  render/SurfaceInputs.h render/SurfaceInputs.cpp
   render/Layer3D.h render/Layer3D.cpp
+  render/SceneView3D.h render/SceneView3D.cpp
   render/ShapeLayers.h render/ShapeLayers.cpp
   render/ShapeRaster.h render/ShapeRaster.cpp
   render/SplatRender.h render/SplatRender.cpp
@@ -312,6 +318,7 @@ add_library(montage_engine STATIC
   render/PaintFx.h render/PaintFx.cpp
   render/MeshWarp.h render/MeshWarp.cpp
   render/SurfaceTrack.h render/SurfaceTrack.cpp
+  render/VolumeMask.h render/VolumeMask.cpp
   render/TemporalFx.h render/TemporalFx.cpp
   render/Deconvolve.h render/Deconvolve.cpp
   render/Exporter.h render/Exporter.cpp render/ExportScaler.h render/ExportScaler.cpp

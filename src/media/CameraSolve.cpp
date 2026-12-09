@@ -1,11 +1,13 @@
 #include "CameraSolve.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <random>
 #include <sstream>
 
@@ -132,44 +134,55 @@ void moveCamera(Cam& c, const double* d) {
     c.C = c.C + Vec3{d[3], d[4], d[5]};
 }
 
-// Fits camera `c` to points `X` seen at `obs` (Levenberg–Marquardt, Huber). Returns how many are within three Huber
-// widths; `rms` gets their RMS error.
-int refinePose(Cam& c, const std::vector<Vec3>& X, const std::vector<Point2>& obs, const Intrinsics& k, int iterations,
-               double* rms = nullptr) {
-    auto cost = [&](const Cam& cam) {
+// Fits camera `c` to points `X` seen at `obs` (Levenberg–Marquardt, Huber), with its focal length too when `focal` is
+// given (from its value there; a zoom's frame). Returns how many are within three Huber widths; `rms` gets their RMS
+// error.
+int refinePose(Cam& c, const std::vector<Vec3>& X, const std::vector<Point2>& obs, Intrinsics k, int iterations,
+               double* rms = nullptr, double* focal = nullptr) {
+    if (focal) k.f = *focal;
+    const int np = focal ? 7 : 6;
+    auto cost = [&](const Cam& cam, const Intrinsics& kk) {
         double s = 0;
         for (size_t i = 0; i < X.size(); ++i) {
-            const Residual r = residual(cam, X[i], k, obs[i], false);
+            const Residual r = residual(cam, X[i], kk, obs[i], false);
             s += r.ok ? huberCost(r.error()) : kBehindCost;
         }
         return s;
     };
-    double current = cost(c), lambda = 1e-3;
+    double current = cost(c, k), lambda = 1e-3;
     for (int it = 0; it < iterations; ++it) {
-        std::vector<double> H(36, 0), g(6, 0);
+        std::vector<double> H(size_t(np) * np, 0), g(np, 0);
         for (size_t i = 0; i < X.size(); ++i) {
             const Residual r = residual(c, X[i], k, obs[i], true);
             if (!r.ok) continue;
             const double w = huberWeight(r.error());
-            for (int a = 0; a < 6; ++a) {
-                for (int b = 0; b < 6; ++b) H[a * 6 + b] += w * (r.Jc[0][a] * r.Jc[0][b] + r.Jc[1][a] * r.Jc[1][b]);
-                g[a] += w * (r.Jc[0][a] * r.r[0] + r.Jc[1][a] * r.r[1]);
+            double J[2][7];
+            for (int row = 0; row < 2; ++row) {
+                for (int a = 0; a < 6; ++a) J[row][a] = r.Jc[row][a];
+                J[row][6] = r.Jf[row];
+            }
+            for (int a = 0; a < np; ++a) {
+                for (int b = 0; b < np; ++b) H[size_t(a * np + b)] += w * (J[0][a] * J[0][b] + J[1][a] * J[1][b]);
+                g[a] += w * (J[0][a] * r.r[0] + J[1][a] * r.r[1]);
             }
         }
         bool moved = false;
         for (int attempt = 0; attempt < 10 && !moved; ++attempt) {
-            std::vector<double> A = H, d(6);
-            for (int a = 0; a < 6; ++a) {
-                A[a * 6 + a] += lambda * H[a * 6 + a] + 1e-12;
+            std::vector<double> A = H, d(np);
+            for (int a = 0; a < np; ++a) {
+                A[size_t(a * np + a)] += lambda * H[size_t(a * np + a)] + 1e-12;
                 d[a] = -g[a];
             }
-            if (choleskySolve(A, 6, d)) {
+            if (choleskySolve(A, np, d)) {
                 Cam n = c;
                 moveCamera(n, d.data());
-                const double nc = cost(n);
+                Intrinsics nk = k;
+                if (focal) nk.f += d[6];
+                const double nc = nk.f > 0 ? cost(n, nk) : 1e300;
                 if (nc < current) {
                     const double gain = (current - nc) / std::max(current, 1e-30);
                     c = n;
+                    k = nk;
                     current = nc;
                     lambda = std::max(lambda / 3, 1e-9);
                     moved = gain > 1e-10;
@@ -181,6 +194,7 @@ int refinePose(Cam& c, const std::vector<Vec3>& X, const std::vector<Point2>& ob
         }
         if (!moved) break;
     }
+    if (focal) *focal = k.f;
     int inliers = 0;
     double sum = 0;
     for (size_t i = 0; i < X.size(); ++i) {
@@ -352,10 +366,13 @@ struct Problem {
 
 struct State {
     double f = 0;
+    bool zoom = false;        // a focal length per keyframe (fk) in place of f
+    std::vector<double> fk;   // per keyframe, a zoom's
     std::vector<Cam> cams;  // per keyframe
     std::vector<Vec3> X;    // per track
     std::vector<char> has;  // per track
-    Intrinsics k(const Problem& p) const { return {f, p.cx, p.cy}; }
+    double focalOf(int key) const { return zoom ? fk[size_t(key)] : f; }
+    Intrinsics k(const Problem& p, int key) const { return {focalOf(key), p.cx, p.cy}; }
 };
 
 Point2 normalised(const Problem& p, double f, Point2 px) { return {(px.x - p.cx) / f, (px.y - p.cy) / f}; }
@@ -407,8 +424,8 @@ struct Observation {
 };
 
 // Bundle adjustment: the keyframe cameras `cams` (indices into st.cams), the points they see and (`focal`) the focal
-// length, refined together (Levenberg–Marquardt with the Schur complement, Huber); camera `fixed` stays put. Returns
-// the RMS error.
+// length (a zoom's: each camera's own), refined together (Levenberg–Marquardt with the Schur complement, Huber);
+// camera `fixed` stays put (its focal length too only when the lens does not zoom). Returns the RMS error.
 double bundleAdjust(const Problem& p, State& st, const std::vector<int>& cams, int fixed, bool focal, int iterations) {
     std::vector<Observation> obs;
     std::vector<int> start{0}, points;
@@ -429,13 +446,18 @@ double bundleAdjust(const Problem& p, State& st, const std::vector<int>& cams, i
             offset[s] = nc;
             nc += 6;
         }
-    const int fOffset = focal ? nc++ : -1;
+    // The focal length's parameter for each camera: one for all, or (a zoom) each its own.
+    std::vector<int> fOffset(cams.size(), -1);
+    if (focal) {
+        const int shared = st.zoom ? -1 : nc++;
+        for (size_t s = 0; s < cams.size(); ++s) fOffset[s] = st.zoom ? nc++ : shared;
+    }
     const int np = int(points.size());
 
     auto cost = [&](const State& s) {
         double c = 0;
         for (const Observation& o : obs) {
-            const Residual r = residual(s.cams[cams[o.cam]], s.X[o.track], s.k(p), o.at, false);
+            const Residual r = residual(s.cams[cams[o.cam]], s.X[o.track], s.k(p, cams[o.cam]), o.at, false);
             c += r.ok ? huberCost(r.error()) : kBehindCost;
         }
         return c;
@@ -452,10 +474,10 @@ double bundleAdjust(const Problem& p, State& st, const std::vector<int>& cams, i
         std::vector<Row> rows;
         std::vector<int> rowStart{0};
         for (int j = 0; j < np; ++j) {
-            double fRow[3] = {0, 0, 0};
+            std::vector<Row> fRows;  // the focal lengths' rows for this point (one for all, or a zoom's each)
             for (int k = start[j]; k < start[j + 1]; ++k) {
                 const Observation& o = obs[k];
-                const Residual r = residual(st.cams[cams[o.cam]], st.X[o.track], st.k(p), o.at, true);
+                const Residual r = residual(st.cams[cams[o.cam]], st.X[o.track], st.k(p, cams[o.cam]), o.at, true);
                 if (!r.ok) continue;
                 const double w = huberWeight(r.error());
                 for (int a = 0; a < 3; ++a) {
@@ -464,7 +486,7 @@ double bundleAdjust(const Problem& p, State& st, const std::vector<int>& cams, i
                 gp[j].x += w * (r.Jx[0][0] * r.r[0] + r.Jx[1][0] * r.r[1]);
                 gp[j].y += w * (r.Jx[0][1] * r.r[0] + r.Jx[1][1] * r.r[1]);
                 gp[j].z += w * (r.Jx[0][2] * r.r[0] + r.Jx[1][2] * r.r[1]);
-                const int o6 = offset[o.cam];
+                const int o6 = offset[o.cam], fo = fOffset[o.cam];
                 if (o6 >= 0) {
                     for (int a = 0; a < 6; ++a) {
                         for (int b = 0; b < 6; ++b)
@@ -473,20 +495,22 @@ double bundleAdjust(const Problem& p, State& st, const std::vector<int>& cams, i
                         Row row{o6 + a, {}};
                         for (int b = 0; b < 3; ++b) row.w[b] = w * (r.Jc[0][a] * r.Jx[0][b] + r.Jc[1][a] * r.Jx[1][b]);
                         rows.push_back(row);
-                        if (fOffset >= 0) {
+                        if (fo >= 0) {
                             const double cf = w * (r.Jc[0][a] * r.Jf[0] + r.Jc[1][a] * r.Jf[1]);
-                            U[size_t(o6 + a) * nc + fOffset] += cf;
-                            U[size_t(fOffset) * nc + o6 + a] += cf;
+                            U[size_t(o6 + a) * nc + fo] += cf;
+                            U[size_t(fo) * nc + o6 + a] += cf;
                         }
                     }
                 }
-                if (fOffset >= 0) {
-                    U[size_t(fOffset) * nc + fOffset] += w * (r.Jf[0] * r.Jf[0] + r.Jf[1] * r.Jf[1]);
-                    gc[fOffset] += w * (r.Jf[0] * r.r[0] + r.Jf[1] * r.r[1]);
-                    for (int b = 0; b < 3; ++b) fRow[b] += w * (r.Jf[0] * r.Jx[0][b] + r.Jf[1] * r.Jx[1][b]);
+                if (fo >= 0) {
+                    U[size_t(fo) * nc + fo] += w * (r.Jf[0] * r.Jf[0] + r.Jf[1] * r.Jf[1]);
+                    gc[fo] += w * (r.Jf[0] * r.r[0] + r.Jf[1] * r.r[1]);
+                    auto fr = std::find_if(fRows.begin(), fRows.end(), [fo](const Row& x) { return x.index == fo; });
+                    if (fr == fRows.end()) fr = fRows.insert(fRows.end(), Row{fo, {0, 0, 0}});
+                    for (int b = 0; b < 3; ++b) fr->w[b] += w * (r.Jf[0] * r.Jx[0][b] + r.Jf[1] * r.Jx[1][b]);
                 }
             }
-            if (fOffset >= 0) rows.push_back({fOffset, {fRow[0], fRow[1], fRow[2]}});
+            rows.insert(rows.end(), fRows.begin(), fRows.end());
             rowStart.push_back(int(rows.size()));
         }
         bool moved = false;
@@ -518,7 +542,16 @@ double bundleAdjust(const Problem& p, State& st, const std::vector<int>& cams, i
                 State n = st;
                 for (size_t s = 0; s < cams.size(); ++s)
                     if (offset[s] >= 0) moveCamera(n.cams[cams[s]], &d[offset[s]]);
-                if (fOffset >= 0) n.f += d[fOffset];
+                bool positive = true;
+                if (focal && !st.zoom) {
+                    n.f += d[fOffset[0]];
+                    positive = n.f > 0;
+                } else if (focal) {
+                    for (size_t s = 0; s < cams.size(); ++s) {
+                        n.fk[size_t(cams[s])] += d[fOffset[s]];
+                        positive = positive && n.fk[size_t(cams[s])] > 0;
+                    }
+                }
                 for (int j = 0; j < np; ++j) {
                     Vec3 b = -1.0 * gp[j];
                     for (int a = rowStart[j]; a < rowStart[j + 1]; ++a) {
@@ -527,7 +560,7 @@ double bundleAdjust(const Problem& p, State& st, const std::vector<int>& cams, i
                     }
                     n.X[points[j]] = n.X[points[j]] + mul(Vinv[j], b);
                 }
-                const double nc2 = n.f > 0 ? cost(n) : 1e300;
+                const double nc2 = positive ? cost(n) : 1e300;
                 if (nc2 < current) {
                     const double gain = (current - nc2) / std::max(current, 1e-30);
                     st = std::move(n);
@@ -545,7 +578,7 @@ double bundleAdjust(const Problem& p, State& st, const std::vector<int>& cams, i
     double sum = 0;
     int n = 0;
     for (const Observation& o : obs) {
-        const Residual r = residual(st.cams[cams[o.cam]], st.X[o.track], st.k(p), o.at, false);
+        const Residual r = residual(st.cams[cams[o.cam]], st.X[o.track], st.k(p, cams[o.cam]), o.at, false);
         if (!r.ok) continue;
         sum += r.error() * r.error();
         ++n;
@@ -569,7 +602,7 @@ void prune(const Problem& p, State& st, double limit) {
         bool behind = false;
         for (int k = 0; k < int(p.keys.size()); ++k) {
             if (!st.cams[k].ok || !p.covers(t, p.keys[k])) continue;
-            const Residual r = residual(st.cams[k], st.X[t], st.k(p), p.at(t, p.keys[k]), false);
+            const Residual r = residual(st.cams[k], st.X[t], st.k(p, k), p.at(t, p.keys[k]), false);
             if (!r.ok) {
                 behind = true;
                 break;
@@ -586,14 +619,16 @@ void addPoints(const Problem& p, State& st, int k) {
     for (int t : p.seen[k]) {
         if (st.has[t]) continue;
         std::vector<const Cam*> views;
+        std::vector<int> viewKeys;
         std::vector<Point2> rays, pixels;
         double widest = 0;
-        const Point2 here = normalised(p, st.f, p.at(t, p.keys[k]));
+        const Point2 here = normalised(p, st.focalOf(k), p.at(t, p.keys[k]));
         for (int m = 0; m < int(p.keys.size()); ++m) {
             if (!st.cams[m].ok || !p.covers(t, p.keys[m])) continue;
             views.push_back(&st.cams[m]);
+            viewKeys.push_back(m);
             pixels.push_back(p.at(t, p.keys[m]));
-            rays.push_back(normalised(p, st.f, pixels.back()));
+            rays.push_back(normalised(p, st.focalOf(m), pixels.back()));
             if (m != k) widest = std::max(widest, rayAngle(st.cams[k], here, st.cams[m], rays.back()));
         }
         if (views.size() < 2 || widest < kMinAngle) continue;
@@ -601,7 +636,7 @@ void addPoints(const Problem& p, State& st, int k) {
         if (!triangulate(views, rays, X)) continue;
         bool good = true;
         for (size_t v = 0; v < views.size() && good; ++v) {
-            const Residual r = residual(*views[v], X, st.k(p), pixels[v], false);
+            const Residual r = residual(*views[v], X, st.k(p, viewKeys[v]), pixels[v], false);
             good = r.ok && r.error() < 3;
         }
         if (good) {
@@ -623,15 +658,20 @@ bool registerKeyframe(const Problem& p, State& st, int k, int from) {
     if (X.size() < 12) return false;
     Cam c = st.cams[from];
     double rms = 0;
-    const int inliers = refinePose(c, X, obs, st.k(p), 30, &rms);
+    // (A zoom's: the pose at its neighbour's focal length first, then both.)
+    double f = st.focalOf(from);
+    int inliers = refinePose(c, X, obs, st.k(p, from), 30, &rms);
+    if (st.zoom) inliers = refinePose(c, X, obs, st.k(p, from), 30, &rms, &f);
     if (inliers < std::max<int>(10, int(X.size()) / 2) || rms > 3) return false;
     c.ok = true;
     st.cams[k] = c;
+    if (st.zoom) st.fk[size_t(k)] = f;
     return true;
 }
 
-// The keyframe cameras and points from focal length f0 (`fixed`: kept). `rms` gets the final error.
-bool solveKeyframes(const Problem& p, double f0, bool fixed, State& st, double& rms, std::string& why,
+// The keyframe cameras and points from focal length f0 (`fixed`: kept; `zoom`: one for each keyframe). `rms` gets the
+// final error.
+bool solveKeyframes(const Problem& p, double f0, bool fixed, bool zoom, State& st, double& rms, std::string& why,
                     const std::atomic<bool>* cancel) {
     std::mt19937 rng(7);
     const int n = int(p.keys.size());
@@ -676,6 +716,8 @@ bool solveKeyframes(const Problem& p, double f0, bool fixed, State& st, double& 
         return false;
     }
     st.f = f0;
+    st.zoom = zoom;
+    st.fk.assign(size_t(n), f0);
     st.cams.assign(n, Cam{});
     st.X.assign(p.tracks.size(), Vec3{});
     st.has.assign(p.tracks.size(), 0);
@@ -708,7 +750,7 @@ bool solveKeyframes(const Problem& p, double f0, bool fixed, State& st, double& 
         from = k;
         addPoints(p, st, k);
         if (++added % 5 == 0) {
-            bundleAdjust(p, st, registered(st), bestA, false, 8);
+            bundleAdjust(p, st, registered(st), bestA, zoom, 8);
             prune(p, st, 4);
         }
     }
@@ -718,7 +760,9 @@ bool solveKeyframes(const Problem& p, double f0, bool fixed, State& st, double& 
     rms = bundleAdjust(p, st, cams, bestA, !fixed, 20);
     int points = 0;
     for (char h : st.has) points += h;
-    if (points < 12 || !(st.f > 0)) {
+    bool positive = st.f > 0;
+    for (int k : cams) positive = positive && st.focalOf(k) > 0;
+    if (points < 12 || !positive) {
         why = "Too few features fit one camera move";
         return false;
     }
@@ -729,12 +773,35 @@ bool solveKeyframes(const Problem& p, double f0, bool fixed, State& st, double& 
 
 double CameraSolve::fieldOfView() const { return focal > 0 ? 2 * std::atan(width / 2.0 / focal) * 180 / kPi : 0; }
 
+double CameraSolve::focalAt(int frame) const {
+    if (frame >= 0 && frame < int(cameras.size()) && cameras[size_t(frame)].focal > 0) return cameras[size_t(frame)].focal;
+    return focal;
+}
+
+double CameraSolve::fieldOfViewAt(int frame) const {
+    const double f = focalAt(frame);
+    return f > 0 ? 2 * std::atan(width / 2.0 / f) * 180 / kPi : 0;
+}
+
+void CameraSolve::focalRange(double& shortest, double& longest) const {
+    shortest = longest = focal;
+    bool any = false;
+    for (int i = 0; i < int(cameras.size()); ++i) {
+        if (!cameras[size_t(i)].valid) continue;
+        const double f = focalAt(i);
+        shortest = any ? std::min(shortest, f) : f;
+        longest = any ? std::max(longest, f) : f;
+        any = true;
+    }
+}
+
 bool CameraSolve::project(int frame, const Vec3& X, Point2& out) const {
     if (frame < 0 || frame >= int(cameras.size()) || !cameras[frame].valid) return false;
     const SolvedCamera& c = cameras[frame];
     const Vec3 p = mul(c.R, X - c.C);
     if (!(p.z > 1e-9)) return false;
-    out = {focal * p.x / p.z + width / 2.0, focal * p.y / p.z + height / 2.0};
+    const double f = focalAt(frame);
+    out = {f * p.x / p.z + width / 2.0, f * p.y / p.z + height / 2.0};
     return true;
 }
 
@@ -758,7 +825,7 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
     if (p.tracks.size() < 30) return fail("Too few features could be followed through the shot to solve its camera");
     // Fewer keyframes for a long shot: farther apart, and (when features come and go so fast that it is not enough)
     // every so many of them.
-    double step = 0.03 * width;
+    double step = (options.zoom ? 0.015 : 0.03) * width;  // (a zoom's keyframes twice as close: each frame's lens is fitted)
     for (int tries = 0; tries < 12; ++tries) {
         if (cancel && cancel->load()) return fail("Cancelled");
         p.keys = chooseKeyframes(p, step);
@@ -784,6 +851,8 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
         starts.push_back(known);
     else
         for (double fov : {30.0, 45.0, 60.0, 80.0}) starts.push_back(width / 2.0 / std::tan(fov / 2 * kPi / 180));
+    // (A zoom's focal length is solved for each frame, the one known only where it starts.)
+    const bool zoom = options.zoom, fixed = known > 0 && !zoom;
     State best;
     int bestCount = 0;
     double bestRms = 0;
@@ -792,11 +861,13 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
         if (progress) progress(0.8 * i / starts.size(), "Solving the camera");
         State st;
         double rms = 0;
-        if (!solveKeyframes(p, starts[i], known > 0, st, rms, why, cancel)) {
+        if (!solveKeyframes(p, starts[i], fixed, zoom, st, rms, why, cancel)) {
             if (cancel && cancel->load()) return fail("Cancelled");
             continue;
         }
-        if (!(known > 0) && (st.f < 0.15 * width || st.f > 20.0 * width)) continue;
+        bool sane = true;
+        for (int key : registered(st)) sane = sane && st.focalOf(key) >= 0.15 * width && st.focalOf(key) <= 20.0 * width;
+        if (!fixed && !sane) continue;
         const int count = int(registered(st).size());
         // More keyframes registered wins; then the smaller error.
         if (bestCount == 0 || count > bestCount + int(p.keys.size()) / 20 ||
@@ -808,26 +879,31 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
     }
     if (bestCount == 0) return fail(why.empty() ? "The camera could not be solved" : why);
 
-    // Every frame's camera, from the points.
+    // Every frame's camera (and a zoom's focal length), from the points.
     if (progress) progress(0.8, "Solving every frame");
-    const Intrinsics k = best.k(p);
     std::vector<Cam> cams(frames);
+    std::vector<double> focals(size_t(frames), best.f);  // each frame's (a zoom's)
+    auto kAt = [&](int i) { return Intrinsics{focals[size_t(i)], p.cx, p.cy}; };
     std::vector<int> keyOf(frames, -1);
     for (int i = 0; i < int(p.keys.size()); ++i)
         if (best.cams[i].ok) keyOf[p.keys[i]] = i;
-    auto solveFrame = [&](int i, const Cam* previous) {
+    auto solveFrame = [&](int i, const Cam* previous, double previousFocal) {
         if (keyOf[i] >= 0) {
             cams[i] = best.cams[keyOf[i]];
+            focals[size_t(i)] = best.focalOf(keyOf[i]);
             return;
         }
         Cam c;
+        double f = best.f;
         if (previous && previous->ok) {
             c = *previous;
+            f = previousFocal;
         } else {
             int nearest = -1;
             for (int j = 0; j < int(p.keys.size()); ++j)
                 if (best.cams[j].ok && (nearest < 0 || std::abs(p.keys[j] - i) < std::abs(p.keys[nearest] - i))) nearest = j;
             c = best.cams[nearest];
+            f = best.focalOf(nearest);
         }
         std::vector<Vec3> X;
         std::vector<Point2> obs;
@@ -838,10 +914,12 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
             }
         if (X.size() < 8) return;
         double rms = 0;
-        const int inliers = refinePose(c, X, obs, k, 20, &rms);
-        if (inliers >= std::max<int>(6, int(X.size()) / 2) && rms < 4) {
+        int inliers = refinePose(c, X, obs, {f, p.cx, p.cy}, 20, &rms);
+        if (zoom) inliers = refinePose(c, X, obs, {f, p.cx, p.cy}, 20, &rms, &f);
+        if (inliers >= std::max<int>(6, int(X.size()) / 2) && rms < 4 && (!zoom || (f >= 0.3 * p.cx && f <= 40.0 * p.cx))) {
             c.ok = true;
             cams[i] = c;
+            focals[size_t(i)] = f;
         }
     };
     int firstKey = frames;
@@ -854,12 +932,13 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
     // few of them to tell): those are dropped and the frames solved again without them.
     for (int pass = 0; pass < 2; ++pass) {
         cams.assign(frames, Cam{});
+        focals.assign(size_t(frames), best.f);
         for (int i = firstKey; i < frames; ++i) {
             if (cancel && cancel->load()) return fail("Cancelled");
-            solveFrame(i, i > firstKey ? &cams[i - 1] : nullptr);
+            solveFrame(i, i > firstKey ? &cams[i - 1] : nullptr, i > firstKey ? focals[size_t(i - 1)] : best.f);
             if (progress && i % 10 == 0) progress(0.8 + 0.1 * (pass + double(i + 1) / frames), "Solving every frame");
         }
-        for (int i = firstKey - 1; i >= 0; --i) solveFrame(i, &cams[i + 1]);
+        for (int i = firstKey - 1; i >= 0; --i) solveFrame(i, &cams[i + 1], focals[size_t(i + 1)]);
         bool dropped = false;
         for (int t = 0; t < int(p.tracks.size()); ++t) {
             if (!best.has[t]) continue;
@@ -867,7 +946,7 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
             int n = 0;
             for (int i = p.tracks[t]->first; i <= p.tracks[t]->last(); ++i) {
                 if (!cams[i].ok) continue;
-                const Residual r = residual(cams[i], best.X[t], k, p.at(t, i), false);
+                const Residual r = residual(cams[i], best.X[t], kAt(i), p.at(t, i), false);
                 sum += r.ok ? r.error() * r.error() : 1e4;
                 ++n;
             }
@@ -881,6 +960,13 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
 
     // The result, with each frame's and each point's error.
     out.focal = best.f;
+    out.zoom = zoom;
+    if (zoom)
+        for (int i = 0; i < frames; ++i)
+            if (cams[i].ok) {
+                out.focal = focals[size_t(i)];  // (the first solved frame's)
+                break;
+            }
     out.keyframes = bestCount;
     out.cameras.resize(frames);
     std::vector<int> pointOf(p.tracks.size(), -1);
@@ -903,11 +989,12 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
         sc.valid = true;
         sc.R = cams[i].R;
         sc.C = cams[i].C;
+        if (zoom) sc.focal = focals[size_t(i)];
         double sum = 0;
         int n = 0;
         for (int t = 0; t < int(p.tracks.size()); ++t) {
             if (pointOf[t] < 0 || !p.covers(t, i)) continue;
-            const Residual r = residual(cams[i], best.X[t], k, p.at(t, i), false);
+            const Residual r = residual(cams[i], best.X[t], kAt(i), p.at(t, i), false);
             if (!r.ok) continue;
             const double e2 = r.error() * r.error();
             sum += e2;
@@ -926,9 +1013,30 @@ bool solveCamera(const std::vector<FeatureTrack>& tracks, int frames, int width,
     return true;
 }
 
+std::vector<FeatureTrack> maskFeatureTracks(const std::vector<FeatureTrack>& tracks,
+                                            const std::function<bool(int frame, Point2 at)>& covered) {
+    if (!covered) return tracks;
+    std::vector<FeatureTrack> out;
+    for (const FeatureTrack& t : tracks) {
+        FeatureTrack part;
+        for (size_t i = 0; i < t.at.size(); ++i) {
+            const int frame = t.first + int(i);
+            if (covered(frame, t.at[i])) {
+                if (!part.at.empty()) out.push_back(std::move(part));
+                part = {};
+                continue;
+            }
+            if (part.at.empty()) part.first = frame;
+            part.at.push_back(t.at[i]);
+        }
+        if (!part.at.empty()) out.push_back(std::move(part));
+    }
+    return out;
+}
+
 std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, double to, int maxWidth, int maxFeatures,
                                         int& width, int& height, double& fps, const SolveProgress& progress,
-                                        const std::atomic<bool>* cancel, std::string* error) {
+                                        const std::atomic<bool>* cancel, std::string* error, const SolveLeaveOut& leaveOut) {
     std::vector<FeatureTrack> out;
     VideoDecoder dec;
     if (!dec.open(path, error)) return out;
@@ -938,11 +1046,40 @@ std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, do
     height = std::max(16, int(std::lround(double(width) * mh / mw)));
     const int frames = std::max(1, int(std::floor((to - from) * fps + 1e-6)));
     const double spacing = std::max(4.0, width / 50.0);
+    // What is left out of the frame read last (empty: nothing).
+    std::vector<float> leftOut;
     auto read = [&](int i, GrayImage& g) {
         Frame16Ptr f = dec.frameAt(from + i / fps, width, height);
         if (!f) return false;
         g = toGray(*f);
+        leftOut.clear();
+        if (leaveOut) {
+            leaveOut(i, from + i / fps, *f, leftOut);
+            if (leftOut.size() != size_t(width) * size_t(height)) leftOut.clear();
+            // Widened by half a feature's spacing: a feature whose window reaches into what is left out is too.
+            const int r = std::max(1, int(std::lround(spacing / 2)));
+            if (!leftOut.empty()) {
+                std::vector<float> across(leftOut.size());
+                for (int y = 0; y < height; ++y)
+                    for (int x = 0; x < width; ++x) {
+                        float m = 0;
+                        for (int k = std::max(0, x - r); k <= std::min(width - 1, x + r); ++k) m = std::max(m, leftOut[size_t(y) * size_t(width) + size_t(k)]);
+                        across[size_t(y) * size_t(width) + size_t(x)] = m;
+                    }
+                for (int y = 0; y < height; ++y)
+                    for (int x = 0; x < width; ++x) {
+                        float m = 0;
+                        for (int k = std::max(0, y - r); k <= std::min(height - 1, y + r); ++k) m = std::max(m, across[size_t(k) * size_t(width) + size_t(x)]);
+                        leftOut[size_t(y) * size_t(width) + size_t(x)] = m;
+                    }
+            }
+        }
         return true;
+    };
+    auto isLeftOut = [&](Point2 q) {
+        if (leftOut.empty()) return false;
+        const int x = std::clamp(int(std::lround(q.x)), 0, width - 1), y = std::clamp(int(std::lround(q.y)), 0, height - 1);
+        return leftOut[size_t(y) * size_t(width) + size_t(x)] > 0.5f;
     };
     GrayImage cur, next;
     if (!read(0, cur)) {
@@ -961,6 +1098,7 @@ std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, do
         }
         for (const Point2& q : goodFeatures(img, maxFeatures, spacing)) {
             if (int(active.size()) >= maxFeatures) break;
+            if (isLeftOut(q)) continue;
             const auto [x, y] = cell(q);
             bool near = false;
             for (int dy = -1; dy <= 1 && !near; ++dy)
@@ -988,7 +1126,7 @@ std::vector<FeatureTrack> trackFeatures(const std::string& path, double from, do
         std::vector<int> still;
         for (size_t j = 0; j < active.size(); ++j) {
             const Point2 q = to_[j];
-            if (!ok[j] || q.x < 1 || q.y < 1 || q.x > width - 2 || q.y > height - 2) continue;
+            if (!ok[j] || q.x < 1 || q.y < 1 || q.x > width - 2 || q.y > height - 2 || isLeftOut(q)) continue;
             out[active[j]].at.push_back(q);
             still.push_back(active[j]);
         }
@@ -1008,7 +1146,7 @@ bool solveMediaCamera(const std::string& path, double from, double to, const Cam
                                       [&](double f, const char* stage) {
                                           if (progress) progress(0.5 * f, stage);
                                       },
-                                      cancel, error);
+                                      cancel, error, options.leaveOut);
     if (tracks.empty()) {
         if (error && error->empty()) *error = "No features to follow in the shot";
         return false;
@@ -1141,9 +1279,10 @@ std::array<Vec3, 4> sceneRectangle(const CameraSolve& s, const Vec3& centre, dou
 }
 
 bool groundPoint(const CameraSolve& s, int frame, Point2 pixel, Vec3& out) {
-    if (!s.oriented || frame < 0 || frame >= int(s.cameras.size()) || !s.cameras[frame].valid || !(s.focal > 0)) return false;
+    if (!s.oriented || frame < 0 || frame >= int(s.cameras.size()) || !s.cameras[frame].valid || !(s.focalAt(frame) > 0)) return false;
     const SolvedCamera& c = s.cameras[frame];
-    const Vec3 d = mulT(c.R, {(pixel.x - s.width / 2.0) / s.focal, (pixel.y - s.height / 2.0) / s.focal, 1});
+    const double f = s.focalAt(frame);
+    const Vec3 d = mulT(c.R, {(pixel.x - s.width / 2.0) / f, (pixel.y - s.height / 2.0) / f, 1});
     if (!(std::fabs(d.y) > 1e-12)) return false;
     const double t = -c.C.y / d.y;
     if (!(t > 0)) return false;
@@ -1154,13 +1293,15 @@ bool groundPoint(const CameraSolve& s, int frame, Point2 pixel, Vec3& out) {
 std::string cameraSolveToString(const CameraSolve& s) {
     std::ostringstream o;
     o.precision(10);
-    o << "c1 " << s.width << ' ' << s.height << ' ' << s.focal << ' ' << s.fps << ' ' << s.start << ' ' << s.error << ' '
+    // (A lens that does not zoom as earlier versions wrote it; a zoom with each frame's focal length after its error.)
+    o << (s.zoom ? "c2 " : "c1 ") << s.width << ' ' << s.height << ' ' << s.focal << ' ' << s.fps << ' ' << s.start << ' ' << s.error << ' '
       << s.keyframes << ' ' << (s.oriented ? 1 : 0) << ' ' << s.cameras.size();
     for (const SolvedCamera& c : s.cameras) {
         o << ' ' << (c.valid ? 1 : 0);
         if (!c.valid) continue;
         for (double r : c.R) o << ' ' << r;
         o << ' ' << c.C.x << ' ' << c.C.y << ' ' << c.C.z << ' ' << c.error;
+        if (s.zoom) o << ' ' << (c.focal > 0 ? c.focal : s.focal);
     }
     o << ' ' << s.points.size();
     for (const SolvedPoint& p : s.points)
@@ -1176,9 +1317,10 @@ bool cameraSolveFromString(const std::string& text, CameraSolve& s) {
     int oriented = 0;
     size_t n = 0;
     if (!(in >> tag >> r.width >> r.height >> r.focal >> r.fps >> r.start >> r.error >> r.keyframes >> oriented >> n) ||
-        tag != "c1" || r.width <= 0 || r.height <= 0 || !(r.focal > 0) || n > 10000000)
+        (tag != "c1" && tag != "c2") || r.width <= 0 || r.height <= 0 || !(r.focal > 0) || n > 10000000)
         return false;
     r.oriented = oriented != 0;
+    r.zoom = tag == "c2";
     for (size_t i = 0; i < n; ++i) {
         SolvedCamera& c = r.cameras.emplace_back();
         int valid = 0;
@@ -1188,6 +1330,7 @@ bool cameraSolveFromString(const std::string& text, CameraSolve& s) {
         for (double& x : c.R)
             if (!(in >> x)) return false;
         if (!(in >> c.C.x >> c.C.y >> c.C.z >> c.error)) return false;
+        if (r.zoom && !(in >> c.focal && c.focal > 0)) return false;
     }
     if (!(in >> n) || n > 10000000) return false;
     for (size_t i = 0; i < n; ++i) {
@@ -1206,10 +1349,10 @@ bool writeNukeChan(const CameraSolve& s, const std::string& path, int firstFrame
     }
     f.setf(std::ios::fixed);
     f.precision(6);
-    const double vfov = 2 * std::atan(s.height / 2.0 / s.focal) * 180 / kPi;
     for (size_t i = 0; i < s.cameras.size(); ++i) {
         const SolvedCamera& c = s.cameras[i];
         if (!c.valid) continue;
+        const double vfov = 2 * std::atan(s.height / 2.0 / s.focalAt(int(i))) * 180 / kPi;  // (a zoom's: this frame's)
         // Nuke's camera: x right, y up, looking along -z; its rotation, camera to world, is Ry Rx Rz (ZXY). A scene
         // with no ground is turned to match: y up and -z forward for the first camera.
         const M3 flip{1, 0, 0, 0, -1, 0, 0, 0, -1};
@@ -1269,6 +1412,12 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
     const double filmWidth = 36, filmHeight = s.width > 0 ? filmWidth * s.height / s.width : 24;
     o << "    def Camera \"Camera\"\n    {\n";
     o << "        float focalLength = " << formatNumber(s.width > 0 ? s.focal * filmWidth / s.width : 50, true) << "\n";
+    if (s.zoom && first >= 0 && s.width > 0) {  // (a zoom: each frame's own)
+        o << "        float focalLength.timeSamples = {\n";
+        for (size_t i = 0; i < s.cameras.size(); ++i)
+            if (s.cameras[i].valid) o << "            " << i << ": " << formatNumber(s.focalAt(int(i)) * filmWidth / s.width, true) << ",\n";
+        o << "        }\n";
+    }
     o << "        float horizontalAperture = " << formatNumber(filmWidth, true) << "\n";
     o << "        float verticalAperture = " << formatNumber(filmHeight, true) << "\n";
     o << "        float2 clippingRange = (0.001, 1000000)\n";
@@ -1309,11 +1458,52 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
     auto sampleName = [&](size_t m, double at) {
         return (package ? std::string() : stem + "_") + meshName(m) + "_" + formatNumber(at) + ".png";
     };
+    // Models from USD files: their layers written again as they are, a folder for each file (named after its first
+    // model), referenced from there.
+    std::map<std::string, std::string> stageRoots;  // by file: its root layer's name
+    std::vector<usd::LayerFile> stageFiles;
+    for (size_t m = 0; m < models.size(); ++m) {
+        const std::string& file = models[m].usdFile;
+        if (file.empty() || stageRoots.count(file)) continue;
+        const std::string folder = (package ? std::string() : stem + "_") + meshName(m);
+        const std::string root = folder + "/" + QFileInfo(QString::fromStdString(file)).completeBaseName().toStdString() + ".usda";
+        std::vector<usd::LayerFile> files;
+        if (!usd::collectStageLayers(file, root, folder, files, nullptr, error)) return false;
+        stageRoots[file] = root;
+        stageFiles.insert(stageFiles.end(), std::make_move_iterator(files.begin()), std::make_move_iterator(files.end()));
+    }
     if (!models.empty()) {
         o << "\n    def Scope \"Models\"\n    {\n";
         for (size_t m = 0; m < models.size(); ++m) {
             const SolvedSceneMesh& mesh = models[m];
             const std::string name = meshName(m);
+            if (!mesh.usdFile.empty()) {
+                // (placed by its own prim; the file's prims under it, each referenced with the file's timing)
+                o << "        def Xform \"" << name << "\"\n        {\n";
+                if (!mesh.name.empty()) o << "            string montage:name = " << usd::quoted(mesh.name) << "\n";
+                if (!mesh.motion.empty()) {
+                    o << "            matrix4d xformOp:transform.timeSamples = {\n";
+                    for (const auto& [tc, mm] : mesh.motion) {
+                        o << "                " << formatNumber(tc) << ": (";
+                        for (int r = 0; r < 4; ++r) {
+                            o << (r ? ", (" : "(");
+                            for (int c = 0; c < 4; ++c) o << (c ? ", " : "") << formatNumber(mm[size_t(r * 4 + c)] * (c == 1 || c == 2 ? k : 1));
+                            o << ")";
+                        }
+                        o << "),\n";
+                    }
+                    o << "            }\n            uniform token[] xformOpOrder = [\"xformOp:transform\"]\n";
+                }
+                for (const std::string& prim : mesh.usdPrims) {
+                    o << "\n            def " << usd::quoted(prim.substr(prim.rfind('/') + 1)) << " (\n                prepend references = @./"
+                      << stageRoots[mesh.usdFile] << "@<" << prim << ">";
+                    if (mesh.usdOffset != 0 || mesh.usdScale != 1)
+                        o << " (offset = " << formatNumber(mesh.usdOffset) << "; scale = " << formatNumber(mesh.usdScale) << ")";
+                    o << "\n            )\n            {\n            }\n";
+                }
+                o << "        }\n";
+                continue;
+            }
             o << "        def Mesh \"" << name << "\" (\n            prepend apiSchemas = [\"MaterialBindingAPI\"]\n        )\n        {\n";
             if (!mesh.name.empty()) o << "            string montage:name = " << usd::quoted(mesh.name) << "\n";
             o << "            uniform bool doubleSided = " << (mesh.doubleSided ? 1 : 0) << "\n";
@@ -1413,6 +1603,7 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
         for (size_t m = 0; m < models.size(); ++m) {
             const SolvedSceneMesh& mesh = models[m];
             const std::string name = meshName(m);
+            if (!mesh.usdFile.empty()) continue;  // (its own materials, in its layers)
             o << "        def Material \"" << name << "\"\n        {\n            token outputs:surface.connect = </Solve/Looks/" << name
               << "/Surface.outputs:surface>\n\n            def Shader \"Surface\"\n            {\n"
               << "                uniform token info:id = \"UsdPreviewSurface\"\n";
@@ -1499,6 +1690,7 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
             } else if (!models[m].picture.empty()) {
                 zip.add(pictureName(m), models[m].picture, 64);
             }
+        for (const usd::LayerFile& file : stageFiles) zip.add(file.name, file.bytes, 64);
         if (readAll) zip.finish();
         if (!readAll || !zip.ok()) {
             const bool tooLarge = readAll && f.good();
@@ -1516,6 +1708,11 @@ bool writeSolveUsda(const CameraSolve& s, const std::string& path, const std::ve
             for (const auto& [at, file] : models[m].pictures)
                 if (!read(file, bytes) || !write(dir + sampleName(m, at), bytes)) return false;
         } else if (!models[m].picture.empty() && !write(dir + pictureName(m), models[m].picture)) {
+            return false;
+        }
+    for (const usd::LayerFile& file : stageFiles)
+        if (!QDir().mkpath(QFileInfo(QString::fromStdString(dir + file.name)).absolutePath()) || !write(dir + file.name, file.bytes)) {
+            if (error) *error = "Cannot write " + dir + file.name;
             return false;
         }
     return write(path, o.str());

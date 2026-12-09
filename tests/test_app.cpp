@@ -213,6 +213,7 @@
 #include "PsdWriter.h"
 #include "SequenceSettingsDialog.h"
 #include "media/Vector.h"
+#include "media/LottieDocument.h"
 #include "SurroundPanner.h"
 #include "audio/AudioDevice.h"
 #include "audio/ElasticAudio.h"
@@ -260,6 +261,9 @@
 #include <QAccessible>
 #include <QFileDialog>
 #include "CompositeNodePanel.h"
+#include "SceneViewPanel.h"
+#include "media/CameraSolve.h"
+#include "render/Layer3D.h"
 #include "GradeNodePanel.h"
 #include "CompareDialog.h"
 #include "MergeDialog.h"
@@ -352,6 +356,7 @@
 #include "core/AutoTag.h"
 #include "core/ClipAnimation.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/EditOps.h"
 #include "core/GradeVersions.h"
 #include "core/MergeClips.h"
@@ -11137,6 +11142,122 @@ private slots:
         state()->setSelection({}, false);
     }
 
+    void sceneViewPanel() {
+        // Two tracks over the demo: footage carrying a camera solve, and a card seen through it.
+        loadDemo();
+        CameraSolve solve;
+        solve.width = 640, solve.height = 360, solve.focal = 500, solve.fps = state()->sequence()->fpsValue();
+        for (int i = 0; i < 20; ++i) {
+            SolvedCamera c;
+            c.valid = true;
+            c.C = {0.05 * i, -1.2, 0};
+            solve.cameras.push_back(c);
+        }
+        for (int i = 0; i < 60; ++i) {
+            SolvedPoint q;
+            q.X = {std::sin(i * 1.3) * 4, -std::fabs(std::cos(i * 0.7)) * 2.5, 5 + (i % 9) * 0.9};
+            q.track = i;
+            solve.points.push_back(q);
+        }
+        Id footage = 0, card = 0, layer = 0;
+        int footageTrack = -1;
+        QVERIFY(state()->edit("Scene", [&](Project& p, Sequence& s) {
+            footageTrack = int(s.videoTracks.size());
+            s.videoTracks.push_back(makeTrack(p, TrackKind::Video, "Footage"));
+            s.videoTracks.push_back(makeTrack(p, TrackKind::Video, "Card"));
+            Clip f = makeGeneratorClip(p, "color", 20);
+            Effect tracker = makeEffect(p, "camera_track");
+            tracker.strings["solve"] = cameraSolveToString(solve);
+            f.effects.push_back(tracker);
+            footage = f.id;
+            s.videoTracks[size_t(footageTrack)].clips.push_back(f);
+            Clip c = makeGeneratorClip(p, "gradient", 20);
+            Effect l = makeEffect(p, "layer_3d");
+            l.params["camera"] = 1, l.params["width"] = 2, l.params["pos_x"] = 0.4, l.params["pos_y"] = -0.5, l.params["pos_z"] = 6;
+            layer = l.id;
+            c.effects.push_back(l);
+            card = c.id;
+            s.videoTracks[size_t(footageTrack) + 1].clips.push_back(c);
+            return true;
+        }));
+        state()->setPlayhead(4);
+        auto* dock = win_->findChild<QDockWidget*>("sceneView");
+        QVERIFY(dock);
+        dock->setFloating(true);
+        dock->resize(720, 520);
+        dock->show();
+        auto* panel = win_->findChild<SceneViewPanel*>();
+        QVERIFY(panel);
+        panel->setWorld("solve:" + std::to_string(footageTrack));
+        QApplication::processEvents();
+        QCOMPARE(panel->view().points.size(), solve.points.size());
+        panel->frameAll();
+        QApplication::processEvents();
+
+        // Each solved point drawn where the view's camera sees the point the solve put there.
+        CameraSolve parsed;
+        QVERIFY(cameraSolveFromString(cameraSolveToString(solve), parsed));
+        const QImage shot = panel->canvas()->grab().toImage();
+        QVERIFY(!shot.isNull());
+        const qreal dpr = shot.devicePixelRatio();
+        int seen = 0, drawn = 0;
+        for (const SolvedPoint& q : parsed.points) {
+            QPointF at;
+            if (!panel->projected({q.X.x, q.X.y, q.X.z}, at)) continue;
+            const int x = int(std::floor(at.x())), y = int(std::floor(at.y()));
+            if (x < 2 || y < 2 || x >= panel->canvas()->width() - 2 || y >= panel->canvas()->height() - 2) continue;
+            ++seen;
+            drawn += shot.pixelColor(int(x * dpr), int(y * dpr)) == QColor(200, 200, 200);
+        }
+        QVERIFY2(seen >= 40 && drawn >= seen * 9 / 10, qPrintable(QString("%1 of %2").arg(drawn).arg(seen)));
+        // (and nothing where nothing is: a corner of the view)
+        QCOMPARE(shot.pixelColor(int(3 * dpr), int((panel->canvas()->height() - 3) * dpr)), QColor(30, 32, 36));
+
+        // The card dragged: selected, its Position changed as the Inspector changes it (and nothing else), the
+        // Inspector showing the new values, one undo step putting them back.
+        auto cardLayer = [&]() -> const Effect& { return edit::clipById(*state()->sequence(), card)->effects.at(0); };
+        const Effect before = cardLayer();
+        const SceneViewItem* item = nullptr;
+        for (const SceneViewItem& it : panel->view().items)
+            if (it.kind == SceneViewItem::Kind::Card) item = &it;
+        QVERIFY(item);
+        QPointF from;
+        QVERIFY(panel->projected(item->at, from));
+        const QPoint press = from.toPoint(), release = press + QPoint(40, -25);
+        const int undoSteps = int(state()->history().undoCount());
+        QTest::mousePress(panel->canvas(), Qt::LeftButton, {}, press);
+        QCOMPARE(state()->selectedClips(), std::vector<Id>{card});
+        QTest::mouseMove(panel->canvas(), press + QPoint(15, -10));
+        QTest::mouseMove(panel->canvas(), release);
+        QTest::mouseRelease(panel->canvas(), Qt::LeftButton, {}, release);
+        QApplication::processEvents();
+        QCOMPARE(int(state()->history().undoCount()), undoSteps + 1);
+        const Effect after = cardLayer();
+        for (const auto& [name, param] : after.params) {
+            const bool position = name == "pos_x" || name == "pos_y" || name == "pos_z";
+            QVERIFY2(position || param == before.params.at(name), name.c_str());
+        }
+        QVERIFY(after.params.at("pos_x").value != before.params.at("pos_x").value);
+        // Its middle now under the pointer, in the plane through where it was facing the view.
+        const Layer3DPlace moved = layer3dPlace(after, 4, state()->sequence()->width, state()->sequence()->height);
+        QPointF now;
+        QVERIFY(panel->projected(moved.origin, now));
+        QVERIFY2(std::hypot(now.x() - release.x(), now.y() - release.y()) < 1.5, qPrintable(QString("%1 %2").arg(now.x()).arg(now.y())));
+        // The Inspector's boxes show it.
+        auto* inspector = win_->findChild<InspectorWidget*>();
+        for (const char* name : {"pos_x", "pos_y", "pos_z"}) {
+            QDoubleSpinBox* box = nullptr;
+            QTRY_VERIFY((box = inspector->findChild<QDoubleSpinBox*>(QStringLiteral("param_%1_%2").arg(layer).arg(name))));
+            QTRY_VERIFY2(std::fabs(box->value() - after.p(name, 4, 0)) <= std::pow(10.0, -box->decimals()), name);
+        }
+        state()->undo();
+        QVERIFY(cardLayer() == before);
+        state()->undo();  // (the tracks)
+        state()->setSelection({}, false);
+        dock->hide();
+        dock->setFloating(false);
+    }
+
     void nodesPanelEditsTheGraph() {
         loadDemo();
         const Id red = clipNamed(*state()->sequence(), "Red")->id;
@@ -11457,6 +11578,85 @@ private slots:
         panel->canvas()->setFocus();
         QTest::keyClick(panel->canvas(), Qt::Key_Delete);
         QVERIFY(!findCompositeNode(clip()->composite, title));
+        dock->setFloating(false);
+        dock->hide();
+        state()->setSelection({}, false);
+    }
+
+    void compositePanelShaderNode() {
+        loadDemo();
+        const Id red = clipNamed(*state()->sequence(), "Red")->id;
+        auto* dock = win_->findChild<QDockWidget*>("composite");
+        QVERIFY(dock);
+        dock->setFloating(true);
+        dock->resize(760, 340);
+        dock->show();
+        auto* panel = win_->findChild<CompositeNodePanel*>();
+        QVERIFY(panel);
+        state()->setSelection({red}, false);
+        QApplication::processEvents();
+        auto clip = [&] { return edit::clipById(*state()->sequence(), red); };
+        auto code = [&](int key) { return findCompositeNode(clip()->composite, key)->effects.at(0).s("code"); };
+        // The panel's Shader button adds a shader node after the clip's input, with the starting program, in one undo step.
+        auto* add = panel->findChild<QToolButton*>("compositeAddShader");
+        QVERIFY(add && add->isEnabled());
+        add->click();
+        QCOMPARE(clip()->composite.nodes.size(), size_t(2));
+        const int node = panel->selectedNode();
+        QCOMPARE(findCompositeNode(clip()->composite, node)->kind, std::string("shader"));
+        const std::string first = code(node);
+        QVERIFY(shader::compile(first)->ok);
+        QApplication::processEvents();
+        auto* inspector = win_->findChild<InspectorWidget*>();
+        auto* box = inspector->findChild<QPlainTextEdit*>("shaderCode");
+        auto* status = inspector->findChild<QLabel*>("shaderStatus");
+        auto* apply = inspector->findChild<QPushButton*>("shaderApply");
+        QVERIFY(box && status && apply);
+        QCOMPARE(box->toPlainText(), QString::fromStdString(first));
+        QVERIFY2(status->text().startsWith("Compiles.") && status->text().contains("source"), qPrintable(status->text()));
+        // Its parameter has a row of its own.
+        auto paramRow = [&](const QString& name) {
+            for (QDoubleSpinBox* s : inspector->findChildren<QDoubleSpinBox*>())
+                if (s->objectName().endsWith("_" + name)) return s;
+            return static_cast<QDoubleSpinBox*>(nullptr);
+        };
+        QVERIFY(paramRow("u.amount"));
+        // A program that does not compile: the box says which line while it is typed, and nothing is taken until Apply.
+        const size_t steps = state()->history().undoCount();
+        box->setPlainText("uniform sampler2D a;\nvoid main() {\n    fragColor = texture(a, uv)\n}\n");
+        QVERIFY2(status->text().startsWith("Does not compile: Line 3"), qPrintable(status->text()));
+        QCOMPARE(code(node), first);
+        apply->click();
+        QCOMPARE(state()->history().undoCount(), steps + 1);
+        QVERIFY(!shader::compile(code(node))->ok);
+        // A frame still renders with it (its first input passed on).
+        QVERIFY(!renderSequenceFrame(state()->project(), *state()->sequence(), clip()->start, {}).empty());
+        // Fixed and applied again: two inputs, and a colour parameter (a row with a colour button) in place of the number.
+        QApplication::processEvents();
+        box = inspector->findChild<QPlainTextEdit*>("shaderCode");
+        apply = inspector->findChild<QPushButton*>("shaderApply");
+        QVERIFY(box && apply);
+        const QString fixed =
+            "uniform sampler2D a;\nuniform sampler2D b;\nuniform vec3 tint = vec3(1.0, 0.5, 0.25);\n"
+            "void main() {\n    fragColor = texture(a, uv) * vec4(tint, 1.0) + texture(b, uv);\n}\n";
+        box->setPlainText(fixed);
+        apply->click();
+        QCOMPARE(state()->history().undoCount(), steps + 2);
+        QCOMPARE(QString::fromStdString(code(node)), fixed);
+        QApplication::processEvents();
+        status = inspector->findChild<QLabel*>("shaderStatus");
+        QVERIFY(status);
+        QVERIFY2(status->text().contains("a, b"), qPrintable(status->text()));
+        bool tintRow = false;
+        for (QLabel* l : inspector->findChildren<QLabel*>()) tintRow = tintRow || l->text() == "tint";
+        QVERIFY(tintRow);
+        QVERIFY(!paramRow("u.amount"));
+        // Each Apply is one step: undone twice, the starting program is back.
+        state()->undo();
+        QVERIFY(!shader::compile(code(node))->ok);
+        state()->undo();
+        QCOMPARE(code(node), first);
+        QVERIFY(!panel->canvas()->grab().isNull());
         dock->setFloating(false);
         dock->hide();
         state()->setSelection({}, false);
@@ -20965,6 +21165,24 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 3);
         QVERIFY(bin->setMediaAmbisonic(ids, 1));
         QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 1);
+        // Its format: FuMa or N3D, read as AmbiX, in one undo step; FuMa goes to third order.
+        QVERIFY(bin->setMediaAmbisonicNorm(ids, "fuma"));
+        QVERIFY(!bin->setMediaAmbisonicNorm(ids, "fuma"));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonicNorm, std::string("fuma"));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 1);
+        state()->undo();
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonicNorm, std::string());
+        state()->redo();
+        QVERIFY(bin->setMediaAmbisonic(ids, kMaxAmbisonicOrder));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 3);
+        QVERIFY(bin->setMediaAmbisonicNorm(ids, "n3d"));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonicNorm, std::string("n3d"));
+        // Picking a format marks speakers' channels a field.
+        QVERIFY(bin->setMediaAmbisonic(ids, 0));
+        QVERIFY(bin->setMediaAmbisonicNorm(ids, ""));
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonic, 3);
+        QCOMPARE(state()->project().findMedia(ids[0])->ambisonicNorm, std::string());
+        QVERIFY(bin->setMediaAmbisonic(ids, 1));
         // Sequence Settings offers second- and third-order mixes.
         {
             SequenceSettingsDialog dlg(win_.get());
@@ -25127,6 +25345,106 @@ const auto seq = [this] { return state()->sequence(); };
         state()->undo();
         strip->setLightbox(false);
         QVERIFY(!list->dragEnabled());
+    }
+
+    void ografKeysAndLottieTextInInspector() {
+        // An OGraf field keyed at the playhead with its key button; edited there, it is keyed; the row shows the
+        // value at the playhead.
+        state()->newProject();
+        state()->edit("Format", [](Project&, Sequence& s) {
+            s.width = 320;
+            s.height = 180;
+            s.fps = {25, 1};
+            return true;
+        });
+        qputenv("MONTAGE_OGRAF_CACHE", (dir_.path() + "/ograf-keys-cache").toUtf8());
+        struct Unset {
+            ~Unset() { qunsetenv("MONTAGE_OGRAF_CACHE"); }
+        } unset;
+        state()->setPlayhead(0);
+        const Id clip = win_->addOGrafGraphic(QStringLiteral(MONTAGE_TEST_DATA_DIR "/ograf/lower-third/lower.ograf.json"));
+        QVERIFY(clip);
+        state()->setSelection({clip});
+        win_->findChild<QDockWidget*>("inspector")->show();
+        win_->findChild<QDockWidget*>("inspector")->raise();
+        QApplication::processEvents();
+        auto visible = [&]<typename W>(const QString& name, W*) {
+            W* found = nullptr;
+            for (auto* w : win_->findChildren<W*>(name))
+                if (w->isVisibleTo(win_.get())) found = w;
+            return found;
+        };
+        auto keys = [&] {
+            const Clip* c = edit::clipById(*state()->sequence(), clip);
+            return ografDataKeys(c->generator);
+        };
+        auto* size = visible("ograf_size", static_cast<QDoubleSpinBox*>(nullptr));
+        auto* key = visible("ografKey_size", static_cast<QToolButton*>(nullptr));
+        QVERIFY(size && key && !key->isChecked());
+        state()->setPlayhead(5);
+        key->click();
+        QApplication::processEvents();
+        QCOMPARE(keys().at("size").size(), size_t(1));
+        QCOMPARE(keys().at("size").front().frame, FrameTime(5));
+        QVERIFY(key->isChecked());
+        // Edited at another frame: a second key there.
+        state()->setPlayhead(15);
+        QApplication::processEvents();
+        QVERIFY(!key->isChecked());
+        size->setValue(60);
+        QApplication::processEvents();
+        QCOMPARE(keys().at("size").size(), size_t(2));
+        QCOMPARE(keys().at("size").back().value, std::string("60"));
+        // Between them, the row shows the value there (a straight line from 40 to 60).
+        state()->setPlayhead(10);
+        QApplication::processEvents();
+        QCOMPARE(size->value(), 50.0);
+        // Undo takes the second key away; the key button at a key takes it off.
+        state()->undo();
+        QCOMPARE(keys().at("size").size(), size_t(1));
+        state()->setPlayhead(5);
+        QApplication::processEvents();
+        QVERIFY(key->isChecked());
+        key->click();
+        QApplication::processEvents();
+        QVERIFY(!keys().count("size"));
+
+        // A Lottie's text layer: the clip's own words, typed in the Inspector (undoable), the file's kept.
+        const QString lottie = dir_.path() + "/title.json";
+        {
+            QFile f(lottie);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({"v":"5.7.4","fr":25,"ip":0,"op":50,"w":320,"h":180,"nm":"t","ddd":0,"assets":[],
+              "fonts":{"list":[{"fName":"Sans","fFamily":"Sans","fStyle":"Regular","ascent":72}]},
+              "layers":[{"ddd":0,"ind":1,"ty":5,"nm":"Name","sr":1,"ao":0,"ip":0,"op":50,"st":0,"bm":0,
+                "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]},"p":{"a":0,"k":[20,100,0]}},
+                "t":{"d":{"k":[{"t":0,"s":{"s":40,"f":"Sans","t":"Ada","j":0,"tr":0,"lh":48,"ls":0,"fc":[1,1,1]}}]},"p":{},"m":{"g":1,"a":{"a":0,"k":[0,0]}},"a":[]}}]})");
+        }
+        const auto ids = state()->importFiles({lottie});
+        QCOMPARE(ids.size(), size_t(1));
+        Id placed = 0;
+        state()->edit("Place", [&](Project& p, Sequence& s) {
+            const edit::Result r = edit::placeMedia(p, s, ids[0], 100, 0, -1, {TrackKind::Video, 1}, {TrackKind::Audio, 0}, false);
+            if (r.ok && !r.created.empty()) placed = r.created.front();
+            return r.ok;
+        });
+        QVERIFY(placed);
+        state()->setSelection({placed});
+        QApplication::processEvents();
+        auto* words = visible("lottieText_Name", static_cast<QPlainTextEdit*>(nullptr));
+        QVERIFY(words);
+        QCOMPARE(words->toPlainText(), QString("Ada"));
+        words->setPlainText("Grace");
+        QApplication::processEvents();
+        auto layer = [&] { return edit::clipById(*state()->sequence(), placed)->layer; };
+        LottieTexts texts;
+        QVERIFY(parseLottieTextsLayer(layer(), texts) && texts.at("Name") == "Grace");
+        // (Typing did not rebuild the Inspector under it.)
+        QCOMPARE(visible("lottieText_Name", static_cast<QPlainTextEdit*>(nullptr)), words);
+        state()->undo();
+        QApplication::processEvents();
+        QVERIFY(layer().empty());
+        QCOMPARE(words->toPlainText(), QString("Ada"));
     }
 
     void ografGraphicInInspector() {

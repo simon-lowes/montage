@@ -6,10 +6,13 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
+#include "core/Model.h"
 #include "media/Image.h"
+#include "media/Tracking.h"
 #include "render/VideoDenoise.h"
 
 namespace montage {
@@ -94,6 +97,27 @@ void fillFromSurround(Image& img, const std::vector<float>& matte);
 // The matte's area replaced by img's own picture (dx, dy) pixels away (the edges held): blended as seamlessPaste does,
 // or copied. Only the matte's box is worked on.
 void pasteShifted(Image& img, const std::vector<float>& matte, double dx, double dy, bool seamless);
+
+// ---- Patches carried by a planar track ------------------------------------------------------------------------------------
+
+// The homography taking the four corners `from` to `to` exactly (top left, top right, bottom right, bottom left; any
+// units); false when either is degenerate (three corners in a line).
+bool quadHomography(const Point2 from[4], const Point2 to[4], Homography& out);
+// `matte` (W x H) carried by `move` (pixels: what is at p in the matte is at move(p) after), sampled bilinearly.
+std::vector<float> warpedMatte(const std::vector<float>& matte, int W, int H, const Homography& move);
+// The matte's area replaced by img's own picture from where `from` says (pixel coordinates, the middle of pixel (x, y)
+// being (x + 0.5, y + 0.5)), the edges held: blended as seamlessPaste does, or copied. Only the matte's box is worked on.
+void pasteMapped(Image& img, const std::vector<float>& matte, const std::function<Point2(Point2)>& from, bool seamless);
+// A patch on a surface seen in perspective: drawn on the reference frame as `matte` (W x H) with its picture copied from
+// (dx, dy) pixels away there, and carried to this frame by `move` (the surface's homography from the reference frame to
+// this one, pixels): the area is the matte moved, and each of its pixels is copied from the surface's point (dx, dy)
+// from where that pixel was on the reference frame, so the copy keeps to the surface as it turns and recedes.
+void pastePlanar(Image& img, const std::vector<float>& matte, const Homography& move, double dx, double dy, bool seamless);
+// A Patch Fill's planar track: its reference frame (clip-local, where its mask and source are as drawn) when Follow the
+// Planar Track is on, else -1; and the surface's move from there to clip-local `t` on a W x H picture (pixels), from its
+// corners at the two frames (false when they make no quad).
+FrameTime planarPatchReference(const Effect& e, FrameTime t);
+bool planarPatchMove(const Effect& e, FrameTime ref, FrameTime t, int W, int H, Homography& out);
 
 // A clone or heal stroke (Paint effect), as drawn on the Program monitor.
 struct PaintStroke {

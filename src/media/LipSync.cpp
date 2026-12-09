@@ -78,6 +78,28 @@ int lipSyncTrack(const Sequence& seq, const std::string& id) {
     return -1;
 }
 
+std::string lipSyncTrackId(const Effect& e, int order) {
+    if (order >= 1 && order <= 3)
+        if (std::string id = e.s("track_" + std::to_string(order + 1)); !id.empty()) return id;
+    return e.s("track");
+}
+
+std::vector<int> lipSyncFaces(const std::vector<LipSyncBox>& boxes, bool every) {
+    std::vector<int> out;
+    for (int i = 0; i < int(boxes.size()); ++i)
+        if (boxes[size_t(i)].x1 - boxes[size_t(i)].x0 >= 8 && boxes[size_t(i)].y1 - boxes[size_t(i)].y0 >= 8) out.push_back(i);
+    auto area = [&](int i) { return int64_t(boxes[size_t(i)].x1 - boxes[size_t(i)].x0) * (boxes[size_t(i)].y1 - boxes[size_t(i)].y0); };
+    if (!every) {
+        // (the first of the largest, as before)
+        int best = -1;
+        for (int i : out)
+            if (best < 0 || area(i) > area(best)) best = i;
+        return best < 0 ? std::vector<int>{} : std::vector<int>{best};
+    }
+    std::stable_sort(out.begin(), out.end(), [&](int a, int b) { return boxes[size_t(a)].x0 + boxes[size_t(a)].x1 < boxes[size_t(b)].x0 + boxes[size_t(b)].x1; });
+    return out;
+}
+
 namespace {
 
 // MediaPipe's face outline, clockwise from the top of the forehead; from 454 (the right of the picture, level with
