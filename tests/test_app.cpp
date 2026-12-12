@@ -11491,6 +11491,66 @@ private slots:
         state()->setSelection({}, false);
     }
 
+    void nodeThumbnailsFollowThePlayhead() {
+        // The red clip's colour keyed from bright red at its start to dark at its end, in a node: its thumbnail is drawn
+        // again when the playhead moves to another of the clip's frames and stays there, and not when it moves past the
+        // clip's end from its last frame (the frame drawn is the same).
+        loadDemo();
+        const Id red = clipNamed(*state()->sequence(), "Red")->id;
+        const Clip* c = edit::clipById(*state()->sequence(), red);
+        const FrameTime start = c->start, last = c->start + c->duration - 1;
+        QVERIFY(c->duration > 10);
+        QVERIFY(state()->edit("Key the colour", [&](Project& p, Sequence& s) {
+            Clip* k = edit::clipById(s, red);
+            Param r;
+            r.addKey(0, 0.9);
+            r.addKey(k->duration - 1, 0.1);
+            k->generator.params["color.r"] = r;
+            k->generator.params["color.g"] = Param(0.05), k->generator.params["color.b"] = Param(0.05);
+            k->effects = {makeEffect(p, "color_correct")};
+            return true;
+        }));
+        auto* dock = win_->findChild<QDockWidget*>("nodes");
+        QVERIFY(dock);
+        dock->setFloating(true);
+        dock->resize(900, 360);
+        dock->show();
+        auto* panel = win_->findChild<GradeNodePanel*>();
+        QVERIFY(panel);
+        state()->setPlayhead(start);
+        state()->setSelection({red}, false);
+        QApplication::processEvents();
+        QVERIFY(panel->convert());
+        auto redShown = [&] {
+            const QImage img = panel->thumbnails().at(1);
+            return img.isNull() ? -1 : img.pixelColor(img.width() / 2, img.height() / 2).red();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->thumbnailsPending() && panel->thumbnails().size() == 1, 30000);
+        const int atStart = redShown();
+        QVERIFY2(atStart > 200, qPrintable(QString::number(atStart)));
+        // Moved to the clip's last frame (by way of others, as playing would), and left there: drawn again, darker.
+        for (FrameTime t = start + 1; t <= last; t += 3) {
+            state()->setPlayhead(t);
+            QApplication::processEvents();
+        }
+        state()->setPlayhead(last);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->thumbnailsPending() && redShown() < atStart - 100, 30000);
+        const int atEnd = redShown();
+        // Past the clip's end the frame drawn is its last: nothing drawn again.
+        const QImage before = panel->thumbnails().at(1);
+        state()->setPlayhead(last + 5);
+        QTest::qWait(600);
+        QVERIFY(!panel->thumbnailsPending());
+        QVERIFY(panel->thumbnails().at(1).constBits() == before.constBits());
+        QCOMPARE(redShown(), atEnd);
+        // Back at the start: bright again.
+        state()->setPlayhead(start);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->thumbnailsPending() && redShown() > atEnd + 100, 30000);
+        dock->setFloating(false);
+        dock->hide();
+        state()->setSelection({}, false);
+    }
+
     void compositePanelEditsTheGraph() {
         loadDemo();
         const Id red = clipNamed(*state()->sequence(), "Red")->id;
