@@ -50,6 +50,7 @@
 #include "render/Fdl.h"
 #include "render/LearnFromClip.h"
 #include "render/ModelClip.h"
+#include "render/SurfaceInputs.h"
 #include "render/ShapeLayers.h"
 #include "render/ExtendClip.h"
 #include "render/FootageWords.h"
@@ -549,6 +550,62 @@ void projectionArg(const QJsonObject& a, const Sequence& s, Clip& c) {
     if (p.contains("hide")) {
         if (!p.value("hide").isBool()) throw ArgError{"\"projection.hide\" is true or false"};
         params["proj_hide"] = Param(p.value("hide").toBool() ? 1.0 : 0.0);
+    }
+}
+
+// A 3D model's or 3D title's "surface" argument (render/SurfaceInputs.h): its open physically based surface, each input
+// by name (base_color, specular_roughness, ...) a number as the Inspector sets it, a colour [r, g, b], or the picture
+// it is taken from (a video track, "V2", or a bin item's id), on track `t` (its own track is not one to take from).
+void surfaceArg(const QJsonObject& a, const Project& p, const Sequence& s, const TrackRef& t, Clip& c) {
+    if (!a.contains("surface")) return;
+    if (!a.value("surface").isObject()) throw ArgError{"\"surface\" is an object: {base_color: [r, g, b] or \"V2\", specular_roughness: 40, ...}"};
+    const QJsonObject o = a.value("surface").toObject();
+    const EffectInfo* info = findEffectInfo(c.generator.type);
+    auto& g = c.generator;
+    g.params["pbr"] = Param(1.0);
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        const std::string key = it.key().toStdString();
+        if (key == "material") {
+            if (c.generator.type != "model3d" || !it.value().isDouble()) throw ArgError{"\"surface.material\" is a model's material (1-based; 0: all)"};
+            g.params["pbr_material"] = Param(std::clamp(double(it.value().toInt()), 0.0, 999.0));
+            continue;
+        }
+        const auto in = std::find_if(surfaceSettings().begin(), surfaceSettings().end(), [&](const SurfaceSetting& x) { return key == x.name; });
+        if (in == surfaceSettings().end()) {
+            QStringList names;
+            for (const SurfaceSetting& x : surfaceSettings()) names << QString::fromLatin1(x.name);
+            throw ArgError{QStringLiteral("\"%1\" is not an input of the surface (%2)").arg(it.key(), names.join(", "))};
+        }
+        const std::string param = in->input == OpenPbrMaterial::GeometryNormal ? "pbr_normal_scale" : "pbr_" + key;
+        const QJsonValue v = it.value();
+        if (v.isString()) {
+            if (!in->mapped) throw ArgError{QStringLiteral("\"%1\" takes no picture").arg(it.key())};
+            const QString ref = v.toString().trimmed();
+            std::string connection;
+            if (ref.startsWith('V') || ref.startsWith('v')) {
+                const TrackRef r = trackArg(ref, s, false);
+                if (r.kind != TrackKind::Video) throw ArgError{"A surface's picture is a video track's (V1, V2...) or a bin item's"};
+                if (r.index == t.index && t.kind == TrackKind::Video)
+                    throw ArgError{QStringLiteral("\"surface.%1\" is the clip's own track: take another track's picture").arg(it.key())};
+                connection = "track:" + std::to_string(s.videoTracks[size_t(r.index)].id);
+            } else if (!ref.isEmpty()) {
+                bool number = false;
+                const Id id = Id(ref.toULongLong(&number));
+                if (!number || !p.findMedia(id)) throw ArgError{QStringLiteral("No bin item %1 (a surface's picture is V2 or a bin item's id)").arg(ref)};
+                connection = "media:" + std::to_string(id);
+            }
+            g.strings[std::string("pbr_") + in->name + "_map"] = connection;
+        } else if (v.isArray()) {
+            const QJsonArray rgb = v.toArray();
+            if (!OpenPbrMaterial::isColor(in->input) || rgb.size() != 3) throw ArgError{QStringLiteral("\"surface.%1\" is not a colour [r, g, b]").arg(it.key())};
+            for (int ch = 0; ch < 3; ++ch) g.params[param + "." + "rgb"[ch]] = Param(std::clamp(rgb[ch].toDouble(), 0.0, 1.0));
+        } else if (v.isDouble()) {
+            if (OpenPbrMaterial::isColor(in->input)) throw ArgError{QStringLiteral("\"surface.%1\" is a colour [r, g, b]").arg(it.key())};
+            const auto pi = std::find_if(info->params.begin(), info->params.end(), [&](const ParamInfo& x) { return x.name == param; });
+            g.params[param] = Param(pi == info->params.end() ? v.toDouble() : std::clamp(v.toDouble(), pi->min, pi->max));
+        } else {
+            throw ArgError{QStringLiteral("\"surface.%1\" is a number, a colour [r, g, b] or a picture (V2, a bin item's id)").arg(it.key())};
+        }
     }
 }
 
@@ -4048,6 +4105,8 @@ void McpServer::Impl::addTools() {
             "shutter":{"type":"number","default":180,"description":"Motion blur shutter angle (degrees)"},
             "samples":{"type":"integer","default":16,"description":"Motion blur samples (2-64)"},
             "spin_in":{"type":"boolean","description":"3d: spin in at the start"},
+            "surface":{"type":"object","additionalProperties":{"type":["number","string","array"]},
+                "description":"3d: an open physically based surface lit by the scene, as montage_add_model's (its base colour times the title's colours)"},
             "text_animation":{"type":"string","enum":["none","rise","fade","pop","drop","wave","scramble"],"description":"The text coming on a letter, word or line at a time"},
             "animate_by":{"type":"string","enum":["letter","word","line"],"default":"letter"},
             "animation_seconds":{"type":"number","default":1,"description":"How long the text animation takes across the whole text"},
@@ -4218,6 +4277,8 @@ void McpServer::Impl::addTools() {
                 if (m < 0) throw ArgError{"\"motion\" is still, roll, crawl_left or crawl_right"};
                 c.generator.params["motion"] = Param(double(m));
             }
+            if (type != "title3d" && a.contains("surface")) throw ArgError{"surface is for the 3d template"};
+            surfaceArg(a, l.project, s, t, c);
             c.start = timeArg(a.value("at"), s, "at");
             c.name = need(a, "text").left(40).toStdString();
             const auto r = edit::overwrite(l.project, s, t, c);
@@ -4317,7 +4378,15 @@ void McpServer::Impl::addTools() {
         "fov; file: camera_file and camera_index; scene: the Camera clip), frame (hold that frame of the sequence, in seconds "
         "or a timecode; left out, it follows time), mix (%), material (1-based; 0 all), lit (true: lit by the scene; "
         "false: as it is), hide (the track, true by default)}; a surface hidden from the projector or facing away from "
-        "it takes none of the picture.",
+        "it takes none of the picture. surface draws it with an open physically based surface (a base, a dielectric "
+        "specular, metalness, transmission, a coat over them, emission and opacity) in place of the file's materials, "
+        "on one of them with material (1-based; 0 all): each input by name (base_weight, base_color, base_metalness, "
+        "specular_weight, specular_color, specular_roughness, specular_ior, transmission_weight, transmission_color, "
+        "coat_weight, coat_color, coat_roughness, coat_ior, emission_luminance in nits, emission_color, opacity, normal) "
+        "a number as the settings take it (weights and roughnesses in %), a colour [r, g, b], or the picture its texture "
+        "is taken from: a video track (\"V2\", hidden as it is taken) or a clip or still in the bin (its id), as it "
+        "shows at each frame. A glTF file's coat, transmission, index of refraction and specular (its material "
+        "extensions) are drawn so by themselves.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"file":{"type":"string"},
             "shape":{"type":"string","enum":["plane","box","sphere","cylinder"]},
             "at":{"type":["number","string"]},"duration":{"type":["number","string"],"default":5},"track":{"type":"string"},
@@ -4330,6 +4399,7 @@ void McpServer::Impl::addTools() {
                 "camera_index":{"type":"integer","minimum":1},"camera_file":{"type":"string"},"fov":{"type":"number"},
                 "frame":{"type":["number","string","null"]},"mix":{"type":"number"},"material":{"type":"integer","minimum":0},
                 "lit":{"type":"boolean"},"hide":{"type":"boolean"}},"required":["track"]}},
+            "surface":{"type":"object","additionalProperties":{"type":["number","string","array"]}},
             "required":["project"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
@@ -4376,6 +4446,7 @@ void McpServer::Impl::addTools() {
                 c.start = a.contains("at") ? timeArg(a.value("at"), s, "at") : 0;
                 c.duration = std::max<FrameTime>(1, a.contains("duration") ? timeArg(a.value("duration"), s, "duration") : FrameTime(std::llround(5 * s.fpsValue())));
                 checkProjectionTrack(c, t);
+                surfaceArg(a, l.project, s, t, c);
                 const auto r = edit::overwrite(l.project, s, t, c);
                 check(r);
                 save(l);
@@ -4475,6 +4546,8 @@ void McpServer::Impl::addTools() {
             c.start = at;
             c.duration = std::max<FrameTime>(1, len);
             checkProjectionTrack(c, t);
+            if (cloud && a.contains("surface")) throw ArgError{"Splats take no surface: their colours are their own"};
+            surfaceArg(a, l.project, s, t, c);
             const auto r = edit::overwrite(l.project, s, t, c);
             check(r);
             save(l);

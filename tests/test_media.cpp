@@ -47388,6 +47388,45 @@ private slots:
             tg.strings["text"] = "Ho";
             QVERIFY(maxDiff(renderSequenceFrame(p, ts, 2, o), open) > 0.01f);
         }
+
+        // Over MCP: a sphere and a 3D title given a surface, its inputs as numbers, colours and pictures (a track, a
+        // bin item); the model's own track and names that are not inputs refused.
+        {
+            const QString project = QString::fromStdString(path("surface-mcp.montage"));
+            QVERIFY(saveProject(p, project.toStdString()));
+            McpServer server;
+            auto call = [&](const char* tool, const QJsonObject& args) {
+                const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                      {"params", QJsonObject{{"name", tool}, {"arguments", args},
+                                                             {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                   {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+                const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+                return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            };
+            const QJsonObject surface{{"base_color", "V1"},     {"specular_roughness", 40}, {"coat_color", QJsonArray{1, 0.5, 0.25}},
+                                      {"base_metalness", QString::number(still.id)}, {"emission_luminance", 50}};
+            QJsonObject r = call("montage_add_model", QJsonObject{{"project", project}, {"shape", "sphere"}, {"track", "V2"}, {"surface", surface}});
+            QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            r = call("montage_add_title", QJsonObject{{"project", project}, {"text", "Hi"}, {"at", 0}, {"template", "3d"}, {"track", "V3"},
+                                                      {"surface", QJsonObject{{"base_color", "V1"}}}});
+            QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            QVERIFY(call("montage_add_model", QJsonObject{{"project", project}, {"shape", "box"}, {"track", "V2"}, {"surface", QJsonObject{{"base_color", "V2"}}}})
+                        .value("isError").toBool());
+            QVERIFY(call("montage_add_model", QJsonObject{{"project", project}, {"shape", "box"}, {"surface", QJsonObject{{"sheen", 1}}}}).value("isError").toBool());
+            Project saved;
+            std::string err;
+            QVERIFY2(loadProject(project.toStdString(), saved, &err), err.c_str());
+            const Sequence& ss = *saved.active();
+            const Effect& mg = ss.videoTracks[1].clips.at(0).generator;
+            QVERIFY(mg.type == "model3d" && usesSurface(mg, 0));
+            QCOMPARE(mg.s("pbr_base_color_map"), v1);
+            QCOMPARE(mg.s("pbr_base_metalness_map"), media);
+            QCOMPARE(mg.p("pbr_specular_roughness", 0), 40.0);
+            QCOMPARE(mg.p("pbr_coat_color.g", 0), 0.5);
+            QCOMPARE(mg.p("pbr_emission_luminance", 0), 50.0);
+            const Effect& tg = ss.videoTracks[2].clips.at(0).generator;
+            QVERIFY(tg.type == "title3d" && usesSurface(tg, 0) && tg.s("pbr_base_color_map") == v1);
+        }
     }
 
     void openSurfacesInProjectsSavedBefore() {
@@ -47414,14 +47453,6 @@ private slots:
             QVERIFY2(a.px == b.px, qPrintable(QString("frame %1").arg(t)));
         }
         const Image base = renderSequenceFrame(opened, os, 4, o);
-        { Project nobox = opened; nobox.active()->videoTracks[3].clips.clear(); const Image nb = renderSequenceFrame(nobox, *nobox.active(), 4, o); float md = 0; for (size_t i = 0; i < nb.px.size(); ++i) md = std::max(md, std::fabs(nb.px[i] - base.px[i])); qInfo("DBG box shows %f, size %dx%d", md, base.width, base.height);
-          Project on = opened; on.active()->videoTracks[3].clips[0].generator.params["pbr"] = Param(1.0);
-          const Clip& bc = on.active()->videoTracks[3].clips[0];
-          const Image a = renderModelClip(on, *on.active(), bc, 4, 320, 180, 1, {}); const Image b = renderModelClip(opened, *opened.active(), opened.active()->videoTracks[3].clips[0], 4, 320, 180, 1, {});
-          float d2 = 0, mx = 0; for (size_t i = 0; i < a.px.size(); ++i) d2 = std::max(d2, std::fabs(a.px[i] - b.px[i])), mx = std::max(mx, a.px[i]);
-          qInfo("DBG direct %f (max %f) uses %d", d2, mx, int(usesSurface(bc.generator, 4)));
-          auto dump = [](const Image& im, const char* f) { QImage q(im.width, im.height, QImage::Format_RGB32); for (int y = 0; y < im.height; ++y) for (int x = 0; x < im.width; ++x) { const float* v = im.at(x, y); q.setPixel(x, y, qRgb(int(std::clamp(v[0], 0.f, 1.f) * 255), int(std::clamp(v[1], 0.f, 1.f) * 255), int(std::clamp(v[2], 0.f, 1.f) * 255))); } q.save(f); };
-          dump(base, "/dev/shm/d-base.png"); dump(nb, "/dev/shm/d-nobox.png"); dump(a, "/dev/shm/d-direct.png"); }
         for (const size_t k : {size_t(2), size_t(3)}) {
             Project on = opened;
             on.active()->videoTracks[k].clips[0].generator.params["pbr"] = Param(1.0);
