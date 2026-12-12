@@ -52766,8 +52766,10 @@ private slots:
         s.width = W, s.height = H, s.fps = {25, 1};
         while (s.videoTracks.size() < 4) edit::addTrack(p, s, TrackKind::Video);
         RenderOptions o;
+        // (each facing the camera square on, not turned as a new model is, under the same sun)
         auto light = [](Effect& g) {
             g.params["light_kind"] = 0.0, g.params["light_angle"] = 50.0, g.params["light_height"] = 0.0, g.params["ground"] = 0.0;
+            g.params["rot_y"] = 0.0;
         };
         {
             SplatCloud card;
@@ -52831,8 +52833,6 @@ private slots:
                 if (a < 0 && b >= 0) cardLeft = x - 1 + a / (a - b) + 0.5;
                 if (a >= 0 && b < 0) cardRight = x - 1 + a / (a - b) + 0.5;
             }
-            { QString a, b; for (int x = 116; x < 126; ++x) a += QString::number(card.at(x, H / 2)[3], 'f', 3) + " "; for (int x = 196; x < 206; ++x) b += QString::number(card.at(x, H / 2)[3], 'f', 3) + " "; qInfo("DBG left %s right %s", qPrintable(a), qPrintable(b));
-              QString c2; for (int y = 40; y < 140; y += 10) c2 += QString::number(card.at(124, y)[3], 'f', 2) + " "; qInfo("DBG col124 %s", qPrintable(c2)); }
             QVERIFY2(cardLeft > 100 && cardRight < 220 && std::fabs((cardLeft + cardRight) / 2 - W / 2.0) < 0.05,
                      qPrintable(QString("card from %1 to %2").arg(cardLeft).arg(cardRight)));
             // (lit: its middle the albedo times 0.2 and n.l, cos 50°)
@@ -52871,7 +52871,8 @@ private slots:
 
         // ---- Exported: a cloud with harmonics (degree 1), turned, sized and moved by its clip, a crop box and an
         // opacity test dropping some, at 80% opacity, written as PLY and read back: the splats placed in the world as
-        // they are drawn (centres, covariances, harmonics turned, opacities times the clip's), within float precision.
+        // they are drawn (centres, covariances, harmonics turned; their own opacities, the clip's fading the picture as a
+        // whole), within float precision.
         {
             SplatCloud cloud;
             cloud.shDegree = 1;
@@ -52936,7 +52937,7 @@ private slots:
                 const std::array<double, 9> Sw = covariance(want, i, place), Sb = covariance(back, i, identity4());
                 const double size2 = k * k * std::pow(std::max({want.scales[i * 3], want.scales[i * 3 + 1], want.scales[i * 3 + 2]}), 2);
                 for (size_t a = 0; a < 9; ++a) worstCov = std::max(worstCov, std::fabs(Sw[a] - Sb[a]) / size2);
-                worstOpacity = std::max(worstOpacity, double(std::fabs(back.opacities[i] - want.opacities[i] * 0.8f)));
+                worstOpacity = std::max(worstOpacity, double(std::fabs(back.opacities[i] - want.opacities[i])));
                 for (size_t a = 0; a < 3; ++a) worstColour = std::max(worstColour, double(std::fabs(back.colors[i * 3 + a] - want.colors[i * 3 + a])));
                 for (size_t a = 0; a < 9; ++a) worstSh = std::max(worstSh, double(std::fabs(back.sh[i * 9 + a] - turned.sh[i * 9 + a])));
             }
@@ -52945,8 +52946,11 @@ private slots:
                                     .arg(worstColour).arg(worstSh)));
             qInfo("exported splats read back: positions %.2g, covariances %.2g (shares of a splat's size), opacities %.2g, harmonics %.2g", worstPos,
                   worstCov, worstOpacity, worstSh);
-            // Drawn from the file as it is, through the clip's camera, the picture the clip draws.
+            // (the clip's 80 % opacity fades its picture as a whole: not in the splats, and said so)
+            QVERIFY(got.notes.size() == 1 && got.notes[0].find("80% opacity") != std::string::npos);
+            // Drawn from the file as it is (at the clip's opacity), through the clip's camera, the picture the clip draws.
             SplatRenderOptions fromFile;
+            fromFile.opacity = so.opacity;
             const Image a = renderSplats(back, identity4(), cam, W, H, nullptr, fromFile), b = renderSplats(*read, place, cam, W, H, nullptr, so);
             double most = 0;
             for (size_t i = 0; i < a.px.size(); ++i) most = std::max(most, double(std::fabs(a.px[i] - b.px[i])));
@@ -52957,12 +52961,13 @@ private slots:
             McpServer server;
             const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
                                   {"params", QJsonObject{{"name", "montage_export_splats"},
-                                                         {"arguments", QJsonObject{{"project", project}, {"at", 3}, {"output", QString::fromStdString(path("mcp.ply"))}}},
+                                                         {"arguments", QJsonObject{{"project", project}, {"at", "00:00:00:03"}, {"output", QString::fromStdString(path("mcp.ply"))}}},
                                                          {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
                                                                                {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
             const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
             const QJsonObject r = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
             QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            QVERIFY(r.value("structuredContent").toObject().value("notes").toArray().size() == 1);
             SplatCloud viaMcp;
             QVERIFY2(loadSplats(path("mcp.ply"), viaMcp, &err), err.c_str());
             QCOMPARE(viaMcp.count, want.count);

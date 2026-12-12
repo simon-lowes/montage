@@ -4742,12 +4742,13 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_export_splats", "Export a scene's splats",
-        "Write the Gaussian splats showing at a time (at: a frame or a time code; the sequence's start when left out) "
+        "Write the Gaussian splats showing at a time (at: seconds or a time code; the sequence's start when left out) "
         "as one file in the world they are drawn in: each splat clip's (montage_add_model) cleaned and cropped splats "
         "(montage_clean_splats), every one of them whatever is drawn while editing, placed as the clip places them "
         "(turned, scaled and moved, a non-uniform scale kept in each splat's shape), their harmonics turned with them "
-        "and their opacities times the clip's. clip: that clip's alone; otherwise every splat clip on a shown track. "
-        "output: a .ply, .spz, .gltf or .glb file. Returns how many splats were written.",
+        "and their opacities their own (a clip's opacity fades its picture as a whole, which the file cannot hold: said "
+        "in notes). clip: that clip's alone; otherwise every splat clip on a shown track. output: a .ply, .spz, .gltf or "
+        ".glb file. Returns how many splats were written.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"output":{"type":"string"},"clip":{"type":"number"},
             "at":{"type":["number","string"]}},"required":["project","output"]})json",
         true, [](const QJsonObject& a) {

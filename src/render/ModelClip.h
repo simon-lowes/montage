@@ -44,8 +44,9 @@ SplatFilter splatClipFilter(const Clip& c, FrameTime lt);
 // The splats of the splat clips showing at t (`clip`'s alone, or every one on a track shown), as each draws them (its
 // cleaning and crop box; every splat, whatever is drawn while editing) and placed in the world as it is: centres
 // placed, each covariance carried through the placing (a non-uniform scale kept: turned and scaled anew), harmonics
-// turned with its turn, opacities times the clip's. One cloud, the harmonics to the highest degree among them; colours
-// in the first clip's values (a linear one's made display values, or the other way). False with `error` when none.
+// turned with its turn, opacities their own (a clip's opacity fades its picture as a whole, which no splat can hold:
+// noted in `notes`). One cloud, the harmonics to the highest degree among them; colours in the first clip's values (a
+// linear one's made display values, or the other way). False with `error` when none.
 bool sceneSplats(const Project& p, const Sequence& seq, FrameTime t, Id clip, SplatCloud& out, std::string* error = nullptr);
 // Where a model or splat clip puts its file in the world at t (seen through its camera's kind of scene): `place`,
 // and the bounds (`lo`, `hi`) of the file's model at rest or of the splats it is sized by, in the file. `splats`: it

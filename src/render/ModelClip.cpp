@@ -834,6 +834,10 @@ bool sceneSplats(const Project& p, const Sequence& seq, FrameTime t, Id clip, Sp
                         keep[i] = 0;
                 }
             SplatCloud kept = keptSplats(*cloud, keep);
+            // (the clip's opacity fades the splats' picture as a whole, which no splat's own opacity can hold)
+            if (so.opacity < 1)
+                out.notes.push_back((c.name.empty() ? std::string("A clip") : c.name) + " is drawn at " + std::to_string(int(std::lround(so.opacity * 100))) +
+                                    "% opacity, which fades its picture as a whole: its splats are written at their own opacities");
             // The placing's matrix, and its turn alone (M (Mᵀ M)^-1/2) for the harmonics.
             const std::array<double, 9> M{place[0], place[4], place[8], place[1], place[5], place[9], place[2], place[6], place[10]};
             std::array<double, 9> MtM{};
@@ -889,7 +893,7 @@ bool sceneSplats(const Project& p, const Sequence& seq, FrameTime t, Id clip, Sp
                 const std::array<double, 4> rot = quaternionOf(axes);
                 out.scales.insert(out.scales.end(), {float(std::sqrt(std::max(0.0, s2[0]))), float(std::sqrt(std::max(0.0, s2[1]))), float(std::sqrt(std::max(0.0, s2[2])))});
                 out.rotations.insert(out.rotations.end(), {float(rot[0]), float(rot[1]), float(rot[2]), float(rot[3])});
-                out.opacities.push_back(kept.opacities[i] * so.opacity);
+                out.opacities.push_back(kept.opacities[i]);
                 // (its colour in the cloud's values: a linear one's made display values, or the other way, as it is drawn)
                 for (size_t ch = 0; ch < 3; ++ch) {
                     double v = 0.5 + kSplatSh0 * kept.colors[i * 3 + ch];
