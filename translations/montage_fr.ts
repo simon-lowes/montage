@@ -6820,6 +6820,330 @@
         <source>Wow Rate in Speech (Hz, 0 = find)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>A Set Line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>As the First Face</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Base colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Base colour (times the title&apos;s colours)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Base colour from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Base weight</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Base weight from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coat</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coat colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coat colour from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coat from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coat index of refraction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coat roughness</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coat roughness from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Emission (nits)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Emission colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Emission colour from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Emission from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every Face, From the Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faces</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Follow the Planar Track</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fourth Face&apos;s Sound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep Only What They Cover</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep Water Detail</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Leave Out What They Cover</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lit as drawn</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Matte From</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Matte Track (0: none)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Metalness</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Metalness from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mirror About</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mirror Line (% of height)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Normal map from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Normal map strength</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open physically based</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open surface on material (0: all)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Planar Track&apos;s Reference Frame</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane Bottom Left X</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane Bottom Left Y</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane Bottom Right X</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane Bottom Right Y</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane Top Left X</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane Top Left Y</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane Top Right X</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane Top Right Y</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Program</source>
+        <translation type="unfinished">Programme</translation>
+    </message>
+    <message>
+        <source>Reflect in Water</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reflection Blur (px)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reflection Darkening</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reflection Fade Toward Camera</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reflection Strength</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Second Face&apos;s Sound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shader</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Smoothing (frames either side)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Specular colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Specular colour from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Specular index of refraction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Specular roughness</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Specular roughness from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Specular weight</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Specular weight from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Splats lit by the scene</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surface</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surface Track</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surface opacity</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surface opacity from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The Largest Face</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The Mask and Matte</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The Water&apos;s Top Edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The file&apos;s materials</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Third Face&apos;s Sound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transmission</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transmission colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transmission colour from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transmission from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Water Bottom (% of height)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Water Edge Softness (px)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Water Left (% of width)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Water Right (% of width)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Water Top (% of height)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Zoom Lens (focal length solved for every frame)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>InterpretFootageDialog</name>
@@ -11002,6 +11326,29 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message>
         <source>Apply Compositing Preset</source>
         <translation type="unfinished">Appliquer le préréglage de la composition</translation>
+    </message>
+    <message>
+        <source>does not compile (line %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>program + %n effect(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shader</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add a shader node after the picked node: a fragment program of your own, with up to 8 inputs</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -16806,6 +17153,94 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>A key from a bin item that is no longer there: none.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The words of the text layer &quot;%1&quot; in this clip (in %2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation type="unfinished">Texte</translation>
+    </message>
+    <message>
+        <source>Text: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Solved: a zoom from %1° to %2°, %3 px error, %n point(s)%4</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Track the surface the patch is on backwards from the playhead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Track the surface the patch is on from the playhead on, so the patch keeps to it in perspective.
+Draw the mask on this frame first; the surface round it is tracked, and its corners can then be dragged in the Program monitor and tracked again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dash Pattern</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Dash</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add a dash and gap to the end of the stroke&apos;s dash pattern</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Dash</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Take the last dash and gap off the stroke&apos;s dash pattern</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation type="unfinished">Appliquer</translation>
+    </message>
+    <message>
+        <source>Use the program as typed (also done on leaving the box)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Does not compile: %1. Until it does, the node passes its first input on.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Compiles. It reads no inputs.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Compiles. Its inputs, in order: %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Key %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove the key at the playhead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Key at the playhead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Key over the clip, starting at the playhead</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -25306,6 +25741,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
             <numerusform></numerusform>
         </translation>
     </message>
+    <message>
+        <source>3D Scene</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -25563,10 +26002,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Import Media</source>
         <translation type="unfinished">Importer des médias</translation>
-    </message>
-    <message>
-        <source>Media (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mxf *.apv *.mts *.m2ts *.ts *.mpg *.mpeg *.wmv *.flv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.svg *.json *.mlv *.psd *.psb *.dng *.cr2 *.cr3 *.nef *.arw *.raf *.rw2 *.orf *.pef *.srw *.3fr *.iiq);;All files (*)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Import Image Sequence</source>
@@ -26319,6 +26754,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The file&apos;s channels are an ambisonic field (AmbiX: ACN order, SN3D), to the highest order they hold: four for first order, nine for second, 16 for third, 25 for fourth, 36 for fifth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Media (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mxf *.apv *.mts *.m2ts *.ts *.mpg *.mpeg *.wmv *.flv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.svg *.pdf *.json *.lottie *.mlv *.psd *.psb *.dng *.cr2 *.cr3 *.nef *.arw *.raf *.rw2 *.orf *.pef *.srw *.3fr *.iiq);;All files (*)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ambisonic format</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AmbiX (ACN, SN3D)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>FuMa (Furse-Malham, to third order)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>N3D (ACN, N3D)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -30924,6 +31379,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>VMAF: about %1 min</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Exact Y′CbCr</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make the sequence&apos;s render into the encode&apos;s Y′CbCr by the exact formula, as an export with Exact Y′CbCr conversion does, instead of by the export&apos;s scaler, so an encode made that way is measured against what it was made from</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::RecoveryManager</name>
@@ -32857,6 +33320,63 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>The selected slot&apos;s velocity curve: press to add a point, drag to move one, double-click to remove one</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::SceneViewPanel</name>
+    <message>
+        <source>What is seen through the same kind of camera is in one scene: the scene&apos;s camera, a solve, or a file&apos;s camera</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Frame all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Aim the view at everything in the scene (F)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag to orbit, middle-drag or Alt-drag to pan, scroll to zoom; drag an item to move it (Shift: along the ground)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The scene&apos;s camera</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The solve on V%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The camera in %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing in 3D here: add a 3D Layer, a 3D Model or a Camera, or solve a camera with the 3D Camera Tracker</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n solved point(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Move in the 3D scene</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>It cannot be moved there</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

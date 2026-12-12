@@ -15046,8 +15046,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_camera_track", "3D camera tracking",
-        "The camera that filmed a video clip, solved from its footage (as Fusion's Camera Tracker and After Effects' 3D "
-        "Camera Tracker do): features followed through the clip, the camera's path and focal length and the features' "
+        "The camera that filmed a video clip, solved from its footage: features followed through the clip, the camera's path and focal length and the features' "
         "places in the scene, stood on the ground the most features lie on (y up, the first solved frame's camera 1.6 high). "
         "The camera needs to move (not only turn) over a scene with depth. A zoom lens (zoom) has its focal length solved "
         "for every frame; what moves on its own is left out by the effect's mask (its mask.* settings, as montage_add_effect "
