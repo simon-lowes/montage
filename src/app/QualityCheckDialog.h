@@ -72,6 +72,7 @@ private:
     QDoubleSpinBox* minVmaf_ = nullptr;
     QCheckBox* vmaf_ = nullptr;
     QCheckBox* vmafQuick_ = nullptr;   // VMAF of every fourth frame only
+    QCheckBox* exactYcbcr_ = nullptr;  // the sequence made into the encode's Y′CbCr by the exact path
     QLabel* vmafEstimate_ = nullptr;   // about how long VMAF will take
     int estimateAsked_ = 0;            // (the latest estimate asked for: earlier ones that come back later are dropped)
     void updateVmafEstimate();

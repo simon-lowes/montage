@@ -6896,6 +6896,19 @@ private slots:
         // File against file: the same file is identical.
         r = call({{"compare", QString::fromStdString(st.path)}, {"reference", QString::fromStdString(st.path)}});
         QVERIFY2(!r.value("isError").toBool() && text(r).contains("PSNR inf dB"), qPrintable(text(r)));
+        // A lossless export made with exact Y′CbCr is the sequence exactly when exact_ycbcr makes the sequence's
+        // Y′CbCr the same way; a value that is not true or false is refused.
+        ExportSettings exact;
+        exact.path = path("delivered-exact.mkv");
+        exact.videoCodec = "ffv1";
+        exact.pixFmt = "yuv420p10le";
+        exact.audioCodec = "none";
+        exact.exactYcbcr = true;
+        QVERIFY2(exportSequence(p, s, exact, nullptr, nullptr, &err), err.c_str());
+        r = call({{"compare", QString::fromStdString(exact.path)}, {"exact_ycbcr", true}, {"metrics", QJsonArray{"psnr"}}});
+        QVERIFY2(!r.value("isError").toBool() && text(r).contains("PSNR inf dB"), qPrintable(text(r)));
+        r = call({{"compare", QString::fromStdString(exact.path)}, {"exact_ycbcr", "yes"}});
+        QVERIFY2(r.value("isError").toBool() && text(r).contains("exact_ycbcr"), qPrintable(text(r)));
         // A reference with nothing to compare with it is refused, not passed over.
         r = call({{"reference", QString::fromStdString(st.path)}});
         QVERIFY2(r.value("isError").toBool() && text(r).contains("compare"), qPrintable(text(r)));

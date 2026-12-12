@@ -7520,6 +7520,7 @@ void McpServer::Impl::addTools() {
             "min_psnr":{"type":"number","description":"Frames with luma PSNR under this (dB) are problems"},
             "min_vmaf":{"type":"number","description":"Frames with VMAF under this are problems"},
             "vmaf_every":{"type":"integer","default":1,"description":"VMAF scored on every such frame only (4: about a quarter of the time), the frames between still feeding its motion; the other metrics are of every frame"},
+            "exact_ycbcr":{"type":"boolean","default":false,"description":"The sequence's render made into the encode's Y′CbCr by the exact formula, as montage_render's exact_ycbcr exports it (default: by the export's scaler)"},
             "max_delta_ictcp":{"type":"number","description":"Frames whose mean ΔE_ITP is over this are problems"}},"required":["project"]})json",
         false, [this](const QJsonObject& a) {
             Loaded l = open(a);
@@ -7548,6 +7549,8 @@ void McpServer::Impl::addTools() {
                     if (q.compareVmafEvery < 1 || q.compareVmafEvery > 1000) throw ArgError{"\"vmaf_every\" must be between 1 and 1000"};
                 }
                 q.qualityLimits.maxDeltaItp = std::max(0.0, a.value("max_delta_ictcp").toDouble(0));
+                if (a.contains("exact_ycbcr") && !a.value("exact_ycbcr").isBool()) throw ArgError{"\"exact_ycbcr\" is true or false"};
+                q.compareExactYcbcr = a.value("exact_ycbcr").toBool(false);
             }
             q.flashing = a.value("flashing").toBool(true);
             q.levels = a.value("levels").toBool(true);

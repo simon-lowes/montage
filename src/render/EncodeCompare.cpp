@@ -1469,6 +1469,7 @@ void signalToPicture(const Image& img, const QualityPicture& like, QualityPictur
 // export's own scaler (render/ExportScaler), so its chroma is made by the filter, and at the sites, the encode's was.
 // R′G′B′, and layouts FFmpeg has no planar format for, as signalToPicture makes them.
 struct ExportedPictures {
+    bool exact = false;  // (CompareOptions::exactYcbcr)
     SwsContext* sws = nullptr;
     AVFrame* frame = nullptr;
     std::vector<uint16_t> rgba16;
@@ -1512,7 +1513,11 @@ struct ExportedPictures {
         toRgba16(img, rgba16);
         const uint8_t* srcData[4] = {reinterpret_cast<const uint8_t*>(rgba16.data()), nullptr, nullptr, nullptr};
         const int srcStride[4] = {img.width * 8, 0, 0, 0};
-        sws_scale(sws, srcData, srcStride, 0, img.height, frame->data, frame->linesize);
+        // (exact Y′CbCr as the export makes it where asked and the picture is the encode's size; else the scaler)
+        if (!(exact && img.width == like.width && img.height == like.height &&
+              exportPictureExact(rgba16.data(), frame, loc, bt2020 ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709,
+                                 like.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG)))
+            sws_scale(sws, srcData, srcStride, 0, img.height, frame->data, frame->linesize);
         out = like;
         for (int c = 0; c < 3; ++c) {
             const int w = out.planeWidth(c), h = out.planeHeight(c);
@@ -1566,6 +1571,7 @@ EncodeComparison compareEncodeWithSequence(const Project& p, const Sequence& s, 
     auto openSeq = [&, ro, seqLike]() -> PictureSource {
         auto t = std::make_shared<FrameTime>(in);
         auto coder = std::make_shared<ExportedPictures>();
+        coder->exact = o.exactYcbcr;
         return [&p, &s, ro, seqLike, t, end, cancel, coder](QualityPicture& pic) {
             if (*t >= end || (cancel && cancel->load())) return false;
             Image img = renderProgramFrame(p, s, (*t)++, ro);

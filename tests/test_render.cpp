@@ -36642,6 +36642,74 @@ private slots:
             }
     }
 
+    void compareEncodeExactYcbcr() {
+        // Compare Encode's reference made as the export made the encode: a lossless 4:2:0 10-bit FFV1 export with exact
+        // Y′CbCr conversion is the sequence to the code (every plane's error 0) when the sequence is made into Y′CbCr by
+        // the exact path too, and differs from it when made by the scaler; an export without it is the other way round.
+        // Quality Check and its MCP setting carry the choice.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = p.sequences.front();
+        s.width = 64, s.height = 32;
+        Clip bars = makeGeneratorClip(p, "bars", 4);
+        s.videoTracks[0].clips.push_back(bars);
+        const float colours[4][3] = {{0.8f, 0.2f, 0.1f}, {0.1f, 0.7f, 0.3f}, {0.2f, 0.3f, 0.9f}, {0.9f, 0.8f, 0.2f}};
+        for (int k = 0; k < 4; ++k) s.videoTracks[0].clips.push_back(colorClip(p, colours[k][0], colours[k][1], colours[k][2], 4 + 2 * k, 2));
+        const int frames = 12;
+        QCOMPARE(int(s.duration()), frames);
+        std::string exported[2];
+        for (const bool exactOn : {false, true}) {
+            ExportSettings st;
+            st.videoCodec = "ffv1";
+            st.pixFmt = "yuv420p10le";
+            st.audioCodec = "none";
+            st.exactYcbcr = exactOn;
+            st.path = dir.filePath(QStringLiteral("export-%1.mkv").arg(exactOn)).toStdString();
+            std::string err;
+            QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+            exported[exactOn] = st.path;
+        }
+        // The largest of the planes' mean squared errors over the frames, and whether the frames lined up.
+        auto worstError = [&](const std::string& file, bool exactReference, QString& why) {
+            CompareOptions o;
+            o.metrics = MetricPsnr;
+            o.search = 2;
+            o.alignFrames = frames;
+            o.exactYcbcr = exactReference;
+            const EncodeComparison c = compareEncodeWithSequence(p, s, 0, -1, file, o);
+            if (!c.ok) why = QString::fromStdString(c.error);
+            else if (c.offset != 0 || int(c.frames.size()) != frames) why = QStringLiteral("offset %1, %2 frames").arg(c.offset).arg(c.frames.size());
+            double worst = 0;
+            for (const FrameQuality& f : c.frames) worst = std::max({worst, f.mseY, f.mseU, f.mseV});
+            return worst;
+        };
+        QString why;
+        const double exactOnExact = worstError(exported[1], true, why);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        const double exactOnScaler = worstError(exported[1], false, why);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        const double scalerOnScaler = worstError(exported[0], false, why);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        const double scalerOnExact = worstError(exported[0], true, why);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        QVERIFY2(exactOnExact == 0 && scalerOnScaler == 0, qPrintable(QString("%1 %2").arg(exactOnExact).arg(scalerOnScaler)));
+        QVERIFY2(exactOnScaler > 0 && scalerOnExact > 0, qPrintable(QString("%1 %2").arg(exactOnScaler).arg(scalerOnExact)));
+
+        // Through Quality Check: its setting reaches the comparison.
+        for (const bool exactOn : {false, true}) {
+            QcSettings q;
+            q.compareFile = exported[1];
+            q.compareMetrics = MetricPsnr;
+            q.compareExactYcbcr = exactOn;
+            EncodeComparison c;
+            qualityCheck(p, s, 0, -1, q, {}, nullptr, &c);
+            QVERIFY2(c.ok && int(c.frames.size()) == frames, c.error.c_str());
+            double worst = 0;
+            for (const FrameQuality& f : c.frames) worst = std::max({worst, f.mseY, f.mseU, f.mseV});
+            QVERIFY2(exactOn ? worst == 0 : worst > 0, qPrintable(QString::number(worst)));
+        }
+    }
+
     void chromaAlikeAtEverySize() {
         // Sharp chroma, each sample its own: a high-quality frame at 99 % is the one at 100 % resized, and nothing else
         // (one chroma filter at every size: the picture is converted at its own size, then resized).
