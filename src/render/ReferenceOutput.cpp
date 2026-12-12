@@ -599,11 +599,18 @@ bool VirtualBackend::send(const VideoFrame& frame, const Audio& a) {
     s.timecode = frame.timecode;
     s.data.assign(frame.data, frame.data + frameBytes(frame.format, frame.width, frame.height));
     s.audioFrames = a.frames;
+    s.at = std::chrono::steady_clock::now();
     sent_.push_back(std::move(s));
-    if (sent_.size() > 4) sent_[sent_.size() - 5].data.clear();  // (only the last few frames' pictures kept)
+    if (sent_.size() > kept_) sent_[sent_.size() - kept_ - 1].data.clear();  // (only the last few frames' pictures kept)
     if (a.samples) audio_.insert(audio_.end(), a.samples, a.samples + size_t(a.frames) * size_t(a.channels));
     else audio_.insert(audio_.end(), size_t(a.frames) * size_t(a.channels), 0.0f);
     cv_.notify_all();
+    if (onSent_) {
+        const std::function<void()> onSent = onSent_;
+        lock.unlock();
+        onSent();
+        lock.lock();
+    }
     // Then the frame's time on the wire.
     if (manual_) {
         cv_.wait(lock, [&] { return permits_ > 0 || woken_ || !open_; });

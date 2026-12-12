@@ -257,13 +257,19 @@ public:
 #ifndef _WIN32
         sandbox = geteuid() != 0;
 #endif
+        // Each frame drawn as soon as it is asked for: not held to a display's rate (60 a second, a picture taking two
+        // or three of them, which left about 25 frames a second at most: none to spare for a 25p output and too few for
+        // 30p or 50p), and never slowed as a page out of sight.
+        Browser::Options options;
+        options.extraArgs = {"--disable-gpu-vsync", "--disable-frame-rate-limit", "--disable-renderer-backgrounding",
+                             "--disable-backgrounding-occluded-windows", "--disable-background-timer-throttling"};
         browser_ = std::make_unique<Browser>();
         browser_->cancel = cancel;
-        if (!browser_->start(exe, job.width, job.height, sandbox, error)) {
+        if (!browser_->start(exe, job.width, job.height, sandbox, error, options)) {
             if (!sandbox || !browser_->log().toLower().contains("sandbox")) return false;
             browser_ = std::make_unique<Browser>();
             browser_->cancel = cancel;
-            if (!browser_->start(exe, job.width, job.height, false, error)) return false;
+            if (!browser_->start(exe, job.width, job.height, false, error, options)) return false;
         }
         Browser& b = *browser_;
         harness_ =

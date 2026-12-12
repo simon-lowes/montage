@@ -42055,16 +42055,42 @@ private slots:
         qInfo("eight live frames (one browser start, one reload) in %lld ms", qint64(clock.elapsed()));
         QVERIFY(!ografCached(job));
         QCOMPARE(ografLivePlayers(), 1);
+        {
+            // (How fast frames are drawn one after another, from the first again: the browser not held to a display's
+            // rate, many more a second than the 25 shown.)
+            plugins::RenderModeScope live(true);
+            ografFrame(g, 0, 160, 90, 160, 90, 50, 25);
+            clock.restart();
+            for (int i = 1; i < 50; ++i) ografFrame(g, i, 160, 90, 160, 90, 50, 25);
+            qInfo("49 live frames drawn in order in %lld ms", qint64(clock.elapsed()));
+        }
 
         // To the reference output (a virtual device at the frame rate) from playback rendering in real time: each frame
-        // sent shows the graphic's own frame, within a frame of the one due when it went out, and the keyed level
-        // reaches it at frame 30.
+        // sent shows the graphic's own frame, within a frame of the one due (the playhead's) when it went out, and the
+        // keyed level reaches it at frame 30. Every frame sent is read afterwards, and the playhead moves on the
+        // device's clock, so a test thread woken late (busy CI machines oversleep) neither misses a frame nor skips one.
+        using Clock = std::chrono::steady_clock;
+        using std::chrono::milliseconds;
         auto dev = std::make_shared<output::VirtualBackend>();
+        dev->setKept(200);
         output::Device d = dev->devices()[0];
         d.modes = {output::Mode{"small", 160, 90, {25, 1}, false, 0}};
         output::Config cfg;
         cfg.audioChannels = 0;
+        // The playhead moved on by the output's clock, a frame as each frame goes out (as playback locked to an output
+        // is), and where it was when each went out noted (in the order dev->sent() lists them).
+        std::atomic<FrameTime> playhead{0};
+        std::atomic<bool> clocked{false};
+        std::vector<FrameTime> dues;
         output::Scheduler sched(dev);
+        dev->setOnSent([&] {
+            const FrameTime at = playhead;
+            dues.push_back(at);
+            if (clocked && at < 49) {
+                playhead = at + 1;
+                sched.setPosition(at + 1, 1);
+            }
+        });
         std::string why;
         QVERIFY2(sched.start(d, d.modes[0], sq, cfg, &why), why.c_str());
         const output::PixelFormat format = sched.signal().format;
@@ -42078,9 +42104,8 @@ private slots:
         };
         auto grey = [](int luma) { return (luma - 64) / 876.0 * 255; };
         std::atomic<bool> playing{true};
-        QElapsedTimer wall;
+        std::atomic<int64_t> slowestDraw{0};
         sched.setPosition(0, 0);
-        std::atomic<FrameTime> playhead{0};
         std::thread feeder([&] {
             // As playback does: frames rendered a few ahead of the playhead (which the clock moves), on a thread marked
             // live.
@@ -42089,41 +42114,46 @@ private slots:
             while (playing) {
                 const FrameTime due = playhead;
                 for (FrameTime f = due; f < std::min<FrameTime>(50, due + 4); ++f)
-                    if (sched.wants(f)) sched.submit(f, std::make_shared<const Image>(renderProgramFrame(p, sq, f, o)));
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    if (sched.wants(f)) {
+                        const Clock::time_point began = Clock::now();
+                        auto img = std::make_shared<const Image>(renderProgramFrame(p, sq, f, o));
+                        slowestDraw = std::max<int64_t>(slowestDraw, (Clock::now() - began) / milliseconds(1));
+                        sched.submit(f, std::move(img));
+                    }
+                std::this_thread::sleep_for(milliseconds(2));
             }
         });
-        // (Parked on the first frame until the first few are ready, as playback starts, then played.)
+        // (Parked on the first frame until the first few are ready, as playback starts, then played for 1.9 s.)
         auto preRolled = [&] { return sched.ready(0) && sched.ready(1) && sched.ready(2) && sched.ready(3); };
         for (int i = 0; i < 2000 && !preRolled(); ++i) QThread::msleep(2);
         QVERIFY(preRolled());
-        wall.start();
+        slowestDraw = 0;
+        const Clock::time_point start = Clock::now();
         sched.setPosition(0, 1);
+        clocked = true;
+        while (Clock::now() - start < milliseconds(1900)) QThread::msleep(5);
+        playing = false;
+        const Clock::time_point stopped = Clock::now();
+        feeder.join();
+        const output::Scheduler::Stats stats = sched.stats();
+        sched.stop();
+        dev->setOnSent({});
         struct Seen {
             FrameTime sent, due;
             int shown, level;
         };
         std::vector<Seen> seen;
-        size_t count = dev->sent().size();
-        while (wall.elapsed() < 1900) {
-            const auto sent = dev->sent();
-            const FrameTime due = FrameTime(wall.elapsed() / 40);
-            if (due != playhead) {
-                playhead = std::min<FrameTime>(49, due);
-                sched.setPosition(playhead, 1);
-            }
-            if (sent.size() > count) {
-                const auto& x = sent.back();
-                if (!x.data.empty()) seen.push_back({x.frame, due, int(std::lround(grey(lumaAt(x, 40)) / 5)), int(std::lround(grey(lumaAt(x, 120))))});
-                count = sent.size();
-            }
-            QThread::msleep(1);
+        const std::vector<output::VirtualBackend::Sent> sent = dev->sent();
+        QCOMPARE(dues.size(), sent.size());
+        int behind = 0;
+        for (size_t i = 0; i < sent.size(); ++i) {
+            const output::VirtualBackend::Sent& x = sent[i];
+            if (x.at < start || x.at > stopped) continue;
+            QVERIFY(!x.data.empty());
+            seen.push_back({x.frame, dues[i], int(std::lround(grey(lumaAt(x, 40)) / 5)), int(std::lround(grey(lumaAt(x, 120))))});
+            behind = std::max(behind, int((x.at - start) / milliseconds(40) - dues[i]));
         }
-        playing = false;
-        feeder.join();
-        const output::Scheduler::Stats stats = sched.stats();
-        sched.stop();
-        QVERIFY2(seen.size() >= 40, qPrintable(QString::number(seen.size())));
+        QVERIFY2(seen.size() >= 40, qPrintable(QString("%1 frames sent while playing, %2 late").arg(seen.size()).arg(stats.late)));
         int worst = 0;
         bool before = false, after = false;
         for (const Seen& x : seen) {
@@ -42135,7 +42165,10 @@ private slots:
             after = after || x.sent == 30;
         }
         QVERIFY(before && after);
-        qInfo("%d frames sent while playing, %lld late, at most %d frame from due", int(seen.size()), qint64(stats.late), worst);
+        // (How far the playhead fell behind the wall clock: as far as the device's own clock was woken late.)
+        qInfo("%d frames sent while playing, %lld late, at most %d frame from due; the slowest frame drawn in %lld ms; the "
+              "playhead at most %d frames behind the wall clock",
+              int(seen.size()), qint64(stats.late), worst, qint64(slowestDraw.load()), behind);
         QVERIFY(!ografCached(job));
     }
 

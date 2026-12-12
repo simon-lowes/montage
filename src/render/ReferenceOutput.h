@@ -6,6 +6,7 @@
 // playback renders.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -266,10 +267,22 @@ public:
     struct Sent {
         FrameTime frame = 0;
         Timecode timecode;
-        std::vector<uint8_t> data;  // the last few frames' only
+        std::vector<uint8_t> data;  // the last few frames' only (see setKept)
         int audioFrames = 0;
+        std::chrono::steady_clock::time_point at;  // when it went out
     };
     void setManual(bool on) { manual_ = on; }
+    // How many of the last frames sent keep their pictures (4 unless set).
+    void setKept(size_t frames) {
+        std::lock_guard lock(m_);
+        kept_ = std::max<size_t>(1, frames);
+    }
+    // Called on the sending thread as each frame goes out (once it is kept here, before the frame's time on the wire):
+    // a clock locked to the device's, as playback locked to an output is.
+    void setOnSent(std::function<void()> f) {
+        std::lock_guard lock(m_);
+        onSent_ = std::move(f);
+    }
     // Lets `frames` more frames through (manual).
     void step(int frames = 1);
     // Waits until `count` frames have been sent (or `ms` pass).
@@ -285,6 +298,8 @@ private:
     std::condition_variable cv_;
     bool manual_ = false, open_ = false, woken_ = false;
     int permits_ = 0;
+    size_t kept_ = 4;
+    std::function<void()> onSent_;
     Mode mode_;
     Signal signal_;
     int channels_ = 0;
