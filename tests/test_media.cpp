@@ -179,6 +179,7 @@
 #include "core/History.h"
 #include "render/Retime.h"
 #include "render/FaceRefine.h"
+#include "render/Gallery.h"
 #include "render/AudioFx.h"
 #include "audio/AudioRepair.h"
 #include "audio/SpectralRepair.h"
@@ -15197,6 +15198,71 @@ private slots:
         r = call({{"project", project}, {"action", "remove"}, {"still", "Warm"}});
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
         QVERIFY(!QFileInfo::exists(still.value("picture").toString()));
+
+        // Shared albums (in a folder of the test's): made, listed by another project, a still copied into one and its
+        // grade applied in that other project, copied back into that project's own album, and refused where it is.
+        setSharedGalleryFolder(path("gallery/shared"));
+        struct Restore {
+            ~Restore() { setSharedGalleryFolder(""); }
+        } restore;
+        r = call({{"project", project}, {"action", "grab"}, {"at", 0.2}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        const QString grabbed = r.value("structuredContent").toObject().value("label").toString();
+        r = call({{"project", project}, {"action", "add_album"}, {"name", "House looks"}, {"shared", true}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QVERIFY(QFileInfo(QString::fromStdString(path("gallery/shared/House looks"))).isDir());
+        r = call({{"project", project}, {"action", "copy"}, {"still", grabbed}, {"to_album", "House looks"}, {"to_shared", true}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        const QJsonObject copy = r.value("structuredContent").toObject();
+        QCOMPARE(copy.value("label").toString(), QString("1"));
+        QVERIFY(copy.value("shared").toBool() && copy.value("id").toString() != still.value("id").toString());
+        QVERIFY(copy.value("picture").toString().startsWith(QString::fromStdString(path("gallery/shared/House looks/"))));
+        QCOMPARE(copy.value("grade_effects").toInt(), 1);
+        // (the original stays where it was)
+        r = call({{"project", project}});
+        QCOMPARE(r.value("structuredContent").toObject().value("stills").toArray().size(), 1);
+        QCOMPARE(r.value("structuredContent").toObject().value("shared_albums").toArray(), QJsonArray{"House looks"});
+        QCOMPARE(r.value("structuredContent").toObject().value("albums").toArray().size(), 2);  // (Stills and Looks: not the shared one)
+
+        // Another project lists the shared album and its still, and takes its grade from there.
+        Project other = makeDefaultProject();
+        other.active()->width = 64, other.active()->height = 36;
+        Clip plain = makeGeneratorClip(other, "color", 30);
+        plain.name = "Elsewhere";
+        edit::overwrite(other, *other.active(), {TrackKind::Video, 0}, plain);
+        const QString otherProject = QString::fromStdString(path("gallery/other/other.montage"));
+        QDir().mkpath(QFileInfo(otherProject).absolutePath());
+        QVERIFY(saveProject(other, otherProject.toStdString()));
+        r = call({{"project", otherProject}, {"album", "House looks"}, {"shared", true}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QCOMPARE(r.value("structuredContent").toObject().value("folder").toString(), QString::fromStdString(path("gallery/shared")));
+        QCOMPARE(r.value("structuredContent").toObject().value("shared_albums").toArray(), QJsonArray{"House looks"});
+        QCOMPARE(r.value("structuredContent").toObject().value("stills").toArray().size(), 1);
+        QCOMPARE(r.value("structuredContent").toObject().value("stills").toArray().at(0).toObject().value("id").toString(), copy.value("id").toString());
+        r = call({{"project", otherProject}, {"action", "apply"}, {"album", "House looks"}, {"shared", true}, {"still", "1"},
+                  {"clips", QJsonArray{"Elsewhere"}}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        Project otherBack;
+        QVERIFY(loadProject(otherProject.toStdString(), otherBack));
+        QCOMPARE(otherBack.active()->videoTracks[0].clips.at(0).effects.size(), size_t(1));
+        QCOMPARE(otherBack.active()->videoTracks[0].clips.at(0).effects[0].type, std::string("curves"));
+        // Copied from the shared album into the other project's own Stills; into the album it is in, refused.
+        r = call({{"project", otherProject}, {"action", "copy"}, {"album", "House looks"}, {"shared", true}, {"still", "1"}, {"to_album", "Stills"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QVERIFY(!r.value("structuredContent").toObject().value("shared").toBool());
+        r = call({{"project", otherProject}});
+        QCOMPARE(r.value("structuredContent").toObject().value("stills").toArray().size(), 1);
+        QCOMPARE(r.value("structuredContent").toObject().value("stills").toArray().at(0).toObject().value("grade_effects").toInt(), 1);
+        r = call({{"project", otherProject}, {"action", "copy"}, {"album", "House looks"}, {"shared", true}, {"still", "1"},
+                  {"to_album", "House looks"}, {"to_shared", true}});
+        QVERIFY(r.value("isError").toBool() && text(r).contains("already"));
+        QVERIFY(call({{"project", otherProject}, {"shared", "yes"}}).value("isError").toBool());
+        QVERIFY(call({{"project", otherProject}, {"action", "copy"}, {"still", "1"}}).value("isError").toBool());  // (no to_album)
+        // Removed from the shared album, it is gone for every project.
+        r = call({{"project", otherProject}, {"action", "remove"}, {"album", "House looks"}, {"shared", true}, {"still", "1"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        r = call({{"project", project}, {"album", "House looks"}, {"shared", true}});
+        QCOMPARE(r.value("structuredContent").toObject().value("stills").toArray().size(), 0);
     }
 
     void gradeVersionsOverMcp() {

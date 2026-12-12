@@ -12805,15 +12805,20 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_gallery", "Colour gallery stills",
-        "The colour gallery (Resolve's Gallery): stills of the cut, each with the grade of the clip it shows, kept in "
-        "albums beside the project (Gallery/<project>/<album>, a PNG and the grade as JSON). list gives the albums and "
-        "an album's stills; grab takes a still of the picture at `at` with the top clip's grade; apply puts a still's "
-        "grade (its colour effects and nodes) in place of the grade of `clips`, their other effects kept; rename, remove "
-        "and add_album tidy up. A still is named by its id or its label (1, 2...).",
+        "The colour gallery: stills of the cut, each with the grade of the clip it shows, kept in "
+        "albums beside the project (Gallery/<project>/<album>, a PNG and the grade as JSON), or in shared albums every "
+        "project lists (`shared`: the album is one of those, in the user's Shared Albums folder). list gives the albums, "
+        "the shared albums and an album's stills; grab takes a still of the picture at `at` with the top clip's grade; "
+        "apply puts a still's grade (its colour effects and nodes) in place of the grade of `clips`, their other effects "
+        "kept; copy copies a still (its pictures and grade) to `to_album` (`to_shared` for a shared one), with a new id "
+        "and the next label there; rename, remove and add_album tidy up. A still is named by its id or its label (1, 2...).",
         R"json({"type":"object","properties":{"project":{"type":"string"},
-            "action":{"type":"string","enum":["list","grab","apply","rename","remove","add_album"],"default":"list"},
+            "action":{"type":"string","enum":["list","grab","apply","copy","rename","remove","add_album"],"default":"list"},
             "album":{"type":"string","default":"Stills"},
-            "still":{"type":"string","description":"apply, rename, remove: the still's id or label"},
+            "shared":{"type":"boolean","default":false,"description":"`album` (and add_album's `name`) is a shared album"},
+            "still":{"type":"string","description":"apply, copy, rename, remove: the still's id or label"},
+            "to_album":{"type":"string","description":"copy: the album to copy the still to (made if need be)"},
+            "to_shared":{"type":"boolean","default":false,"description":"copy: `to_album` is a shared album"},
             "at":{"type":["number","string"],"description":"grab: timeline time (default the sequence's playhead)"},
             "clips":{"type":"array","items":{"type":["number","string"]},"description":"apply: video clips' ids or names"},
             "label":{"type":"string","description":"rename: its new label"},
@@ -12822,7 +12827,11 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
-            const std::string folder = galleryFolder(l.path.toStdString());
+            for (const char* k : {"shared", "to_shared"})
+                if (a.contains(k) && !a.value(k).isBool()) throw ArgError{QStringLiteral("\"%1\" is true or false").arg(QLatin1String(k))};
+            const bool shared = a.value("shared").toBool(false);
+            const std::string projectFolder = galleryFolder(l.path.toStdString());
+            const std::string folder = shared ? sharedGalleryFolder() : projectFolder;
             const std::string album = str(a, "album", kDefaultAlbum).toStdString();
             const QString action = str(a, "action", "list");
             std::string err;
@@ -12840,11 +12849,30 @@ void McpServer::Impl::addTools() {
                 return g;
             };
             if (action == "list") {
-                QJsonArray albums, stills;
-                for (const std::string& name : galleryAlbums(folder)) albums.append(QString::fromStdString(name));
+                QJsonArray albums, sharedList, stills;
+                for (const std::string& name : galleryAlbums(projectFolder)) albums.append(QString::fromStdString(name));
+                for (const std::string& name : sharedAlbums()) sharedList.append(QString::fromStdString(name));
                 for (const GalleryStill& g : galleryStills(folder, album)) stills.append(stillJson(g));
-                return ok(QStringLiteral("%1 still(s) in %2").arg(stills.size()).arg(QString::fromStdString(album)),
-                          QJsonObject{{"folder", QString::fromStdString(folder)}, {"albums", albums}, {"stills", stills}});
+                return ok(QStringLiteral("%1 still(s) in %2%3").arg(stills.size()).arg(QString::fromStdString(album), shared ? QStringLiteral(" (shared)") : QString()),
+                          QJsonObject{{"folder", QString::fromStdString(folder)}, {"albums", albums}, {"shared_folder", QString::fromStdString(sharedGalleryFolder())},
+                                      {"shared_albums", sharedList}, {"stills", stills}});
+            }
+            if (action == "copy") {
+                // (to an album of this project's gallery or a shared one, as the Gallery's Copy to Album does)
+                const GalleryStill g = still();
+                const bool toShared = a.value("to_shared").toBool(false);
+                const std::string to = need(a, "to_album").toStdString();
+                const std::string toFolder = toShared ? sharedGalleryFolder() : projectFolder;
+                if (toFolder == folder && to == album) throw ArgError{"The still is in that album already"};
+                GalleryStill copied;
+                if (!copyStill(folder, g, toFolder, to, &copied, &err)) return fail(QString::fromStdString(err));
+                QJsonObject o = stillJson(copied);
+                o["album"] = QString::fromStdString(to);
+                o["shared"] = toShared;
+                return ok(QStringLiteral("Copied still %1 to %2%3 as %4")
+                              .arg(QString::fromStdString(g.label), QString::fromStdString(to), toShared ? QStringLiteral(" (shared)") : QString(),
+                                   QString::fromStdString(copied.label)),
+                          o);
             }
             if (action == "add_album") {
                 if (!addAlbum(folder, need(a, "name").toStdString(), &err)) return fail(QString::fromStdString(err));
@@ -12866,7 +12894,7 @@ void McpServer::Impl::addTools() {
                 if (!removeStill(folder, still())) return fail("Cannot remove the still");
                 return ok(QStringLiteral("Removed"));
             }
-            if (action != "apply") throw ArgError{"\"action\" is list, grab, apply, rename, remove or add_album"};
+            if (action != "apply") throw ArgError{"\"action\" is list, grab, apply, copy, rename, remove or add_album"};
             const GalleryStill g = still();
             std::vector<Id> clips;
             for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(videoClipArg(l, QJsonObject{{"clip", v}}).id);
