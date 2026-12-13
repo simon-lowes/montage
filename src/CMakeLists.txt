@@ -110,6 +110,7 @@ add_library(montage_engine STATIC
   media/DngOpcodes.h media/DngOpcodes.cpp
   media/ProResRaw.h media/ProResRaw.cpp
   media/ProResEncoder.h media/ProResEncoder.cpp
+  media/DpxHeader.h media/DpxHeader.cpp
   media/Mlv.h media/Mlv.cpp
   media/SuperScale.h media/SuperScale.cpp
   media/MotionDeblur.h media/MotionDeblur.cpp

@@ -305,6 +305,7 @@
 #include "render/Processing.h"
 #include "media/CameraRaw.h"
 #include "media/DngOpcodes.h"
+#include "media/DpxHeader.h"
 #include "media/ProResRaw.h"
 #include "core/Slate.h"
 #include "render/PaperEdit.h"
@@ -9643,6 +9644,144 @@ private slots:
         QVERIFY2(worst < 2e-3, qPrintable(QString::number(worst)));
         std::remove(file.c_str());
         std::remove(half.c_str());
+    }
+
+    void dpxHeaderFields() {
+        // A DPX as FFmpeg's encoder writes it (file and image headers only, the picture straight after), in each byte
+        // order: 16 x 8, 10-bit RGB packed in 32-bit words, a ramp.
+        const int W = 16, H = 8;
+        auto makeDpx = [&](const std::string& file, bool bigEndian) {
+            std::vector<uint8_t> d(1664 + size_t(W) * H * 4, 0);
+            auto put32 = [&](size_t at, uint32_t v) {
+                for (int i = 0; i < 4; ++i) d[at + size_t(i)] = uint8_t(v >> (bigEndian ? 24 - 8 * i : 8 * i));
+            };
+            auto put16 = [&](size_t at, uint16_t v) {
+                d[at] = uint8_t(bigEndian ? v >> 8 : v), d[at + 1] = uint8_t(bigEndian ? v : v >> 8);
+            };
+            std::memcpy(d.data(), bigEndian ? "SDPX" : "XPDS", 4);
+            put32(4, 1664), std::memcpy(d.data() + 8, "V1.0", 4), put32(16, uint32_t(d.size())), put32(24, 1664), put32(28, 0), put32(32, 0);
+            std::memcpy(d.data() + 160, "Lavc", 4);
+            put16(768, 0), put16(770, 1), put32(772, W), put32(776, H);
+            d[800] = 50, d[801] = 2, d[802] = 2, d[803] = 10;  // (RGB, linear, 10 bits)
+            put16(804, 1), put16(806, 0), put32(808, 1664);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const uint32_t r = uint32_t(x * 60), g = uint32_t(y * 120), b = 512;
+                    put32(1664 + (size_t(y) * W + size_t(x)) * 4, r << 22 | g << 12 | b << 2);
+                }
+            QFile f(QString::fromStdString(file));
+            return f.open(QIODevice::WriteOnly) && f.write(reinterpret_cast<const char*>(d.data()), qint64(d.size())) == qint64(d.size());
+        };
+        auto picture = [](const std::string& file) {
+            VideoDecoder dec;
+            if (!dec.open(file)) return std::vector<uint16_t>();
+            const Frame16Ptr f = dec.frameAt(0);
+            return f ? std::vector<uint16_t>(f->px.begin(), f->px.end()) : std::vector<uint16_t>();
+        };
+        DpxHeader all;
+        all.fileName = "A001_C002.0001001.dpx", all.created = "2026:12:13:10:20:30", all.creator = "Montage test", all.project = "Feature";
+        all.copyright = "(c) Nobody", all.transfer = 3, all.colorimetric = 6, all.description = "slog3-sgamut3cine";
+        all.inputDevice = "Scanner 4K", all.inputSerial = "SN-0042";
+        all.filmMaker = "KU", all.filmType = "83", all.perfOffset = "02", all.prefix = "123456", all.count = "7890", all.format = "Academy";
+        all.framePosition = 1001, all.sequenceLength = 240, all.heldCount = 1, all.filmFrameRate = 24, all.shutterAngle = 180;
+        all.frameId = "Reel 3", all.slate = "Scene 12 Take 4";
+        all.timecode = "01:02:03:04", all.userBits = 0x12345678u, all.interlace = 0, all.tvFrameRate = 23.976, all.gamma = 2.2;
+        for (bool bigEndian : {false, true}) {
+            const std::string file = path(bigEndian ? "header-be.dpx" : "header-le.dpx");
+            QVERIFY(makeDpx(file, bigEndian));
+            const std::vector<uint16_t> before = picture(file);
+            QVERIFY(!before.empty());
+            DpxHeader got;
+            QVERIFY(readDpxHeader(file, got));
+            QVERIFY(got.timecode.empty() && got.framePosition == -1 && got.creator == "Lavc" && got.transfer == 2);
+            std::string err;
+            QVERIFY2(writeDpxHeader(file, all, &err), err.c_str());
+            QVERIFY(readDpxHeader(file, got));
+            QCOMPARE(got.bigEndian, bigEndian);
+            QCOMPARE(got.fileName, all.fileName);
+            QCOMPARE(got.created, all.created);
+            QCOMPARE(got.creator, all.creator);
+            QCOMPARE(got.project, all.project);
+            QCOMPARE(got.copyright, all.copyright);
+            QCOMPARE(got.transfer, all.transfer);
+            QCOMPARE(got.colorimetric, all.colorimetric);
+            QCOMPARE(got.description, all.description);
+            QCOMPARE(got.inputDevice, all.inputDevice);
+            QCOMPARE(got.inputSerial, all.inputSerial);
+            QVERIFY2(got.filmMaker == "KU" && got.filmType == "83" && got.perfOffset == "02" && got.prefix == "123456" && got.count == "7890",
+                     (got.filmMaker + "|" + got.filmType + "|" + got.perfOffset + "|" + got.prefix + "|" + got.count).c_str());
+            QCOMPARE(got.format, all.format);
+            QVERIFY(got.framePosition == 1001 && got.sequenceLength == 240 && got.heldCount == 1);
+            QVERIFY(got.filmFrameRate == 24 && got.shutterAngle == 180);
+            QVERIFY(got.frameId == all.frameId && got.slate == all.slate);
+            QCOMPARE(got.timecode, all.timecode);
+            QCOMPARE(got.userBits, all.userBits);
+            QCOMPARE(got.interlace, 0);
+            QVERIFY(std::fabs(got.tvFrameRate - 23.976) < 1e-5 && std::fabs(got.gamma - 2.2) < 1e-6);
+            // The film header as the key number reader takes it, and the picture moved after the headers, unchanged.
+            FilmScanHeader film;
+            QVERIFY(readFilmScanHeader(file, film) && film.hasKeyKode && film.key.count == 7890 && film.format == "Academy");
+            QVERIFY(picture(file) == before);
+            // Written again (its headers now there): the fields given replaced, the others kept.
+            DpxHeader some;
+            some.timecode = "10:00:00:00", some.slate = "Scene 13";
+            QVERIFY2(writeDpxHeader(file, some, &err), err.c_str());
+            QVERIFY(readDpxHeader(file, got) && got.timecode == "10:00:00:00" && got.slate == "Scene 13" && got.project == "Feature");
+            QVERIFY(picture(file) == before);
+        }
+
+        // Exported: each frame's header says what made it, for which project, its colour and timecode, rate and number;
+        // imported, the sequence takes its timecode and colour space from them.
+        Project p = makeDefaultProject();
+        p.name = "Header Test";
+        Sequence& s = *p.active();
+        s.width = 32, s.height = 18, s.fps = Rational{24, 1};
+        edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 3));
+        ExportSettings st;
+        st.path = path("dpx-frames/shot.%07d.dpx");
+        QVERIFY(QDir().mkpath(QString::fromStdString(path("dpx-frames"))));
+        st.videoCodec = "dpx";
+        st.audioCodec = "none";
+        st.startNumber = 1001;
+        st.startTimecode = "01:00:00:00";
+        std::string err;
+        QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+        for (int k = 0; k < 3; ++k) {
+            char name[64];
+            std::snprintf(name, sizeof name, "dpx-frames/shot.%07d.dpx", 1001 + k);
+            DpxHeader h;
+            QVERIFY2(readDpxHeader(path(name), h), name);
+            QVERIFY2(h.creator.rfind("Montage", 0) == 0, h.creator.c_str());
+            QCOMPARE(h.project, std::string("Header Test"));
+            QCOMPARE(h.fileName, QFileInfo(QString::fromStdString(path(name))).fileName().toStdString());
+            QCOMPARE(h.timecode, formatTimecode(86400 + k, Rational{24, 1}, false));
+            QCOMPARE(h.framePosition, int64_t(1001 + k));
+            QVERIFY(h.tvFrameRate == 24 && h.filmFrameRate == 24);
+            QVERIFY2(findColorSpace(h.description), h.description.c_str());
+            int transfer, colorimetric;
+            dpxColourCodes(h.description, transfer, colorimetric);
+            QVERIFY(h.transfer == transfer && h.colorimetric == colorimetric);
+        }
+        MediaItem m;
+        QVERIFY2(probeMedia(path("dpx-frames/shot.0001001.dpx"), m, &err), err.c_str());
+        QVERIFY2(std::fabs(m.timecode - 3600) < 1e-9, qPrintable(QString::number(m.timecode)));
+        QVERIFY(m.metadata["software"].rfind("Montage", 0) == 0);
+        QCOMPARE(m.metadata["project"], std::string("Header Test"));
+        DpxHeader first;
+        QVERIFY(readDpxHeader(path("dpx-frames/shot.0001001.dpx"), first));
+        QCOMPARE(m.colorSpace, first.description);
+        // A video's transfer and colorimetry codes: BT.709 for Rec.709, logarithmic for camera log, printing density for
+        // ADX, linear for linear light.
+        int t, c;
+        dpxColourCodes("rec709", t, c);
+        QVERIFY(t == 6 && c == 6);
+        dpxColourCodes("slog3-sgamut3cine", t, c);
+        QVERIFY(t == 3 && c == 0);
+        dpxColourCodes("linear-rec709", t, c);
+        QVERIFY(t == 2 && c == 6);
+        dpxColourCodes("adx10", t, c);
+        QVERIFY(t == 1 && c == 1);
+        QDir(QString::fromStdString(path("dpx-frames"))).removeRecursively();
     }
 
     void colourInteropIds() {
