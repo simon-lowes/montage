@@ -8427,6 +8427,7 @@ void McpServer::Impl::addTools() {
                 Loaded l = open(a);
                 const Id id = mediaFor(l.project, media);
                 l.project.findMedia(id)->transcript = t;
+                findScriptTakesIn(l.project, {id});  // (the script's lines it reads found at once)
                 save(l);
             }
             return ok(text.isEmpty() ? QStringLiteral("(no speech)") : text,

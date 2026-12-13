@@ -173,6 +173,7 @@
 #include "render/OGraf.h"
 #include "GalleryPanel.h"
 #include "LinedScriptPanel.h"
+#include "core/ScriptCut.h"
 #include "TrimPanel.h"
 #include "render/Gallery.h"
 #include "ClipStripPanel.h"
@@ -25864,6 +25865,186 @@ const auto seq = [this] { return state()->sequence(); };
         state()->undo();
         QVERIFY(state()->project().script.text.empty());
         QTRY_COMPARE(panel->layout().pages, 0);
+        state()->newProject();
+    }
+
+    void scriptPanelTwoUpTypingAndRevisions() {
+        // Two takes (a red still and a blue one) whose transcripts both say the first speech.
+        state()->newProject();
+        auto still = [&](const char* name, QColor colour) {
+            QImage q(64, 36, QImage::Format_RGB32);
+            q.fill(colour);
+            const QString path = dir_.path() + "/" + name;
+            QFile::remove(path);
+            return q.save(path) ? path : QString();
+        };
+        const auto ids = state()->importFiles({still("redtake.png", QColor(220, 30, 30)), still("bluetake.png", QColor(30, 40, 220))});
+        QCOMPARE(ids.size(), size_t(2));
+        auto said = [](double at, const QString& text) {
+            auto t = std::make_shared<Transcript>();
+            TranscriptSegment seg;
+            seg.start = at;
+            seg.text = text.toStdString();
+            for (const QString& w : text.split(' ')) {
+                seg.words.push_back({at, at + 0.3, w.toStdString(), -1, {}});
+                at += 0.4;
+            }
+            seg.end = at;
+            t->segments.push_back(seg);
+            return t;
+        };
+        QVERIFY(state()->edit("Transcribe", [&](Project& p, Sequence&) {
+            p.findMedia(ids[0])->transcript = said(1.0, "ask not what your country can do for you");
+            p.findMedia(ids[1])->transcript = said(2.0, "ask not what your country can do for you");
+            return true;
+        }));
+        win_->findChild<QAction*>("showLinedScript")->trigger();
+        auto* panel = win_->findChild<LinedScriptPanel*>();
+        QVERIFY(panel);
+        QTRY_VERIFY(panel->isVisible());
+        QVERIFY(panel->setScript("ask.fountain", "Title: Ask\n\nINT. HALL - DAY\n\nJFK\nAsk not what your country can do for you.\n\n"
+                                                 "JFK\nA line nobody says yet.\n"));
+        const ProjectScript& script = state()->project().script;
+        QCOMPARE(script.readings.size(), size_t(2));
+        QCOMPARE(script.readings[0].size(), size_t(2));
+        QVERIFY(script.readings[1].empty());
+
+        // Two-Up: the line's two takes side by side, each named under its half.
+        QVERIFY(!panel->twoUp(1));
+        QVERIFY(panel->twoUp(0));
+        QVERIFY(panel->twoUpShown());
+        const bool redLeft = panel->twoUpLabel(false) == "redtake.png";
+        QCOMPARE(panel->twoUpLabel(redLeft), QString("bluetake.png"));  // (the other half)
+        const QString lineShown = win_->findChild<QLabel*>("twoUpLine")->text();
+        QVERIFY2(lineShown.contains("Ask not what your country"), qPrintable(lineShown));
+        QTRY_VERIFY(!panel->twoUpViewer()->image().isNull());
+        const QImage two = panel->twoUpViewer()->image();
+        QVERIFY(two.width() >= 2 * two.height());
+        const QColor left = two.pixelColor(two.width() / 4, two.height() / 2), right = two.pixelColor(3 * two.width() / 4, two.height() / 2);
+        const QColor& red = redLeft ? left : right;
+        const QColor& blue = redLeft ? right : left;
+        QVERIFY2(red.red() > 180 && red.blue() < 90, qPrintable(red.name()));
+        QVERIFY2(blue.blue() > 180 && blue.red() < 90, qPrintable(blue.name()));
+        auto* sound = win_->findChild<QPushButton*>("twoUpSound");
+        sound->click();
+        QCOMPARE(sound->text(), QString("Sound: Right"));
+        QVERIFY(panel->twoUpPlayer()->sequence() && panel->twoUpPlayer()->sequence()->name == "Two-Up");
+        win_->findChild<QPushButton*>("twoUpClose")->click();
+        QVERIFY(!panel->twoUpShown());
+
+        // Typing: a scene heading is laid out as one while it is typed, a cue and its speech indented under it; the pages
+        // follow when it is put in, the lines already there keeping their takes, in one undo step.
+        const size_t undos = state()->history().undoCount();
+        panel->setTyping(true);
+        QTextEdit* ed = panel->typingEditor();
+        QTRY_VERIFY(ed->isVisible());
+        QCOMPARE(ed->toPlainText().toStdString(), script.text);
+        // The box keeps Return (and the other keys typing uses) from the window's shortcuts: Return there is a new line,
+        // not Render In to Out. (Return is sent straight to the box: the test's own key route goes through the window's
+        // shortcuts first.)
+        {
+            QKeyEvent over(QEvent::ShortcutOverride, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+            over.ignore();
+            QApplication::sendEvent(ed, &over);
+            QVERIFY(over.isAccepted());
+        }
+        auto typeReturn = [&] {
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+            QApplication::sendEvent(ed, &press);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+            QApplication::sendEvent(ed, &release);
+        };
+        ed->setFocus();
+        ed->moveCursor(QTextCursor::End);
+        if (!ed->toPlainText().endsWith('\n')) typeReturn();
+        const int blocks = ed->document()->blockCount();
+        typeReturn();
+        QCOMPARE(ed->document()->blockCount(), blocks + 1);
+        QTest::keyClicks(ed, "int. kitchen - night");
+        QVERIFY(!QString::fromStdString(script.text).contains("kitchen"));  // (not in the project yet)
+        QVERIFY(std::none_of(panel->layout().rows.begin(), panel->layout().rows.end(),
+                             [](const auto& r) { return r.text.contains("KITCHEN", Qt::CaseInsensitive); }));  // (nor on the pages)
+        QCoreApplication::processEvents();  // (the layout follows each key once its edit is done)
+        QTextBlock heading = ed->document()->lastBlock();
+        QCOMPARE(heading.text(), QString("int. kitchen - night"));
+        QVERIFY2(heading.userState() == int(TypedLine::Heading), qPrintable(ed->toPlainText().right(80).replace("\n", "|")));
+        QTextCursor in(heading);
+        in.movePosition(QTextCursor::NextCharacter);
+        QCOMPARE(in.charFormat().fontCapitalization(), QFont::AllUppercase);
+        QVERIFY(in.charFormat().fontWeight() >= QFont::Bold);
+        typeReturn();
+        typeReturn();
+        QTest::keyClicks(ed, "MARY");
+        QCoreApplication::processEvents();
+        QCOMPARE(ed->document()->lastBlock().userState(), int(TypedLine::Character));
+        QVERIFY(ed->document()->lastBlock().blockFormat().leftMargin() > 0);
+        typeReturn();
+        QTest::keyClicks(ed, "(softly)");
+        QCoreApplication::processEvents();
+        QCOMPARE(ed->document()->lastBlock().userState(), int(TypedLine::Parenthetical));
+        typeReturn();
+        QTest::keyClicks(ed, "Who is there?");
+        QCoreApplication::processEvents();
+        const QTextBlock speech = ed->document()->lastBlock();
+        QCOMPARE(speech.userState(), int(TypedLine::Dialogue));
+        QVERIFY(speech.blockFormat().leftMargin() > 0 && speech.blockFormat().leftMargin() < speech.previous().previous().blockFormat().leftMargin());
+        QCOMPARE(heading.userState(), int(TypedLine::Heading));
+        QVERIFY(panel->commitTyping());
+        QVERIFY(QString::fromStdString(script.text).contains("Who is there?"));
+        QCOMPARE(script.readings.size(), size_t(3));
+        QCOMPARE(script.readings[0].size(), size_t(2));
+        QVERIFY(std::any_of(panel->layout().rows.begin(), panel->layout().rows.end(), [](const auto& r) {
+            return r.kind == ScriptBlock::Kind::Heading && r.text.contains("KITCHEN", Qt::CaseInsensitive);
+        }));
+        QCOMPARE(state()->history().undoCount(), undos + 1);
+        state()->undo();
+        QVERIFY(!QString::fromStdString(script.text).contains("kitchen"));
+        QCOMPARE(script.readings[0].size(), size_t(2));
+        QTRY_VERIFY(!ed->toPlainText().contains("kitchen"));
+        state()->redo();
+        panel->setTyping(false);
+        QVERIFY(!panel->typing());
+
+        // A revision: the next draft's changed line is starred and its page issued on blue; line one keeps its takes.
+        QVERIFY(panel->newRevision());
+        QCOMPARE(script.revisions.size(), size_t(1));
+        QCOMPARE(script.revisions[0].name, std::string("Blue"));
+        std::string draft = script.text;
+        const size_t at = draft.find("A line nobody says yet.");
+        QVERIFY(at != std::string::npos);
+        draft.replace(at, std::string("A line nobody says yet.").size(), "Ask again what you can do.");
+        QVERIFY(panel->revise(QString::fromStdString(draft)));
+        QCOMPARE(script.readings[0].size(), size_t(2));
+        QCOMPARE(panel->layout().paper(0), QColor("#c9dcf2"));
+        QVERIFY(win_->findChild<QLabel*>("linedScriptSummary")->text().contains("Blue"));
+        QVERIFY(std::any_of(panel->layout().rows.begin(), panel->layout().rows.end(),
+                            [](const auto& r) { return r.starred && r.text.contains("again"); }));
+        QVERIFY(std::none_of(panel->layout().rows.begin(), panel->layout().rows.end(),
+                             [](const auto& r) { return r.starred && r.text.contains("Ask not"); }));
+        // A note on line one, numbered beside it; cleared again.
+        QVERIFY(panel->setNote(0, "Watch the eyeline"));
+        QCOMPARE(panel->layout().notes.size(), size_t(1));
+        QCOMPARE(panel->layout().notes[0].line, 0);
+        QVERIFY(panel->setNote(0, ""));
+        QVERIFY(panel->layout().notes.empty());
+        state()->undo();
+        QTRY_COMPARE(panel->layout().notes.size(), size_t(1));  // (the pages follow an undo a moment later)
+
+        // A take transcribed after the script was read lands on the lines it says, in the transcription's undo step.
+        const auto green = state()->importFiles({still("greentake.png", QColor(30, 200, 40))});
+        QCOMPARE(green.size(), size_t(1));
+        auto reads = [&](int line, Id m) {
+            const auto& rs = state()->project().script.readings[size_t(line)];
+            return std::any_of(rs.begin(), rs.end(), [&](const ScriptReading& r) { return r.media == m; });
+        };
+        QVERIFY(state()->edit("Transcribe", [&](Project& p, Sequence&) {
+            p.findMedia(green[0])->transcript = said(3.0, "ask again what you can do");
+            return true;
+        }));
+        QVERIFY(reads(1, green[0]));
+        QTRY_VERIFY(std::any_of(panel->layout().segments.begin(), panel->layout().segments.end(), [](const auto& s) { return s.line == 1; }));
+        state()->undo();
+        QVERIFY(!reads(1, green[0]));
         state()->newProject();
     }
 
