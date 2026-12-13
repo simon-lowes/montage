@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
@@ -2183,6 +2184,174 @@ Result swapClip(Project& p, Sequence& s, Id clipId, bool withNext) {
     for (const Moving& m : moving) normalize(*trackAt(s, m.track));
     Result r;
     r.applied = withNext ? da : db;
+    return r;
+}
+
+namespace {
+
+// Names compared as people read them: letters without regard to case, runs of digits by their value ("Shot 9" before
+// "Shot 10"). Negative, zero or positive.
+int naturalCompare(const std::string& a, const std::string& b) {
+    size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        const bool da = std::isdigit(static_cast<unsigned char>(a[i])), db = std::isdigit(static_cast<unsigned char>(b[j]));
+        if (da && db) {
+            size_t ei = i, ej = j;
+            while (ei < a.size() && std::isdigit(static_cast<unsigned char>(a[ei]))) ++ei;
+            while (ej < b.size() && std::isdigit(static_cast<unsigned char>(b[ej]))) ++ej;
+            size_t zi = i, zj = j;  // (leading zeros do not count)
+            while (zi + 1 < ei && a[zi] == '0') ++zi;
+            while (zj + 1 < ej && b[zj] == '0') ++zj;
+            if (ei - zi != ej - zj) return ei - zi < ej - zj ? -1 : 1;
+            if (const int c = a.compare(zi, ei - zi, b, zj, ej - zj); c != 0) return c < 0 ? -1 : 1;
+            i = ei, j = ej;
+            continue;
+        }
+        const int ca = std::tolower(static_cast<unsigned char>(a[i])), cb = std::tolower(static_cast<unsigned char>(b[j]));
+        if (ca != cb) return ca < cb ? -1 : 1;
+        ++i, ++j;
+    }
+    if (i < a.size()) return 1;
+    if (j < b.size()) return -1;
+    return 0;
+}
+
+}  // namespace
+
+Result sortClips(Project& p, Sequence& s, TrackRef tr, const std::vector<Id>& chosen, SortKey key, bool descending) {
+    const Track* track = trackAt(s, tr);
+    if (!track) return Result::fail("No such track");
+    if (track->locked) return Result::fail("The track is locked");
+    // The clips to sort, in timeline order.
+    std::vector<Clip> items;
+    const std::set<Id> picked(chosen.begin(), chosen.end());
+    for (const Clip& c : track->clips)
+        if (picked.empty() || picked.count(c.id)) items.push_back(c);
+    if (items.size() < 2) return Result::fail("Choose two clips or more on one track to sort");
+    const FrameTime from = items.front().start, to = items.back().end();
+    for (const Clip& c : track->clips)
+        if (c.start < to && c.end() > from && !std::any_of(items.begin(), items.end(), [&](const Clip& i) { return i.id == c.id; }))
+            return Result::fail("Other clips lie between the ones chosen: choose clips next to each other");
+
+    // What each is sorted by.
+    const double fps = s.fpsValue() > 0 ? s.fpsValue() : 30.0;
+    auto meta = [&](const Clip& c, std::initializer_list<const char*> keys) -> std::string {
+        if (const MediaItem* m = p.findMedia(c.mediaId))
+            for (const char* k : keys)
+                if (const auto it = m->metadata.find(k); it != m->metadata.end() && !it->second.empty()) return it->second;
+        return {};
+    };
+    auto timecode = [&](const Clip& c) {
+        const MediaItem* m = p.findMedia(c.mediaId);
+        return (m && m->timecode >= 0 ? m->timecode : 0.0) + double(c.sourceIn) / fps;
+    };
+    auto compare = [&](const Clip& a, const Clip& b) -> int {
+        auto byTimecode = [&] {
+            const double ta = timecode(a), tb = timecode(b);
+            return std::fabs(ta - tb) < 1e-6 ? 0 : ta < tb ? -1 : 1;
+        };
+        switch (key) {
+            case SortKey::Name: return naturalCompare(a.name, b.name);
+            case SortKey::Timecode: return byTimecode();
+            case SortKey::Reel: {
+                if (const int c = naturalCompare(meta(a, {"tape", "reel"}), meta(b, {"tape", "reel"})); c != 0) return c;
+                return byTimecode();
+            }
+            case SortKey::Take: {
+                if (const int c = naturalCompare(meta(a, {"scene"}), meta(b, {"scene"})); c != 0) return c;
+                if (const int c = naturalCompare(meta(a, {"take"}), meta(b, {"take"})); c != 0) return c;
+                return byTimecode();
+            }
+        }
+        return 0;
+    };
+    std::vector<Clip> sorted = items;
+    std::stable_sort(sorted.begin(), sorted.end(), [&](const Clip& a, const Clip& b) {
+        const int c = compare(a, b);
+        return descending ? c > 0 : c < 0;
+    });
+    // Back to back from the first one's start; the rest of the track moves by the gaps closed.
+    std::map<Id, FrameTime> shift;
+    FrameTime cursor = from;
+    for (const Clip& c : sorted) {
+        shift[c.id] = cursor - c.start;
+        cursor += c.duration;
+    }
+    const FrameTime closed = cursor - to;
+
+    struct Moving {
+        TrackRef track;
+        Clip clip;
+    };
+    std::vector<Moving> moving;
+    std::set<Id> ids;
+    std::set<TrackRef> touched{tr};
+    for (const Clip& item : items)
+        for (Id id : linkedClips(s, item.id)) {
+            const auto l = locate(s, id);
+            if (!l || ids.count(id)) continue;
+            const Track* t = trackAt(s, l->track);
+            if (t->locked) return Result::fail("A linked clip is on a locked track");
+            Clip c = t->clips[l->index];
+            c.start += shift[item.id];
+            if (c.start < 0) return Result::fail("Clips would move before 0");
+            moving.push_back({l->track, c});
+            ids.insert(id);
+            touched.insert(l->track);
+        }
+    if (closed != 0) {
+        const std::vector<TrackRef> primary(touched.begin(), touched.end());
+        for (TrackRef r : rippleTracks(s, primary)) {
+            const Track* t = trackAt(s, r);
+            if (!t || t->locked) continue;
+            for (const Clip& c : t->clips)
+                if (c.start >= to && !ids.count(c.id)) {
+                    Clip moved = c;
+                    moved.start += closed;
+                    moving.push_back({r, moved});
+                    ids.insert(c.id);
+                    touched.insert(r);
+                }
+        }
+    }
+    // Lifted out and put back where they go: nothing may overlap.
+    std::map<TrackRef, std::vector<Clip>> after;
+    for (TrackRef r : touched) {
+        std::vector<Clip>& clips = after[r];
+        for (const Clip& c : trackAt(s, r)->clips)
+            if (!ids.count(c.id)) clips.push_back(c);
+    }
+    for (const Moving& m : moving) after[m.track].push_back(m.clip);
+    for (auto& [r, clips] : after) {
+        std::sort(clips.begin(), clips.end(), [](const Clip& a, const Clip& b) { return a.start < b.start; });
+        for (size_t k = 1; k < clips.size(); ++k)
+            if (clips[k].start < clips[k - 1].end()) return Result::fail("The clips linked to them would overlap other clips");
+    }
+    for (auto& [r, clips] : after) {
+        Track* t = trackAt(s, r);
+        std::map<Id, const Clip*> byId;
+        for (const Clip& c : clips) byId[c.id] = &c;
+        // A transition stays where its clips are still neighbours in the same order (one on a clip's own edge, with it).
+        std::vector<Transition> kept;
+        for (const Transition& x : t->transitions) {
+            const bool a = x.clipA && ids.count(x.clipA), b = x.clipB && ids.count(x.clipB);
+            if (!a && !b) {
+                kept.push_back(x);
+                continue;
+            }
+            if (!x.clipA || !x.clipB) {
+                kept.push_back(x);
+                continue;
+            }
+            const auto ia = byId.find(x.clipA), ib = byId.find(x.clipB);
+            if (ia != byId.end() && ib != byId.end() && ia->second->end() == ib->second->start) kept.push_back(x);
+        }
+        t->clips = std::move(clips);
+        t->transitions = std::move(kept);
+        normalize(*t);
+    }
+    Result r;
+    r.applied = closed;
     return r;
 }
 

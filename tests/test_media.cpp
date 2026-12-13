@@ -31871,6 +31871,50 @@ private slots:
         QVERIFY(!call({{"project", project}, {"clip", double(first)}, {"with", "previous"}}).value("isError").toBool());
     }
 
+    void mcpSortsClips() {
+        // Three clips named out of order, with a gap between the first two; another clip after them.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        const std::pair<const char*, FrameTime> shots[] = {{"Shot 10", 0}, {"Shot 2", 40}, {"Shot 1", 60}, {"Tail", 100}};
+        for (const auto& [name, at] : shots) {
+            Clip c = makeGeneratorClip(p, "color", 20);
+            c.name = name;
+            c.start = at;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        }
+        std::vector<Id> three;
+        for (size_t i = 0; i < 3; ++i) three.push_back(s.videoTracks[0].clips[i].id);
+        const QString project = QString::fromStdString(path("sort.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_sort_clips"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QJsonArray ids;
+        for (Id id : three) ids.append(double(id));
+        QJsonObject r = call({{"project", project}, {"clips", ids}, {"by", "name"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        // Numbers read as numbers, back to back from 0; the tail moves up by the gap closed.
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const auto& clips = back.active()->videoTracks[0].clips;
+        QCOMPARE(clips.size(), size_t(4));
+        const char* order[] = {"Shot 1", "Shot 2", "Shot 10", "Tail"};
+        const FrameTime starts[] = {0, 20, 40, 80};
+        for (size_t i = 0; i < 4; ++i) {
+            QCOMPARE(clips[i].name, std::string(order[i]));
+            QCOMPARE(clips[i].start, starts[i]);
+        }
+        QCOMPARE(r.value("structuredContent").toObject().value("clips").toArray().size(), 4);
+        QVERIFY(call({{"project", project}, {"by", "colour"}}).value("isError").toBool());
+        QVERIFY(call({{"project", project}, {"clips", QJsonArray{ids[0]}}}).value("isError").toBool());
+    }
+
     void blemishRemover() {
         if (!faceSearchAvailable() || !faceModel().installed()) QSKIP("Set MONTAGE_FACE_MODEL to the YuNet and SFace models");
         const std::string still = MONTAGE_TEST_DATA_DIR "/faces/jfk-color.jpg";

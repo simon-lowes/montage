@@ -503,6 +503,9 @@ public:
     int arrangeLayout(edit::Layout layout, double gap = 0);
     int joinThroughEdits();  // the selected clips' through edits, else all of the sequence's; how many (one undo step)
     bool swapClip(bool withNext);                     // the selected clip (or the one under the playhead) with its neighbour
+    // Sort: the selected clips (two or more next to each other on one track, a video one's first), else every clip on
+    // the target video track, put in order by `key` (core/EditOps.h sortClips), one undo step.
+    bool sortClips(edit::SortKey key, bool descending = false);
     bool replaceWithSource();                         // the selected clip, or the one under the playhead
     // Clip › Replace Source of Selected…: the selected clips (with their linked clips) repointed at bin item `media`,
     // keeping their source times or (`byTimecode`) matching by timecode; one undo step. The dialog asks which item

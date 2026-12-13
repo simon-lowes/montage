@@ -3328,6 +3328,37 @@ void McpServer::Impl::addTools() {
             return ok(QStringLiteral("Swapped; the clip now starts at %1").arg(tc(c ? c->start : 0, s)), c ? clipJson(l.project, s, *c) : QJsonObject{});
         });
 
+    add("montage_sort_clips", "Sort clips on a track",
+        "Put the clips of a track (or the listed ones on it, next to each other) in order by name (numbers read as "
+        "numbers), source timecode, reel (then timecode) or scene and take (then timecode), back to back from where the "
+        "first started. Linked clips move with them and what follows moves up by any gaps closed. One undo step.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},
+            "track":{"type":"string","description":"V1, A2...; default the listed clips' track, else V1"},
+            "clips":{"type":"array","items":{"type":"number"},"description":"Clip ids on that track; default all of them"},
+            "by":{"type":"string","enum":["name","timecode","reel","take"],"default":"name"},
+            "descending":{"type":"boolean","default":false}},"required":["project"]})json",
+        false, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            Sequence& s = l.seq();
+            std::vector<Id> ids;
+            for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(jsonId(v));
+            TrackRef track{TrackKind::Video, 0};
+            if (a.contains("track")) track = trackArg(str(a, "track"), s, false);
+            else if (!ids.empty())
+                if (const auto loc = edit::locate(s, ids.front())) track = loc->track;
+            const QString by = str(a, "by", "name");
+            const edit::SortKey key = by == "timecode" ? edit::SortKey::Timecode
+                                      : by == "reel"   ? edit::SortKey::Reel
+                                      : by == "take"   ? edit::SortKey::Take
+                                      : by == "name"   ? edit::SortKey::Name
+                                                       : throw ArgError{"\"by\" is name, timecode, reel or take"};
+            check(edit::sortClips(l.project, s, track, ids, key, a.value("descending").toBool()));
+            save(l);
+            QJsonArray order;
+            for (const Clip& c : trackAt(s, track)->clips) order.append(QJsonObject{{"id", double(c.id)}, {"name", QString::fromStdString(c.name)}, {"start", tc(c.start, s)}});
+            return ok(QStringLiteral("Sorted by %1").arg(by), QJsonObject{{"clips", order}});
+        });
+
     add("montage_sync", "Find and fix clips out of sync",
         "Linked clips playing the same media as their picture but out of step with it, each with how many frames late (negative: early). `action` move puts a clip back "
         "in sync by moving it, slip by slipping its source where it is (refused past the media's ends); with `clip` "

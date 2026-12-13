@@ -2190,6 +2190,22 @@ void MainWindow::buildMenus() {
     }
     add(clipM, QT_TR_NOOP("Swap with Previous Clip"), QKeySequence("Ctrl+Shift+,"), [this] { swapClip(false); })->setObjectName(QStringLiteral("swapPrevious"));
     add(clipM, QT_TR_NOOP("Swap with Next Clip"), QKeySequence("Ctrl+Shift+."), [this] { swapClip(true); })->setObjectName(QStringLiteral("swapNext"));
+    {
+        // Sort: the selected clips, else the target video track's, by name, source timecode, reel or take.
+        QMenu* sortM = menuIn(clipM, QT_TR_NOOP("Sort Clips"));
+        sortM->setObjectName(QStringLiteral("sortClipsMenu"));
+        sortM->setToolTip(tr("The selected clips (or the target video track's) in order, back to back; what follows moves up"));
+        const std::pair<edit::SortKey, const char*> keys[] = {{edit::SortKey::Name, QT_TR_NOOP("By &Name")},
+                                                             {edit::SortKey::Timecode, QT_TR_NOOP("By &Timecode")},
+                                                             {edit::SortKey::Reel, QT_TR_NOOP("By &Reel")},
+                                                             {edit::SortKey::Take, QT_TR_NOOP("By Scene and T&ake")}};
+        const char* names[] = {"sortByName", "sortByTimecode", "sortByReel", "sortByTake"};
+        for (const auto& [key, label] : keys)
+            add(sortM, label, QKeySequence(), [this, key = key] { sortClips(key); })->setObjectName(QLatin1String(names[int(key)]));
+        sortM->addSeparator();
+        add(sortM, QT_TR_NOOP("By Name, &Descending"), QKeySequence(), [this] { sortClips(edit::SortKey::Name, true); })
+            ->setObjectName(QStringLiteral("sortByNameDescending"));
+    }
     add(clipM, QT_TR_NOOP("Join Through Edits"), QKeySequence(), [this] { joinThroughEdits(); })->setObjectName(QStringLiteral("joinThroughEdits"));
     add(clipM, QT_TR_NOOP("Close Up"), QKeySequence(), [this] { closeUp(); })->setObjectName(QStringLiteral("closeUp"));
     // Video layouts: the selected video clips (or those under the playhead) sharing the frame.
@@ -10886,6 +10902,29 @@ bool MainWindow::swapClip(bool withNext) {
     const bool ok = state_->apply(withNext ? tr("Swap with Next Clip") : tr("Swap with Previous Clip"),
                                   [id, withNext](Project& p, Sequence& sq) { return edit::swapClip(p, sq, id, withNext); });
     if (ok) state_->setSelection(keep.empty() ? std::vector<Id>{id} : keep);
+    return ok;
+}
+
+bool MainWindow::sortClips(edit::SortKey key, bool descending) {
+    const Sequence* s = state_->sequence();
+    if (!s) return false;
+    // The selected clips on the track of the first (a video one first), else the target video track's.
+    std::optional<TrackRef> track;
+    for (Id id : state_->selectedClips())
+        if (const auto loc = edit::locate(*s, id); loc && (!track || (track->kind != TrackKind::Video && loc->track.kind == TrackKind::Video)))
+            track = loc->track;
+    std::vector<Id> clips;
+    if (track)
+        for (Id id : state_->selectedClips())
+            if (const auto loc = edit::locate(*s, id); loc && loc->track == *track) clips.push_back(id);
+    if (clips.size() < 2) {
+        clips.clear();
+        track = TrackRef{TrackKind::Video, state_->targetVideoTrack()};
+    }
+    const TrackRef on = *track;
+    const std::vector<Id> keep(state_->selectedClips().begin(), state_->selectedClips().end());
+    const bool ok = state_->apply(tr("Sort Clips"), [&](Project& p, Sequence& sq) { return edit::sortClips(p, sq, on, clips, key, descending); });
+    if (ok) state_->setSelection(keep, false);
     return ok;
 }
 

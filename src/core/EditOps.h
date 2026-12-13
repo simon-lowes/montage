@@ -259,6 +259,15 @@ Result fitToFill(Project& p, Sequence& s, Id mediaId, double srcIn, double srcOu
 // edges are removed.
 Result swapClip(Project& p, Sequence& s, Id clipId, bool withNext);
 
+// Sort (the Timeline's Sort): the clips of a track, or the chosen ones on it (next to each other, nothing between them),
+// put in order by name (numbers in names read as numbers), by source timecode, by reel (then timecode) or by scene and
+// take (then timecode), and laid back to back from where the first of them started. Clips linked to each move with
+// it; what follows them on their tracks (and on the tracks a ripple moves with them) moves by the gaps closed between
+// them. A transition stays where its two clips are still neighbours in the same order. Equal keys keep their order.
+// Fails with nothing changed when a track is locked or a clip would land on another.
+enum class SortKey { Name, Timecode, Reel, Take };
+Result sortClips(Project& p, Sequence& s, TrackRef track, const std::vector<Id>& clips, SortKey key, bool descending = false);
+
 // ---- Duplicate frames ---------------------
 // Where a video clip shows source frames that another video clip in the sequence also shows: timeline frames
 // [from, to) of the clip, and a group number per media (the same group for every repeat of one file's frames).
