@@ -1322,6 +1322,135 @@ private slots:
         QCOMPARE(dlg.addMarkers(), 0);
         QVERIFY(!dlg.findChild<QPushButton*>("conformMarkers")->isEnabled());
         QCOMPARE(dlg.shots().size(), size_t(1));  // (its own markers do not make the results stale)
+        // Match Transforms on the clip: the 110 % found and set, one undo step.
+        QVERIFY(dlg.runMatchTransforms({state()->sequence()->videoTracks[0].clips[0].id}));
+        QCOMPARE(dlg.shots().size(), size_t(1));
+        QCOMPARE(dlg.shots()[0].verdict, ConformVerdict::Reframed);
+        QCOMPARE(dlg.applyFixes(true), 1);
+        QVERIFY(std::fabs(state()->sequence()->videoTracks[0].clips[0].motion.p("scale", 0, 100) - 110) < 0.5);
+        QVERIFY(!dlg.findChild<QComboBox*>("conformTake")->isEnabled());  // (no takes offered)
+    }
+
+    void conformReferenceInViewer() {
+        // The offline reference in the Program monitor in step with the sequence: each frame of the reference movie is
+        // a grey of its own, laid from frame 4 against a sequence of mid grey. At every step, and every frame while
+        // playing, the wipe shows the reference frame that belongs at that frame (black before it starts and after it
+        // ends), and the difference view their difference.
+        const QString reference = dir_.path() + "/viewer-reference.mp4";
+        const int N = 30;
+        auto level = [](int n) { return 30 + 7 * n; };
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = 160, gs.height = 90, gs.fps = {25, 1};
+            for (int n = 0; n < N; ++n) {
+                Clip c = makeGeneratorClip(gen, "color", 1);
+                for (const char* ch : {"color.r", "color.g", "color.b"}) c.generator.params[ch] = level(n) / 255.0;
+                c.start = n;
+                QVERIFY(edit::overwrite(gen, gs, {TrackKind::Video, 0}, c).ok);
+            }
+            ExportSettings st;
+            st.path = reference.toStdString();
+            st.audioCodec = "none";
+            st.preset = "ultrafast";
+            st.crf = 4;
+            std::string err;
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+        }
+        state()->newProject();
+        const auto ids = state()->importFiles({reference});
+        QCOMPARE(ids.size(), size_t(1));
+        QVERIFY(state()->edit("Place", [&](Project& p, Sequence& s) {
+            s.width = 160, s.height = 90, s.fps = {25, 1};
+            Clip c = makeGeneratorClip(p, "color", 50);
+            for (const char* ch : {"color.r", "color.g", "color.b"}) c.generator.params[ch] = 0.5;
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok;
+        }));
+        MonitorPanel* panel = nullptr;
+        for (auto* m : win_->findChildren<MonitorPanel*>())
+            if (m->mode() == MonitorPanel::Mode::Program) panel = m;
+        QVERIFY(panel);
+        PlaybackController* program = panel->controller();
+        ViewerWidget* viewer = panel->viewer();
+        // Each reference frame and the frame it came with, as they reach the monitor.
+        struct Shown {
+            FrameTime reference = -1, frame = -1;
+            int referenceGrey = -1, frameGrey = -1;
+        };
+        std::vector<Shown> shown;
+        FrameTime pendingRef = -1;
+        int pendingGrey = -1;
+        auto centre = [](const QImage& img) { return qGreen(img.pixel(img.width() / 2, img.height() / 2)); };
+        QObject listener;
+        connect(program, &PlaybackController::referenceFrameRendered, &listener, [&](const QImage& img, FrameTime t) {
+            pendingRef = t;
+            pendingGrey = centre(img);
+        });
+        connect(program, &PlaybackController::frameRendered, &listener, [&](const QImage& img, FrameTime t) {
+            shown.push_back({pendingRef, t, pendingGrey, centre(img)});
+            pendingRef = -1, pendingGrey = -1;
+        });
+        auto expected = [&](FrameTime t) { return t < 4 || t - 4 >= N ? 0 : level(int(t - 4)); };
+        // (frames asked for earlier may still be on their way: those of another frame are let go)
+        auto waitFor = [&](FrameTime t) {
+            QTRY_VERIFY_WITH_TIMEOUT(!shown.empty() && shown.back().frame == t, 20000);
+        };
+        auto stepTo = [&](FrameTime t) {
+            shown.clear();
+            state()->setPlayhead(t);
+            waitFor(t);
+        };
+        stepTo(45);
+        const ConformView wipe{ConformViewMode::Wipe, state()->sequence()->id, ids[0], 4};
+        win_->setConformView(wipe);
+        QCOMPARE(program->conformView(), wipe);
+        for (FrameTime t : {0, 3, 4, 5, 11, 20, 33, 34, 40}) {
+            stepTo(t);
+            QCOMPARE(shown.back().reference, t);
+            QVERIFY2(std::abs(shown.back().referenceGrey - expected(t)) <= 3, qPrintable(QString("%1: %2").arg(t).arg(shown.back().referenceGrey)));
+            QVERIFY(viewer->comparing());
+            QVERIFY(std::abs(centre(viewer->compareImage()) - expected(t)) <= 3);
+            QVERIFY(std::abs(shown.back().frameGrey - 128) <= 2);  // (the sequence's own picture right of the divider)
+        }
+        // Playing: every frame comes with its own reference frame.
+        stepTo(1);
+        stepTo(0);
+        shown.clear();
+        program->play();
+        QTRY_VERIFY_WITH_TIMEOUT(shown.size() >= 12 || program->position() >= 40, 20000);
+        program->pause();
+        QVERIFY(shown.size() >= 6);
+        for (const Shown& sh : shown) {
+            QCOMPARE(sh.reference, sh.frame);
+            QVERIFY2(std::abs(sh.referenceGrey - expected(sh.frame)) <= 3, qPrintable(QString("%1: %2").arg(sh.frame).arg(sh.referenceGrey)));
+        }
+        // The difference: twice how far the frames differ, in place of the picture; no wipe.
+        win_->setConformView({ConformViewMode::Difference, state()->sequence()->id, ids[0], 4});
+        QVERIFY(!viewer->comparing());
+        for (FrameTime t : {2, 6, 21, 36}) {
+            stepTo(t);
+            const int want = std::min(255, 2 * std::abs(128 - expected(t)));
+            QVERIFY2(std::abs(shown.back().frameGrey - want) <= 6, qPrintable(QString("%1: %2 for %3").arg(t).arg(shown.back().frameGrey).arg(want)));
+            QCOMPARE(shown.back().reference, FrameTime(-1));
+        }
+        // From the Conform Check dialog: its Reference in Viewer asks the main window, and closing it turns it off.
+        {
+            ConformCheckDialog dlg(state(), win_.get());
+            connect(&dlg, &ConformCheckDialog::conformViewRequested, win_.get(), &MainWindow::setConformView);
+            dlg.setConformViewShown(win_->conformView());
+            QCOMPARE(dlg.findChild<QComboBox*>("conformViewMode")->currentText(), QString("Difference"));
+            dlg.setViewMode(ConformViewMode::Wipe);
+            QCOMPARE(win_->conformView().mode, ConformViewMode::Wipe);
+            QCOMPARE(win_->conformView().referenceStart, FrameTime(4));
+            dlg.reject();
+            QVERIFY(!win_->conformView().on());
+        }
+        QTRY_VERIFY(!viewer->comparing());
+        win_->setConformView(wipe);
+        stepTo(9);
+        QVERIFY(viewer->comparing());
+        win_->setConformView({});
+        QVERIFY(!viewer->comparing());
     }
 
     void soundLibraryPanel() {

@@ -38,6 +38,7 @@
 #include "render/HdrView.h"
 #include "render/MonitorCalibration.h"
 #include "render/ReferenceOutput.h"
+#include "render/ConformCheck.h"
 
 namespace montage {
 
@@ -67,6 +68,7 @@ public:
         double hdrHeadroom = 1;                        // and its headroom (its peak over SDR white), for adaptive HDR metadata
         bool scopeWorking = false;  // the scopes read the working space (a sequence graded scene-referred)
         std::shared_ptr<const GrainAsDecoded> grain;  // Grain as Decoded: the cleaned sequence with its grain put back
+        ConformView conform;  // the offline reference in step with the picture (wiped beside it, or their difference)
     };
     void request(const Request& r) {
         {
@@ -84,6 +86,7 @@ public:
 
 signals:
     void rendered(const QImage& image, montage::FrameTime t);
+    void referenceRendered(const QImage& image, montage::FrameTime t);
     void scopeRendered(const QImage& image, montage::FrameTime t, const QString& space, double peakNits);
     void hdrRendered(montage::HdrPicturePtr picture, montage::FrameTime t);
 
@@ -92,6 +95,7 @@ private:
     // values in the sequence's space) so the scopes measure what is exported, not its SDR preview.
     struct Rendered {
         QImage view, signal;
+        QImage reference;  // the conform reference's frame for this one (wiped beside it), when it is on
         HdrPicturePtr hdr;  // for the HDR viewer (HDR sequences, when it is on)
     };
     static constexpr int kSignalWidth = 480, kSignalHeight = 320;
@@ -149,6 +153,7 @@ private:
     }
 
     void emitFrame(Rendered& img, const Request& r, FrameTime t) {
+        if (!img.reference.isNull()) emit referenceRendered(img.reference, t);  // (before its frame: the two shown together)
         emit rendered(img.view, t);
         if (r.hdr) emit hdrRendered(img.hdr, t);  // (none for SDR sequences: the viewer shows the SDR picture)
         const Sequence* s = r.project->findSequence(r.sequence);
@@ -180,10 +185,38 @@ private:
         return r.project == ctx_.project && r.sequence == ctx_.sequence && r.scale == ctx_.scale && r.proxies == ctx_.proxies &&
                r.captions == ctx_.captions && r.stereoView == ctx_.stereoView && r.hdr == ctx_.hdr &&
                r.trim == ctx_.trim && r.gpu == ctx_.gpu && r.hdrCalibration == ctx_.hdrCalibration && r.hdrWhite == ctx_.hdrWhite &&
-               r.hdrHeadroom == ctx_.hdrHeadroom && r.scopeWorking == ctx_.scopeWorking && r.grain == ctx_.grain;
+               r.hdrHeadroom == ctx_.hdrHeadroom && r.scopeWorking == ctx_.scopeWorking && r.grain == ctx_.grain && r.conform == ctx_.conform;
     }
 
+    // The frame, with the conform reference's frame for it (render/ConformCheck.h): kept with it for the wipe, or their
+    // difference in its place. Rendered and kept together, the reference plays in step with the picture.
     Rendered render(const Request& r, FrameTime t) {
+        Rendered out = renderPicture(r, t);
+        const Sequence* s = r.project ? r.project->findSequence(r.sequence) : nullptr;
+        if (out.view.isNull() || !s || !r.conform.on() || r.conform.sequence != s->id) return out;
+        const int w = out.view.width(), h = out.view.height();
+        const Image ref = conformReferenceFrame(*r.project, *s, r.conform, t, w, h);
+        if (r.conform.mode == ConformViewMode::Wipe) {
+            out.reference = QImage(w, h, QImage::Format_RGBA8888);
+            toRgba8(ref, out.reference.bits(), size_t(out.reference.bytesPerLine()));
+            return out;
+        }
+        const QImage view = out.view.convertToFormat(QImage::Format_RGBA8888);
+        Image pic(w, h);
+        for (int y = 0; y < h; ++y) {
+            const uchar* in = view.constScanLine(y);
+            float* o = pic.row(y);
+            for (int i = 0; i < 4 * w; ++i) o[i] = float(in[i]) / 255.0f;
+        }
+        conformDifference(pic, ref);
+        out.view = QImage(w, h, QImage::Format_RGBA8888);
+        toRgba8(pic, out.view.bits(), size_t(out.view.bytesPerLine()));
+        out.signal = QImage();
+        out.hdr = nullptr;  // (the difference is a picture of its own: the HDR viewer shows it as SDR)
+        return out;
+    }
+
+    Rendered renderPicture(const Request& r, FrameTime t) {
         plugins::RenderModeScope live(true);  // (a plug-in failing in its host here is playback's, not an export's)
         const Sequence* s = r.project->findSequence(r.sequence);
         if (!s) return {};
@@ -797,6 +830,7 @@ PlaybackController::PlaybackController(QObject* parent) : QObject(parent) {
     worker_ = new RenderWorker;
     worker_->moveToThread(renderThread_);
     connect(renderThread_, &QThread::finished, worker_, &QObject::deleteLater);
+    connect(worker_, &RenderWorker::referenceRendered, this, &PlaybackController::referenceFrameRendered, Qt::QueuedConnection);
     connect(worker_, &RenderWorker::rendered, this, &PlaybackController::frameRendered, Qt::QueuedConnection);
     connect(worker_, &RenderWorker::scopeRendered, this, &PlaybackController::scopeFrameRendered, Qt::QueuedConnection);
     qRegisterMetaType<HdrPicturePtr>("montage::HdrPicturePtr");
@@ -996,6 +1030,12 @@ void PlaybackController::setTrimTarget(const std::string& id) {
     requestFrame();
 }
 
+void PlaybackController::setConformView(const ConformView& v) {
+    if (conform_ == v) return;
+    conform_ = v;
+    requestFrame();
+}
+
 void PlaybackController::setScopesReadWorking(bool on) {
     if (scopesWorking_ == on) return;
     scopesWorking_ = on;
@@ -1028,7 +1068,7 @@ void PlaybackController::requestFrame() {
     const bool preview = picturePreview_ && !isPlaying();
     worker_->request({preview ? picturePreview_ : project_, sequenceId_, preview && picturePreviewAt_ >= 0 ? picturePreviewAt_ : position_, renderScale(),
                       useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_,
-                      hdrHeadroom_, scopesWorking_, grain_});
+                      hdrHeadroom_, scopesWorking_, grain_, conform_});
 }
 
 void PlaybackController::setPicturePreview(std::shared_ptr<const Project> p, FrameTime at) {
@@ -1253,7 +1293,7 @@ void PlaybackController::tick() {
     }
     if (t != position_) {
         position_ = t;
-        worker_->request({project_, sequenceId_, t, renderScale(), useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_, hdrHeadroom_, scopesWorking_, grain_});
+        worker_->request({project_, sequenceId_, t, renderScale(), useProxies_, playStep(), showCaptions_, scale_, stereoView_, hdrOutput_, trimTarget_, gpu_, hdrCalibration_, hdrWhite_, hdrHeadroom_, scopesWorking_, grain_, conform_});
         syncOutput();
         emit positionChanged(t);
     }

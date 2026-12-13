@@ -21,6 +21,7 @@
 #include "render/Shorts.h"
 #include "render/ReviewExport.h"
 #include "render/AafExport.h"
+#include "render/ConformCheck.h"
 #include "render/Dcp.h"
 #include "render/Adm.h"
 #include "render/Iamf.h"
@@ -166,6 +167,11 @@ public:
     bool calibrateLens();
     // Split-screen compare in the Program monitor: the reference beside the current frame.
     void setCompareWithReference(bool on);
+    // Conform Check's reference in the Program monitor, in step with the sequence as it plays or is stepped: wiped
+    // beside the picture (the monitor's compare divider) or their difference (PlaybackController::setConformView).
+    // Another comparison turned on (a gallery wipe, the colour reference, the master beside) turns it off.
+    void setConformView(const ConformView& v);
+    const ConformView& conformView() const;
     void scriptCutDialog();  // Sequence › Build Cut from Script…
     // Music: markers on the music clip's bars or beats (returns how many), and
     // re-editing it to a length by whole bars (false if it could not).

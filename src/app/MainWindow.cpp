@@ -851,6 +851,7 @@ void MainWindow::buildPanels() {
     connect(clipStrip_, &ClipStripPanel::groupShotsRequested, this, [this](double sensitivity) { groupShots(sensitivity); });
     connect(gallery_, &GalleryPanel::compareRequested, this, [this](const QImage& still, const QString& label) {
         if (masterBeside_) setMasterBeside(false);
+        if (conformView().on()) setConformView({});
         if (compareRef_ && compareRef_->isChecked()) {
             const QSignalBlocker b(compareRef_);
             compareRef_->setChecked(false);
@@ -2706,6 +2707,8 @@ void MainWindow::buildMenus() {
         if (!state_->sequence()) return;
         auto* dlg = new ConformCheckDialog(state_, this);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->setConformViewShown(conformView());
+        connect(dlg, &ConformCheckDialog::conformViewRequested, this, &MainWindow::setConformView);
         dlg->show();
     })->setObjectName(QStringLiteral("conformCheck"));
     add(seqM, QT_TR_NOOP("Export Markers…"), QKeySequence(), [this] {
@@ -6108,8 +6111,26 @@ void MainWindow::setCompareWithReference(bool on) {
     if (!programPanel_) return;
     if (on && gallery_) gallery_->wipeEnded();
     if (on && masterBeside_) setMasterBeside(false);
+    if (on && conformView().on()) setConformView({});
     if (on) programPanel_->viewer()->setCompare(colourRefView_, tr("Reference: %1").arg(colourRefName_));
     else programPanel_->viewer()->clearCompare();
+}
+
+const ConformView& MainWindow::conformView() const { return program_->conformView(); }
+
+void MainWindow::setConformView(const ConformView& v) {
+    const ConformView was = program_->conformView();
+    if (was == v) return;
+    if (v.on()) {
+        // (one comparison at a time in the Program monitor)
+        if (compareRef_ && compareRef_->isChecked()) setCompareWithReference(false);
+        if (masterBeside_) setMasterBeside(false);
+        if (gallery_) gallery_->wipeEnded();
+        if (programDock_) programDock_->raise();
+    }
+    const bool wiped = was.on() && was.mode == ConformViewMode::Wipe;
+    program_->setConformView(v);
+    if (programPanel_ && wiped && !(v.on() && v.mode == ConformViewMode::Wipe)) programPanel_->viewer()->clearCompare();
 }
 
 bool MainWindow::setAgentLink(bool on) {
@@ -10380,6 +10401,7 @@ void MainWindow::setMasterBeside(bool on) {
             compareRef_->setChecked(false);
         }
         if (gallery_) gallery_->wipeEnded();
+        if (conformView().on()) setConformView({});
         refreshMasterBeside();
     } else {
         programPanel_->viewer()->clearCompare();
