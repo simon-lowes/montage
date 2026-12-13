@@ -1072,7 +1072,7 @@ The fifth gap analysis (`docs/research/phase6-roadmap.md`, October 2026) ranks w
   - Review fixes: Auto import reads roll-up and paint-on from the 608 when a file has it (708's decoder now scrolls a window past its rows and keeps text growing on screen as one caption, and says when text was painted); rows over 42 characters or more than four are wrapped again rather than cut; eight windows in turn and packets sized to go out whole each frame, displays and hides ahead of loads, so a caption after a short one is shown on time (one at frame 0 a frame late at most); MCC timecodes are read at the sequence's own rate when the file names its nominal one (23.976 as "24" no longer drifts); 59.94 drop frame writes MCC V2.0; field 2's nulls beside each 608 pair; the same words twice back to back stay two captions.
 - [x] 8. Blackmagic Speed Editor and Editor Keyboard over USB and Bluetooth: jog, shuttle and scroll, source and timeline keys, trim and multicam keys, LEDs (S–M). control/SpeedEditor has the protocol from blackmagic-misc (Apache-2.0) and CommandPost's hs.blackmagic (MIT): the challenge answered on feature report 6 (`authResponse`, `authenticate`, giving the seconds until it must be done again), keys held on report 4 turned into presses and releases (`Decoder`, both devices' key codes, names, labels and bracketed second functions), the wheel on report 3 (its mode and value) and the battery on report 7; key lights (report 2), the wheel's lights (output report 4) and its mode (output report 3). control/Hid opens HID devices with no library: hidraw on Linux (USB and Bluetooth, read from sysfs uevents), IOKit on macOS, SetupAPI and the HID API on Windows; a reader thread each, losing the device reported once. app/SpeedEditorControl looks every three seconds while on (Edit › Control Surface…, on by default; each interface tried, the one that answers the challenge kept), authenticates again half a minute before the device's time runs out, and works the editor as Resolve does: JOG a frame a step (360 units), SCRL a quarter second, SHTL eight speeds each way from a quarter to 32x by how far it is turned (new `PlaybackController::setSpeed`; leaving shuttle stops); SOURCE and TIMELINE pick the monitor the wheel and STOP/PLAY drive; TRIM IN, TRIM OUT and ROLL select the nearest edit's side for the wheel to trim (Trim mode), ROLL twice slides the clip at the playhead, SLIP SRC and SLIP DEST slip the clip after or before the edit (one undo step a slip), AUDIO LEVEL and TRANS DUR held set the level of the sound at the playhead (or the selected sound) half a dB a step and the edit's transition length; CUT, DIS and SMTH CUT make the nearest edit on the target video track a cut, a dissolve (a second) or a smooth cut (a sixth of one), keeping its length; CAM 1–9 switch the multicam angle (cut while playing or with LIVE O/WR latched); the rest are menu commands (source edits, In, Out, Ripple Delete, Add Edit, Full Screen Program, Match Frame, Snapping, and new Clip › Edit Video Only / Edit Audio Only and Sequence › Clear In / Clear Out). Keys pressed twice within 0.4 s do their bracketed function (Clear In/Out, Undo, Add Marker, New Title; TRANS waits so a title does not bring a transition). Lights follow the editor four times a second: the angle shown, the edit's transition, LIVE O/WR and checkable commands' state (SNAP, VIDEO ONLY, AUDIO ONLY); the wheel's mode light. Any key can do any menu command or built-in function (Keys…, kept in settings). Video Only and Audio Only reach the core: `placeMedia`, `placeOnTop`, `rippleOverwrite` and `placeSequenceClips` take `useVideo`/`useAudio` (media without the kind asked for is refused saying so). Linux needs a udev rule and macOS Input Monitoring (README). **Tests:** core `speedEditorProtocol` (the challenge's answer against blackmagic-misc's own on eight values; the exchange with a device that checks it, one that refuses and one that sends no challenge; presses and releases from the keys held, an unknown code; the wheel, the battery, a short report; the light, wheel-light and mode reports; names both ways; a Bluetooth uevent), `sourceEditsOnTopAndRipple` (video only inserted with the sync-locked sound opened; audio only placed on top; a still refused audio only); app `speedEditor` (a fake device that checks the answer: authenticated, renewed, the wheel's mode and light; every default command exists; IN, IN twice; jog, scroll, absolute values ignored; shuttle speeds both ways and stopping; STOP/PLAY; TRIM IN and ROLL trimming, ESC, ESC twice undoing; SLIP SRC as one undo step, SLIP DEST, ESC; DIS, TRANS DUR held, SMTH CUT keeping the length, CUT, each lit; AUDIO LEVEL held as one undo step, twice a marker; SNAP, VIDEO ONLY and AUDIO ONLY lit; LIVE O/WR; the battery; a key given a command, nothing, a missing command; the Keys dialog and Reset All; the dialog's status; unplugged).
   - Review fixes: Ripple Overwrite in Video Only or Audio Only replaces only that kind of the clip and its links (the other kind stays, a shorter clip leaves a gap so what follows stays in sync with it, and a clip with none of the kind is refused); ROLL twice slides the clip the playhead was in, not the one after the edit it moved to (a slide on another key uses the playhead's); in SHTL a slip, slide, level, transition length or trim takes the wheel's turns instead of shuttling (the device is turned relative for them, and back to the shuttle, re-zeroed, after); STOP/PLAY plays at once when the shuttle was stopped some other way; the shuttle stops on the monitor it ran on when SOURCE or TIMELINE picks another, the mode changes or the device goes; a hold or slip is one undo step however slowly the wheel turns; keys and the wheel wait while a dialog is open; TRANS waiting for a second press runs at once when another key comes; a device refused is tried again after 30 seconds (and when turned on again) and says why it was refused; keyboards' and mice's own interfaces are not opened (their usage read from the report descriptor, IOKit or the HID API); reports queued from a device let go are dropped; Windows sees Bluetooth LE devices as Bluetooth; `setSpeed` with no sequence does nothing. Tests added to `speedEditorProtocol` (report descriptors' usages), `sourceEditsOnTopAndRipple` and `speedEditor`.
-  - Not done: checked against a real Speed Editor or Editor Keyboard (none here; the protocol follows two independent implementations, and the challenge's answer matches blackmagic-misc's); the Editor Keyboard's timecode keypad keys (TIME CODE, CAM, DATE TIME, CLIP NAME, F/TC, DUR ENTER, 00) do nothing by default; shuttling in Trim mode does not trim dynamically; the macOS and Windows HID code is compiled by CI but not run.
+  - Not done: checked against a real Speed Editor or Editor Keyboard (none here; the protocol follows two independent implementations, and the challenge's answer matches blackmagic-misc's); the macOS and Windows HID code is compiled by CI but not run. (The Editor Keyboard's timecode keypad keys and shuttle trimming: Phase 23 item 12.)
 - [x] 9. Gamut tools: a CIE 1931/1976 chromaticity scope with Rec.709, P3 and Rec.2020 triangles, an out-of-gamut overlay, and ACES Reference Gamut Compression as an effect (S). render/Gamut has the maths: `codeToXy` (a pixel's code values in any space to its D65-relative chromaticity), `xyToUv`, `gamutChromaticities` (a gamut's primaries and white), `spectralLocus` (the CIE 1931 2° observer, 380–700 nm every 5 nm), `GamutCheck` (a colour needing a negative amount of one of the target's primaries, with a small tolerance) and `acesGamutCompress` / `AcesGamutCompressor` (ACES 1.3's RGC: each channel's distance from the achromatic axis compressed above its threshold with the published limits, thresholds and power, forward and inverse, on linear AP1, or from any working space and back, display transfers' negative values kept). The scopes get a sixth mode, CIE Chromaticity (1931 xy or 1976 u′v′): the frame as delivered (HDR included) binned by chromaticity and drawn in the colours it plots over the spectral locus with wavelengths, a tenth grid, D65, and the Rec.709, P3 and Rec.2020 triangles (and the signal's own gamut, dashed, when it is another), with the share of lit pixels outside Rec.709 and P3. The monitors' exposure checks get Out of Gamut: Rec.709 and Out of Gamut: P3, magenta stripes over the pixels whose delivered colour is outside, from the frame the scopes get (`ViewerWidget::setSignal`, used only while it is the shown frame's). ACES Gamut Compress is a colour effect (Direction: Forward or Inverse): on a clip of media it works on the media's colours as they come, in AP1 from the media's space, before the input transform clips them to the working gamut (as the source-space CDL does); on adjustment layers and in nodes in the working space; LUT export holds it (in the working space). **Tests:** render `gamutTools` (D65, Rec.709 red, Rec.2020 green and P3 blue where the standards put them; black has none; u′v′ of D65; the locus at 520 and 700 nm; outside and inside checks both ways, a converted colour rounded to 16 bits still inside; the RGC leaving an inside colour, landing each limit on the edge, bringing a far colour in and the inverse undoing it; against OpenColorIO's "ACES 1.3 Reference Gamut Compression" on eight ACES2065-1 colours within the spec's 0.002; the effect in an ACEScct working space, inverse, an inside colour untouched, LUT export; an ACES2065-1 picture outside AP1 rendered in a Rec.709 sequence comes out compressed, not clipped), app `gamutScopeAndChecks` (a half Rec.2020-green, half grey frame: half outside Rec.709 and P3, plotted at the green and D65 in xy and u′v′; Rec.709 frames all inside; the overlay striping just the green, nothing against Rec.2020, and nothing with another frame's signal) and `exposureChecks` (the two new checks offered; a Rec.709 sequence never marked).
   - Review fixes: the compression ran after the input transform had already clipped the media to the working gamut, so it could not recover anything; it now runs on the media before it. The overlay checks each pixel of the delivered frame once (16-bit codes to light by table) instead of each pixel shown, and skips frames whose gamut is inside the target; the scope reads light by the same table; near black is left unmarked, as the scope leaves it; the inverse curve's edge no longer divides by zero.
   - Not done: during playback the overlay marks only frames whose delivered signal came with them (paused frames always; HDR and wide-gamut sequences render it when paused); a Rec.709 or sRGB sequence never has anything outside Rec.709 or P3 to mark.
@@ -1096,7 +1096,7 @@ The sixth gap analysis (`docs/research/phase7-roadmap.md`, October 2026) ranks w
 
 - [x] 1. Script view with lined coverage: the screenplay (Final Draft, Fountain or text) as a panel. Each take is a vertical line down the lines it covers. Click a line to cue every take at that line. Circled takes, lines already in the cut ticked, uncovered lines flagged, and a lined-script PDF (S–M) core/ScriptCut reads screenplays as pages (`Screenplay`: blocks of heading, action, cue, parenthetical, dialogue, transition, centred text, lyric and page break, each dialogue block pointing at the lines it became): `parseFountain` (Fountain 1.1: title page, forced elements, scene numbers, dual cues, notes, boneyard, sections and synopses left out, emphasis shown plain), `fdxToFountain` (Final Draft through Fountain, each paragraph forced as the file names it) and `plainScreenplay` (parseScript's reading, now built on it, with what it skips kept for the page); `scriptFormat` picks one. `Project::script` keeps the text and each line's readings (best per take, from `matchScript`), saved with the project; `setProjectScript`, `matchProjectScript`, `scriptLinesInCut` (the reading an enabled clip of a sequence plays at least half of) and `isCircledTake` (the field recorder's circled note). render/LinedScript lays the pages out (US Letter landscape, 12 pt Courier in screenplay layout; the takes' columns on the right, labelled scene-take, coloured by camera, circled ones ringed; a line down each line a take reads, thicker where the cut uses it, dotted across a cue between two lines it reads; a tick beside lines in the cut, a red bar beside lines no take reads), paints a page and writes them all as a PDF. app/LinedScriptPanel (Sequence > Lined Script; Open Script, Edit, Find Takes, Export PDF; each change one undo step): a click on a take's line opens that take in the Source monitor with its reading marked In to Out, a click on a script line the take the cut uses (else the best); a take's tooltip gives its coverage and extra words. MCP `montage_script` (set, match, status, pdf, remove); `montage_script_cut` reads Fountain files through the same reader. Tests: core `screenplays`, `projectScript`; render `linedScript` (layout, hit tests, painted page, PDF page count); media `mcpBuildsACutFromAScript`; app `linedScriptPanel`.
   - Review fixes: a "#" line in plain text emptied its entry and split the speech after it (parseScript now gives what it always did); a take saying a line twice kept only its best reading, so a cut using the other was not ticked (every reading is kept, one stretch drawn a take); clips inside compound and multicam clips were not counted as in the cut (they are followed in, a multicam clip into the angle it shows) and ramped clips used their constant speed (`sourceAt`); the panel laid the pages out again at every step of a drag (now a moment after, and only while shown); the Source monitor's Out was a frame late; a cue could be left alone at the foot of a page; Fountain: a note on its own line and the two-space line ended a speech, a title page had to open with a known key; the PDF's title was the script's whole path; Final Draft scripts are edited as Fountain; Build Cut from Script reads scripts through the same reader as the panel and MCP.
-  - Not done: two takes side by side from the script (the two-up view); a wavy line where a take's angle is off the speaker; script revisions and their colours; lines found again by themselves when a take is transcribed (Find Takes does it); notes per line; typing the script in the panel with live layout (Edit opens a text box).
+  - Not done: a wavy line where a take's angle is off the speaker. (The two-up view, revisions and their colours, lines found again when a take is transcribed, notes per line and typing with live layout: Phase 23 item 3.)
 - [x] 2. Dialogue match: make ADR or a pickup sound like the production take, matching room reverb, a tonal match that follows the reference over time, and level, with room tone under it; plus a convolution reverb (S–M) audio/RoomResponse: a radix-2 FFT; `Convolver` (zero latency: the first 512 taps directly, the rest uniformly partitioned overlap-save, due a block after their input) and offline `convolve`; `roomImpulse` (each octave's noise, 125 Hz–8 kHz, decaying at its own RT60 after a pre-delay, unit energy, a seed per side) and `loadImpulseResponse` (any sound file, trailing silence trimmed); blind room measurement from speech: `bandReverbTime`/`estimateRoom` (De-Reverb's falls, now `reverbTimeFromLevels`, per octave) and `lateReverbDb` (in the quieter moments, the sound against what a room of that decay would hold there, noise floor taken out). New Convolution Reverb effect (Room Level, Direct Level, Pre-Delay, decay per octave, or an impulse-response file). render/DialogueMatch: `planDialogueMatch` estimates the reference's room, finds the Room Level by bisection that leaves the target as much late reverberation as the reference, fits Match Voice's EQ to the roomed sound (or every half second over 2 s windows against the same moment of the reference, smoothed, as keys) and sets the clip volume from loudness (Auto Mix's LUFS); `applyDialogueMatch` puts the EQ first and the room after it, tagged, replacing an earlier match or Match Voice EQ; `matchDialogue` for clips of a sequence (the reference as played, its clip volume counted). Clip › Match Dialogue to Reference… (after Set Voice Reference; room, tone, over time, level, and room tone under each clip on the next free track below, a new one if none); MCP `montage_match_dialogue`. Tests: media `roomResponse` (live = offline convolution within 1e-3 (4e-5 measured), reset and a shared kernel; impulse-response files trimmed, normalised, both sides kept; made rooms' octave RT60 within 10 %; speech in rooms of 0.8 and 1.4 s: broadband RT within 15 %, octaves 500 Hz–4 kHz within 30 %; late reverberation rises with the room's share), `dialogueMatch` (JFK through a 0.8 s room on a thin boom against dry, louder ADR: late reverberation matched within 0.3 dB, spectrum 7.8 → 0.9 dB apart, loudness within 0.1 LU; over MCP; the mixer plays exactly the planned sound; a reference whose tone changes halfway is followed; short references; a file's response through the mixer, also after a seek), app `matchVoiceToAReference` (one undo step).
   - Review fixes: rooms are built once and shared (`ConvolutionKernel`, a cache of the latest 8 in the mixer), off the playback thread (the direct sound plays until the room is ready; exports wait), and survive seeks; impulse-response files capped at 10 s and renormalised after trimming; the room's shape is not keyframeable (only its levels); over-time fits need a reference of at least 2 s and stay within it; a level that cannot be measured leaves the clip volume alone; the app matches in one undo step, learns the room tone once and places it at the reference's volume; MCP de-duplicates clips and lists those it could not match.
   - Not done: room tone under the clip over MCP (it writes a file; the app does it); EQ keys on reversed or time-remapped clips (placed as if at their speed); the room's tail stops at the clip's end; a response file gets the Pre-Delay too (12 ms by default); the reference's own effects are not heard when measuring it (its clip volume is); true-stereo responses (each side is convolved with its own); octave decay estimates are coarser than ±15 % on speech that brings its own room (JFK's recording does).
@@ -3460,9 +3460,9 @@ The fourth of the seven phases in `docs/research/phase19-25-roadmap.md` (approve
       (within 1); dashes over MCP.
     - app `ografKeysAndLottieTextInInspector` (Lottie part): a Lottie's text typed in the Inspector is the clip's own,
       undoable, the file kept, and typing does not rebuild the Inspector.
-  - Not done: rectangles' keyed sizes are not in the test (they were carried before); the Inspector's Add Dash and
-    Remove Dash buttons are not tested; the shape features are Montage's Shape generator's (shape layers inside Lottie
-    files are drawn by ThorVG as before).
+  - Not done: rectangles' keyed sizes are not in the test (they were carried before); the shape features are Montage's
+    Shape generator's (shape layers inside Lottie files are drawn by ThorVG as before). (The Inspector's Add Dash and
+    Remove Dash buttons: tested in Phase 23 item 13.)
 - [x] 13. OGraf graphics in real time on live outputs, with keyframed data **Done.**
   - Keyed data (`render/OGraf`): a graphic's data fields can be keyed over its clip; numbers go in a straight line
     between keys unless held (integer fields rounded), anything else holds; the graphic is loaded with the first
@@ -3501,8 +3501,8 @@ The fourth of the seven phases in `docs/research/phase19-25-roadmap.md` (approve
     stream, the third renamed by an appended update: its layers named (the update's name), drawn as the test paints it
     within one code value, imported as clips whose composite matches the page (as for the SVG) and its text a title.
   - Not done: the composite is within one code value except at a few antialiased edges (two at most), where the flat
-    drawing's 8-bit blending and the layers' own rounding differ; the media bin's Import Layers as Sequence and the MCP
-    path are not tested.
+    drawing's 8-bit blending and the layers' own rounding differ; the media bin's Import Layers as Sequence is not
+    tested. (The MCP path: tested in Phase 23 item 13.)
 - [x] 15. Montage's own leftovers **Done.**
   - Ambisonic files in FuMa or N3D, read as AmbiX (closes Phase 21 item 8's "FuMa/N3D import"): media can be marked
     as an ambisonic field in Furse-Malham channels (to third order) or N3D (media bin Ambisonic format submenu, MCP
@@ -3543,18 +3543,486 @@ The fourth of the seven phases in `docs/research/phase19-25-roadmap.md` (approve
 
 The fifth of the seven phases in `docs/research/phase19-25-roadmap.md` (approved by the owner on 27 November 2026): editorial, media and captions depth. Each item closes a "Not done" line an earlier phase left, or a feature the 2026 releases of other editing and finishing tools have and Montage lacks. Nothing removes, hides or simplifies an existing feature; projects saved by earlier versions open and play as they did.
 
-- [ ] 1. Transform matching to an offline reference: each shot's position, scale and rotation found by matching its picture to the offline reference movie, and set as the clip's transform. Test: shots moved, scaled and rotated by known amounts against a reference are matched within 0.5 px and 0.1°; a shot that is not in the reference is reported, not moved.
-- [ ] 2. Conform Check: the reference plays in step with the sequence in the viewer as a wipe or a difference, and a shot that does not match is looked up by its picture among the project's takes. Test: the wipe and difference show the reference frame for the playhead's frame at every step; a shot cut from the wrong take is offered the right take first.
-- [ ] 3. Script view: two takes side by side from the script (the two-up view), script revisions with their colours, lines found again when a take is transcribed, notes per line, and the script typed in the panel with its layout kept live. Test: two takes open side by side at the chosen line; a revised page keeps its lines' takes and shows its revision colour; typing a scene heading lays it out as one while typing; a newly transcribed take lands on its lines.
-- [ ] 4. Nest In to Out keeps transitions across In and Out (the frames outside carried into the nested sequence), a range ending in an empty stretch, locked tracks, and the outer tracks' settings (volume, pan, inserts). Test: a dissolve across In plays the same picture before and after nesting; sound tracks with different settings sound the same nested; undo puts everything back in one step.
-- [ ] 5. Track groups that hold folders, and a group's switches (mute, solo, lock, show) set per track inside it. Test: a group holding a folder acts on every track in the folder; a track whose switch differs from the group keeps it when the group switch changes; projects saved before open with the same groups.
-- [ ] 6. Three more camera log curves with published formulas (S-Log2, the first F-Log, and I-Log), as input transforms and in colour management. Test: each curve's code values for 0, 18 % grey and 90 % white match the makers' published formulas within 0.001; a clip tagged with each decodes to the same linear values as the formula.
-- [ ] 7. Recovering more interrupted recordings: more MXF codecs (DNxHD/HR, XAVC long-GOP, ProRes in MXF), clip-wrapped MXF, and timecode tracks carried over. Test: each kind cut short and repaired plays every whole frame that was written, with its original timecode; a file that cannot be repaired says why.
-- [ ] 8. Captions follow shot changes found inside clips as the check runs; EBU-TT-D's optional metadata (originating system, aspect ratio, bar data); IMSC 1.3 export. Test: a caption across a cut inside a clip is split or moved at the cut without Detect Shot Changes run first; an EBU-TT-D file carries the set metadata and validates; an IMSC 1.3 file validates against the schema.
-- [ ] 9. Regenerated words aligned to their own result (word times read from the regenerated audio, not the request), and a transcript translated into another language with open-weight models, its captions timed to the original words. Test: regenerated words' times fall within 20 ms of a forced alignment of the new audio; a translated transcript keeps one caption per original sentence at the original times.
-- [ ] 10. Camera metadata: the remaining DNG opcodes (WarpRectilinear2, MapTable, MapPolynomial, DeltaPer*, ScalePer*, TrimBounds, FixBadPixelsList on non-Bayer data) and opcode lists on linear DNGs, lens-centre offsets, framing decision lists carried inside camera files, and DPX header fields. Test: each opcode applied to a synthetic image matches the specification's arithmetic within one code value; a camera file's embedded framing frames the clip as the same FDL file does; DPX header fields read back as written.
-- [ ] 11. MLV: dual ISO merged into one picture, focus pixels removed, and LZMA and delta compressed files read. Test: a synthetic dual ISO frame merges to the expected dynamic range within a stated error; a frame with focus pixels at a camera's map loses them; compressed files decode to the same frames as uncompressed ones.
-- [ ] 12. Timeline Sort (clips of a track or a selection ordered by name, timecode, reel, or take), and the edit keyboard's shuttle trim and timecode keypad keys doing their work. Test: Sort orders the clips as asked, rippling the rest, undone in one step; the keypad's keys typed as a key sequence move the playhead to the typed timecode; shuttle during a trim trims at the shuttle speed. (The keyboard part is not checked against the hardware: none here.)
-- [ ] 13. Montage's own leftovers: Not-done lines from Phase 22 and the nightly reviews that can be closed here, and other makers' product and feature names taken out of tool descriptions and source comments (old names kept only where they are compatibility aliases), each listed with its test in its entry.
-- [ ] 14. Gyro data from more cameras (Sony, DJI, Insta360, Canon and Blackmagic RAW motion metadata), with the lens distortion folded into the stabilising warp. Test: synthetic files in each format read to the motion written into them; a distorted synthetic shot stabilised with its distortion keeps straight lines straight within 1 px. (Not checked against camera files where no sample can be had.)
-- [ ] 15. Tethered stills capture: photos taken on a connected camera arrive in a bin as they are shot, through the open camera-control program gphoto2 run as a separate program (LGPL), with live view where the camera gives one. Test: a stand-in program that behaves as gphoto2 does delivers three captures that land in the bin in order with their metadata; a camera unplugged mid-session is reported and the session ends cleanly.
+- [x] 1. Transform matching to an offline reference **Done.**
+  - `render/ConformCheck` `matchTransforms(project, sequence, reference, clips, options)`: each shot (the longest
+    stretch where a clip from media is the picture on top; only the clips asked for, else every shot) has its position,
+    scale and rotation found from the offline cut's reference movie at its own place in the sequence, as Conform
+    Check's reframe finds them (features of the reference followed into the shot by pyramidal Lucas–Kanade from the
+    clip's Transform, a similarity fitted twice, a coarse search over sizes and positions first when that does not
+    hold; grades normalised away, the reference's burnt-in timecode and overlays masked; keyed every 12 frames where it
+    moves, one key where it stays within what the measure wanders by). Unlike the check it is not satisfied by a
+    picture that is merely alike: a reposition of a pixel or two, which the check passes as a match, is found and set.
+    Reframed: the Transform it needs (`applyConformFix` sets it: Fit, flips and crop kept, anchor back to the centre);
+    Matches: placed as the reference has it already; NoMatch: "not found in the reference (best N %)", left as it is.
+    The check and the matching share one runner (`runCheck`).
+  - Sequence › Conform Check… gains Match Transforms (the clips selected in the timeline, else every shot), run as a
+    background job ("conform-transforms") like the check, its shots listed in the same table, Apply Fix / Apply All
+    setting the Transforms as one undo step.
+  - MCP `montage_match_transforms` (`reference`, `reference_start`, `clips`, `apply`, default true): each shot's
+    Transform found and set (one save); a shot that is not in the reference is reported as `not_found` and left as it is.
+  - Tests:
+    - media `transformMatching`: an offline cut of a take panning over value noise, its reference with burnt-in
+      timecode: three shots moved, scaled and rotated by known amounts (-12/7 px 106 % -0.8°, 15/-9 px 94 % 2.3°, and
+      a nudge of 1.5/-2 px) are each found within 0.5 px, 0.1° and 0.2 %; a fourth shot from a take the reference does
+      not show is reported as not found; only the clips asked for are matched; over MCP three Transforms are set and the
+      fourth clip's own 103 % kept, after which every shot is placed as the reference has it; the difference view over
+      MCP is next to black on a matched shot and bright on the one not found.
+    - app `conformCheckDialog`: Match Transforms on the clip finds and sets its 110 %.
+- [x] 2. Conform Check: the reference in step as a wipe or a difference; takes looked up by their picture **Done.**
+  - The reference in the Program monitor in step with the sequence: Conform Check's Reference in viewer (Off, Wipe,
+    Difference; while the dialog is open). `PlaybackController::setConformView` (`render/ConformCheck`
+    `ConformView`): the render worker renders each frame of the sequence it is laid against with the reference's frame
+    for it (`conformReferenceFrame`: frame t − start of the reference at the sequence's rate, as the Source monitor
+    shows media, black before it starts and after it ends), kept and cached with it, so frames rendered ahead while
+    playing carry their own reference frame. Wipe: the reference frame reaches the monitor (`referenceFrameRendered`)
+    just before its frame and is shown left of the compare divider (drag it to wipe); Difference: the frame shown is
+    their difference (`conformDifference`, twice each channel's difference, as the stereo difference view shows it).
+    Another comparison in the Program monitor (a gallery wipe, Compare with Reference, Master Beside) turns it off, and
+    it turns them off. `MainWindow::setConformView`.
+  - A shot that does not match is looked up by its picture among all the project's movies, not only its scene's (a
+    take logged under another scene is found): a picture index (`TakeIndex`: each movie sampled every fifth of a
+    second, or 200 samples over a long one, grey at a size a 96-pixel-wide sequence frame would fill, 8 bits a pixel;
+    kept between checks in the process by file, size and time, up to 160 MB), each sample laid over the reference's
+    middle frame as the clip places it and ranked, then the best three searched frame by frame at full size (where a
+    panning take matches nearly as well a few frames off with a compensating reframe, the frame needing the least
+    movement is taken) and checked at the shot's other frames. `ConformShot::takes` lists the takes offered, best first
+    (those that held, then the others by likeness), each with its place, likeness, whether it was checked frame by
+    frame, and its Transform; an Other take's fix is the first, and No match shots carry them too.
+    `ConformShot::useTake` puts another in its place: the dialog's Take box lists them for the selected shot ("not
+    checked frame by frame" where so) and Apply Fix puts in the one picked.
+  - MCP: `montage_conform_check` lists `takes` (media, source_in, likeness, checked, transform) on other_take and
+    no_match shots; `montage_conform_frame` returns (and saves) the sequence's frame at a time against the reference's
+    as a wipe (`split`) or their difference, with the reference time it showed.
+  - Tests:
+    - app `conformReferenceInViewer`: a reference movie whose every frame is a grey of its own, laid from frame 4
+      against a mid-grey sequence: stepped to frames before, at, inside and past the reference, and through every frame
+      played, the wipe's reference frame is the one for that frame, within 3 levels, and comes with it; the difference
+      view shows twice their difference, within 6 levels, and no wipe; the dialog's Reference in viewer asks the main
+      window for it and closing the dialog turns it off.
+    - media `conformTakeLookup`: four takes over two scenes, the reference's shot from take C logged under the other
+      scene from the take A cut there: the right take is offered first, checked frame by frame, at its frame within
+      half a frame, the others after it with less likeness; another can be picked and the right one goes back among
+      them; put right, the shot matches. `conformCheck` (unchanged: takes of one scene, take B at twice the size) is
+      found as before.
+  - Not done: the take index lives in memory only (not saved with the project or between sessions); the Source monitor
+    does not play the reference (the Program monitor does, as above).
+- [x] 3. Script view: two takes side by side, script revisions in their colours, notes per line, lines found again when a take is transcribed, and the script typed with its layout kept live **Done.** (in part: see Not done)
+  - Two-Up (Script panel button, or right-click a line › Two-Up): two readings of the line side by side in a viewer
+    above the pages, each from where its take starts the line and as long as the longer one, its take named under
+    each half; Play plays both, Sound: Left/Right picks which is heard, Close puts it away. By default the reading
+    the active sequence uses (else the best) on the left and the best reading of another take on the right.
+    `core/ScriptCut` `scriptTwoUp` builds it as a sequence twice as wide as the takes' pictures (each fitted to its
+    half and moved over to it), at the active sequence's rate, the unheard side's sound off.
+  - Revisions: Revision › New Revision starts the next colour (White, Blue, Pink, Yellow, Green, Goldenrod, Buff,
+    Salmon, Cherry, then Double Blue...), or a name and colour of your own; Read Revised Draft takes a new draft
+    (Fountain, Final Draft or text) in place of the script. `reviseProjectScript` matches the blocks and lines of the
+    old text and the new in order (as a diff does): those unchanged keep their revision marks, their takes and their
+    notes; the rest are marked with the current revision and looked for in the takes. A page is printed (and shown)
+    on its latest revision's colour with "Blue Rev. (date)" at the top, and the rows that revision changed starred in
+    the right margin. Saved in the project (`script.revisions`, `blockRevisions`, `notes`); projects without them
+    open as before (all the first draft, on white).
+  - Notes per line (right-click › Note…, Clear Note): numbered beside the line, written at the foot of its page (on
+    screen and in the PDF), shown in the line's tooltip; each one undo step, kept when the script is revised.
+  - Lines found again when a take is transcribed: any edit that gives a take a new or changed transcript (Transcribe,
+    the transcript editor, MCP `montage_transcribe`) looks for every script line in that take, within the same undo
+    step (`findScriptTakesIn`, `transcriptsChanged`; its old readings replaced, the other takes' kept).
+  - Typing the script: Type shows the script's text beside the pages. Each line is laid out as what it is while it is
+    typed (`fountainLineKinds`, the rules parseFountain reads by): a scene heading in bold capitals, a cue in capitals
+    indented, its parentheticals and dialogue indented less, transitions to the right, centred text centred, notes,
+    sections and synopses greyed. A moment after the typing stops (or when Type is turned off) the pages follow, as a
+    revision of the script, so lines left alone keep their takes and notes; a run of typing is one undo step. The box
+    keeps Return and the other keys typing uses from the window's shortcuts (Return there is a new line, not Render In
+    to Out). Each line is laid out once its key's edit is done, and a line with no indent keeps the plain format (Return
+    on an empty line in any other format only takes that format off it).
+  - MCP: `montage_script` actions `revision` (name, color), `revise` (script or script_file) and `note` (line, text);
+    its status lists each line's note and the revision it was last changed in. `montage_transcribe` finds the script's
+    lines in the take it transcribes.
+  - Tests:
+    - render `scriptRevisionsNotesAndTwoUp`: the revision colours in order (Blue after White, Double Blue tenth); a
+      Blue draft rewriting one speech and the action keeps every other line's readings (media and start) and the
+      note, marks exactly the two rewritten blocks; laid out, the page is on #c9dcf2 with "Blue Rev." at the top,
+      exactly the changed rows starred (and inked in the margin when painted), the note numbered 1 beside its line
+      with the orange mark painted; a first draft prints on white with no stars; revisions, marks and notes come back
+      the same after save and load. A take whose transcript changes is the one `transcriptsChanged` names, and
+      `findScriptTakesIn` lands it on the new line and off the one it no longer says, the other take's readings kept.
+      Line kinds while typing (heading, cue, parenthetical, dialogue, transition; a cue on the last line; a lower-case
+      heading). Two-up of red and blue takes renders 128×36 with red on the left half and blue on the right.
+    - app `scriptPanelTwoUpTypingAndRevisions`: Two-Up refuses a line with one take; opened on line one it names both
+      takes, shows the line, and the viewer's picture is red on one half and blue on the other as labelled; Sound
+      switches sides; Close hides it. The typing box accepts Return's shortcut override, and Return there starts a
+      new line. Typing "int. kitchen - night" after the script lays its block out as a Heading in bold capitals before
+      it reaches the pages, a cue, parenthetical and speech indented as such; committed, the pages show the heading,
+      the first line keeps both takes, and it is one undo step. A new revision and a revised draft: the page's paper is
+      blue, the summary names Blue, the changed row starred and the unchanged not. A note is numbered on its line,
+      cleared, and back on undo. A take transcribed afterwards lands on the line it says in the same undo step, and off
+      it on undo.
+    - media `mcpBuildsACutFromAScript` (extended): `montage_script` revision (Blue; a bad colour refused), note (line
+      0; a line that is not there refused), revise: line one keeps its two takes and note, the rewritten line is
+      Blue, the format becomes fountain.
+  - Not done: a wavy line where a take's angle is off the speaker (the take's camera is not known to point at anyone);
+    locked pages and A-pages when a revision adds lines (pages are laid out afresh); revision marks are per block, so a
+    one-word change stars the whole speech; while typing, a cue on the last line counts as one before its speech is
+    written, and plain text is classified by the Fountain rules.
+- [x] 4. Nest In to Out keeps transitions across In and Out, empty-ending ranges, locked tracks and the outer tracks' settings **Done.** (in part: see Not done)
+  - `edit::nestRange`: a transition across In or Out on a track that takes part goes into the nested sequence whole,
+    with the frames outside In and Out it uses; the compound is then cut at In and at Out, so the pieces outside
+    (from the transition's start to In, from Out to its end) play the nested sequence's own frames there and the
+    timeline outside the range is as it was. `Result.created` lists the bodies (In to Out) first, then those pieces.
+    A transition that would start before the sequence does is refused ("move In clear of it").
+  - A range ending in an empty stretch nests as long as the range (picture and sound), as the nightly fix made it.
+  - A locked (or hidden, or left-out) video track with clips between nested video tracks keeps its clips where they
+    are, and the tracks either side of it go into separate compounds (the lower one named as given, the next
+    "<name> 2"), stacked on their own tracks, so the locked picture still sits between them. All the compounds are one
+    link group.
+  - Sound: tracks mixed alike nest with their fader differences (folder faders included) inside, as before. Tracks
+    mixed differently now carry their settings into the nested sequence: volume (plus the folder fader), pan,
+    surround position, inserts (new ids, keyframes moved to the nested time), volume, pan, trim, mute and surround
+    automation (moved to the nested time) and the automation mode. The compound's sound then goes on a track that
+    mixes nothing (the first taking part that is neutral, else a free neutral track, else a new track on the same
+    output), so nothing is mixed twice.
+  - MCP: `montage_nest_range`'s description says what happens to transitions, locked tracks and mixed-apart sound,
+    and that `clips` lists the bodies first.
+  - Tests:
+    - core `nestInToOutKeepsWhatIsSeenAndHeard`: sound tracks panned apart, with an insert and automation, nest with
+      their settings carried (insert with a fresh id, keys moved by In) and the compound's sound on a neutral track
+      (an existing one, a free one, or a new one when none is free); sends and a different output bus are refused with
+      their messages; a locked V2 between V1 and V3 gives two linked compounds ("Range" and "Range 2"); a dissolve
+      across In and one across Out go inside whole and leave the pieces outside In and Out where the cut was; a range
+      with no clips but a transition still nests it.
+    - core `nestInToOutAcrossTracks` (unchanged, still passes): an empty-ending range nests as long as the range.
+    - render `nestInToOutKeepsTransitionsAndMixes`: a dissolve across In on V1, a locked V2 picture over the range,
+      and a dissolve across Out on V3; A1 panned with its fader down and A2 with a polarity insert, fader automation
+      and a folder fader. Every frame from two before the transition's start to two after its end is the same within
+      1e-4 after nesting, every sample within 1e-5, and one undo puts the project back exactly.
+  - Not done: a range whose differently mixed sound tracks use sends, feed different buses, or are mixed in a
+    surround layout is still refused (nest those tracks on their own); a nested insert's plug-in latency is not
+    compensated across the nest.
+- [x] 5. Track groups that hold folders; a group's switches set per track **Done.**
+  - `TrackGroup` holds folders (`folders`, keys "V/name" or "A/name") as well as tracks: every track in a held folder
+    is in the group (tracks added to the folder later too) unless it is in a group of its own. Renaming a folder
+    keeps it in its group; removing a folder takes it out.
+  - The group's mute switch is now four: mute, solo, lock and show (picture tracks' on/off). Each track may set any
+    switch for itself (`Track::groupSwitches`), and keeps it when the group's switch changes; joining another group
+    or leaving clears it. Locking a track (`edit::setTrackLocked`) now goes through the group's lock switch.
+  - Projects saved before read solo and show as the group's mute switch was, and lock off, so their groups act as
+    before (fixture `tests/data/projects/track-groups-before-13-dec.montage`). OTIO keeps the new switches and
+    per-track ones.
+  - Timeline: a folder's menu has Group (a new group of the folder, add it to a group, remove it); a track's menu has
+    This Track's Switches, each marked "(its own)" when it differs from the group.
+  - Track Groups dialog: switches Mute, Solo, Lock, Show beside the others; folders listed and checkable beside the
+    tracks, tracks in by their folder shown as such.
+  - MCP: `montage_track` takes `folder` with `group` (create, add, remove), the switches `solo`, `lock`, `show`, and
+    `track_switches` (true, false or null per switch); listings give each track's group (by folder too), whether by
+    folder, its own switches, and each group's folders and switches.
+  - Tests:
+    - core `trackGroupsHoldFoldersAndPerTrackSwitches`: a group holding a folder acts on every track in it (a cut
+      and a mute reach them, and a track put in the folder later), a track's own group wins; lock, solo and show act
+      on the group; a track whose switch differs keeps it while the group's switch changes; saved and loaded, renamed
+      and moved folders keep the group; removing the group clears the per-track switches; the fixture saved before
+      opens with the same groups (solo and show as mute, lock off).
+    - media `mcpTrackGroupsAndColours` (added to): `montage_track` with `folder` makes a group of a folder (an unknown
+      folder refused), `track_switches` sets A3's own mute (an unknown switch refused), `switches` takes solo, lock and
+      show; the listing gives the group's folders and switches, the saved project has both tracks in the group by the
+      folder and A3's own switch kept, and `group` "" takes the folder out.
+    - app `trackGroupsInTheApp` (added to): the Track Groups dialog's Mute, Solo, Lock and Show boxes; Lock turned off
+      and on alone; a folder's row ticked puts it in the group, unticked takes it out, each one undo step.
+  - Not done: OTIO has no track folders, so a group holding a folder is written there as the tracks' group.
+- [x] 6. Three more camera log curves with published formulas (S-Log2, the first F-Log, and I-Log) **Done.**
+  - `render/ColorSpace`: transfers `SLog2`, `FLog` and `ILog`, each as its maker publishes it (S-Log2 from Sony's
+    technical summary, the first F-Log from Fujifilm's data sheet, I-Log from Insta360's white paper: all three
+    published, so no curve was swapped for another), both directions. Colour spaces `slog2-sgamut` (S-Gamut, whose
+    primaries are S-Gamut3's), `flog-fgamut` (F-Gamut: Rec. 2020 primaries) and `ilog-rec2020`, listed wherever input
+    transforms and working, timeline and output spaces are chosen (Inspector, Project Settings, MCP colour space ids),
+    with their names for translators. ACES metadata files naming S-Log2 with S-Gamut pick `slog2-sgamut`.
+  - Tests:
+    - render `moreCameraLogCurves`: for each curve, the code values of 0, 18 % grey and 90 % white match the makers'
+      formulas worked by hand from their constants within 0.001, the curve and its inverse round-trip, and a clip
+      tagged with each colour space decodes to the same linear values as the formula gives (within 0.001).
+  - Not done: no OpenColorIO interop ids for the three (OCIO's config names none for them).
+- [x] 7. Recovering more interrupted recordings **Done.** (in part: see Not done)
+  - MXF in other codecs: DNxHR, ProRes and H.264 long GOP recordings cut short repair like XDCAM's, and keep the
+    timecode they started at (the material package's timecode track is copied as it is).
+  - H.264 long GOP in MXF: the index marks each picture as FFmpeg's MXF muxer does (an IDR picture with its SPS 0xC4,
+    a P picture 0x26, a B picture predicted both ways 0x33, where before every predicted picture was 0x22), with the
+    key frame each counts from, and now says where each picture is shown: the decoder's display order (the pictures
+    decoded once without their pixels, as the MP4 rebuild does) gives each entry its temporal offset, so the pictures
+    come out of the repaired file in order (the muxer's own index leaves the offsets at zero and its pictures come out
+    of order). `decodeOrderRanks` is shared with the MP4/MOV rebuild.
+  - Clip-wrapped MXF: sound wrapped as one KLV (IMF and OP-Atom sound, BWF or AES3 clip-wrapped by the partition's
+    essence container label), stopped before it was closed (its length still the zero written when it was opened) or
+    closed and then cut short (its length running past the end): its length is set to the whole samples there are, and
+    the footer's index gives their constant size (the descriptor's block align), with the durations patched as before.
+    A sound clip without a block align, or whose length field cannot hold the length, says why.
+  - MP4/MOV timecode tracks: when the reference clip has a QuickTime timecode track whose sample is the first thing in
+    its media data (as FFmpeg and cameras that write it up front put it), the damaged file's own timecode sample is
+    found there and the rebuilt file gets a timecode track (the reference's sample description, its one sample lasting
+    as long as the pictures, which name it in a `tref`); without one in the file, the sidecar's timecode is written as
+    its sample after the media data. The media item still gets the timecode as before. The repair check no longer
+    calls a movie with a timecode (data) track unopenable because FFmpeg finds no codec for that track.
+  - Tests:
+    - media `recoverMoreRecordingKinds`: DNxHR (dnxhr_lb), ProRes and H.264 long GOP MXF recordings written as a
+      recorder writes them with timecode 10:00:00:00, cut at 70 %, are repaired without a reference; every picture of
+      the repaired file is one written, in order, as many as the report says (DNxHR and ProRes: the first N exactly),
+      and the timecode reads 10:00:00:00. H.264: each index entry's flags, key frame offset and stream offset are the
+      whole file's, more than 20 B pictures are marked 0x33, every temporal offset points at a kept picture, and the
+      decoder gives the pictures with rising times. An MXF cut inside its header is refused with "The MXF file has no
+      whole frames". A MOV with timecode 01:02:03:04 cut at 80 % and rebuilt from a reference with another timecode
+      reads 01:02:03:04 (report 3723.16 s), every picture one of the whole file's and in its place but for the last
+      three (as the MOV rebuild test allows); with a reference that has no timecode track none is made. IMF sound
+      (ImfSoundWriter, stereo, 2 s) as a recorder leaves it when stopped (header and every sample, the clip KLV's
+      length still zero, no footer) and closed then cut at 70 %: both repaired, the first to all 96000 samples, each
+      decoding to the whole file's first samples exactly.
+  - Not done: clip-wrapped pictures (no recorder Montage reads writes them; the split by frame would need each
+    codec's frame sizes), XAVC's own metadata tracks (still skipped as other tracks), a timecode track when the
+    reference keeps its timecode sample anywhere but first in the media data, HEVC in MXF.
+- [x] 8. Captions follow shot changes found inside clips; EBU-TT-D metadata; IMSC 1.3 **Done.**
+  - Shot changes inside clips: the caption check (Check and Fix Timing, the timeline's shot-change ticks, MCP
+    `montage_edit_captions`) counts the cuts found in each clip's footage where the clip shows them now, without
+    Detect Shot Changes run first and without markers. Footage not yet looked at is looked at as the check runs (the
+    Captions panel starts it in the background and says "looking for shot changes in N clips"; Fix Timing waits for it
+    behind a progress dialog with Skip); what is found is kept with the project as the footage's stored analysis
+    (`StoredAnalysis` SceneCuts, in seconds of the file, saved and not undone), so each file is looked at once (and
+    again only when another file takes its place). Core `captionShotChanges(seq, project)`,
+    `footageWantingShotChanges`, `storeShotChanges`.
+  - EBU-TT-D's optional metadata (Tech 3380 ebuttm:documentMetadata, in the schema's order): originating system
+    (Montage and its version by default), target aspect ratio (the sequence's, reduced), active format description and
+    bar data (letterbox top/bottom or pillarbox left/right lines). Read back by `readEbuTtDMetadata`. MCP
+    `montage_captions` `ebu_metadata` (originating_system, aspect_ratio, active_format, top_bar_end, bottom_bar_start,
+    left_bar_end, right_bar_start; one pair of bars).
+  - IMSC 1.3 export (W3C, May 2026): the text profile with `ttp:contentProfiles` naming IMSC 1.1 and 1.3 text and the
+    sequence's display aspect ratio; Captions panel Export "TTML, IMSC 1.3", `exportCaptions` "imsc-1.3", MCP
+    `montage_captions` format `imsc-1.3`.
+  - Tests:
+    - core `captionsAtShotChanges`: cuts stored for a clip's footage count where the clip shows them (40 and 80 for
+      source frames 70 and 110 of a clip from source 30), not without the project, no markers made; looked at once and
+      not stored over; slipped to source 40 they move to 30 and 70; a caption 4 frames after one is flagged and fixed
+      onto it; another file in the item's place is looked at afresh; failed footage is not looked at again; disabled
+      clips are not looked at.
+    - core `ebuTtD`: letterbox and pillarbox metadata written in the schema's order and read back equal, the empty
+      metadata writes none; the default export carries "Montage <version>" and 12:5 for 3840 x 1600; passes the EBU
+      schema with xmllint (MONTAGE_TEST_EBUTTD_SCHEMA).
+    - core `imsc13`: three rates read back to the same captions, contentProfiles and displayAspectRatio "16 9", no
+      ttp:profile; passes the TTML2 schema with xmllint (MONTAGE_TEST_TTML_SCHEMA).
+    - app `captionsFollowShotChangesInsideClips`: a caption across a cut inside one clip (red to green at frame 50 of
+      a 100-frame H.264 file), with no Detect Shot Changes run, is moved onto the cut by Fix Timing; the look ran once
+      and is stored (one cut at 2.0 s); undo puts the caption back; saved and reopened, nothing is looked at again;
+      MCP `montage_edit_captions` lists frame 50 and fix_timing moves the caption in the saved project.
+  - Not done: a check that starts before a clip's footage has been looked at reports without it until the look ends
+    (the panel refreshes then).
+- [x] 9. Regenerated words timed from their own sound; transcript translation **Done.**
+  - `media/WordAlign`: `alignWords` reads when each of a known run of words is said from the sound: the sounded
+    stretches (5 ms frames over a threshold 40 dB under the loudest, edges found to the sample, pauses under 60 ms
+    joined over), and the boundaries between words matched to the pauses in order by dynamic programming from where
+    the letters (or, with a speech-to-text model, the recognised words) put them; a boundary with no pause goes to the
+    quietest 5 ms within 40 ms. Speech-to-text's word times are used only when they read as the sound does (most words
+    matched, in order, heard where something is sounded): whisper tiny's times for a 3 s clip all fall at its end and
+    are set aside. `alignTextToFile` does it for a file as a one-segment transcript (model "aligned").
+  - Regenerate Selected Words in This Voice: the new media's transcript is read from its own sound (with the
+    transcription model when it is here), not spread over its length by the letters; the old spread is kept for when
+    the sound cannot be read.
+  - Transcript translation: Transcript panel › Correct › Translate Transcript… (Sequence view) translates what the
+    sequence says a sentence at a time (`transcriptSentenceTrack`: one caption per sentence, from its first word to its
+    last, sentences ended by their punctuation or a pause) with Opus-MT on this computer, as a hidden caption track
+    "Transcript (<language>)" whose captions keep the original sentences' times; one undo step, a background job
+    ("captions-translate" with `transcript`). MCP `montage_translate_captions` `transcript: true`.
+  - `scripts/fetch-models.sh --translation` fetches English to German and back (Opus-MT, CC-BY-4.0, 270 MB each) into
+    `<dir>/translate` for MONTAGE_TRANSLATION_MODELS, pinned to TranslationModels.inc's revisions and SHA-256s.
+  - Tests:
+    - media `wordsTimedFromGeneratedSpeech`: six words generated one at a time (Kokoro) joined with pauses of 80 to
+      250 ms under -70 dBFS hiss: every start and end read back within 20 ms of where it was put, from the samples and
+      from the WAV at 16 kHz; spread by letters they are more than 100 ms off; with MONTAGE_TEST_WHISPER_MODEL, the
+      same within 20 ms with speech-to-text (whose times for this clip are set aside as not believable).
+    - core `captionsFromClipTranscripts`: one caption per sentence at the frames its words take (100-112, 112-130 for
+      a clip at double speed), in the transcript's language, words timed; translated, each keeps its start and end.
+    - app `translateTranscriptBySentence` (MONTAGE_TRANSLATION_MODELS with translate-en-de): three English sentences
+      become three German captions at the original sentences' starts and ends ("Hallo..."), one undo step; the same over
+      MCP on the saved project.
+  - Not done: words said without a pause between them are placed by speech-to-text's own word times or the letters
+    (tens of milliseconds, not 20); CI does not fetch the translation models (a workflow change needs the owner's OK:
+    `scripts/fetch-models.sh models --translation` and MONTAGE_TRANSLATION_MODELS=models/translate would run the
+    translation tests).
+- [x] 10. Camera metadata: the remaining DNG opcodes, opcode lists on linear DNGs, framing decision lists inside camera files, DPX header fields **Done.** (in part: see Not done)
+  - `media/DngOpcodes`: every opcode of DNG 1.6 is applied: WarpRectilinear2 (the radial polynomial to the 14th
+    power, its reciprocal form, tangential terms, the radius clamp, refusing a minimum not under the maximum),
+    MapTable, MapPolynomial, DeltaPerRow/Column, ScalePerRow/Column (a wrong count of values refused), TrimBounds (the
+    picture cut to its bounds, the opcodes after it working in the trimmed area) and FixBadPixelsList on data that is
+    not a Bayer mosaic (each bad point and rectangle filled from its neighbours in the same plane), beside those
+    applied before. An optional opcode Montage cannot apply is skipped; a required one is refused, as the format says.
+  - Linear DNGs (LinearRaw, three samples a pixel): opcode lists 1, 2 and 3 are applied to their planes, as to
+    mosaics (`applyDngLinearOpcodes`); a TrimBounds crops the developed picture.
+  - Lens-centre offsets: already done in an earlier commit (902f315d, the lens profile's optical centre); nothing new.
+  - FDLs inside camera files (`render/Fdl` `embeddedFdl`, `attachEmbeddedFdl`): a framing decision list carried in a
+    camera file's own metadata (searched for in the file's first 2 MB and last 4 MB: user data, XMP or a comment,
+    as JSON or escaped as XML text) or in the card's sidecar XML beside it (`<clip>.xml`, `<clip>M01.XML`) is attached
+    when the file is imported, as an FDL file chosen for it would be (the context naming the clip, else the one that
+    fits its size). Frame lines, framing from its canvas templates and the FDL export use it as before.
+  - DPX header fields (`media/DpxHeader`): file name, creation time, creator, project, copyright, transfer and
+    colorimetric codes, the image element's description, input device and serial, the film header (maker, type, perf
+    offset, prefix, count, format, frame position, sequence length, held count, frame rate, shutter angle, frame ID,
+    slate) and the TV header (timecode, user bits, interlace, frame rate, gamma), read and written in either byte
+    order. Exported DPX sequences carry the creator, input device, project name, the transfer and colorimetric codes
+    of the output colour space (its id as the element's description), frame rate, each frame's own file name, frame
+    position and timecode (from the export's start number and start timecode); FFmpeg's industry header is filled in
+    where it leaves none. DPX imported: its timecode (when the sequence has none), device, software, project and
+    copyright metadata, and a description naming a Montage colour space sets the clip's input transform.
+  - Tests:
+    - media `dngOpcodesEveryKind`: each opcode on a synthetic image matches the arithmetic the format sets out within
+      one code value: MapTable with a row pitch of two, MapPolynomial, Delta and Scale per row and column (wrong
+      counts refused), TrimBounds with an opcode after it working in the trimmed bounds, MapTable on one plane of a
+      linear image, FixBadPixelsList points and rectangles on a linear image, list 3 (TrimBounds, ScalePerColumn,
+      MapPolynomial, a bad pixel), WarpRectilinear2 against its formula (with tangential terms, the reciprocal form,
+      the radius clamp, an invalid clamp refused, the skip rule for optional opcodes); then a linear DNG with a
+      TrimBounds in list 1 and a MapPolynomial halving it in list 2 develops to the trimmed, half-bright reference
+      within 0.002.
+    - render `fdlInsideCameraFiles`: a MOV carrying `A001C005.fdl` in its comment, and a MOV with the same FDL (naming
+      that clip) escaped in its `M01.XML` sidecar, are imported with the FDL attached; each frames its clip as the
+      same FDL attached from its own file does (the same FDL, the same frame lines, the same picture rendered once
+      framed by the FDL's canvas template, which differs from the picture unframed). Without the sidecar nothing is
+      attached.
+    - media `dpxHeaderFields`: hand-made DPX files in both byte orders: every field written reads back as written,
+      the film scan reader reads the film header, the picture is unchanged, and a rewrite of some fields keeps the
+      others. An exported DPX sequence (three frames from 1001 at 01:00:00:00) has each frame's file name, position,
+      timecode, frame rates, creator, project and colour codes; probed, it has timecode 01:00:00:00, its software and
+      project, and its colour space from the description. The colour codes of Rec. 709, S-Log3, linear and ADX.
+  - Not done: X-Trans mosaics' FixBadPixelsList (passed over, as before); exported DPX headers carry no creation time
+    or sequence length (so that segmented and resumed renders write the same bytes).
+- [x] 11. MLV: dual ISO merged into one picture, focus pixels removed, LZMA and delta compressed files read **Done.** (in part: see Not done)
+  - `media/Lzma`: an LZMA decoder of Montage's own (no new dependency), refusing streams that run past their data,
+    refer before their start or hold bad properties.
+  - `media/Mlv`: frames compressed with LZMA, delta frames (each the difference from the one before) and both are
+    read, and LZMA-compressed sound; a delta file seeked backwards is decoded again from its first frame. A cut or
+    damaged compressed frame is refused, saying so.
+  - Dual ISO: found from the first frame (alternate pairs of rows brighter by a steady ratio, measured against rows of
+    the same colour), or from the recording's DISO block; merged into one picture with the range of both: the higher
+    ISO's rows in shadows and mid-tones, the lower ISO's in highlights (a smooth blend near clipping), each row's
+    other exposure interpolated from neighbours of the same colour. A DISO block saying it is off turns it off.
+  - Focus pixels: filled from their neighbours of the same colour, from a map in the `.fpm` text format (`x y` a line,
+    in the sensor's whole raw buffer, with an optional camera ID line) named for the camera's model ID and raw buffer
+    size, beside the file or in Montage's data folder (`focus-pixel-maps`); the frame's crop offset in that buffer is
+    taken from each frame's pan. A map for another camera is ignored.
+  - Probe: the clip's metadata says when a recording is dual ISO (`dual_iso`, both ISOs when its DISO block names
+    them), how it was compressed (`compression`), and which focus pixel map filled it (`focus_pixel_map`). A map
+    added beside a recording, or changed, is read again on its next open.
+  - Tests:
+    - media `magicLanternVideo` (new sections): LZMA, delta and LZMA-delta files (from
+      `tests/data/mlv/compressed-frames.bin`, written by Python's lzma module, an encoder independent of Montage's
+      decoder) give the same mosaics as the file uncompressed, in order and seeking back and forth, and the same sound;
+      a cut LZMA frame is refused naming LZMA; the probe's metadata names the compression. Focus pixels: with a map for
+      the camera beside the file, every listed pixel (at the frame's pan) is filled to within 64 codes of the true value
+      and no other pixel changes, and the metadata names the map; a map for another camera (written over it) is
+      ignored. Dual ISO: a synthetic frame (rows at 4x gain in pairs, with noise) is found as dual ISO with its ratio
+      within 3 %, merges to two more stops of range (within half a stop), and its highlights clipped in the bright rows
+      come back within 1 % of the true values, and the metadata says dual ISO; with a DISO block saying off, or in a
+      frame that is not dual ISO, nothing is merged.
+  - Not done: dual ISO recorded in alternate frames; detection only from the first frame (no switch in the
+    Inspector); no focus pixel maps are shipped (the user puts the camera's map beside the file or in the data folder);
+    MJPEG and H.264 MLV classes.
+- [x] 12. Timeline Sort, and the Editor Keyboard's timecode keypad and shuttle trim **Done.** (in part: see Not done)
+  - Clip › Sort Clips › By Name, By Timecode, By Reel, By Scene and Take, By Name Descending: the selected clips on
+    one track (they must be next to each other; else the target video track's clips) put in that order back to back
+    from where the first started (`core/EditOps` `sortClips`). Names compare with numbers read as numbers ("Shot 2"
+    before "Shot 10"); timecode is the media's source timecode at the clip's In; reel is the logged tape (or reel), then
+    timecode; take is scene, then take, then timecode. Linked clips move with their clips, what follows on the
+    affected tracks moves up by any gaps closed, a transition stays where its two clips are still neighbours. One undo
+    step; the selection is kept.
+  - Editor Keyboard keys: TIME CODE starts a timecode entry (pressed again, put away): the digits, "+" and "-" typed on
+    the keyboard's own keypad (or any keyboard) fill a timecode from the right, shown in the status bar; 00 types two
+    zeros; DUR ENTER (or Enter) goes there, or with "+"/"-" moves by it (in Trim mode trims the edit by it); Esc puts
+    it away. While an entry is under way the digits are the entry's, not a shortcut's. F/TC switches the readouts
+    between timecode and feet and frames; CAM, DATE TIME and CLIP NAME sort the media bin by camera, date recorded or
+    name. Each can be bound to something else in Keyboard Shortcuts › Speed Editor.
+  - SHTL in Trim mode trims dynamically: the wheel's speed zones (¼× to 32×) trim the selected edit as it plays (the
+    same dynamic trim J/L do, at fractional speeds too), the other way trims back, back to the middle keeps it as one
+    undo step; ESC ends Trim mode as before. Slips, slides, levels and transitions in SHTL still take the wheel's turns.
+  - MCP: `montage_sort_clips` (project, track, clips, by name|timecode|reel|take, descending), returning the track's
+    clips in order.
+  - Tests:
+    - app `timelineSortAndEditKeyboard`: three logged takes with their sound, cut in out of order with gaps, and a
+      clip after them: Sort by name orders them Shot 1, Shot 2, Shot 10 back to back from 0, their sound with them, the
+      tail moved up by the gaps closed, the selection kept, one undo step (undo puts all back); by timecode, by reel,
+      by scene and take and by name descending each give their order; with nothing selected the whole track is sorted.
+      On an attached (fake) Editor Keyboard: the keypad entry reads "1012" at 25 fps as 262 frames, "+100" as a move
+      of 25, "-5", a drop-frame entry, and refuses letters and nine digits; TIME CODE, "1", 00, two Backspaces, "12"
+      typed as key events and DUR ENTER put the playhead at 1 s 12 frames; "+5" and Enter move it 5 on; Esc puts an
+      entry away without moving. F/TC switches the counter to feet and back; CAM, DATE TIME and CLIP NAME sort the
+      media bin by those columns (then the bin is put back in project order). TIMELINE is pressed first, so the
+      program monitor is the one moved. In SHTL, ROLL at an edit, the wheel at the 2× zone trims 10 frames in 5 frames'
+      time (the program not playing), at the ½× zone 2 frames in 4, back the other way at 1×, and the middle keeps the
+      trim as one undo step.
+    - media `mcpSortsClips`: `montage_sort_clips` by name puts three clips in natural order back to back and moves the
+      next clip up; an unknown key and a single clip are refused.
+  - Not done: not checked against a real Editor Keyboard (none here); the keypad's key codes are taken to arrive as
+    the keyboard's ordinary key presses (its keyboard interface), not over the HID report the jog wheel uses; the
+    dynamic trim's speed is applied on a 20 ms timer, not frame-locked to playback; Sort does not reorder clips across
+    tracks of different kinds at once (a selection's first video track is sorted, its audio following as linked).
+- [x] 13. Montage's own leftovers **Done.** (in part: see Not done)
+  - Other makers' product and feature names taken out of MCP tool descriptions, UI texts (menu items, tooltips,
+    a file filter, an error) and source comments, about 290 places: comparisons with another product's feature are
+    gone. Kept where they name a file format or a compatibility name: Final Cut Pro 7 XML, FCPXML, AAF and Media
+    Composer bins and OP-Atom media, Avid Log Exchange, Nuke's .chan, .nk and ST maps, Adobe's gain map XMP, Apple's
+    spatial video boxes, GoPro's GPMF and log curves, .gcsv logs, YouTube's chapter list, the keymap presets' old names,
+    and hardware (the Blackmagic Speed Editor, HUI). The changed menu texts and one engine text (a DNxHR preset's
+    description) are brought into every translation file.
+  - Phase 22 Not done lines closed: item 14's "the MCP path is not tested" (media `layeredVectorImport` added: a
+    layered SVG placed over MCP `montage_place_media` `psd_mode` sequence as a nested sequence with a track per layer,
+    `layer` refused for it); item 12's "the Inspector's Add Dash and Remove Dash buttons are not tested" (app
+    `shapePathInProgramMonitor` added: a stroke picked, Add Dash dashes a solid line and repeats the last pair, Remove
+    Dash takes it off and is disabled at one pair, one undo step each). Both pass.
+  - Not done: the keymap presets named after other editors' layouts keep their names (they are what users choose
+    them by); the media bin's Import Layers as Sequence menu item is still untested; the other Phase 22 Not done lines
+    are not small.
+- [x] 14. Camera motion metadata from Sony, DJI, Insta360, Canon and Blackmagic RAW, with the lens's distortion in the stabilising warp **Done.** (in part: see Not done)
+  - `media/MotionData` reads, besides GoPro's GPMF, CAMM and .gcsv logs: Sony's rtmd track (its gyro and accelerometer
+    with their units, scales and zero-rate offsets, the readout), DJI's djmd track (the attitude quaternions of each
+    frame, turned into turning speeds between readings; the readout, the focal length and the fisheye coefficients the
+    clip gives; a clip the camera steadied itself refused, as before), Insta360's trailer at the end of the file (its
+    gyro records, plain or raw counts over the sensors' ranges, timed from the first frame; the readout), Canon's cndm
+    track (half-float gyro and accelerometer in the acquisition metadata, the readout, the EIS state) and Blackmagic
+    RAW's motion packets (`mogy`, `moac`). A track is known by its tag, else by what its packets hold; the kind with
+    the most readings is taken.
+  - The lens: `GyroLens` (none, radial, or the equidistant fisheye with four coefficients), `gyroProject` /
+    `gyroUnproject`. A clip whose metadata gives its focal length and lens (DJI) is synced with them as given (not
+    found from the footage), its path kept as "gyro 2" with a `lens` line ("gyro 1" paths of projects saved before
+    read and render as they did). Camera Gyro then warps through the lens: with Lens Distortion (Camera Gyro)
+    `gyro_lens` Removed (the default) the stabilised picture is rectilinear, straight lines straight; Kept keeps the
+    lens's look. Zoom to Fill and the source-point mapping use the lens too. Lining the data up now compares only
+    the frames the readings cover at each offset (at least three quarters of them), so data that ends with the
+    picture, as cameras write it, lines up too.
+  - MCP: `montage_add_effect`'s stabilize description names the formats read and `gyro_lens`. Inspector: the
+    Stabilize status says the motion data's source and the lens's field of view, "its distortion known" when it is.
+  - Tests:
+    - media `cameraMotionFormats`: the shaky camera's readings written, 37 ms behind its picture, as each camera
+      writes them: a Sony rtmd track with zero-rate offsets and scales in degrees and g, a DJI djmd track of attitude
+      quaternions with its focal length, a Canon cndm track of half floats after a timecode entry, Blackmagic RAW
+      packets in a track of an unknown tag, an Insta360 trailer appended to the file; each is found, read to the
+      written readings (to the format's precision), its readout and accelerometer, and synced to the picture within
+      4 ms with the sensor's axes found; a DJI clip steadied in camera is marked so; the raw Insta360 records read to
+      their values.
+    - media `gyroLensDistortion`: a fisheye camera shaking before a wall of straight lines, with DJI metadata giving
+      its attitude, focal length and coefficients: the lens read, Analyze keeps "gyro 2" with the lens, and Camera Gyro
+      with the distortion removed holds the view with a line across and a line up and down each straight within 1 px
+      where they lie in the rectilinear view, on three frames; as shot, and stabilised keeping the lens, the line bends
+      by more than 2 px.
+    - media `gyroStabilization` (unchanged) passes; `goproGyro` skips here without GoPro's sample clips, as before.
+  - Not done: not checked against camera files (no samples); Sony's MXF (Venice) metadata and its lens distortion
+    table, Insta360's lens offsets and 360° cameras, Canon's CRM files, a readout from Blackmagic RAW, DJI's 360°
+    schemas and the horizon from DJI's attitude (no accelerometer) are not read.
+- [x] 15. Tethered stills capture through gphoto2 **Done.**
+  - `media/Tether`: a session runs gphoto2 as a separate program (not linked; the installed one or the program given):
+    `--capture-tethered` keeps the camera tethered so shots taken with its own button are saved as they are taken; a
+    shot asked for stops that for `--capture-image-and-download`; live view reads `--capture-movie --stdout` (a run of
+    JPEGs) where the camera gives one (a camera without one says so and stays tethered). Each shot's Exif is read
+    (`readStillMetadata`: camera, lens, ISO, shutter, aperture, focal length, when taken; JPEGs and TIFF-based raw
+    files). A camera unplugged (gphoto2 reporting the device gone) ends the session with the reason; the shots stay.
+    `detectTetherCameras` lists the cameras (`--auto-detect`).
+  - File › Tethered Capture… (`TetherDialog`): program, camera (Detect), folder, bin ("Tethered"), Live view, Start /
+    Stop, Take Shot; each shot lands in the bin in order with its Exif as metadata and its time taken, one undo step
+    each. MCP: `montage_tethered_capture` with detect, start, capture, live_view, stop and status.
+  - Tests:
+    - app `tetheredCapture`, through a stand-in for gphoto2 (`tests/tools/gphoto2_standin.cpp`, run as Montage runs
+      gphoto2): the Exif written into a JPEG read back; the camera detected; a press of the camera's own button and two
+      shots taken from the dialog land in the bin in order, named, in the folder, with their ISO, camera and time
+      taken; one undo step each; live view shows the camera's picture and stops; stopped with no error; the camera
+      unplugged after a shot: that shot lands, the session ends saying the camera was lost, and a capture after it
+      does nothing; a session started with the camera gone ends at once saying so, and Detect finds none. Clean under
+      valgrind.

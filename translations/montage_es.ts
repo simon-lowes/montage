@@ -7156,6 +7156,18 @@
         <source>Removed</source>
         <translation type="unfinished">Eliminado</translation>
     </message>
+    <message>
+        <source>Fujifilm F-Log / F-Gamut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Insta360 I-Log / Rec.2020</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sony S-Log2 / S-Gamut</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>InterpretFootageDialog</name>
@@ -8108,6 +8120,18 @@ Download it now?</source>
             <numerusform></numerusform>
             <numerusform></numerusform>
         </translation>
+    </message>
+    <message>
+        <source>The MXF file&apos;s sound is wrapped as one clip, and its sample size is not given</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The MXF file&apos;s sound clip has no room for its length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The MXF file&apos;s sound clip is longer than its length field can say</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -10104,6 +10128,29 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>Translated into %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message numerus="yes">
+        <source>; looking for shot changes in %n clip(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>TTML, IMSC 1.3 (*.ttml)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Looking for shot changes inside the clips...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translate Transcript</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::CaptureDialog</name>
@@ -11478,6 +11525,54 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Checking in the background: the shots are listed here when it is done.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Match Transforms</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Find the position, scale and rotation of the clips selected in the timeline (else every shot) from the reference, however little they differ</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project&apos;s takes nearest the reference&apos;s picture for the selected shot, best first: the one picked is put in by Apply Fix</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Take:</source>
+        <translation type="unfinished">Toma:</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation type="unfinished">Desactivado</translation>
+    </message>
+    <message>
+        <source>Wipe</source>
+        <translation type="unfinished">Limpiar</translation>
+    </message>
+    <message>
+        <source>Difference</source>
+        <translation type="unfinished">Variación</translation>
+    </message>
+    <message>
+        <source>The reference in the Program monitor in step with this sequence, wiped beside it or as their difference</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reference in viewer:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Matching the shots&apos; transforms to the reference…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(gone)</source>
+        <translation type="unfinished">(se fue)</translation>
+    </message>
+    <message>
+        <source>, not checked frame by frame</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -18153,6 +18248,10 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <source>In the cut</source>
         <translation type="unfinished">En el corte</translation>
     </message>
+    <message>
+        <source>Note %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::LinedScriptPanel</name>
@@ -18165,20 +18264,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Lea un guión (fountain, draft final .fdx o texto plano) y encuentre cada línea en las tomas transcritas</translation>
     </message>
     <message>
-        <source>Edit…</source>
-        <translation type="unfinished">Editar…</translation>
-    </message>
-    <message>
-        <source>Change the script&apos;s text (its lines are found again)</source>
-        <translation type="unfinished">Cambiar el texto del script (sus líneas se encuentran de nuevo)</translation>
-    </message>
-    <message>
         <source>Find Takes</source>
         <translation type="unfinished">Buscar tomas</translation>
-    </message>
-    <message>
-        <source>Look for each line again (after transcribing more takes)</source>
-        <translation type="unfinished">Busque cada línea de nuevo (después de transcribir más tomas)</translation>
     </message>
     <message>
         <source>Export PDF…</source>
@@ -18252,16 +18339,120 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">No hay lectura de esta línea</translation>
     </message>
     <message>
-        <source>Edit Script</source>
-        <translation type="unfinished">Editar guión</translation>
-    </message>
-    <message>
-        <source>Fountain or plain text: a name in capitals above each speech</source>
-        <translation type="unfinished">Fuente o texto plano: un nombre en mayúsculas sobre cada discurso</translation>
-    </message>
-    <message>
         <source>Script</source>
         <translation type="unfinished">Guión</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation type="unfinished">Tipo</translation>
+    </message>
+    <message>
+        <source>Type the script beside its pages, each line laid out as you type it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Look for each line again in every take</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two-Up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play two takes of the line picked side by side, each from where it starts the line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Revision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Script revisions: what changes is starred and its pages issued in the revision&apos;s colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Revision…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Read Revised Draft…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Read Revised Draft</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fountain: INT. or EXT. starts a scene, a name in capitals above each speech</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a line of the script first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>; revision %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Revise Script</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Script Revision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Revision %1: changes from now on are marked with it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear Script Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Script Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two-Up needs two takes of the line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(circled)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The takes of this line cannot be shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Note…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Revision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation type="unfinished">Nombre:</translation>
+    </message>
+    <message>
+        <source>Revision Colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pages:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Type Script</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -25765,6 +25956,38 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>&amp;Tethered Capture…</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Sort Clips</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The selected clips (or the target video track&apos;s) in order, back to back; what follows moves up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By &amp;Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By &amp;Timecode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By &amp;Reel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By Scene and T&amp;ake</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By Name, &amp;Descending</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dynamic trim at %1x: the shuttle&apos;s middle keeps it</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -28225,6 +28448,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>%1 (ended)</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reference</source>
+        <translation type="unfinished">Referencia</translation>
     </message>
 </context>
 <context>
@@ -33817,6 +34044,37 @@ Neither did I.</source>
     </message>
 </context>
 <context>
+    <name>montage::ScriptTwoUpView</name>
+    <message>
+        <source>Two-Up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation type="unfinished">Reproducir</translation>
+    </message>
+    <message>
+        <source>Sound: Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Which take is heard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">Cerrar</translation>
+    </message>
+    <message>
+        <source>Sound: Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">Detener</translation>
+    </message>
+</context>
+<context>
     <name>montage::SelfTestDialog</name>
     <message>
         <source>Hardware Self-Test</source>
@@ -35427,6 +35685,42 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
         <source>No angle on that key at the playhead</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Readouts in feet and frames</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Readouts in timecode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The media bin cannot be put in that order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move by %1 (DUR ENTER)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Go to %1 (DUR ENTER)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Timecode entry put away</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not a timecode: %1</source>
+        <translation type="unfinished">No es un código de tiempo: %1</translation>
+    </message>
+    <message>
+        <source>Trimmed %1 frame(s)</source>
+        <translation type="unfinished">Marco(s) recortado(s) %1</translation>
+    </message>
+    <message>
+        <source>At %1</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::StackedTimelineCanvas</name>
@@ -36909,6 +37203,74 @@ Right-click: width, LFE, height and audio object.</source>
         <source>In and Out</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>New Group of Folder...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Folder to %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Folder to Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Folder from %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Folder from Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This Track&apos;s Switches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selection and Editing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation type="unfinished">Silenciar</translation>
+    </message>
+    <message>
+        <source>Solo</source>
+        <translation type="unfinished">Solo</translation>
+    </message>
+    <message>
+        <source>Lock</source>
+        <translation type="unfinished">Bloquear</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation type="unfinished">Mostrar</translation>
+    </message>
+    <message>
+        <source>Pan</source>
+        <translation type="unfinished">Pan</translation>
+    </message>
+    <message>
+        <source>Automation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Record Arming</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Comping</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (its own)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Track&apos;s Group Switch</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::TrackGroupsDialog</name>
@@ -36953,10 +37315,6 @@ Right-click: width, LFE, height and audio object.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>&amp;Mute and solo</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>&amp;Volume (relative)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -36982,10 +37340,6 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Sequence › Suspend Track Groups (Ctrl+Shift+G) suspends every group at once</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>&amp;Tracks in the group:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -37066,6 +37420,50 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Track Colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Mute</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Solo (&amp;heard alone)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Loc&amp;k</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sho&amp;w (picture tracks&apos; output)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Tracks and folders in the group:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>  (by its folder)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Folder %1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>audio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Folder to Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Folder from Group</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -37575,6 +37973,38 @@ so the jump in the picture morphs across instead of cutting</source>
             <numerusform></numerusform>
             <numerusform></numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Translate Transcript…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is no translation from %1</source>
+        <translation type="unfinished">No hay traducción de %1</translation>
+    </message>
+    <message>
+        <source>Translate Transcript</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translate what is said (%1) into:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translation runs on this computer with Opus-MT (University of Helsinki, CC-BY-4.0), one model per language pair.</source>
+        <translation type="unfinished">La traducción se ejecuta en este ordenador con Opus-MT (Universidad de Helsinki, CC-BY-4.0), un modelo por par de idiomas.</translation>
+    </message>
+    <message>
+        <source>Nothing in the sequence is transcribed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is no translation from %1 to %2</source>
+        <translation type="unfinished">No hay traducción de %1 a %2</translation>
+    </message>
+    <message>
+        <source>Translating the transcript…</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
