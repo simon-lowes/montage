@@ -43238,6 +43238,36 @@ private slots:
         noText.videoTracks[3].clips[0].enabled = false;
         worst = largestDifference(renderSequenceFrame(r, noText, 3, {}), *page, &where, &overOne);
         QVERIFY2(worst <= 2 && overOne <= page->width * page->height * 3 / 1000, qPrintable(where));
+
+        // Over MCP: the drawing's layers placed as a nested sequence, a track a layer; a single layer is refused (that
+        // is for Photoshop files).
+        Project mp = makeDefaultProject();
+        const QString project = QString::fromStdString(path("vector-mcp.montage"));
+        QVERIFY(saveProject(mp, project.toStdString()));
+        McpServer server;
+        int rid = 1;
+        auto call = [&](QJsonObject args) {
+            args["project"] = project;
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", rid++}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_place_media"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        const QJsonObject placed = call({{"media", QString::fromStdString(art)}, {"psd_mode", "sequence"}, {"at", 0}});
+        QVERIFY2(!placed.value("isError").toBool(), QJsonDocument(placed).toJson().constData());
+        QVERIFY(call({{"media", QString::fromStdString(art)}, {"psd_mode", "layer"}, {"layer", "Back"}}).value("isError").toBool());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        QCOMPARE(back.sequences.size(), size_t(2));
+        const Clip& nested = back.active()->videoTracks.at(0).clips.at(0);
+        const MediaItem* nestedItem = back.findMedia(nested.mediaId);
+        QVERIFY(nestedItem && nestedItem->kind == MediaKind::Sequence);
+        const Sequence* layered = back.findSequence(nestedItem->sequenceId);
+        QVERIFY(layered && layered->videoTracks.size() == 3);
+        QCOMPARE(layered->videoTracks[0].name, std::string("Back"));
+        QCOMPARE(layered->videoTracks[2].name, std::string("Front"));
     }
 
     // The largest difference between two pictures (code values), and the mean.

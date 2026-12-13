@@ -27855,6 +27855,39 @@ const auto seq = [this] { return state()->sequence(); };
             return false;
         };
         QTRY_VERIFY(placeRow());
+        // A stroke picked: Add Dash makes a solid line dashed, then repeats its last dash and gap; Remove Dash takes the
+        // last pair off again (each one undo step), and is off while only the first pair is left.
+        QVERIFY(state()->edit("Stroke", [id](Project&, Sequence& s) {
+            Effect& g = edit::clipById(s, id)->generator;
+            std::vector<ShapeItem> items = shapeContents(g);
+            ShapeItem stroke;
+            stroke.type = "stroke", stroke.id = "stroke1";
+            items.push_back(stroke);
+            setShapeContents(g, items);
+            return true;
+        }));
+        QTRY_VERIFY((list = inspector->findChild<QComboBox*>("shapeItems")) != nullptr && list->findData(QStringLiteral("stroke1")) >= 0);
+        const int strokeRow = list->findData(QStringLiteral("stroke1"));
+        list->setCurrentIndex(strokeRow);
+        emit list->activated(strokeRow);
+        QTRY_VERIFY(inspector->findChild<QPushButton*>("addStrokeDash") != nullptr);
+        QVERIFY(strokeDashes(gen(), "stroke1").empty());
+        QVERIFY(!inspector->findChild<QPushButton*>("removeStrokeDash")->isEnabled());
+        inspector->findChild<QPushButton*>("addStrokeDash")->click();
+        QTRY_COMPARE(strokeDashes(gen(), "stroke1"), (std::vector<double>{10, 10}));
+        QVERIFY(state()->edit("Dashes", [id](Project&, Sequence& s) {
+            setStrokeDashes(edit::clipById(s, id)->generator, "stroke1", {12, 4});
+            return true;
+        }));
+        QTRY_VERIFY(inspector->findChild<QPushButton*>("addStrokeDash") != nullptr);
+        inspector->findChild<QPushButton*>("addStrokeDash")->click();
+        QTRY_COMPARE(strokeDashes(gen(), "stroke1"), (std::vector<double>{12, 4, 12, 4}));
+        QTRY_VERIFY(inspector->findChild<QPushButton*>("removeStrokeDash") && inspector->findChild<QPushButton*>("removeStrokeDash")->isEnabled());
+        inspector->findChild<QPushButton*>("removeStrokeDash")->click();
+        QTRY_COMPARE(strokeDashes(gen(), "stroke1"), (std::vector<double>{12, 4}));
+        QTRY_VERIFY(inspector->findChild<QPushButton*>("removeStrokeDash") && !inspector->findChild<QPushButton*>("removeStrokeDash")->isEnabled());
+        state()->undo();
+        QCOMPARE(strokeDashes(gen(), "stroke1"), (std::vector<double>{12, 4, 12, 4}));
         state()->setSelection({}, false);
     }
 
