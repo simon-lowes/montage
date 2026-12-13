@@ -34444,6 +34444,202 @@ colorspaces:
         QVERIFY(!exportLinedScriptPdf(layoutLinedScript(none, nullptr), dir.filePath("none.pdf")));
     }
 
+    // Script revisions, notes per line, takes found again when transcribed, and two readings side by side.
+    void scriptRevisionsNotesAndTwoUp() {
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        int stills = 0;
+        // A take: a still of one colour whose transcript says these speeches, a second apart.
+        auto take = [&](const std::string& name, QColor colour, const std::vector<std::string>& said) -> Id {
+            QImage q(64, 36, QImage::Format_RGB32);
+            q.fill(colour);
+            const QString path = dir.filePath(QStringLiteral("take%1.png").arg(stills++));
+            MediaItem m;
+            if (!q.save(path) || !probeMedia(path.toStdString(), m)) return 0;
+            m.id = p.newId();
+            m.name = name;
+            auto t = std::make_shared<Transcript>();
+            double at = 1;
+            for (const std::string& words : said) {
+                TranscriptSegment seg;
+                seg.start = at;
+                seg.text = words;
+                for (const QString& w : QString::fromStdString(words).split(' ')) {
+                    seg.words.push_back({at, at + 0.35, w.toStdString(), -1, {}});
+                    at += 0.4;
+                }
+                seg.end = at;
+                at += 1;
+                t->segments.push_back(seg);
+            }
+            m.transcript = t;
+            p.media.push_back(m);
+            return m.id;
+        };
+        // Six speeches, each with words of its own.
+        std::vector<std::string> speech;
+        for (int i = 0; i < 6; ++i) {
+            std::string line;
+            for (const char* w : {"a", "b", "c", "d", "e", "f"}) line += (line.empty() ? "" : " ") + std::string("word") + std::to_string(i) + w;
+            speech.push_back(line);
+        }
+        auto scriptOf = [&](const std::vector<std::string>& lines, const std::string& action) {
+            std::string s = "Title: Revised\n\nINT. HALL - DAY\n\n" + action + "\n\n";
+            for (size_t i = 0; i < lines.size(); ++i) s += (i % 2 ? "MARY\n" : "JOHN\n") + lines[i] + ".\n\n";
+            return s;
+        };
+        const Id a = take("a.mov", QColor(220, 30, 30), speech);
+        const Id b = take("b.mov", QColor(30, 40, 220), {speech[0], speech[1], speech[2]});
+        QVERIFY(a && b);
+        QCOMPARE(setProjectScript(p, "revised.fountain", "", scriptOf(speech, "People talk.")), 6);
+        QVERIFY(p.script.revisions.empty() && p.script.blockRevisions.empty());
+        const auto before = p.script.readings;
+        // The colours come in the order pages are issued on.
+        QCOMPARE(revisionColour(0).name, std::string("White"));
+        QCOMPARE(revisionColour(1).name, std::string("Blue"));
+        QCOMPARE(revisionColour(1).color, std::string("#c9dcf2"));
+        QCOMPARE(revisionColour(10).name, std::string("Double Blue"));
+        const ScriptRevision blue = nextScriptRevision(p.script);
+        QCOMPARE(blue.name, std::string("Blue"));
+        QVERIFY(!blue.date.empty());
+        Project bare = makeDefaultProject();
+        QVERIFY(!startScriptRevision(bare, blue));
+        QVERIFY(startScriptRevision(p, blue));
+        // A note on the second line.
+        QVERIFY(setScriptNote(p, 1, "Mary turns away on her last word"));
+        QVERIFY(!setScriptNote(p, 99, "nowhere"));
+        // The Blue draft rewrites the fourth speech and the action; the other lines keep their takes and the note.
+        std::vector<std::string> revised = speech;
+        revised[3] = "brand new words nobody has said yet";
+        reviseProjectScript(p, scriptOf(revised, "People talk quietly."));
+        QCOMPARE(p.script.readings.size(), size_t(6));
+        for (int line : {0, 1, 2, 4, 5}) {
+            QCOMPARE(p.script.readings[size_t(line)].size(), before[size_t(line)].size());
+            for (size_t k = 0; k < before[size_t(line)].size(); ++k) {
+                QCOMPARE(p.script.readings[size_t(line)][k].media, before[size_t(line)][k].media);
+                QCOMPARE(p.script.readings[size_t(line)][k].start, before[size_t(line)][k].start);
+            }
+        }
+        QVERIFY(p.script.readings[3].empty());
+        QCOMPARE(p.script.notes.at(1), std::string("Mary turns away on her last word"));
+        const Screenplay sp = readScreenplay(p.script);
+        int changed = 0;
+        for (size_t i = 0; i < sp.blocks.size(); ++i) {
+            const int r = blockRevision(p.script, i);
+            QVERIFY(r == -1 || r == 0);
+            changed += r == 0;
+            const bool rewritten = QString::fromStdString(sp.blocks[i].text).contains("brand new") ||
+                                   QString::fromStdString(sp.blocks[i].text).contains("quietly");
+            QCOMPARE(r == 0, rewritten);
+        }
+        QCOMPARE(changed, 2);
+        // Laid out: the page is on blue with the revision's name at the top, the changed rows starred, the note numbered.
+        const LinedScriptLayout l = layoutLinedScript(p, nullptr);
+        QCOMPARE(l.pages, 1);
+        QCOMPARE(l.pageRevisions.at(0), 0);
+        QCOMPARE(l.paper(0), QColor("#c9dcf2"));
+        QVERIFY(l.revisionLabel(0).startsWith("Blue Rev."));
+        int starred = 0;
+        for (const auto& r : l.rows) {
+            QCOMPARE(r.starred, r.revision == 0);
+            starred += r.starred;
+        }
+        QVERIFY(starred >= 2);
+        QCOMPARE(l.notes.size(), size_t(1));
+        QCOMPARE(l.notes[0].line, 1);
+        QCOMPARE(l.notes[0].number, 1);
+        QVERIFY(l.noteAt(0, {20.0, l.notes[0].y + LinedScriptLayout::kRow / 2}));
+        QImage img(int(LinedScriptLayout::kPageWidth), int(LinedScriptLayout::kPageHeight), QImage::Format_RGB32);
+        {
+            QPainter painter(&img);
+            paintLinedScriptPage(painter, l, 0);
+        }
+        QCOMPARE(img.pixelColor(5, 5), QColor("#c9dcf2"));
+        auto inked = [&](QRect r) {
+            int n = 0;
+            for (int y = r.top(); y <= r.bottom(); ++y)
+                for (int x = r.left(); x <= r.right(); ++x) n += qGray(img.pixel(x, y)) < 140;
+            return n;
+        };
+        for (const auto& r : l.rows) {
+            const int stars = inked(QRect(494, int(r.y), 10, int(LinedScriptLayout::kRow)));
+            QVERIFY2(r.starred ? stars > 0 : stars == 0, qPrintable(r.text));
+        }
+        const QColor dot = img.pixelColor(int(20.0) - 3, int(l.notes[0].y + LinedScriptLayout::kRow / 2) - 3);
+        QVERIFY2(dot.red() > 200 && dot.blue() < 80, qPrintable(dot.name()));
+        // A first draft prints on white with nothing starred.
+        Project first = p;
+        first.script.revisions.clear(), first.script.blockRevisions.clear();
+        const LinedScriptLayout white = layoutLinedScript(first, nullptr);
+        QCOMPARE(white.paper(0), QColor(Qt::white));
+        QVERIFY(white.revisionLabel(0).isEmpty());
+        QVERIFY(std::none_of(white.rows.begin(), white.rows.end(), [](const auto& r) { return r.starred; }));
+        // Saved and opened again, the revisions, their marks and the notes are as they were.
+        const std::string file = dir.filePath("revised.montage").toStdString();
+        QVERIFY(saveProject(p, file));
+        Project back;
+        QVERIFY(loadProject(file, back));
+        QCOMPARE(back.script.revisions.size(), size_t(1));
+        QVERIFY(back.script.revisions[0] == p.script.revisions[0]);
+        QVERIFY(back.script.blockRevisions == p.script.blockRevisions);
+        QVERIFY(back.script.notes == p.script.notes);
+        // A take transcribed again lands on its lines: b now also reads the new fourth speech, and no longer the first.
+        Project old = p;
+        {
+            auto t = std::make_shared<Transcript>(*p.findMedia(b)->transcript);
+            t->segments.erase(t->segments.begin());
+            TranscriptSegment seg;
+            seg.start = 30;
+            seg.text = revised[3];
+            double at = 30;
+            for (const QString& w : QString::fromStdString(revised[3]).split(' ')) {
+                seg.words.push_back({at, at + 0.35, w.toStdString(), -1, {}});
+                at += 0.4;
+            }
+            seg.end = at;
+            t->segments.push_back(seg);
+            p.findMedia(b)->transcript = t;
+        }
+        QCOMPARE(transcriptsChanged(old, p), std::vector<Id>{b});
+        QVERIFY(transcriptsChanged(p, p).empty());
+        findScriptTakesIn(p, {b});
+        auto reads = [&](int line, Id m) {
+            const auto& rs = p.script.readings[size_t(line)];
+            return std::any_of(rs.begin(), rs.end(), [&](const ScriptReading& r) { return r.media == m; });
+        };
+        QVERIFY(reads(3, b));
+        QVERIFY(!reads(0, b));
+        QVERIFY(reads(0, a) && reads(1, b) && reads(2, b));
+        // The script as typed: each line's kind as it is being written.
+        using T = TypedLine;
+        QVERIFY((fountainLineKinds("INT. HOUSE - NIGHT\n\nJOHN\n(quietly)\nHello there.\n\nCUT TO:") ==
+                 std::vector<T>{T::Heading, T::Blank, T::Character, T::Parenthetical, T::Dialogue, T::Blank, T::Transition}));
+        QVERIFY((fountainLineKinds("Some action.\n\nJOHN") == std::vector<T>{T::Action, T::Blank, T::Character}));
+        QVERIFY((fountainLineKinds("Some action.\n\nJOHN\n") == std::vector<T>{T::Action, T::Blank, T::Character, T::Blank}));
+        QVERIFY((fountainLineKinds("ext. road - dusk") == std::vector<T>{T::Heading}));
+        // Two readings of the third line side by side: a on the left, b on the right, each in its half.
+        const auto& line2 = p.script.readings[2];
+        int ra = -1, rb = -1;
+        for (size_t k = 0; k < line2.size(); ++k) (line2[k].media == a ? ra : rb) = int(k);
+        QVERIFY(ra >= 0 && rb >= 0 && rb != ra);
+        Project two;
+        QCOMPARE(scriptTwoUp(p, 2, ra, 99, two), Id(0));
+        const Id seq = scriptTwoUp(p, 2, ra, rb, two);
+        QVERIFY(seq);
+        const Sequence* s = two.findSequence(seq);
+        QVERIFY(s);
+        QCOMPARE(s->width, 128);
+        QCOMPARE(s->height, 36);
+        const Image frame = renderSequenceFrame(two, *s, 0, RenderOptions());
+        auto colourAt = [&](int x, int y) {
+            const float* px = frame.at(x, y);
+            return QColor::fromRgbF(std::clamp(px[0], 0.f, 1.f), std::clamp(px[1], 0.f, 1.f), std::clamp(px[2], 0.f, 1.f));
+        };
+        QVERIFY2(colourAt(32, 18).red() > 180 && colourAt(32, 18).blue() < 80, qPrintable(colourAt(32, 18).name()));
+        QVERIFY2(colourAt(96, 18).blue() > 180 && colourAt(96, 18).red() < 80, qPrintable(colourAt(96, 18).name()));
+        QVERIFY(colourAt(4, 4).red() > 180 && colourAt(124, 32).blue() > 180);
+    }
+
     // A frame the GPU cannot draw (an adjustment layer) falls back to the CPU whole, and a clip it cannot grade (a
     // mask with Refine Edges) is made on the CPU and composited there; either way the picture is the CPU's.
     // OpenFX plug-ins' on-screen controls and OpenGL: controls drawn with the Draw Suite are painted at the pixels they

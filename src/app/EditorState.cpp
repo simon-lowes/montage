@@ -30,6 +30,7 @@
 #include "core/MediaLog.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectLock.h"
+#include "core/ScriptCut.h"
 #include "media/AutoDuck.h"
 #include "media/ContentCredentials.h"
 #include "media/Decoder.h"
@@ -243,6 +244,7 @@ bool EditorState::edit(const QString& label, const std::function<bool(Project&, 
         return false;
     }
     followDucks(before, true);
+    followScript(before);
     if (project_ == before) return true;
     QDateTime now = QDateTime::currentDateTimeUtc();
     bool merge = !mergeKey.isEmpty() && mergeKey == lastMergeKey_ && history_.canUndo() &&
@@ -269,6 +271,7 @@ bool EditorState::amend(const std::function<bool(Project&, Sequence&)>& fn) {
         project_ = std::move(before);
         return false;
     }
+    followScript(before);
     if (project_ == before) return true;
     history_.touch();
     emit projectChanged();
@@ -315,6 +318,11 @@ void EditorState::updateGesture(const std::function<void(Project&, Sequence&)>& 
     followDucks(gesture_->origin, false);
     gesture_->changed = !(project_ == gesture_->origin);
     emit projectChanged();
+}
+
+void EditorState::followScript(const Project& before) {
+    if (project_.script.text.empty()) return;
+    if (const std::vector<Id> changed = transcriptsChanged(before, project_); !changed.empty()) findScriptTakesIn(project_, changed);
 }
 
 void EditorState::followDucks(const Project& before, bool say) {

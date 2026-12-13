@@ -34715,6 +34715,28 @@ private slots:
         r = script(QJsonObject{{"project", project}, {"action", "match"}});
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
         QCOMPARE(r.value("structuredContent").toObject().value("read").toInt(), 2);
+        // A revision started, a note on line one and a revised draft: line one keeps its takes and its note, the rewritten
+        // line is marked Blue.
+        r = script(QJsonObject{{"project", project}, {"action", "revision"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QVERIFY(text(r).contains("Blue"));
+        QVERIFY(script(QJsonObject{{"project", project}, {"action", "revision"}, {"color", "not a colour"}}).value("isError").toBool());
+        r = script(QJsonObject{{"project", project}, {"action", "note"}, {"line", 0}, {"text", "Soft on the push in"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QVERIFY(script(QJsonObject{{"project", project}, {"action", "note"}, {"line", 9}, {"text", "nowhere"}}).value("isError").toBool());
+        r = script(QJsonObject{{"project", project}, {"action", "revise"},
+                               {"script", "INT. HALL - NIGHT\n\nANNA\nWhere were you last night?\n\nBEN\n(shrugs)\nNowhere you would know.\n\n"
+                                          "She turns away.\n"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        lines = r.value("structuredContent").toObject().value("lines").toArray();
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines[0].toObject().value("takes").toArray().size(), 2);
+        QCOMPARE(lines[0].toObject().value("note").toString(), QString("Soft on the push in"));
+        QVERIFY(!lines[0].toObject().contains("revision"));
+        QCOMPARE(lines[1].toObject().value("revision").toString(), QString("Blue"));
+        QVERIFY(loadProject(project.toStdString(), back));
+        QCOMPARE(back.script.revisions.size(), size_t(1));
+        QCOMPARE(back.script.format, std::string("fountain"));
         const QString pdf = QString::fromStdString(path("lined.pdf"));
         r = script(QJsonObject{{"project", project}, {"action", "pdf"}, {"path", pdf}});
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));

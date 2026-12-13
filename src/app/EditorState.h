@@ -342,6 +342,9 @@ private:
     // Auto Ducks kept up to date are made again where the edit changed the dialogue under them (media/AutoDuck.h), so
     // that they are part of the edit's own undo step. `say`: tell of keyframes moved by hand that were kept.
     void followDucks(const Project& before, bool say);
+    // The script's lines looked for again in the takes whose transcripts the edit changed (core/ScriptCut.h
+    // findScriptTakesIn), as part of the edit's own undo step.
+    void followScript(const Project& before);
     bool refuseReadOnly();     // true, with a message, when the project cannot be changed
     void releaseLock();        // lets go of the current project's lock, if held
     bool reloadFromDisk();     // a read-only project, read again (keeping what is shown)

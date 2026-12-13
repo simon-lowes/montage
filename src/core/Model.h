@@ -900,11 +900,23 @@ struct ScriptReading {
     double score = 0;
     bool operator==(const ScriptReading&) const = default;
 };
+// A revision of the script (core/ScriptCut.h startScriptRevision): its name and the colour of the pages it is issued on.
+struct ScriptRevision {
+    std::string name;   // "Blue"
+    std::string color;  // "#rrggbb"
+    std::string date;   // the day it was started (ISO 8601), "" = not said
+    bool operator==(const ScriptRevision&) const = default;
+};
 struct ProjectScript {
     std::string name;    // the file it was read from, or what it was called ("" for none)
     std::string format;  // "fountain", "fdx" or "text"
     std::string text;    // "" when the project has no script
     std::vector<std::vector<ScriptReading>> readings;  // per line; empty until matched
+    std::vector<ScriptRevision> revisions;  // in the order issued; changes are marked with the last
+    // Per block (in the order readScreenplay gives them): the revision it was last changed in (an index into
+    // `revisions`), -1 for the first draft. Empty: all the first draft.
+    std::vector<int> blockRevisions;
+    std::map<int, std::string> notes;  // per line (readScreenplay's): the script supervisor's note
     bool operator==(const ProjectScript&) const = default;
 };
 

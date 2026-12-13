@@ -1600,8 +1600,24 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
                                          {"extra", r.extraWords}, {"score", r.score}});
             lines.append(takes);
         }
-        root["script"] = QJsonObject{{"name", qs(p.script.name)}, {"format", qs(p.script.format)}, {"text", qs(p.script.text)},
-                                     {"readings", lines}};
+        QJsonObject so{{"name", qs(p.script.name)}, {"format", qs(p.script.format)}, {"text", qs(p.script.text)}, {"readings", lines}};
+        if (!p.script.revisions.empty()) {
+            QJsonArray revisions;
+            for (const ScriptRevision& r : p.script.revisions)
+                revisions.append(QJsonObject{{"name", qs(r.name)}, {"color", qs(r.color)}, {"date", qs(r.date)}});
+            so["revisions"] = revisions;
+        }
+        if (!p.script.blockRevisions.empty()) {
+            QJsonArray blocks;
+            for (int r : p.script.blockRevisions) blocks.append(r);
+            so["blockRevisions"] = blocks;
+        }
+        if (!p.script.notes.empty()) {
+            QJsonArray notes;
+            for (const auto& [line, note] : p.script.notes) notes.append(QJsonObject{{"line", line}, {"text", qs(note)}});
+            so["notes"] = notes;
+        }
+        root["script"] = so;
     }
     if (!p.fillerWords.empty()) {
         QJsonArray words;
@@ -1818,6 +1834,16 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
                 if (r.media) line.push_back(r);
             }
             p.script.readings.push_back(std::move(line));
+        }
+        for (const auto& rv : so.value("revisions").toArray()) {
+            const QJsonObject r = rv.toObject();
+            p.script.revisions.push_back({ss(r.value("name")), ss(r.value("color")), ss(r.value("date"))});
+        }
+        for (const auto& bv : so.value("blockRevisions").toArray())
+            p.script.blockRevisions.push_back(std::clamp(bv.toInt(-1), -1, int(p.script.revisions.size()) - 1));
+        for (const auto& nv : so.value("notes").toArray()) {
+            const QJsonObject n = nv.toObject();
+            if (n.value("line").toInt(-1) >= 0 && !ss(n.value("text")).empty()) p.script.notes[n.value("line").toInt()] = ss(n.value("text"));
         }
     }
     for (const auto& bv : root.value("smartBins").toArray()) {

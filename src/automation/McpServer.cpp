@@ -8752,12 +8752,19 @@ void McpServer::Impl::addTools() {
         "Keep a screenplay in the project and see which takes read each of its lines (the lined script): action \"set\" "
         "reads a script (text or a file: Fountain, Final Draft .fdx or plain text) and finds each line in the transcribed "
         "takes; \"match\" finds them again after more takes are transcribed; \"status\" lists the lines with their takes "
-        "(best first, circled ones marked) and which one the active sequence uses; \"pdf\" writes the lined script; "
-        "\"remove\" takes the script away. Transcribe the takes first.",
+        "(best first, circled ones marked), which one the active sequence uses, its note and the revision it was last "
+        "changed in; \"revision\" starts a revision (the next colour, or name and color): what changes from then on is "
+        "marked with it; \"revise\" replaces the text with a new draft (lines unchanged keep their takes and notes, the "
+        "rest are marked with the current revision and looked for); \"note\" sets or clears a line's note; \"pdf\" "
+        "writes the lined script; \"remove\" takes the script away. Transcribe the takes first.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
-            "action":{"type":"string","enum":["set","match","status","pdf","remove"],"default":"status"},
-            "script":{"type":"string","description":"set: the script's text"},
-            "script_file":{"type":"string","description":"set: or a file holding it"},
+            "action":{"type":"string","enum":["set","match","status","revision","revise","note","pdf","remove"],"default":"status"},
+            "script":{"type":"string","description":"set, revise: the script's text"},
+            "script_file":{"type":"string","description":"set, revise: or a file holding it"},
+            "name":{"type":"string","description":"revision: its name (default the next colour's: Blue, Pink...)"},
+            "color":{"type":"string","description":"revision: its pages' colour, #rrggbb"},
+            "line":{"type":"integer","description":"note: the line (as status numbers them)"},
+            "text":{"type":"string","description":"note: the note (empty clears it)"},
             "min_coverage":{"type":"number","default":0.6,"description":"set, match: share of a line a reading must say (0.2-1)"},
             "path":{"type":"string","description":"pdf: where to write it"}},"required":["project"]})json",
         false, [](const QJsonObject& a) {
@@ -8788,6 +8795,12 @@ void McpServer::Impl::addTools() {
                     read += takes.isEmpty() ? 0 : 1;
                     inCut += i < used.size() && used[i] >= 0 ? 1 : 0;
                     line["takes"] = takes;
+                    if (const auto n = l.project.script.notes.find(int(i)); n != l.project.script.notes.end())
+                        line["note"] = QString::fromStdString(n->second);
+                    for (size_t b = 0; b < sp.blocks.size(); ++b)
+                        if (sp.blocks[b].firstLine >= 0 && int(i) >= sp.blocks[b].firstLine && int(i) < sp.blocks[b].firstLine + sp.blocks[b].lineCount)
+                            if (const int r = blockRevision(l.project.script, b); r >= 0)
+                                line["revision"] = QString::fromStdString(l.project.script.revisions[size_t(r)].name);
                     lines.append(line);
                 }
                 return ok(message.isEmpty() ? QStringLiteral("%1 of %2 line(s) read by a take, %3 in the cut").arg(read).arg(sp.lines.size()).arg(inCut)
@@ -8811,6 +8824,38 @@ void McpServer::Impl::addTools() {
                 return status(QStringLiteral("Found %1 of %2 line(s) in the takes").arg(found).arg(readScreenplay(l.project.script).lines.size()));
             }
             if (l.project.script.text.empty()) return fail("The project has no script (use action \"set\")");
+            if (action == QLatin1String("revision")) {
+                ScriptRevision r = nextScriptRevision(l.project.script);
+                if (a.contains("name")) r.name = a.value("name").toString().trimmed().toStdString();
+                if (const QColor c(a.value("color").toString()); a.contains("color")) {
+                    if (!c.isValid()) return fail(QStringLiteral("Not a colour: %1").arg(a.value("color").toString()));
+                    r.color = c.name().toStdString();
+                }
+                if (r.name.empty()) return fail("Pass a name");
+                startScriptRevision(l.project, r);
+                save(l);
+                return status(QStringLiteral("Revision %1 started: changes are marked with it").arg(QString::fromStdString(r.name)));
+            }
+            if (action == QLatin1String("revise")) {
+                std::string text = a.value("script").toString().toStdString();
+                if (const QString file = a.value("script_file").toString(); !file.isEmpty()) {
+                    QFile f(absolute(file));
+                    if (!f.open(QIODevice::ReadOnly)) return fail(QStringLiteral("Cannot open %1").arg(file));
+                    text = f.readAll().toStdString();
+                    if (scriptFormat(file.toStdString(), text) == "fdx") text = fdxToFountain(text);
+                }
+                if (QString::fromStdString(text).trimmed().isEmpty()) return fail("Pass script or script_file");
+                reviseProjectScript(l.project, text, o);
+                save(l);
+                return status({});
+            }
+            if (action == QLatin1String("note")) {
+                if (!a.contains("line")) return fail("Pass line");
+                if (!setScriptNote(l.project, a.value("line").toInt(-1), a.value("text").toString().toStdString()))
+                    return fail(QStringLiteral("The script has no line %1").arg(a.value("line").toInt(-1)));
+                save(l);
+                return status({});
+            }
             if (action == QLatin1String("match")) {
                 matchProjectScript(l.project, o);
                 save(l);
@@ -9250,7 +9295,9 @@ void McpServer::Impl::addTools() {
         "Each shot of the sequence (each stretch where one clip from media is the picture on top) compared with the "
         "offline cut's reference movie, as an editor checks a conform from an XML, AAF or EDL: matches; reframed (the "
         "reposition the list lost, solved as scale, rotation and position, keyed where it moves); slipped (the source "
-        "frames off by `slip`); other_take (the reference shows another take: `media`, `source_in`); no_match; or missing "
+        "frames off by `slip`); other_take (the reference shows another take: `media`, `source_in`; `takes` lists the "
+        "project's takes nearest the reference's picture, best first, found among all its movies whatever their scene); "
+        "no_match (with `takes` when any come near); or missing "
         "(a gap here where the reference has a picture: `clip` 0). "
         "Grades are not counted and the reference's burnt-in timecode and overlays are masked. apply puts right every "
         "shot that can be (one save); markers adds a coloured marker on each shot that differs.",
