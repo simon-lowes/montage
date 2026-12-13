@@ -139,7 +139,7 @@ under a software licence, so they are downloaded from their authors' pages as th
   `8d97f012f7b2f22bb79cb0d0983a7ba27a52c1796ee3f63cbf25b4d28630adce`). Trained on Libri2Mix's clean two-speaker mixtures,
   whose speech is LibriSpeech's (CC BY 4.0).
 
-Nor gphoto2: File › Tethered Capture runs the [gphoto2](http://www.gphoto.org) program installed on the computer (on
+Nor gphoto2: File › Tethered Capture runs the [gphoto2](http://www.gphoto.org) program installed on the computer (GPL-2.0-or-later, built on
 [libgphoto2](https://github.com/gphoto/libgphoto2), LGPL-2.1-or-later), or one the user names, as a separate program;
 Montage links nothing of it and its packages do not carry it. Its test runs a stand-in of Montage's own
 (`tests/tools/gphoto2_standin.cpp`) in its place.

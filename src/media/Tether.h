@@ -1,5 +1,5 @@
 // Montage — tethered stills capture: a camera on USB taking stills straight into the project, through gphoto2 run as
-// a separate program (LGPL; Montage links nothing of it and runs whichever gphoto2 is installed, or the program given).
+// a separate program (GPL, on the LGPL libgphoto2; Montage links nothing of it and runs whichever gphoto2 is installed, or the program given).
 // A session keeps the camera tethered (`gphoto2 --capture-tethered`): shots taken with the camera's own shutter button
 // are saved to the session's folder as they are taken; a capture asked for here stops that a moment for
 // `gphoto2 --capture-image-and-download`. With live view on, the camera's live picture is read
