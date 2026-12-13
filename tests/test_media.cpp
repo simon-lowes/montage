@@ -452,8 +452,10 @@ void writeVoiceWav(const std::string& path, double seconds, double hz, const std
 // `neutral`: the camera's response to the light (raw = scene x neutral, undone by its AsShotNeutral); `frameRate` > 0
 // marks it a CinemaDNG frame.
 // `opcodes`: its opcode lists 1 to 3 (bytes as stored; empty for none).
+// `linear`: stored already demosaiced (a linear DNG: three samples a pixel) rather than as a mosaic.
 bool writeTestDng(const std::string& path, int w, int h, const std::function<std::array<double, 3>(int, int)>& scene, int orientation = 1,
-                  std::array<double, 3> neutral = {1, 1, 1}, double frameRate = 0, const std::array<std::vector<uint8_t>, 3>& opcodes = {}) {
+                  std::array<double, 3> neutral = {1, 1, 1}, double frameRate = 0, const std::array<std::vector<uint8_t>, 3>& opcodes = {},
+                  bool linear = false) {
     struct Entry {
         uint16_t tag, type;
         uint32_t count;
@@ -470,23 +472,27 @@ bool writeTestDng(const std::string& path, int w, int h, const std::function<std
         for (double x : v) r.push_back(int32_t(std::lround(x * 10000))), r.push_back(10000);
         entries.push_back({tag, type, uint32_t(v.size()), bytes(r.data(), r.size() * 4)});
     };
-    const uint32_t dataBytes = uint32_t(w) * uint32_t(h) * 2;
+    const uint32_t samples = linear ? 3 : 1;
+    const uint32_t dataBytes = uint32_t(w) * uint32_t(h) * 2 * samples;
     longs(254, {0});
     longs(256, {uint32_t(w)});
     longs(257, {uint32_t(h)});
-    shorts(258, {16});
+    if (linear) shorts(258, {16, 16, 16});
+    else shorts(258, {16});
     shorts(259, {1});
-    shorts(262, {32803});
+    shorts(262, {uint16_t(linear ? 34892 : 32803)});
     ascii(271, "Montage");
     ascii(272, "Test Camera");
     longs(273, {8});  // the pixels follow the header
     shorts(274, {uint16_t(orientation)});
-    shorts(277, {1});
+    shorts(277, {uint16_t(samples)});
     longs(278, {uint32_t(h)});
     longs(279, {dataBytes});
     shorts(284, {1});
-    shorts(33421, {2, 2});
-    byteList(33422, {0, 1, 1, 2});
+    if (!linear) {
+        shorts(33421, {2, 2});
+        byteList(33422, {0, 1, 1, 2});
+    }
     byteList(50706, {1, 4, 0, 0});
     byteList(50707, {1, 1, 0, 0});
     ascii(50708, "Montage Test Camera");
@@ -506,8 +512,11 @@ bool writeTestDng(const std::string& path, int w, int h, const std::function<std
         for (int x = 0; x < w; ++x) {
             const auto c = scene(x, y);
             const int ch = (y % 2 == 0) ? (x % 2 == 0 ? 0 : 1) : (x % 2 == 0 ? 1 : 2);
-            const uint16_t v = uint16_t(std::clamp(c[size_t(ch)] * neutral[size_t(ch)] * 0.8, 0.0, 1.0) * 65535 + 0.5);
-            file.push_back(uint8_t(v & 0xff)), file.push_back(uint8_t(v >> 8));
+            for (int k = 0; k < int(samples); ++k) {
+                const int at = linear ? k : ch;
+                const uint16_t v = uint16_t(std::clamp(c[size_t(at)] * neutral[size_t(at)] * 0.8, 0.0, 1.0) * 65535 + 0.5);
+                file.push_back(uint8_t(v & 0xff)), file.push_back(uint8_t(v >> 8));
+            }
         }
     // The IFD, then the values too long to sit in it.
     const uint32_t extra0 = ifd + 2 + uint32_t(entries.size()) * 12 + 4;
@@ -9355,6 +9364,285 @@ private slots:
         QVERIFY2(developRaw(file, img, &err), err.c_str());
         QCOMPARE(img.width, W);
         std::remove(file.c_str());
+    }
+
+    void dngOpcodesEveryKind() {
+        // Opcode parameters as the specification stores them (big-endian).
+        struct Params {
+            std::vector<uint8_t> b;
+            Params& u32(uint32_t v) {
+                for (int s = 24; s >= 0; s -= 8) b.push_back(uint8_t(v >> s));
+                return *this;
+            }
+            Params& u16(uint16_t v) {
+                b.push_back(uint8_t(v >> 8)), b.push_back(uint8_t(v));
+                return *this;
+            }
+            Params& f64(double d) {
+                uint64_t v;
+                std::memcpy(&v, &d, 8);
+                for (int s = 56; s >= 0; s -= 8) b.push_back(uint8_t(v >> s));
+                return *this;
+            }
+            Params& f32(float f) {
+                uint32_t v;
+                std::memcpy(&v, &f, 4);
+                return u32(v);
+            }
+            // An area: its rectangle, planes and pitch.
+            Params& area(uint32_t top, uint32_t left, uint32_t bottom, uint32_t right, uint32_t plane, uint32_t planes, uint32_t rowPitch,
+                         uint32_t colPitch) {
+                return u32(top).u32(left).u32(bottom).u32(right).u32(plane).u32(planes).u32(rowPitch).u32(colPitch);
+            }
+        };
+        auto op = [](uint32_t id, const Params& p, uint32_t flags = 0) { return DngOpcode{id, 0x01030000, flags, p.b}; };
+
+        // List 1 on a mosaic, MapTable: every other row and column (one colour of the mosaic) through a table, the values
+        // past its end taking its last entry; the others as they were.
+        const int W = 20, H = 14;
+        auto mosaic = [&] {
+            std::vector<uint16_t> m(size_t(W) * H);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) m[size_t(y) * W + size_t(x)] = uint16_t(1000 + 97 * x + 1301 * y);
+            return m;
+        };
+        {
+            Params p;
+            p.area(0, 0, H, W, 0, 1, 2, 2).u32(20000);
+            for (uint32_t i = 0; i < 20000; ++i) p.u16(uint16_t(65535 - 3 * i));
+            std::vector<uint16_t> m = mosaic();
+            const std::vector<uint16_t> before = m;
+            QCOMPARE(applyDngMosaicOpcodes({op(kMapTable, p)}, 1, m.data(), W, H, W, 0, 65535), 1);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const uint16_t was = before[size_t(y) * W + size_t(x)];
+                    const uint16_t want = y % 2 || x % 2 ? was : uint16_t(65535 - 3 * std::min<int>(was, 19999));
+                    QVERIFY2(m[size_t(y) * W + size_t(x)] == want, qPrintable(QString("%1,%2: %3 not %4").arg(x).arg(y).arg(m[size_t(y) * W + size_t(x)]).arg(want)));
+                }
+        }
+        // List 2 (between the black, 1000 here, and the white, 61000, as 0 to 1): MapPolynomial, DeltaPerRow,
+        // DeltaPerColumn, ScalePerRow and ScalePerColumn, each to within one code value of the specification's arithmetic
+        // (clipped to 0 to 1 after each).
+        const double black = 1000, white = 61000, span = white - black;
+        auto norm = [&](double v) { return (v - black) / span; };
+        auto code = [&](double n) { return black + std::clamp(n, 0.0, 1.0) * span; };
+        {
+            const std::vector<double> poly{0.02, 0.6, 0.3, -0.1};
+            Params p;
+            p.area(2, 3, H, W, 0, 1, 1, 1).u32(3);
+            for (double c : poly) p.f64(c);
+            std::vector<uint16_t> m = mosaic();
+            const std::vector<uint16_t> before = m;
+            QCOMPARE(applyDngMosaicOpcodes({op(kMapPolynomial, p)}, 2, m.data(), W, H, W, black, white), 1);
+            double worst = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double n = norm(before[size_t(y) * W + size_t(x)]);
+                    const double want = y < 2 || x < 3 ? before[size_t(y) * W + size_t(x)] : code(poly[0] + n * (poly[1] + n * (poly[2] + n * poly[3])));
+                    worst = std::max(worst, std::fabs(m[size_t(y) * W + size_t(x)] - want));
+                }
+            QVERIFY2(worst <= 1, qPrintable(QString::number(worst)));
+        }
+        for (uint32_t id : {kDeltaPerRow, kDeltaPerColumn, kScalePerRow, kScalePerColumn}) {
+            // (rows 1, 4, 7, 10 and 13 and columns 2, 5, ... 17: every third from the area's corner)
+            const bool perRow = id == kDeltaPerRow || id == kScalePerRow, scale = id == kScalePerRow || id == kScalePerColumn;
+            const uint32_t count = perRow ? 5 : 6;
+            std::vector<float> values;
+            for (uint32_t i = 0; i < count; ++i) values.push_back(scale ? 0.5f + 0.25f * float(i) : -0.1f + 0.07f * float(i));
+            Params p;
+            p.area(1, 2, H, 19, 0, 1, 3, 3).u32(count);
+            for (float v : values) p.f32(v);
+            std::vector<uint16_t> m = mosaic();
+            const std::vector<uint16_t> before = m;
+            QCOMPARE(applyDngMosaicOpcodes({op(id, p)}, 2, m.data(), W, H, W, black, white), 1);
+            double worst = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double was = before[size_t(y) * W + size_t(x)];
+                    double want = was;
+                    if (y >= 1 && x >= 2 && x < 19 && (y - 1) % 3 == 0 && (x - 2) % 3 == 0) {
+                        const double v = values[size_t(perRow ? (y - 1) / 3 : (x - 2) / 3)];
+                        want = code(scale ? norm(was) * v : norm(was) + v);
+                    }
+                    worst = std::max(worst, std::fabs(m[size_t(y) * W + size_t(x)] - want));
+                }
+            QVERIFY2(worst <= 1, qPrintable(QString("opcode %1: %2").arg(id).arg(worst)));
+            // A count that is not the area's rows (or columns) is passed over, as the specification requires.
+            Params wrong;
+            wrong.area(1, 2, H, 19, 0, 1, 3, 3).u32(count + 1);
+            for (uint32_t i = 0; i <= count; ++i) wrong.f32(2);
+            QCOMPARE(applyDngMosaicOpcodes({op(id, wrong)}, 2, m.data(), W, H, W, black, white), 0);
+        }
+        // TrimBounds: the mosaic kept as it is, the part kept reported, and the opcodes after it working inside that part.
+        {
+            Params trim, delta;
+            trim.u32(3).u32(4).u32(11).u32(16);
+            delta.area(0, 0, 8, 12, 0, 1, 1, 1).u32(8);
+            for (int i = 0; i < 8; ++i) delta.f32(0.25f);
+            std::vector<uint16_t> m = mosaic();
+            const std::vector<uint16_t> before = m;
+            DngBounds kept;
+            QCOMPARE(applyDngMosaicOpcodes({op(kTrimBounds, trim), op(kDeltaPerRow, delta)}, 2, m.data(), W, H, W, black, white, nullptr, 0, 0,
+                                           nullptr, {}, &kept),
+                     2);
+            QVERIFY(kept.top == 3 && kept.left == 4 && kept.bottom == 11 && kept.right == 16);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double was = before[size_t(y) * W + size_t(x)];
+                    const double want = y >= 3 && y < 11 && x >= 4 && x < 16 ? code(norm(was) + 0.25) : was;
+                    QVERIFY(std::fabs(m[size_t(y) * W + size_t(x)] - want) <= 1);
+                }
+        }
+
+        // A linear DNG's planes (three a pixel): a table on the second plane only, and a listed bad pixel and bad
+        // rectangle filled from their plane's good neighbours (on a smooth gradient, its value there).
+        {
+            auto planes = [&] {
+                std::vector<uint16_t> m(size_t(W) * H * 3);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                        for (int c = 0; c < 3; ++c) m[(size_t(y) * W + size_t(x)) * 3 + size_t(c)] = uint16_t(2000 + 211 * x + 307 * y + 5000 * c);
+                return m;
+            };
+            Params table;
+            table.area(0, 0, H, W, 1, 1, 1, 1).u32(65536);
+            for (uint32_t i = 0; i < 65536; ++i) table.u16(uint16_t(i / 2));
+            std::vector<uint16_t> m = planes();
+            const std::vector<uint16_t> smooth = m;
+            QCOMPARE(applyDngLinearOpcodes({op(kMapTable, table)}, 1, m.data(), W, H, 3, 3, W * 3, nullptr, 65535), 1);
+            for (size_t i = 0; i < m.size(); ++i) QCOMPARE(m[i], i % 3 == 1 ? uint16_t(smooth[i] / 2) : smooth[i]);
+            m = smooth;
+            for (int c = 0; c < 3; ++c) {
+                m[(size_t(6) * W + 9) * 3 + size_t(c)] = 65535;  // (row 6, column 9)
+                for (int y = 2; y < 4; ++y)
+                    for (int x = 12; x < 14; ++x) m[(size_t(y) * W + size_t(x)) * 3 + size_t(c)] = 0;  // (rows 2 to 3, columns 12 to 13)
+            }
+            Params bad;
+            bad.u32(0).u32(1).u32(1).u32(6).u32(9).u32(2).u32(12).u32(4).u32(14);
+            const double blacks[3] = {0, 0, 0};
+            QCOMPARE(applyDngLinearOpcodes({op(kFixBadPixelsList, bad)}, 2, m.data(), W, H, 3, 3, W * 3, blacks, 65535), 1);
+            for (int c = 0; c < 3; ++c) {
+                const size_t at = (size_t(6) * W + 9) * 3 + size_t(c);
+                QVERIFY2(std::abs(int(m[at]) - int(smooth[at])) <= 1, qPrintable(QString("%1 not %2").arg(m[at]).arg(smooth[at])));
+                for (int y = 2; y < 4; ++y)
+                    for (int x = 12; x < 14; ++x) {
+                        // (a rectangle's pixels see more good neighbours on one side: within a step of the gradient)
+                        const size_t r = (size_t(y) * W + size_t(x)) * 3 + size_t(c);
+                        QVERIFY2(std::abs(int(m[r]) - int(smooth[r])) <= 307, qPrintable(QString("%1 not %2").arg(m[r]).arg(smooth[r])));
+                    }
+            }
+        }
+
+        // List 3 on a demosaiced picture: TrimBounds cuts it (the rows kept moved up), and a ScalePerColumn after it works
+        // on what was kept; MapPolynomial and a listed bad pixel too.
+        {
+            const int PW = 12, PH = 10;
+            std::vector<float> px(size_t(PW) * PH * 3);
+            auto orig = [&](int y, int x, int c) { return 0.05f + 0.03f * float(x) + 0.04f * float(y) + 0.01f * float(c); };
+            for (int y = 0; y < PH; ++y)
+                for (int x = 0; x < PW; ++x)
+                    for (int c = 0; c < 3; ++c) px[(size_t(y) * PW + size_t(x)) * 3 + size_t(c)] = orig(y, x, c);
+            Params trim, scale, poly, bad;
+            trim.u32(1).u32(2).u32(9).u32(11);
+            scale.area(0, 0, 8, 9, 0, 3, 1, 1).u32(9);
+            for (int i = 0; i < 9; ++i) scale.f32(0.5f + 0.1f * float(i));
+            poly.area(0, 0, 8, 9, 2, 1, 1, 1).u32(2).f64(0.1).f64(0.5).f64(0.25);
+            bad.u32(0).u32(1).u32(0).u32(4).u32(5);
+            DngBounds kept;
+            QCOMPARE(applyDngPictureOpcodes({op(kTrimBounds, trim), op(kScalePerColumn, scale), op(kMapPolynomial, poly), op(kFixBadPixelsList, bad)},
+                                            px.data(), PW, PH, 3, 0, 0, nullptr, {}, &kept),
+                     4);
+            QVERIFY(kept.top == 1 && kept.left == 2 && kept.bottom == 9 && kept.right == 11);
+            double worst = 0;
+            for (int y = 0; y < 8; ++y)
+                for (int x = 0; x < 9; ++x)
+                    for (int c = 0; c < 3; ++c) {
+                        if (y == 4 && x == 5) continue;
+                        double v = std::clamp(double(orig(y + 1, x + 2, c)) * (0.5 + 0.1 * x), 0.0, 1.0);
+                        if (c == 2) v = std::clamp(0.1 + 0.5 * v + 0.25 * v * v, 0.0, 1.0);
+                        worst = std::max(worst, std::fabs(px[(size_t(y) * 9 + size_t(x)) * 3 + size_t(c)] - v));
+                    }
+            QVERIFY2(worst * 65535 <= 1, qPrintable(QString::number(worst * 65535)));
+        }
+
+        // WarpRectilinear2: where a pixel is taken from, by the specification's polynomial in the radius (held between
+        // the valid radii), multiplied or divided, with its tangential terms.
+        {
+            const int PW = 101, PH = 61;
+            const double cx = 50, cy = 30, m = std::sqrt(50.0 * 50 + 30.0 * 30);
+            auto wr2 = [&](std::vector<double> kr, double kt0, double kt1, double minR, double maxR, bool reciprocal) {
+                Params p;
+                p.u32(1);
+                kr.resize(15, 0);
+                for (double k : kr) p.f64(k);
+                p.f64(kt0).f64(kt1).f64(minR).f64(maxR).f64(0.5).f64(0.5).u32(reciprocal ? 1 : 0);
+                return op(kWarpRectilinear2, p);
+            };
+            const std::vector<double> kr{1, 0.02, 0.03, -0.01, 0.004};
+            auto poly = [&](double r) { return kr[0] + kr[1] * r + kr[2] * r * r + kr[3] * r * r * r + kr[4] * r * r * r * r; };
+            double sx, sy;
+            for (const auto& [x, y] : {std::pair{100.0, 60.0}, std::pair{70.0, 20.0}, std::pair{50.0, 30.0}}) {
+                const double dx = (x - cx) / m, dy = (y - cy) / m, r2 = dx * dx + dy * dy, r = std::sqrt(r2);
+                // (held to at most 0.8)
+                const double f = poly(std::min(r, 0.8));
+                const double kt0 = 0.001, kt1 = -0.002;
+                QVERIFY(dngWarpSource(wr2(kr, kt0, kt1, 0, 0.8, false), 0, x, y, PW, PH, sx, sy));
+                const double ex = cx + m * (f * dx + kt0 * 2 * dx * dy + kt1 * (r2 + 2 * dx * dx));
+                const double ey = cy + m * (f * dy + kt1 * 2 * dx * dy + kt0 * (r2 + 2 * dy * dy));
+                QVERIFY2(std::fabs(sx - ex) < 1e-9 && std::fabs(sy - ey) < 1e-9, qPrintable(QString("%1 %2 / %3 %4").arg(sx).arg(sy).arg(ex).arg(ey)));
+                QVERIFY(dngWarpSource(wr2(kr, 0, 0, 0, 1, true), 0, x, y, PW, PH, sx, sy));
+                QVERIFY(std::fabs(sx - (cx + m * dx / poly(r))) < 1e-9 && std::fabs(sy - (cy + m * dy / poly(r))) < 1e-9);
+            }
+            // Valid radii out of order: not a warp to apply.
+            QVERIFY(!dngWarpSource(wr2(kr, 0, 0, 0.5, 0.5, false), 0, 1, 1, PW, PH, sx, sy));
+            // The skip rule: a WarpRectilinear straight after an optional WarpRectilinear2 is its fallback, left out; after
+            // a required one, applied too.
+            std::vector<float> pic(size_t(PW) * PH * 3);
+            for (int y = 0; y < PH; ++y)
+                for (int x = 0; x < PW; ++x)
+                    for (int c = 0; c < 3; ++c) pic[(size_t(y) * PW + size_t(x)) * 3 + size_t(c)] = 0.1f + 0.006f * float(x) + 0.004f * float(y);
+            Params barrel;
+            barrel.u32(1).f64(1).f64(0.08).f64(0).f64(0).f64(0).f64(0).f64(0.5).f64(0.5);
+            const DngOpcode required = wr2({1, 0, 0.03}, 0, 0, 0, 1, false);
+            const DngOpcode optionalFlagged{kWarpRectilinear2, 0x01030000, 1, required.params};
+            std::vector<float> alone = pic, skipped = pic, both = pic;
+            QCOMPARE(applyDngPictureOpcodes({optionalFlagged}, alone.data(), PW, PH, 3), 1);
+            QCOMPARE(applyDngPictureOpcodes({optionalFlagged, op(kWarpRectilinear, barrel)}, skipped.data(), PW, PH, 3), 1);
+            QCOMPARE(applyDngPictureOpcodes({required, op(kWarpRectilinear, barrel)}, both.data(), PW, PH, 3), 2);
+            QVERIFY(skipped == alone);
+            QVERIFY(both != alone);
+        }
+
+        // A linear DNG developed: list 1's TrimBounds cuts the picture, and list 2's MapPolynomial (halving every value)
+        // gives the picture of a scene half as bright.
+        if (!rawAvailable()) QSKIP("Built without LibRaw");
+        const int DW = 64, DH = 48;
+        auto scene = [](double k) {
+            return [k](int x, int y) { return std::array<double, 3>{k * (0.2 + 0.004 * x), k * (0.3 + 0.002 * y), k * 0.25}; };
+        };
+        const std::string file = path("op_linear.dng"), half = path("op_linear_half.dng");
+        Params trim, halve;
+        trim.u32(4).u32(6).u32(DH - 4).u32(DW - 6);
+        halve.area(0, 0, DH, DW, 0, 3, 1, 1).u32(1).f64(0).f64(0.5);
+        QVERIFY(writeTestDng(file, DW, DH, scene(1), 1, {1, 1, 1}, 0,
+                             {dngOpcodeListBytes({op(kTrimBounds, trim)}), dngOpcodeListBytes({op(kMapPolynomial, halve)}), {}}, true));
+        QVERIFY(writeTestDng(half, DW, DH, scene(0.5), 1, {1, 1, 1}, 0, {}, true));
+        RawImage got, ref;
+        std::string err;
+        QVERIFY2(developRaw(file, got, &err), err.c_str());
+        QVERIFY2(developRaw(half, ref, &err), err.c_str());
+        QVERIFY2(ref.width == DW && ref.height == DH, qPrintable(QString("%1x%2").arg(ref.width).arg(ref.height)));
+        QVERIFY2(got.width == DW - 12 && got.height == DH - 8, qPrintable(QString("%1x%2").arg(got.width).arg(got.height)));
+        double worst = 0;
+        for (int y = 0; y < got.height; ++y)
+            for (int x = 0; x < got.width; ++x)
+                for (int c = 0; c < 3; ++c)
+                    worst = std::max(worst, std::fabs(double(got.rgb[(size_t(y) * size_t(got.width) + size_t(x)) * 3 + size_t(c)]) -
+                                                      double(ref.rgb[(size_t(y + 4) * DW + size_t(x + 6)) * 3 + size_t(c)])) /
+                                                65535);
+        QVERIFY2(worst < 2e-3, qPrintable(QString::number(worst)));
+        std::remove(file.c_str());
+        std::remove(half.c_str());
     }
 
     void colourInteropIds() {

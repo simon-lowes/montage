@@ -80,33 +80,68 @@ struct OutputCurve {
     }
 };
 
-// A DNG's opcode lists 1 and 2 applied to its mosaic as LibRaw unpacked it (list 1 to the whole stored picture, list 2
-// to the active area); Bayer mosaics only (a linear DNG's lists are passed over).
-// False when `cancel` stopped it.
-bool applyMosaicOpcodes(LibRaw& raw, const DngOpcodeLists& lists, const std::atomic<bool>* cancel) {
+// A DNG's opcode lists 1 and 2 applied to its raw values as LibRaw unpacked them (list 1 to the whole stored picture,
+// list 2 to the active area): a Bayer mosaic's, or a linear DNG's planes (demosaiced already, or monochrome). `kept`
+// gets the part of the active area TrimBounds kept (empty when none trimmed). False when `cancel` stopped it.
+bool applyMosaicOpcodes(LibRaw& raw, const DngOpcodeLists& lists, const std::atomic<bool>* cancel, DngBounds& kept) {
+    kept = {};
     auto& rd = raw.imgdata.rawdata;
     const auto& sz = raw.imgdata.sizes;
-    if (!rd.raw_image || !raw.imgdata.idata.filters || sz.raw_pitch < 2) return true;
-    const int stride = int(sz.raw_pitch / 2);
     const auto& col = raw.imgdata.color;
-    if (!lists.list[0].empty() && applyDngMosaicOpcodes(lists.list[0], 1, rd.raw_image, sz.raw_width, sz.raw_height, stride, 0, 65535, nullptr, 0, 0, cancel) < 0)
-        return false;
-    if (!lists.list[1].empty() && sz.top_margin + sz.height <= sz.raw_height && sz.left_margin + sz.width <= sz.raw_width) {
+    const unsigned filters = raw.imgdata.idata.filters;
+    // What the values are: a Bayer mosaic (one plane), a monochrome one, or a linear DNG's three or four planes.
+    uint16_t* data = nullptr;
+    int planes = 1, pixelStride = 1;
+    bool bayer = false;
+    if (rd.raw_image && filters && filters != 9) data = rd.raw_image, bayer = true;  // (X-Trans: passed over)
+    else if (rd.raw_image && !filters) data = rd.raw_image;
+    else if (rd.color4_image) data = &rd.color4_image[0][0], pixelStride = 4, planes = std::clamp(int(raw.imgdata.idata.colors), 1, 4);
+    else if (rd.color3_image) data = &rd.color3_image[0][0], pixelStride = 3, planes = 3;
+    if (!data || sz.raw_pitch < 2) return true;
+    const int stride = int(sz.raw_pitch / 2);
+    auto run = [&](int stage, uint16_t* at, int w, int h, const double* pattern, int rows, int cols, DngBounds* trim) {
+        const DngOpcodeList& list = lists.list[stage - 1];
+        const double black = stage == 1 ? 0 : col.black, white = stage == 1 ? 65535 : col.maximum > 0 ? col.maximum : 65535;
+        if (bayer) return applyDngMosaicOpcodes(list, stage, at, w, h, stride, black, white, pattern, rows, cols, cancel, {}, trim) >= 0;
+        double planeBlack[4];
+        for (int c = 0; c < 4; ++c) planeBlack[c] = col.black + col.cblack[c];
+        return applyDngLinearOpcodes(list, stage, at, w, h, planes, pixelStride, stride, planeBlack, white, cancel, {}, trim) >= 0;
+    };
+    // List 1 over the whole stored picture; the part it keeps, in it.
+    DngBounds keep1{0, 0, sz.raw_height, sz.raw_width};
+    if (!lists.list[0].empty()) {
+        DngBounds t;
+        if (!run(1, data, sz.raw_width, sz.raw_height, nullptr, 0, 0, &t)) return false;
+        if (!t.empty()) keep1 = t;
+    }
+    // List 2 over the active area (of what list 1 kept).
+    const int top = std::max(int(sz.top_margin), keep1.top), left = std::max(int(sz.left_margin), keep1.left);
+    const int bottom = std::min(int(sz.top_margin + sz.height), keep1.bottom), right = std::min(int(sz.left_margin + sz.width), keep1.right);
+    if (bottom <= top || right <= left || bottom > sz.raw_height || right > sz.raw_width) return true;
+    DngBounds keep2{top, left, bottom, right};
+    if (!lists.list[1].empty()) {
         // The black level by position: each mosaic colour's, and the DNG's BlackLevel pattern (its repeat in cblack[4], [5],
-        // its values from cblack[6]) where LibRaw has not yet folded it in.
+        // its values from cblack[6]) where LibRaw has not yet folded it in (counted from the area's corner).
         const unsigned pr = col.cblack[4], pc = col.cblack[5];
         const bool repeat = pr > 0 && pc > 0 && pr <= 64 && pc <= 64 && 6 + pr * pc <= LIBRAW_CBLACK_SIZE;
         const int rows = repeat ? int(pr % 2 ? pr * 2 : pr) : 2, cols = repeat ? int(pc % 2 ? pc * 2 : pc) : 2;
         std::vector<double> pattern(size_t(rows) * size_t(cols));
+        const int dy = top - int(sz.top_margin), dx = left - int(sz.left_margin);
         for (int y = 0; y < rows; ++y)
-            for (int x = 0; x < cols; ++x)
-                pattern[size_t(y) * size_t(cols) + size_t(x)] = col.cblack[std::clamp(raw.COLOR(y, x), 0, 3)] +
-                                                              (repeat ? col.cblack[6 + (unsigned(y) % pr) * pc + unsigned(x) % pc] : 0);
-        uint16_t* active = rd.raw_image + size_t(sz.top_margin) * size_t(stride) + sz.left_margin;
-        if (applyDngMosaicOpcodes(lists.list[1], 2, active, sz.width, sz.height, stride, col.black, col.maximum > 0 ? col.maximum : 65535,
-                                  pattern.data(), rows, cols, cancel) < 0)
-            return false;
+            for (int x = 0; x < cols; ++x) {
+                const int ay = y + dy, ax = x + dx;
+                pattern[size_t(y) * size_t(cols) + size_t(x)] = (bayer ? col.cblack[std::clamp(raw.COLOR(ay, ax), 0, 3)] : 0) +
+                                                              (repeat ? col.cblack[6 + (unsigned(ay) % pr) * pc + unsigned(ax) % pc] : 0);
+            }
+        uint16_t* active = data + size_t(top) * size_t(stride) + size_t(left) * size_t(pixelStride);
+        DngBounds t;
+        if (!run(2, active, right - left, bottom - top, pattern.data(), rows, cols, &t)) return false;
+        if (!t.empty()) keep2 = DngBounds{top + t.top, left + t.left, top + t.bottom, left + t.right};
     }
+    // What is kept, in the active area's pixels (when not the whole of it).
+    const DngBounds inActive{keep2.top - int(sz.top_margin), keep2.left - int(sz.left_margin), keep2.bottom - int(sz.top_margin),
+                             keep2.right - int(sz.left_margin)};
+    if (inActive.top != 0 || inActive.left != 0 || inActive.bottom != sz.height || inActive.right != sz.width) kept = inActive;
     return true;
 }
 
@@ -265,15 +300,17 @@ bool developRaw(const std::string& path, RawImage& out, std::string* error, cons
     if (settings.dngOpcodes) readDngOpcodeLists(path, opcodes);
     // List 3 works on the demosaiced picture as the sensor saw it (before it is turned upright), linear: LibRaw is asked
     // for that, and the output curve and the turn are made here once the opcodes are applied.
-    const bool pictureOpcodes = !opcodes.list[2].empty();
+    // A TrimBounds in lists 1 or 2 cuts the developed picture, which is done here too.
+    const bool pictureOpcodes = !opcodes.list[2].empty() || dngListTrims(opcodes.list[0]) || dngListTrims(opcodes.list[1]);
     const int flip = raw->imgdata.sizes.flip;
-    const int fullWidth = raw->imgdata.sizes.width, fullHeight = raw->imgdata.sizes.height;
+    int fullWidth = raw->imgdata.sizes.width, fullHeight = raw->imgdata.sizes.height;
     if (pictureOpcodes) {
         p.user_flip = 0;
         p.gamm[0] = p.gamm[1] = 1;
     }
     int rc = raw->unpack();
-    if (rc == LIBRAW_SUCCESS && !opcodes.empty() && !applyMosaicOpcodes(*raw, opcodes, cancel)) return cancelled();
+    DngBounds kept;
+    if (rc == LIBRAW_SUCCESS && !opcodes.empty() && !applyMosaicOpcodes(*raw, opcodes, cancel, kept)) return cancelled();
     if (rc == LIBRAW_SUCCESS) rc = raw->dcraw_process();
     if (stop() || rc == LIBRAW_CANCELLED_BY_CALLBACK) return cancelled();
     if (rc != LIBRAW_SUCCESS) {
@@ -293,11 +330,28 @@ bool developRaw(const std::string& path, RawImage& out, std::string* error, cons
     }
     const auto* src = reinterpret_cast<const uint16_t*>(img->data);
     if (pictureOpcodes) {
-        const int w = img->width, h = img->height, planes = img->colors;
+        int w = img->width, h = img->height;
+        const int planes = img->colors;
         std::vector<float> lin(size_t(w) * size_t(h) * size_t(planes));
-        for (size_t i = 0; i < lin.size(); ++i) lin[i] = src[i] / 65535.0f;
-        if (applyDngPictureOpcodes(opcodes.list[2], lin.data(), w, h, planes, fullWidth, fullHeight, cancel, opcodeProgress) < 0)
+        if (!kept.empty() && fullWidth > 0 && fullHeight > 0) {
+            // Cut to what lists 1 and 2 kept (at half size, its half), before list 3 works on it.
+            const double sy = double(h) / fullHeight, sx = double(w) / fullWidth;
+            const int top = std::clamp(int(std::lround(kept.top * sy)), 0, h - 1), left = std::clamp(int(std::lround(kept.left * sx)), 0, w - 1);
+            const int bottom = std::clamp(int(std::lround(kept.bottom * sy)), top + 1, h), right = std::clamp(int(std::lround(kept.right * sx)), left + 1, w);
+            const int nw = right - left, nh = bottom - top;
+            lin.resize(size_t(nw) * size_t(nh) * size_t(planes));
+            for (int y = 0; y < nh; ++y)
+                for (int x = 0; x < nw * planes; ++x)
+                    lin[size_t(y) * size_t(nw) * size_t(planes) + size_t(x)] = src[(size_t(top + y) * size_t(w) + size_t(left)) * size_t(planes) + size_t(x)] / 65535.0f;
+            w = nw, h = nh;
+            fullWidth = kept.right - kept.left, fullHeight = kept.bottom - kept.top;
+        } else {
+            for (size_t i = 0; i < lin.size(); ++i) lin[i] = src[i] / 65535.0f;
+        }
+        DngBounds trimmed;
+        if (applyDngPictureOpcodes(opcodes.list[2], lin.data(), w, h, planes, fullWidth, fullHeight, cancel, opcodeProgress, &trimmed) < 0)
             return cancelled();
+        if (!trimmed.empty()) w = trimmed.right - trimmed.left, h = trimmed.bottom - trimmed.top;
         // The Rec.709 curve LibRaw would have made, then the turn upright (dcraw's flip_index).
         const OutputCurve curve(0.45, 4.5);
         std::vector<uint16_t> table(65536);
