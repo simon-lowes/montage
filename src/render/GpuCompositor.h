@@ -65,6 +65,11 @@ struct ShaderStep {
     // Values set while it runs (OCIO's dynamic properties): floats each `uniforms[i]` names, the source reading them as
     // montageValues[i / 4][i % 4] (the Params block), given by the ColorOp drawing it (ColorOp::values).
     std::vector<std::string> uniforms;
+    // Or (`whole`) a fragment program of its own after the #version line (a compositing graph's shader node:
+    // core/ShaderProgram's GLSL), writing fragColor at location 0, reading the Params block at binding 0 and `inputs`
+    // pictures as sampler2Ds at bindings 1 up (`function` and `textures` unused). Drawn by Layer::program.
+    bool whole = false;
+    int inputs = 0;
 };
 
 // A step drawn by something else that shares the compositor's textures (an OpenFX plug-in rendering with OpenGL:
@@ -176,6 +181,12 @@ struct Layer {
     // ... or a picture drawn here first from items of its own, blended in turn onto a transparent canvas the frame's
     // size as the frame's items are (a compositing graph's node: render/Compositor's gpuGraphLayer)
     std::shared_ptr<const std::vector<Item>> items;
+    // ... or a picture the frame's size made by a whole program (`program`, ShaderStep::whole: a compositing graph's
+    // shader node) from `programInputs` (each drawn first as `items` are, a transparent picture for none) with
+    // `programValues` as its Params block
+    std::shared_ptr<const ShaderStep> program;
+    std::vector<std::shared_ptr<const std::vector<Item>>> programInputs;
+    std::vector<float> programValues;
     std::vector<ColorOp> ops;
     Placement place;
     // Its transform's motion blur: the picture placed at each of these (times through the shutter) and the mean

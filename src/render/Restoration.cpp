@@ -769,6 +769,123 @@ void pasteShifted(Image& img, const std::vector<float>& matte, double dx, double
     pasteArea(img, plan.x0, plan.y0, plan.w, plan.h, plan.matte, s.data(), seamless);
 }
 
+// ---- Patches carried by a planar track ------------------------------------------------------------------------------------
+
+namespace {
+
+// The inverse of a homography (its adjugate, scaled so h[8] is 1 where it can be); false when it is singular.
+bool invertHomography(const Homography& m, Homography& out) {
+    const double* a = m.h;
+    const double c00 = a[4] * a[8] - a[5] * a[7], c01 = a[2] * a[7] - a[1] * a[8], c02 = a[1] * a[5] - a[2] * a[4];
+    const double c10 = a[5] * a[6] - a[3] * a[8], c11 = a[0] * a[8] - a[2] * a[6], c12 = a[2] * a[3] - a[0] * a[5];
+    const double c20 = a[3] * a[7] - a[4] * a[6], c21 = a[1] * a[6] - a[0] * a[7], c22 = a[0] * a[4] - a[1] * a[3];
+    const double det = a[0] * c00 + a[1] * c10 + a[2] * c20;
+    if (!std::isfinite(det) || std::fabs(det) < 1e-18) return false;
+    const double s = std::fabs(c22) > 1e-12 ? c22 : det;
+    const double r[9] = {c00 / s, c01 / s, c02 / s, c10 / s, c11 / s, c12 / s, c20 / s, c21 / s, c22 / s};
+    std::copy(r, r + 9, out.h);
+    return true;
+}
+
+}  // namespace
+
+bool quadHomography(const Point2 from[4], const Point2 to[4], Homography& out) {
+    // The eight unknowns of h (h[8] = 1) from x' (h6 x + h7 y + 1) = h0 x + h1 y + h2 and the same for y', by Gaussian
+    // elimination with partial pivoting.
+    double a[8][9];
+    for (int i = 0; i < 4; ++i) {
+        const double x = from[i].x, y = from[i].y, u = to[i].x, v = to[i].y;
+        const double r0[9] = {x, y, 1, 0, 0, 0, -u * x, -u * y, u}, r1[9] = {0, 0, 0, x, y, 1, -v * x, -v * y, v};
+        std::copy(r0, r0 + 9, a[2 * i]);
+        std::copy(r1, r1 + 9, a[2 * i + 1]);
+    }
+    double scale = 0;
+    for (int i = 0; i < 4; ++i) scale = std::max({scale, std::fabs(from[i].x), std::fabs(from[i].y), std::fabs(to[i].x), std::fabs(to[i].y)});
+    for (int c = 0; c < 8; ++c) {
+        int best = c;
+        for (int r = c + 1; r < 8; ++r)
+            if (std::fabs(a[r][c]) > std::fabs(a[best][c])) best = r;
+        if (std::fabs(a[best][c]) < 1e-9 * std::max(1.0, scale)) return false;
+        if (best != c) std::swap(a[best], a[c]);
+        for (int r = 0; r < 8; ++r) {
+            if (r == c) continue;
+            const double f = a[r][c] / a[c][c];
+            if (f == 0) continue;
+            for (int k = c; k < 9; ++k) a[r][k] -= f * a[c][k];
+        }
+    }
+    for (int i = 0; i < 8; ++i) out.h[i] = a[i][8] / a[i][i];
+    out.h[8] = 1;
+    for (double v : out.h)
+        if (!std::isfinite(v)) return false;
+    return true;
+}
+
+std::vector<float> warpedMatte(const std::vector<float>& matte, int W, int H, const Homography& move) {
+    std::vector<float> out(size_t(std::max(0, W)) * size_t(std::max(0, H)), 0.f);
+    Homography back;
+    if (matte.size() != out.size() || out.empty() || !invertHomography(move, back)) return out;
+    parallelRows(H, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y)
+            for (int x = 0; x < W; ++x) {
+                const Point2 s = back.apply({x + 0.5, y + 0.5});
+                const double sx = s.x - 0.5, sy = s.y - 0.5;
+                if (!(sx > -1 && sy > -1 && sx < W && sy < H)) continue;
+                const int l = int(std::floor(sx)), t = int(std::floor(sy));
+                const double fx = sx - l, fy = sy - t;
+                auto at = [&](int i, int j) { return i < 0 || j < 0 || i >= W || j >= H ? 0.f : matte[size_t(j) * W + i]; };
+                out[size_t(y) * W + x] = float((at(l, t) * (1 - fx) + at(l + 1, t) * fx) * (1 - fy) + (at(l, t + 1) * (1 - fx) + at(l + 1, t + 1) * fx) * fy);
+            }
+    });
+    return out;
+}
+
+void pasteMapped(Image& img, const std::vector<float>& matte, const std::function<Point2(Point2)>& from, bool seamless) {
+    const int W = img.width, H = img.height;
+    int x0, y0, w, h;
+    std::vector<float> m;
+    if (!from || !cutMatte(matte, W, H, x0, y0, w, h, m)) return;
+    std::vector<float> s(size_t(w) * h * 4);
+    parallelRows(h, [&](int r0, int r1) {
+        float q[4];
+        for (int y = r0; y < r1; ++y)
+            for (int x = 0; x < w; ++x) {
+                const Point2 p = from({x + x0 + 0.5, y + y0 + 0.5});
+                const double sx = std::isfinite(p.x) ? std::clamp(p.x - 0.5, 0.0, double(W - 1)) : 0.0;
+                const double sy = std::isfinite(p.y) ? std::clamp(p.y - 0.5, 0.0, double(H - 1)) : 0.0;
+                sampleInside(img, sx, sy, q);
+                std::copy_n(q, 4, &s[(size_t(y) * w + x) * 4]);
+            }
+    });
+    pasteArea(img, x0, y0, w, h, m, s.data(), seamless);
+}
+
+void pastePlanar(Image& img, const std::vector<float>& matte, const Homography& move, double dx, double dy, bool seamless) {
+    Homography back;
+    if (!invertHomography(move, back)) return;
+    const std::vector<float> here = warpedMatte(matte, img.width, img.height, move);
+    pasteMapped(img, here, [&](Point2 p) {
+        const Point2 was = back.apply(p);
+        return move.apply({was.x + dx, was.y + dy});
+    }, seamless);
+}
+
+FrameTime planarPatchReference(const Effect& e, FrameTime t) {
+    if (e.p("planar", t, 0) <= 0.5) return -1;
+    return std::max<FrameTime>(0, FrameTime(std::llround(e.p("plane_ref", t, 0))));
+}
+
+bool planarPatchMove(const Effect& e, FrameTime ref, FrameTime t, int W, int H, Homography& out) {
+    static const char* const corners[4][2] = {{"tl_x", "tl_y"}, {"tr_x", "tr_y"}, {"br_x", "br_y"}, {"bl_x", "bl_y"}};
+    static const double whole[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    Point2 from[4], to[4];
+    for (int k = 0; k < 4; ++k) {
+        from[k] = {e.p(corners[k][0], ref, whole[k][0]) * W, e.p(corners[k][1], ref, whole[k][1]) * H};
+        to[k] = {e.p(corners[k][0], t, whole[k][0]) * W, e.p(corners[k][1], t, whole[k][1]) * H};
+    }
+    return W > 0 && H > 0 && quadHomography(from, to, out);
+}
+
 void paintStroke(Image& img, const std::vector<std::array<double, 2>>& points, double radius, double softness, double dx,
                  double dy, bool heal) {
     PastePlan plan;

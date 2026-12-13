@@ -189,7 +189,7 @@ struct Runner {
                 const Effect* settings = gradeNodeSettings(effects, key);
                 const bool on = settings && settings->enabled;
                 const GradeLink* kl = gradeLinkInto(g, key, 1);
-                if (colourOnly && ((on && (settings->p("mask.shape", lt) > 0.5 || settings->p("mask.depth", lt) > 0.5)) || fromMatte(kl))) {
+                if (colourOnly && ((on && (settings->p("mask.shape", lt) > 0.5 || settings->p("mask.depth", lt) > 0.5 || settings->p("mask.volume", lt) > 0.5)) || fromMatte(kl))) {
                     // (a window, depth or matte is about where a colour is, which a LUT cannot hold)
                     if (skipped) skipped->push_back(gradeNodeName(*n));
                     out[key] = std::move(st);

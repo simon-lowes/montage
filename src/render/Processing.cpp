@@ -39,6 +39,7 @@
 #include "GpuCompositor.h"
 #include "QualityCheck.h"
 #include "Restoration.h"
+#include "VolumeMask.h"
 #include "FilmScan.h"
 #include "GrainMatch.h"
 #include "LensBlur.h"
@@ -1671,20 +1672,31 @@ double maskRefine(const Effect& e, FrameTime t, double pixelScale, double& radiu
     return shape > 0 && shape != 6 ? std::clamp(e.p("mask.refine", t) / 100.0, 0.0, 1.0) : 0.0;
 }
 
+// Whether a mask is limited by where things are: the frame's depths ranged, or a volume in 3D (render/VolumeMask.h).
+bool maskRanged(const Effect& e, FrameTime t) { return e.p("mask.depth", t) > 0.5 || hasVolumeMask(e, t); }
+
 // A mask's range of distances at each pixel: 1 between From and To, falling to 0 over the softness either side.
-// Nothing (all 0) without the frame's depth.
+// Nothing (all 0) without the frame's depth. Times its volume's field, when it has one.
 std::vector<float> maskDepthRange(const Effect& e, FrameTime t, int W, int H) {
-    std::vector<float> range(size_t(W) * size_t(H), 0.0f);
-    const DepthMap* depth = currentDepth();
-    if (!depth) return range;
-    const double lo = e.p("mask.depth_low", t, 50) / 100, hi = e.p("mask.depth_high", t, 100) / 100;
-    const double ramp = std::max(1e-4, e.p("mask.depth_soft", t, 10) / 100);
-    const std::vector<float> d = depth->resized(W, H);
-    for (size_t i = 0; i < range.size(); ++i) {
-        const double v = d[i];
-        const double out = v < lo ? lo - v : v > hi ? v - hi : 0.0;
-        const double k = std::clamp(1.0 - out / ramp, 0.0, 1.0);
-        range[i] = float(k * k * (3 - 2 * k));
+    std::vector<float> range;
+    if (e.p("mask.depth", t) > 0.5) {
+        range.assign(size_t(W) * size_t(H), 0.0f);
+        if (const DepthMap* depth = currentDepth()) {
+            const double lo = e.p("mask.depth_low", t, 50) / 100, hi = e.p("mask.depth_high", t, 100) / 100;
+            const double ramp = std::max(1e-4, e.p("mask.depth_soft", t, 10) / 100);
+            const std::vector<float> d = depth->resized(W, H);
+            for (size_t i = 0; i < range.size(); ++i) {
+                const double v = d[i];
+                const double out = v < lo ? lo - v : v > hi ? v - hi : 0.0;
+                const double k = std::clamp(1.0 - out / ramp, 0.0, 1.0);
+                range[i] = float(k * k * (3 - 2 * k));
+            }
+        }
+    }
+    if (hasVolumeMask(e, t)) {
+        const std::vector<float> field = volumeMaskField(e, t, W, H);
+        if (range.empty()) return field;
+        for (size_t i = 0; i < range.size() && i < field.size(); ++i) range[i] *= field[i];
     }
     return range;
 }
@@ -1693,7 +1705,7 @@ std::vector<float> maskDepthRange(const Effect& e, FrameTime t, int W, int H) {
 std::vector<float> effectMatte(const Effect& e, FrameTime t, const Image& img, double pixelScale, double sourceSeconds) {
     if (img.empty() || !hasMask(e, t)) return {};
     std::vector<float> range;
-    if (e.p("mask.depth", t) > 0.5) range = maskDepthRange(e, t, img.width, img.height);
+    if (maskRanged(e, t)) range = maskDepthRange(e, t, img.width, img.height);
     return matteFromShape(e, t, img, pixelScale, maskShape(e, t, img.width, img.height, pixelScale, sourceSeconds), range);
 }
 
@@ -1743,7 +1755,7 @@ std::vector<float> matteFromShape(const Effect& e, FrameTime t, const Image& img
                 }
         });
     }
-    if (e.p("mask.depth", t) > 0.5 && range.size() == matte.size())
+    if (maskRanged(e, t) && range.size() == matte.size())
         for (size_t i = 0; i < matte.size(); ++i) matte[i] *= range[i];
     const bool invert = e.p("mask.invert", t) > 0.5;
     const float opacity = float(std::clamp(e.p("mask.opacity", t, 100) / 100.0, 0.0, 1.0));
@@ -2028,6 +2040,50 @@ void stabilize(const Effect& e, FrameTime t, Image& img, double sourceSeconds) {
 }
 }  // namespace
 
+bool stabilizeSourcePoint(const Effect& e, FrameTime t, double sourceSeconds, int W, int H, double x, double y, double& sx, double& sy) {
+    // As stabilize() and gyroStabilize() take each output pixel's picture, for one point (pixel coordinates).
+    sx = x, sy = y;
+    if (sourceSeconds < 0 || W <= 0 || H <= 0 || (e.type != "stabilize" && e.type != "rolling_shutter")) return true;
+    if (e.type == "stabilize" && std::lround(e.p("method", t, 2)) == 3)
+        if (auto plan = gyroPlan(e, t, double(H) / W); plan && !plan->corrections.empty()) {
+            const long i = std::clamp<long>(std::lround((sourceSeconds - plan->path.start) * plan->path.fps), 0, long(plan->corrections.size()) - 1);
+            const GyroCorrection& c = plan->corrections[size_t(i)];
+            const double zoom = plan->zoom * (1 + e.p("extra_zoom", t, 0) / 100), f = plan->path.focal, readout = plan->readout;
+            const double qx = (x - W / 2.0) / W / zoom, qy = (y - H / 2.0) / W / zoom;
+            const auto& r = c.r;
+            const double cx = r[0] * qx / f + r[1] * qy / f + r[2], cy = r[3] * qx / f + r[4] * qy / f + r[5], cz = r[6] * qx / f + r[7] * qy / f + r[8];
+            if (cz <= 1e-6) return false;
+            double px = f * cx / cz, py = f * cy / cz;
+            for (int it = 0; readout > 0 && it < 2; ++it) {
+                const int row = std::clamp(int(std::floor(py * W + H / 2.0)), 0, H - 1);
+                const auto m = gyroTurnAt(c, ((row + 0.5) / H - 0.5) * readout);
+                const double mx = m[0] * cx + m[1] * cy + m[2] * cz, my = m[3] * cx + m[4] * cy + m[5] * cz, mz = m[6] * cx + m[7] * cy + m[8] * cz;
+                if (mz <= 1e-6) return false;
+                px = f * mx / mz, py = f * my / mz;
+            }
+            sx = px * W + W / 2.0, sy = py * W + H / 2.0;
+            return true;
+        }
+    auto plan = stabilizePlan(e, t, double(H) / W);
+    if (!plan || plan->corrections.empty()) return true;
+    const long i = std::clamp<long>(std::lround((sourceSeconds - plan->start) * plan->fps), 0, long(plan->corrections.size()) - 1);
+    const Similarity& c = plan->corrections[size_t(i)];
+    const double zoom = plan->zoom * (1 + (e.type == "stabilize" ? e.p("extra_zoom", t, 0) / 100 : 0.0));
+    const Similarity v = plan->velocity.empty() ? Similarity{} : plan->velocity[size_t(i)];
+    const bool rolling = plan->readout > 0 && (std::fabs(v.tx) > 1e-9 || std::fabs(v.ty) > 1e-9 || std::fabs(v.angle) > 1e-12);
+    const double co = std::cos(-c.angle) / c.scale, si = std::sin(-c.angle) / c.scale;
+    const double qx = (x - W / 2.0) / W / zoom - c.tx, qy = (y - H / 2.0) / W / zoom - c.ty;
+    sx = (co * qx - si * qy) * W + W / 2.0, sy = (si * qx + co * qy) * W + H / 2.0;
+    if (rolling) {
+        const double dt = (sy / H - 0.5) * plan->readout;
+        const double px = sx - W / 2.0, py = sy - H / 2.0;
+        const double a = v.angle * dt, ca = std::cos(a), sa = std::sin(a);
+        sx = ca * px - sa * py + v.tx * dt * W + W / 2.0;
+        sy = sa * px + ca * py + v.ty * dt * W + H / 2.0;
+    }
+    return true;
+}
+
 namespace {
 thread_local const ColorSpace* tWorkingSpace = nullptr;
 void paintStrokes(const Effect& e, FrameTime t, Image& img);  // (Paint, below)
@@ -2144,15 +2200,25 @@ void applyVideoEffectHere(const Effect& e, FrameTime t, Image& img, double pixel
     if (e.type == "patch_fill") {
         // The mask is where the patch goes; it is copied from the same shape moved by Source X and Y.
         if (!hasMask(e, t)) return;
-        const std::vector<float> matte = effectMatte(e, t, img, pixelScale, sourceSeconds);
+        // Carried by its planar track: the mask and its source as they are on the track's reference frame, moved with
+        // the surface (each pixel copied from the surface's own point the offset away there).
+        Homography move;
+        const FrameTime ref = planarPatchReference(e, t);
+        const bool planar = ref >= 0 && planarPatchMove(e, ref, t, img.width, img.height, move);
+        std::vector<float> matte = effectMatte(e, planar ? ref : t, img, pixelScale, sourceSeconds);
         if (e.p("mask.show", t) > 0.5) {
+            if (planar) matte = warpedMatte(matte, img.width, img.height, move);
             for (size_t i = 0; i < matte.size(); ++i) {
                 float* p = &img.px[i * 4];
                 p[0] = p[1] = p[2] = matte[i] * p[3];
             }
             return;
         }
-        pasteShifted(img, matte, e.p("source_x", t, 0.15) * img.width, e.p("source_y", t, 0) * img.height, std::lround(e.p("blend", t, 0)) == 0);
+        if (planar)
+            pastePlanar(img, matte, move, e.p("source_x", ref, 0.15) * img.width, e.p("source_y", ref, 0) * img.height,
+                        std::lround(e.p("blend", t, 0)) == 0);
+        else
+            pasteShifted(img, matte, e.p("source_x", t, 0.15) * img.width, e.p("source_y", t, 0) * img.height, std::lround(e.p("blend", t, 0)) == 0);
         return;
     }
     if (e.type == "paint") {
@@ -3690,7 +3756,7 @@ bool gpuMask(const Effect& e, FrameTime t, gpu::ColorOp& op, int width, int heig
     // As effectMatte makes it: the shape (an object's from its segmentation, the people's, a Cryptomatte's) with its
     // holes closed, bent with the surface, and the range of depths here; the qualifier, inverting and fading there.
     op.masked = true;
-    const bool depthRange = e.p("mask.depth", t) > 0.5;
+    const bool depthRange = maskRanged(e, t);  // (its depths ranged, or its volume)
     if ((shape > 0 || depthRange) && width > 0 && height > 0) {
         op.mask = shape > 0 ? maskShape(e, t, width, height, pixelScale, tSourceSeconds) : std::vector<float>(size_t(width) * size_t(height), 1.0f);
         std::vector<float> range;
@@ -3764,6 +3830,7 @@ bool gpuPasteOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
     const bool sized = width > 0 && height > 0;
     if (e.type == "patch_fill") {
         if (!hasMask(e, t)) return true;
+        if (planarPatchReference(e, t) >= 0) return false;  // (carried by its planar track: drawn on the CPU)
         const bool show = e.p("mask.show", t) > 0.5, seamless = std::lround(e.p("blend", t, 0)) == 0;
         const double sx = e.p("source_x", t, 0.15) * width, sy = e.p("source_y", t, 0) * height;
         gpu::ColorOp mix;
@@ -3786,7 +3853,7 @@ bool gpuPasteOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
         f.passes.push_back(pastePass(PastePlan{}, show));
         if (sized) {
             auto shape = std::make_shared<const std::vector<float>>(maskShape(e, t, width, height, pixelScale, tSourceSeconds));
-            auto range = std::make_shared<const std::vector<float>>(e.p("mask.depth", t) > 0.5 ? maskDepthRange(e, t, width, height) : std::vector<float>{});
+            auto range = std::make_shared<const std::vector<float>>(maskRanged(e, t) ? maskDepthRange(e, t, width, height) : std::vector<float>{});
             const ExpressionContext where = currentExpressionContext();
             f.prepare = [effect = e, t, pixelScale, where, shape, range, show, seamless, sx, sy](const Image& picture, gpu::ColorOp& step) {
                 ExpressionScope expressions(where.project, where.sequence, where.clip, where.cancel);

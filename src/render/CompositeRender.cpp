@@ -17,7 +17,10 @@
 #include "GradeGraph.h"
 #include "Processing.h"
 #include "RenderCache.h"
+#include "VolumeMask.h"
+#include "core/ColorGroups.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/Effects.h"
 #include "core/Expression.h"
 #include "core/GradeGraph.h"
@@ -152,6 +155,7 @@ struct Renderer {
     std::map<int, std::string> keys;
     std::map<int, OutPtr> done;  // (this frame's, so a node feeding two others is drawn once)
     std::set<int> keying, rendering;  // (a loop a project's checks missed ends here rather than in the stack running out)
+    const CompositeNode* now = nullptr;  // (the node being drawn)
 
     std::vector<const CompositeLink*> inputsOf(int key) const {
         std::vector<const CompositeLink*> in;
@@ -159,6 +163,21 @@ struct Renderer {
             if (l.to == key) in.push_back(&l);
         std::sort(in.begin(), in.end(), [](const CompositeLink* a, const CompositeLink* b) { return a->input < b->input; });
         return in;
+    }
+
+    // The tracks a node's effects read pictures from: its volume masks' passes, and its Keyers' clean plates (each by
+    // its V number, 0 the one above the graph's clip).
+    std::vector<int> tracksRead(const CompositeNode& n) const {
+        std::vector<int> out;
+        for (const Effect& e : n.effects) {
+            if (!e.enabled) continue;
+            int v = 0;
+            int m = volumeMaskReadsTrack(e, lt, &v) ? volumePassTrack(seq, c, v) : -1;
+            if (m >= 0 && std::find(out.begin(), out.end(), m) == out.end()) out.push_back(m);
+            m = compositePlateTrack(seq, c, e, lt);
+            if (m >= 0 && std::find(out.begin(), out.end(), m) == out.end()) out.push_back(m);
+        }
+        return out;
     }
 
     // What decides the node's picture; "" when it cannot be known again (it is then drawn each time).
@@ -209,6 +228,19 @@ struct Renderer {
                             data += "|shared" + QByteArray::fromStdString(effectToJsonString(e));
                         }
             }
+            // The clip's surface track and media time, which its effects may work from (a mask bent with it).
+            if (n->enabled && std::any_of(n->effects.begin(), n->effects.end(), [&](const Effect& e) { return seesSurface(e); })) {
+                Clip k = c;
+                k.composite = {};
+                data += "|surface" + QByteArray::fromStdString(clipToJsonString(k));
+            }
+            // The pictures on other tracks its effects read (a volume mask's pass, a Keyer's clean plate).
+            if (n->enabled)
+                for (int m : tracksRead(*n)) {
+                    bool transition = false;
+                    if (const Clip* tc = trackClipAt(seq, m, t, transition))
+                        data += "|reads" + QByteArray::number(m) + clipLayerKey(p, seq, *tc, t, o);
+                }
             for (const CompositeLink* l : inputsOf(nodeKey)) {
                 const std::string k = keyOf(l->from);
                 if (k.empty()) known = false;
@@ -248,7 +280,29 @@ struct Renderer {
             faces = cachedFaces(host.shown(img));
         FaceScope faceScope(faces);
         SlowEffectsScope slow({o.highQuality || o.slowEffects, o.cancel, o.issues});
-        for (const Effect* e : fx) applyVideoEffect(*e, lt, img, o.scale);
+        // The surface track (the node's own, else the clip's), for masks bent with it, Paint following it and a Surface
+        // Tracker's picture: those effects are given the clip's media time (others none, as before, so an object mask
+        // in a node still has no media time).
+        SurfaceContext surface;
+        if (any([&](const Effect& e) { return seesSurface(e); })) surface.track = compositeSurfaceTrack(seq, c, now);
+        const double seconds = surface.track ? mediaSeconds(lt) : -1;
+        if (surface.track) surface.mediaSeconds = [this](FrameTime f) { return mediaSeconds(f); };
+        SurfaceScope surfaceScope(std::move(surface));
+        for (const Effect* e : fx) {
+            // A Keyer set to Clean Plate: Track keys against its plate track's picture, as on a clip.
+            std::optional<CleanPlateScope> plate;
+            if (host.plate && compositePlateTrack(seq, c, *e, lt) >= 0) plate.emplace(host.plate(*e));
+            applyVideoEffect(*e, lt, img, o.scale, seconds >= 0 && seesSurface(*e) ? seconds : -1);
+        }
+    }
+    // Whether an effect works from the surface track.
+    bool seesSurface(const Effect& e) const {
+        return e.enabled && (e.type == "surface_track" || e.p("mask.surface", lt) > 0.5 || (e.type == "paint" && e.p("surface", lt) > 0.5));
+    }
+    // The clip's media time at clip frame f (-1: it has no media).
+    double mediaSeconds(FrameTime f) const {
+        if (!c.mediaId) return -1;
+        return c.sourceFrameAt(c.start + std::clamp<FrameTime>(f, 0, std::max<FrameTime>(0, c.duration - 1))) / seq.fpsValue();
     }
     void runEffects(Image& img, const std::vector<Effect>& fx, size_t from = 0) const {
         std::vector<const Effect*> list;
@@ -331,6 +385,38 @@ struct Renderer {
         return out;
     }
 
+    // A shader node: its program run over its inputs at the frame's size, an input with nothing linked transparent. One
+    // that does not compile passes its first input on (the Inspector shows why).
+    OutPtr shaderNode(const CompositeNode& n, const std::vector<std::pair<int, OutPtr>>& in) {
+        auto out = std::make_shared<Out>();
+        const Out* first = nullptr;
+        int lowest = shader::kMaxShaderInputs;
+        for (const auto& [input, x] : in)
+            if (x && input < lowest) first = x.get(), lowest = input;
+        const Effect* e = compositeSettings(n);
+        const auto code = e ? e->strings.find("code") : std::map<std::string, std::string>::const_iterator();
+        const auto program = shader::compile(e && code != e->strings.end() ? code->second : std::string());
+        if (!program->ok) {
+            const Out* passed = nullptr;
+            for (const auto& [input, x] : in)
+                if (input == 0) passed = x.get();
+            out->img = passed ? passed->img : blank();
+            out->displayReferred = passed && passed->displayReferred;
+            return out;
+        }
+        std::vector<shader::Picture> pictures(program->inputs.size(), shader::Picture{nullptr, W, H});
+        for (const auto& [input, x] : in)
+            if (x && input >= 0 && size_t(input) < pictures.size() && !x->img.empty()) pictures[size_t(input)] = {x->img.px.data(), x->img.width, x->img.height};
+        const std::vector<float> values =
+            shader::valueBlock(*program, compositeShaderValues(*e, *program, lt), W, H, double(lt) / seq.fpsValue(), double(lt));
+        out->img = Image(W, H, Image::Uninitialized{});
+        float* px = out->img.px.data();
+        parallelRows(H, [&](int y0, int y1) { shader::run(*program, pictures, values, W, H, y0, y1, px); });
+        out->displayReferred = first && first->displayReferred;  // (its inputs as they come; the lowest linked one's)
+        runEffects(out->img, n.effects, 1);
+        return out;
+    }
+
     OutPtr mask(const CompositeNode& n, const Out* picture, const Out* matte) {
         auto out = std::make_shared<Out>();
         out->img = picture ? picture->img : blank();
@@ -355,7 +441,13 @@ struct Renderer {
             std::shared_ptr<const ValueMap> people;
             if (needsPersonMatte(*e, lt) && mattingAvailable() && mattingModel().installed()) people = cachedPersonMatte(host.shown(out->img));
             PersonScope personScope(people);
-            const std::vector<float> shape = effectMatte(*e, lt, out->img, o.scale);
+            // (bent with the surface track when it is asked to be, as a node's effects' masks are)
+            SurfaceContext surface;
+            if (seesSurface(*e)) surface.track = compositeSurfaceTrack(seq, c, &n);
+            if (surface.track) surface.mediaSeconds = [this](FrameTime f) { return mediaSeconds(f); };
+            const double seconds = surface.track ? mediaSeconds(lt) : -1;
+            SurfaceScope surfaceScope(std::move(surface));
+            const std::vector<float> shape = effectMatte(*e, lt, out->img, o.scale, seconds);
             for (size_t i = 0; i < m.size() && i < shape.size(); ++i) m[i] *= shape[i];
         }
         for (size_t i = 0; i < m.size() && i * 4 + 3 < out->img.px.size(); ++i)
@@ -371,6 +463,16 @@ struct Renderer {
         const Effect* e = compositeSettings(n);
         if (!f || !e || out->img.empty()) return out;
         const int follow = int(std::lround(e->p("follow", lt, 2)));
+        if (follow == 4) {
+            // Carried on the followed clip's surface track: what the picture holds where the surface lay on the track's
+            // reference frame drawn where the surface is now (none where it was not tracked).
+            const std::shared_ptr<const SurfaceTrack> tr = compositeSurfaceTrack(seq, *f, nullptr);
+            const int frame = tr && f->mediaId ? tr->frameAt(f->sourceFrameAt(t) / seq.fpsValue()) : -1;
+            const Image src = out->img;
+            out->img = blank();
+            if (frame >= 0) drawOnSurface(*tr, frame, src, out->img, false);
+            return out;
+        }
         if (follow == 3) {
             // Through the followed clip's Corner Pin, at that clip's own time.
             for (const Effect& cp : f->effects)
@@ -439,6 +541,7 @@ struct Renderer {
         rendering.insert(key);
         for (const CompositeLink* l : inputsOf(key)) in.emplace_back(l->input, render(l->from));
         rendering.erase(key);
+        now = n;
         auto inputAt = [&](int input) -> const Out* {
             for (const auto& [i, x] : in)
                 if (i == input) return x.get();
@@ -462,6 +565,8 @@ struct Renderer {
             out = track(*n, inputAt(0));
         } else if (n->kind == "grade") {
             out = grade(*n, inputAt(0));
+        } else if (n->kind == "shader") {
+            out = shaderNode(*n, in);
         } else {
             auto x = std::make_shared<Out>();
             const Out* first = inputAt(0);
@@ -483,6 +588,35 @@ struct Renderer {
 }  // namespace
 
 Clip compositeInputClip(const Clip& c, const CompositeNode& n) { return inputClip(c, n); }
+
+int compositePlateTrack(const Sequence& seq, const Clip& c, const Effect& e, FrameTime lt) {
+    if (!e.enabled || e.type != "screen_key" || std::lround(e.p("clean_plate", lt, 0)) != 2) return -1;
+    return volumePassTrack(seq, c, int(std::lround(e.p("plate_track", lt, 0))));  // (a V number, 0 the one above, as a pass's)
+}
+
+std::vector<int> compositePlateTracks(const Sequence& seq, const Clip& c, FrameTime t, bool hiddenOnly) {
+    const FrameTime lt = t - c.start;
+    std::vector<int> out;
+    for (const CompositeNode& n : c.composite.nodes) {
+        if (!n.enabled) continue;
+        for (const Effect& e : n.effects)
+            if (const int m = compositePlateTrack(seq, c, e, lt);
+                m >= 0 && (!hiddenOnly || e.p("plate_hide", lt, 1) > 0.5) && std::find(out.begin(), out.end(), m) == out.end())
+                out.push_back(m);
+    }
+    return out;
+}
+
+std::shared_ptr<const SurfaceTrack> compositeSurfaceTrack(const Sequence& seq, const Clip& c, const CompositeNode* n) {
+    if (n)
+        for (const Effect& e : n->effects)
+            if (e.enabled && e.type == "surface_track")
+                if (auto tr = cachedSurfaceTrack(e)) return tr;
+    for (const Effect* e : gradeChain(seq, c))
+        if (e->enabled && e->type == "surface_track")
+            if (auto tr = cachedSurfaceTrack(*e)) return tr;
+    return nullptr;
+}
 
 Image renderCompositeGraph(const Project& p, const Sequence& seq, const Clip& c, FrameTime t, const RenderOptions& o,
                            const CompositeHost& host, bool* displayReferred) {

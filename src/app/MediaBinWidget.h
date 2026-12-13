@@ -149,6 +149,10 @@ public:
     // Marks media as ambisonic sound (to `order`, or the highest its channels hold when lower) or channels for speakers
     // (0); false if nothing changed.
     bool setMediaAmbisonic(const std::vector<Id>& media, int order);
+    // How the ambisonic channels of `media` are ordered and weighted (MediaItem::ambisonicNorm: "" AmbiX, "fuma",
+    // "n3d"), marking them ambisonic if they were not (FuMa to third order at most); one undo step, false if nothing
+    // changed.
+    bool setMediaAmbisonicNorm(const std::vector<Id>& media, const std::string& normalisation);
     bool setMediaProjection(const std::vector<Id>& media, const std::string& projection);
     // Interpret Footage on an image sequence (media/ImageSequence.h): its frames at `fps`; one undo step.
     bool setImageSequenceRate(Id media, double fps);

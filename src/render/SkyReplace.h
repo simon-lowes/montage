@@ -54,6 +54,20 @@ Image warpSky(const Image& sky, const Homography& h);
 // `wrapWidth` pixels into the foreground's edges.
 void composeSky(Image& layer, const Image& sky, const std::vector<float>& matte, double match, double wrap, double wrapWidth);
 
+// Water that reflects the sky: a box over the picture (fractions of its width and height, its edges softened over
+// `feather` pixels) where the new sky shows mirrored about a level line (`mirrorRow`, pixels from the top: a sky at
+// infinity seen in level water mirrors about the horizon), darkened by `darken` (0..1), over `strength` (0..1) of the
+// water's own picture, fading `fade` (0..1) of the way out toward the bottom of the box (water seen more steeply
+// reflects less). `detail` (0..1) keeps that much of the water's own ripples (its brightness against its local mean);
+// `blur` (pixels) smears the reflection up and down, as a rippled surface does. Only below the line and outside the sky.
+struct WaterReflection {
+    double left = 0, top = 0.6, right = 1, bottom = 1;
+    double feather = 4;
+    double mirrorRow = -1;  // below 0: the box's top edge
+    double darken = 0.3, strength = 1, fade = 0, detail = 0.5, blur = 0;
+};
+void reflectSky(Image& layer, const Image& sky, const std::vector<float>& matte, const WaterReflection& w);
+
 // How the sky moves from the clip's middle frame to clip-local frame `local` in a w x h picture (pixels): the camera
 // motion the effect's analysis measured (its strings["motion"]), or the clip's 3D camera solve (rotation only), scaled
 // by Follow Amount. False when it does not move (Follow Camera off, or nothing analysed or solved there).
@@ -65,7 +79,8 @@ bool skyMotion(const Sequence& seq, const Clip& c, const Effect& e, FrameTime lo
 // its transform), else found in the layer when the model is installed. `scale` is pixels per sequence pixel;
 // `sourceSeconds` the media time. `mask` is the effect's mask over the whole layer (made over the clip's frame and
 // carried through its transform); null: made over the layer as it is. With Steady Through the Shot on, `shot` gives
-// the frames around it (steadySkyMatte).
+// the frames around it (steadySkyMatte). With Reflect in Water on, the new sky also shows in the water box
+// (reflectSky; its box and line in fractions of the clip's picture).
 void applySkyReplacement(const Sequence& seq, const Clip& c, const Effect& e, FrameTime local, Image& layer, const Image* skyLayer,
                          double scale, double sourceSeconds, const std::vector<float>* mask = nullptr, const ValueMap* depth = nullptr,
                          const SkyShot& shot = {});

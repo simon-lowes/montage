@@ -43,6 +43,7 @@ bool readPsdInfo(const std::string& path, PsdInfo& info, std::string* error = nu
 bool readPsdPixels(const std::string& path, int layer, PsdInfo& info, std::vector<uint16_t>& rgba, std::string* error = nullptr);
 
 bool isPsdFile(const std::string& path);  // .psd or .psb
+// (Also a layered SVG's or PDF's layer, named the same way: media/VectorLayers.h.)
 bool parsePsdLayerPath(const std::string& path, std::string& file, int& layer);
 std::string psdLayerPath(const std::string& file, int layer);
 // A Photoshop blend key as one of Montage's blend modes (core/Effects.h blendModes()); "normal" where none is close.

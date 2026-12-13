@@ -12,6 +12,7 @@
 #include "render/ModelClip.h"
 #include "render/Title3D.h"
 #include "render/Processing.h"
+#include "render/SurfaceInputs.h"
 #include "render/TransferTables.h"
 
 namespace montage {
@@ -169,6 +170,7 @@ SceneShadows makeSceneShadows(const Project& p, const Sequence& seq, FrameTime t
         bool casts = false, grounded = false;
         double mid = 0, groundY = 0;  // its middle's height, its ground's
         ModelShadowWorld::Caster caster;
+        std::array<double, 3> lo{0, 0, 0}, hi{0, 0, 0};  // (a caster that draws itself: where it reaches)
     };
     std::vector<Member> members;
     auto add = [&](const Clip& k, size_t ti) {
@@ -185,8 +187,40 @@ SceneShadows makeSceneShadows(const Project& p, const Sequence& seq, FrameTime t
             m.mid = (lo[1] + hi[1]) / 2;
             m.casts = k.generator.p("shadows", kt, 0) > 0.5;
             if (m.casts) m.caster.triangles = std::move(mesh.triangles);
+        } else if (k.isGenerator() && k.generator.type == "model3d" && std::lround(k.generator.p("shape", kt, 0)) == 0 &&
+                   isSplatFile(k.generator.s("file"))) {
+            // Splats, lit by the scene: their shadow where they first cover half of the light (drawn as they are).
+            if (k.generator.p("splat_lit", kt, 0) <= 0.5 || shadowWorldOf(seq, k, k.generator, t) != world) return;
+            std::shared_ptr<const SplatCloud> cloud;
+            Mat4 place;
+            ModelCamera cam;
+            SplatRenderOptions so;
+            if (!splatClipScene(p, seq, k, t, 1, cloud, place, cam, so, nullptr, false, false)) return;
+            // (as far as their centres reach, and three of the largest's sizes past them)
+            const std::vector<uint8_t>* keep = so.keep && so.keep->size() == cloud->count ? so.keep.get() : nullptr;
+            const double grow = std::cbrt(std::fabs(place[0] * (place[5] * place[10] - place[9] * place[6]) - place[4] * (place[1] * place[10] - place[9] * place[2]) +
+                                                    place[8] * (place[1] * place[6] - place[5] * place[2])));
+            double largest = 0;
+            m.lo = {1e300, 1e300, 1e300}, m.hi = {-1e300, -1e300, -1e300};
+            for (size_t i = 0; i < cloud->count; ++i) {
+                if (keep && !(*keep)[i]) continue;
+                const float* q = &cloud->positions[i * 3];
+                if (so.crop && (q[0] < so.cropLo[0] || q[0] > so.cropHi[0] || q[1] < so.cropLo[1] || q[1] > so.cropHi[1] || q[2] < so.cropLo[2] ||
+                                q[2] > so.cropHi[2]))
+                    continue;
+                const std::array<double, 3> w = transformPoint(place, {q[0], q[1], q[2]});
+                for (size_t a = 0; a < 3; ++a) m.lo[a] = std::min(m.lo[a], w[a]), m.hi[a] = std::max(m.hi[a], w[a]);
+                largest = std::max({largest, double(cloud->scales[i * 3]), double(cloud->scales[i * 3 + 1]), double(cloud->scales[i * 3 + 2])});
+            }
+            if (m.lo[0] > m.hi[0]) return;
+            for (size_t a = 0; a < 3; ++a) m.lo[a] -= 3 * largest * grow, m.hi[a] += 3 * largest * grow;
+            m.mid = (m.lo[1] + m.hi[1]) / 2;
+            m.casts = k.generator.p("shadows", kt, 1) > 0.5;
+            if (m.casts)
+                m.caster.draw = [cloud, place, so](const ModelShadowView& view, std::vector<float>& depth) {
+                    splatShadowDepth(*cloud, place, so, view, depth);
+                };
         } else if (k.isGenerator() && k.generator.type == "model3d") {
-            if (std::lround(k.generator.p("shape", kt, 0)) == 0 && isSplatFile(k.generator.s("file"))) return;
             if (shadowWorldOf(seq, k, k.generator, t) != world) return;
             // (only its texture track's picture: where it casts)
             const int tt = modelTextureTrack(seq, ti, k, t);
@@ -243,7 +277,8 @@ SceneShadows makeSceneShadows(const Project& p, const Sequence& seq, FrameTime t
         if (m.grounded) out.ground[m.id];
         if (!m.casts) continue;
         out.caster[m.id] = int(w->casters.size());
-        w->reach(m.caster.triangles);
+        if (m.caster.draw) w->reach(m.lo, m.hi);
+        else w->reach(m.caster.triangles);
         w->casters.push_back(m.caster);
     }
     // Each caster's shadow onto one ground: its own, else the nearest below it (else above), then by track.
@@ -359,7 +394,9 @@ Image renderTitle3DInScene(const Project& p, const Sequence& seq, const Clip& c,
     const Effect& g = c.generator;
     Title3DMesh mesh;
     ModelCamera cam;
-    const bool own = g.p("own_light", lt, 0) > 0.5;
+    // (an open surface is lit by the scene as a model is, its own light read as a 3D layer's)
+    const bool surface = usesSurface(g, lt);
+    const bool own = !surface && g.p("own_light", lt, 0) > 0.5;
     const std::string world = title3dWorld(c);
     if (!title3dMesh(g, double(lt), seq.width, seq.height, c.duration, seq.fpsValue(), mesh, own ? pictures : nullptr) ||
         (world == "front" && !effectCamera(p, seq, c, g, t, scale, cam))) {
@@ -375,6 +412,7 @@ Image renderTitle3DInScene(const Project& p, const Sequence& seq, const Clip& c,
     scene.triangles = std::move(mesh.triangles);
     scene.model = mesh.model.get();
     scene.opacity = float(mesh.opacity);
+    if (surface) scene.surface = settingsSurface(g, lt, seq);
     std::array<double, 3> lo, hi;
     modelBounds(scene.triangles, lo, hi);
     const std::array<double, 3> mid{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
@@ -424,7 +462,7 @@ Image renderLitLayer3D(const Sequence& seq, const Effect& e, FrameTime lt, const
     } else if (scene.castsShadows) {
         // (alone, it casts onto its own ground)
         auto w = std::make_shared<ModelShadowWorld>();
-        w->casters.push_back({scene.triangles, scene.picture, -1, 0});
+        w->casters.push_back({scene.triangles, scene.picture, -1, 0, {}});
         w->reach(scene.triangles);
         scene.shadowWorld = std::move(w);
         scene.groundCasters = {0};

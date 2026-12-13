@@ -14,6 +14,7 @@
 #include <locale>
 #include <memory>
 #include <new>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 
@@ -631,9 +632,44 @@ private:
         return value(v);
     }
 
+    // A relocates map: "{ <source>: <target>, ... }".
+    bool relocatesMap(std::vector<std::pair<std::string, std::string>>& out) {
+        if (!expect('{')) return false;
+        while (ok_ && !eat('}')) {
+            if (eat(',') || eat(';')) continue;
+            std::string from, to;
+            if (!path(from) || !expect(':') || !path(to)) return false;
+            out.emplace_back(from, to);
+        }
+        return ok_;
+    }
+    // A list of paths for a list op: explicit replaces, prepend and append add (once each), delete removes.
+    static void pathListOp(std::vector<std::string>& to, const std::string& op, const std::vector<std::string>& paths) {
+        std::vector<std::string> listed;
+        for (const std::string& t : paths)
+            if (std::find(listed.begin(), listed.end(), t) == listed.end()) listed.push_back(t);
+        auto without = [&](std::vector<std::string> from) {
+            from.erase(std::remove_if(from.begin(), from.end(), [&](const std::string& t) { return std::find(listed.begin(), listed.end(), t) != listed.end(); }), from.end());
+            return from;
+        };
+        if (op.empty()) {
+            to = listed;
+        } else if (op == "delete") {
+            to = without(to);
+        } else if (op == "prepend") {
+            std::vector<std::string> rest = without(to);
+            to = listed;
+            to.insert(to.end(), rest.begin(), rest.end());
+        } else {  // (append, add)
+            to = without(to);
+            to.insert(to.end(), listed.begin(), listed.end());
+        }
+    }
+
     bool layerMeta() {
         return meta([&](const std::string& key, const std::string&) {
             Value v;
+            if (key == "relocates") return relocatesMap(layer_.relocates);
             if (key == "subLayers") {
                 if (!expect('[')) return false;
                 if (eat(']')) return true;
@@ -687,6 +723,14 @@ private:
                 }
                 return ok_;
             }
+            if (key == "inherits" || key == "specializes") {
+                Value v;
+                if (!value(v)) return false;
+                if (v.kind == Value::Kind::Block) v.texts.clear();
+                pathListOp(key == "inherits" ? p.inherits : p.specializes, op, v.texts);
+                return true;
+            }
+            if (key == "relocates") return relocatesMap(p.relocates);
             if (peek('{') || peek('@')) return skipValue();
             Value v;
             if (!value(v)) return false;
@@ -1012,7 +1056,7 @@ enum CrateType : int {
     tDictionary, tTokenListOp, tStringListOp, tPathListOp, tReferenceListOp, tIntListOp, tInt64ListOp, tUIntListOp,
     tUInt64ListOp, tPathVector, tTokenVector, tSpecifier, tPermission, tVariability, tVariantSelectionMap,
     tTimeSamples, tPayload, tDoubleVector, tLayerOffsetVector, tStringVector, tValueBlock, tValue,
-    tUnregisteredValue, tUnregisteredValueListOp, tPayloadListOp, tTimeCode
+    tUnregisteredValue, tUnregisteredValueListOp, tPayloadListOp, tTimeCode, tPathExpression, tRelocates
 };
 
 // How a type's elements are stored: their components and each one's kind.
@@ -1502,6 +1546,21 @@ private:
         return r.ok;
     }
 
+    // Relocates (source, target path pairs; type Relocates): other types leave `out` as it is.
+    bool relocates(uint64_t rep, std::vector<std::pair<std::string, std::string>>& out) {
+        if (int(rep >> 48 & 0xff) != tRelocates) return true;
+        Reader r{b_};
+        r.seek(int64_t(rep & ((uint64_t(1) << 48) - 1)));
+        const uint64_t n = r.get<uint64_t>();
+        if (!r.ok || n > kMaxElements) return bad("relocates are damaged");
+        for (uint64_t k = 0; k < n && r.ok; ++k) {
+            const std::string from = pathText(r.get<uint32_t>());
+            const std::string to = pathText(r.get<uint32_t>());
+            if (r.ok) out.emplace_back(from, to);
+        }
+        return r.ok || bad("relocates are damaged");
+    }
+
     bool timeSamples(uint64_t rep, Attribute& a) {
         Reader r{b_};
         r.seek(int64_t(rep & ((uint64_t(1) << 48) - 1)));
@@ -1573,6 +1632,7 @@ private:
             if (s.type == 7) {  // the pseudo-root: the layer's metadata
                 const bool good = fields(s, [&](const std::string& name, uint64_t rep) {
                     Value v;
+                    if (name == "layerRelocates") return relocates(rep, layer_.relocates);
                     if (name == "primChildren") {
                         if (!unpack(rep, v)) return false;
                         nodes[0].order = v.texts;
@@ -1600,6 +1660,7 @@ private:
                 Prim& p = nodes[size_t(id)].prim;
                 const bool good = fields(s, [&](const std::string& name, uint64_t rep) {
                     if (name == "references" || name == "payload") return arcs(rep, name == "payload" ? p.payloads : p.references);
+                    if (name == "relocates") return relocates(rep, p.relocates);
                     if (name == "variantSelection") {
                         Reader r{b_};
                         r.seek(int64_t(rep & ((uint64_t(1) << 48) - 1)));
@@ -1624,6 +1685,8 @@ private:
                         nodes[size_t(id)].order = v.texts;
                     } else if (name == "apiSchemas") {
                         p.apiSchemas = v.texts;
+                    } else if (name == "inheritPaths" || name == "specializes") {
+                        (name == "inheritPaths" ? p.inherits : p.specializes) = v.texts;
                     } else if (name == "kind") {
                         p.kind = v.text();
                     } else if (name == "active") {
@@ -1771,6 +1834,42 @@ std::string defaultRead(const std::string& path) {
     return b.size() > kMaxFile ? std::string() : b.toStdString();
 }
 
+// An asset path resolved as a file beside `anchor` (absolute paths as they are).
+std::string fileBeside(const std::string& asset, const std::string& anchor) {
+    if (QDir::isAbsolutePath(QString::fromStdString(asset))) return QDir::cleanPath(QString::fromStdString(asset)).toStdString();
+    const QString dir = QFileInfo(QString::fromStdString(anchor)).path();
+    return QDir::cleanPath(dir + "/" + QString::fromStdString(asset)).toStdString();
+}
+
+// The parent of a prim path ("/" for a top prim) and its last name.
+std::string parentPath(const std::string& path) {
+    const size_t slash = path.rfind('/');
+    return slash == std::string::npos || slash == 0 ? std::string("/") : path.substr(0, slash);
+}
+std::string lastName(const std::string& path) {
+    const size_t slash = path.rfind('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+// Whether `path` is `at` or inside it.
+bool within(const std::string& path, const std::string& at) {
+    return path == at || (path.size() > at.size() && path.compare(0, at.size(), at) == 0 && path[at.size()] == '/') || at == "/";
+}
+
+Prim* findPrim(Prim& root, const std::string& path) {
+    Prim* p = &root;
+    std::string part;
+    for (size_t i = 1; i <= path.size() && p; ++i) {
+        if (i == path.size() || path[i] == '/') {
+            if (!part.empty()) p = p->child(part);
+            part.clear();
+        } else {
+            part += path[i];
+        }
+    }
+    return p;
+}
+const Prim* findPrim(const Prim& root, const std::string& path) { return findPrim(const_cast<Prim&>(root), path); }
+
 class Composer {
 public:
     Composer(Stage& stage, FileReader read) : stage_(stage), read_(read ? read : defaultRead) {}
@@ -1787,40 +1886,82 @@ public:
         return !out.empty();
     }
 
-    // The flattened layer `id` names (a .usdz: the first layer in it). Null (with a note) when it cannot be read or
-    // composes into itself. Variants are chosen only in the root layer (`variants`), so a selection made where a
-    // layer is referenced wins over the layer's own.
-    std::shared_ptr<const Layer> layer(std::string id, int depth, bool variants = false) {
-        if (QFileInfo(QString::fromStdString(id)).suffix().toLower() == "usdz") {
-            const ZipReader* z = zip(id);
-            if (!z || z->entries().empty()) return note("Cannot read the package " + id);
-            id += "[" + z->entries().front().name + "]";
+    // A layer's name as composed: a .usdz names the first file in it. Empty (with a note) when the package cannot be read.
+    std::string layerId(const std::string& id) {
+        if (QFileInfo(QString::fromStdString(id)).suffix().toLower() != "usdz") return id;
+        const ZipReader* z = zip(id);
+        if (!z || z->entries().empty()) {
+            note("Cannot read the package " + id);
+            return {};
         }
-        if (const auto it = done_.find(id); it != done_.end() && !variants) return it->second;
-        if (depth > 16 || std::find(open_.begin(), open_.end(), id) != open_.end()) return note("A layer composes into itself: " + id);
+        return id + "[" + z->entries().front().name + "]";
+    }
+
+    // The layer `id` names as it was written (its asset paths resolved where it is), with its sublayers' opinions
+    // under its own: its layer stack, not yet composed. False (with a note) when it cannot be read or a sublayer
+    // includes itself.
+    bool layerStack(const std::string& id, Layer& out, int depth) {
+        if (depth > 16 || std::find(stack_.begin(), stack_.end(), id) != stack_.end()) {
+            note("A layer composes into itself: " + id);
+            return false;
+        }
         std::string b, err;
-        if (!bytes(id, b)) return note("Cannot read " + id);
-        auto l = std::make_shared<Layer>();
-        if (!parseLayer(b, *l, &err)) return note(id + ": " + err);
-        open_.push_back(id);
-        resolveAssets(l->root, id, 0);
-        // Sublayers are weaker than the layer, and each than the one before it.
-        for (size_t k = 0; k < l->subLayers.size(); ++k) {
-            const auto sub = layer(resolve(l->subLayers[k], id), depth + 1);
-            if (!sub) continue;
-            Prim root = sub->root;
-            if (k < l->subLayerOffsets.size()) shiftTimes(root, l->subLayerOffsets[k].first, l->subLayerOffsets[k].second, 0);
-            merge(l->root, root, 0);
-            if (l->timeCodesPerSecond <= 0) l->timeCodesPerSecond = sub->timeCodesPerSecond;
-            if (l->framesPerSecond <= 0) l->framesPerSecond = sub->framesPerSecond;
-            if (!l->hasTimeRange && sub->hasTimeRange)
-                l->startTimeCode = sub->startTimeCode, l->endTimeCode = sub->endTimeCode, l->hasTimeRange = true;
-            if (l->defaultPrim.empty()) l->defaultPrim = sub->defaultPrim;
+        if (!bytes(id, b)) {
+            note("Cannot read " + id);
+            return false;
         }
-        l->subLayers.clear(), l->subLayerOffsets.clear();
-        for (Prim& c : l->root.children) flatten(c, "/" + c.name, *l, id, depth, 0, variants);
+        if (!parseLayer(b, out, &err)) {
+            note(id + ": " + err);
+            return false;
+        }
+        stack_.push_back(id);
+        resolveAssets(out.root, id, 0);
+        // Sublayers are weaker than the layer, and each than the one before it; each with its own time offset, and
+        // (when this layer says how many time codes a second it has) scaled from its own time codes to this one's.
+        const bool timed = out.timeCodesPerSecond > 0 || out.framesPerSecond > 0;
+        const double perSecond = out.timeCodesPerSecondOr24();
+        for (size_t k = 0; k < out.subLayers.size(); ++k) {
+            const std::string subId = layerId(resolve(out.subLayers[k], id));
+            Layer sub;
+            if (subId.empty() || !layerStack(subId, sub, depth + 1)) continue;
+            const double ratio = timed ? perSecond / sub.timeCodesPerSecondOr24() : 1;
+            const auto [offset, scale] = k < out.subLayerOffsets.size() ? out.subLayerOffsets[k] : std::pair<double, double>{0, 1};
+            shiftTimes(sub.root, offset, scale * ratio, 0);
+            if (timed && sub.hasTimeRange) sub.startTimeCode = sub.startTimeCode * scale * ratio + offset, sub.endTimeCode = sub.endTimeCode * scale * ratio + offset;
+            merge(out.root, sub.root, 0);
+            if (out.timeCodesPerSecond <= 0) out.timeCodesPerSecond = sub.timeCodesPerSecond;
+            if (out.framesPerSecond <= 0) out.framesPerSecond = sub.framesPerSecond;
+            if (!out.hasTimeRange && sub.hasTimeRange)
+                out.startTimeCode = sub.startTimeCode, out.endTimeCode = sub.endTimeCode, out.hasTimeRange = true;
+            if (out.defaultPrim.empty()) out.defaultPrim = sub.defaultPrim;
+            out.relocates.insert(out.relocates.end(), sub.relocates.begin(), sub.relocates.end());
+        }
+        out.subLayers.clear(), out.subLayerOffsets.clear();
+        stack_.pop_back();
+        return true;
+    }
+
+    // The flattened layer `id` names (a .usdz: the first layer in it), with its sublayers. Null (with a note) when
+    // it cannot be read or composes into itself. Variants are chosen only in the root layer (`root`), so a selection
+    // made where a layer is referenced wins over the layer's own; specializes are settled there too, once the whole
+    // stage is composed.
+    std::shared_ptr<const Layer> layer(std::string id, int depth, bool root = false) {
+        id = layerId(id);
+        if (id.empty()) return nullptr;
+        if (const auto it = done_.find(id); it != done_.end() && !root) return it->second;
+        if (depth > 16 || std::find(open_.begin(), open_.end(), id) != open_.end()) return note("A layer composes into itself: " + id);
+        auto l = std::make_shared<Layer>();
+        if (!layerStack(id, *l, 0)) return nullptr;
+        open_.push_back(id);
+        for (Prim& c : l->root.children) flatten(c, "/" + c.name, *l, id, depth, 0, root);
+        relocate(*l, id);
+        if (root) {
+            std::vector<std::string> settling;
+            std::set<std::string> settled;
+            for (Prim& c : l->root.children) settle(c, "/" + c.name, l->root, settling, settled, 0);
+        }
         open_.pop_back();
-        if (!variants) done_[id] = l;
+        if (!root) done_[id] = l;
         return l;
     }
 
@@ -1840,20 +1981,6 @@ public:
         return fileBeside(a, anchor);
     }
 
-    std::vector<std::string> notes;
-    std::map<std::string, std::shared_ptr<const ZipReader>> packages;
-
-private:
-    Stage& stage_;
-    FileReader read_;
-    std::map<std::string, std::shared_ptr<const Layer>> done_;
-    std::vector<std::string> open_;
-
-    std::shared_ptr<const Layer> note(const std::string& n) {
-        if (std::find(notes.begin(), notes.end(), n) == notes.end()) notes.push_back(n);
-        return nullptr;
-    }
-
     const ZipReader* zip(const std::string& package) {
         if (const auto it = packages.find(package); it != packages.end()) return it->second.get();
         auto z = std::make_shared<ZipReader>();
@@ -1864,10 +1991,20 @@ private:
         return z.get();
     }
 
-    static std::string fileBeside(const std::string& asset, const std::string& anchor) {
-        if (QDir::isAbsolutePath(QString::fromStdString(asset))) return QDir::cleanPath(QString::fromStdString(asset)).toStdString();
-        const QString dir = QFileInfo(QString::fromStdString(anchor)).path();
-        return QDir::cleanPath(dir + "/" + QString::fromStdString(asset)).toStdString();
+    std::vector<std::string> notes;
+    std::map<std::string, std::shared_ptr<const ZipReader>> packages;
+
+private:
+    Stage& stage_;
+    FileReader read_;
+    std::map<std::string, std::shared_ptr<const Layer>> done_;
+    std::vector<std::string> open_, stack_;
+    std::vector<std::string> classes_;  // class prims being composed (a loop among them is refused)
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>> primRelocates_;  // by layer, absolute
+
+    std::shared_ptr<const Layer> note(const std::string& n) {
+        if (std::find(notes.begin(), notes.end(), n) == notes.end()) notes.push_back(n);
+        return nullptr;
     }
 
     // Every asset path in the prims (values, samples, references and payloads) resolved against the layer. A
@@ -1889,18 +2026,22 @@ private:
             for (auto& [name, v] : variants) resolveAssets(v, anchor, depth + 1, true);
     }
 
+    // Times moved to t * scale + offset: samples, and the offsets of arcs not yet composed (theirs then this).
     static void shiftTimes(Prim& p, double offset, double scale, int depth) {
         if ((offset == 0 && scale == 1) || depth > kMaxDepth) return;
         for (auto& [n, a] : p.attributes) {
             for (auto& s : a.samples) s.first = s.first * scale + offset;
             if (scale < 0) std::reverse(a.samples.begin(), a.samples.end());  // (kept in time order)
         }
+        for (std::vector<Arc>* arcs : {&p.references, &p.payloads})
+            for (Arc& a : *arcs) a.offset = a.offset * scale + offset, a.scale *= scale;
         for (Prim& c : p.children) shiftTimes(c, offset, scale, depth + 1);
+        for (Prim& c : p.specialized) shiftTimes(c, offset, scale, depth + 1);
         for (auto& [set, variants] : p.variantSets)
             for (auto& [name, v] : variants) shiftTimes(v, offset, scale, depth + 1);
     }
 
-    // Paths inside a referenced prim's tree moved from where it was to where it is now.
+    // Paths inside a prim's tree moved from where it was to where it is now.
     static void remap(Prim& p, const std::string& from, const std::string& to, int depth) {
         if (from.empty() || from == to || depth > kMaxDepth) return;
         auto fix = [&](std::string& s) {
@@ -1911,7 +2052,10 @@ private:
             for (std::string& c : a.connections) fix(c);
         for (auto& [n, targets] : p.relationships)
             for (std::string& t : targets) fix(t);
+        for (std::vector<std::string>* classes : {&p.inherits, &p.specializes})
+            for (std::string& c : *classes) fix(c);
         for (Prim& c : p.children) remap(c, from, to, depth + 1);
+        for (Prim& c : p.specialized) remap(c, from, to, depth + 1);
         for (auto& [set, variants] : p.variantSets)
             for (auto& [name, v] : variants) remap(v, from, to, depth + 1);
     }
@@ -1920,7 +2064,7 @@ private:
     static void merge(Prim& strong, const Prim& weak, int depth) {
         if (depth > kMaxDepth) return;
         if (strong.typeName.empty()) strong.typeName = weak.typeName;
-        if (weak.specifier == Prim::Specifier::Def) strong.specifier = Prim::Specifier::Def;
+        if (strong.specifier == Prim::Specifier::Over) strong.specifier = weak.specifier;  // (the strongest def or class)
         if (strong.kind.empty()) strong.kind = weak.kind;
         if (!weak.active) strong.active = strong.active && weak.active;
         for (const std::string& s : weak.apiSchemas)
@@ -1948,31 +2092,22 @@ private:
             }
         strong.references.insert(strong.references.end(), weak.references.begin(), weak.references.end());
         strong.payloads.insert(strong.payloads.end(), weak.payloads.begin(), weak.payloads.end());
+        for (std::vector<std::string> Prim::*classes : {&Prim::inherits, &Prim::specializes})
+            for (const std::string& c : weak.*classes)
+                if (std::find((strong.*classes).begin(), (strong.*classes).end(), c) == (strong.*classes).end()) (strong.*classes).push_back(c);
+        strong.relocates.insert(strong.relocates.end(), weak.relocates.begin(), weak.relocates.end());
+        strong.specialized.insert(strong.specialized.end(), weak.specialized.begin(), weak.specialized.end());
         for (const Prim& c : weak.children) {
             if (Prim* s = strong.child(c.name)) merge(*s, c, depth + 1);
             else strong.children.push_back(c);
         }
     }
 
-    static const Prim* find(const Prim& root, const std::string& path) {
-        const Prim* p = &root;
-        std::string part;
-        for (size_t i = 1; i <= path.size() && p; ++i) {
-            if (i == path.size() || path[i] == '/') {
-                if (!part.empty()) p = p->child(part);
-                part.clear();
-            } else {
-                part += path[i];
-            }
-        }
-        return p;
-    }
-
     // A prim's variants, references and payloads composed into it (each weaker than what it says itself, variants
     // stronger than references), until none is left; then its children.
     size_t flattened_ = 0;  // prims composed (references within references can multiply them)
-    // Bytes of values copied in by references and payloads (one large array referenced many times would otherwise
-    // be copied each time).
+    // Bytes of values copied in by references, payloads and classes (one large array referenced many times would
+    // otherwise be copied each time).
     size_t copied_ = 0;
     static size_t primBytes(const Prim& p, int depth) {
         auto valueBytes = [](const Value& v) {
@@ -1987,6 +2122,7 @@ private:
             for (const auto& s : a.samples) n += valueBytes(s.second);
         }
         for (const Prim& c : p.children) n += primBytes(c, depth + 1);
+        for (const Prim& c : p.specialized) n += primBytes(c, depth + 1);
         for (const auto& [set, variants] : p.variantSets)
             for (const auto& [name, v] : variants) n += primBytes(v, depth + 1);
         return n;
@@ -2002,14 +2138,83 @@ private:
         copied_ += n;
         return true;
     }
+
+    // The class prim at `cls` in the layer being composed, composed where it is (its own arcs) and its paths mapped
+    // to `path`, named `name`. False when the layer has nothing there, or the class would take itself in (a prim
+    // inheriting a class it is in or holds, or classes that name each other), which is noted.
+    bool classAt(const Layer& owner, const std::string& ownerId, const std::string& cls, const std::string& path, const std::string& name,
+                 int layerDepth, bool variants, Prim& out) {
+        if (cls.empty() || cls[0] != '/' || cls == "/") return false;
+        if (within(path, cls) || within(cls, path)) {
+            note(path + " takes opinions from " + cls + ", which holds it or is in it: not composed");
+            return false;
+        }
+        if (std::find(classes_.begin(), classes_.end(), cls) != classes_.end()) {
+            note("Classes take opinions from each other in a loop at " + cls + ": not composed");
+            return false;
+        }
+        const Prim* k = findPrim(owner.root, cls);
+        if (!k || !mayCopy(*k)) return false;
+        out = *k;
+        out.specialized.clear();  // (a class's own specializes are settled with the stage)
+        classes_.push_back(cls);
+        flatten(out, cls, owner, ownerId, layerDepth, 0, variants);
+        classes_.pop_back();
+        if (out.specifier == Prim::Specifier::Class) out.specifier = Prim::Specifier::Over;  // (a class defines nothing it is taken into)
+        out.name = name;
+        remap(out, cls, path, 0);
+        return true;
+    }
+
+    // The classes the prims of a reference's (or payload's) content took in their own layer, taken again from the
+    // layer that references them (implied inherits), stronger than the content.
+    void impliedInherits(Prim& content, const std::string& path, const Layer& owner, const std::string& ownerId, int layerDepth, bool variants,
+                         int depth) {
+        if (depth > kMaxDepth) return;
+        const std::vector<std::string> classes = content.inherits;
+        for (const std::string& cls : classes) {
+            Prim k;
+            if (!classAt(owner, ownerId, cls, path, content.name, layerDepth, variants, k)) continue;
+            merge(k, content, 0);
+            content = std::move(k);
+        }
+        for (Prim& c : content.children) impliedInherits(c, path + "/" + c.name, owner, ownerId, layerDepth, variants, depth + 1);
+    }
+
     void flatten(Prim& p, const std::string& path, const Layer& owner, const std::string& ownerId, int layerDepth, int depth, bool variants) {
         if (depth > kMaxDepth) return;
         if (++flattened_ > kMaxPrims) {
             if (flattened_ == kMaxPrims + 1) note("The scene composes to more than 262,144 prims: the rest are not composed");
             return;
         }
+        // Relocates authored on it, gathered for its layer (made absolute).
+        for (const auto& [from, to] : p.relocates) {
+            auto full = [&](const std::string& s) { return s.empty() || s[0] == '/' ? s : (path == "/" ? "/" : path + "/") + s; };
+            auto& all = primRelocates_[ownerId];
+            const std::pair<std::string, std::string> r{full(from), full(to)};
+            if (std::find(all.begin(), all.end(), r) == all.end()) all.push_back(r);
+        }
+        p.relocates.clear();
+        // Its specializes as authored here: the classes' opinions in this layer, kept (weakest) until the stage is
+        // composed.
+        const std::vector<std::string> specializes = p.specializes;
+        for (const std::string& cls : specializes) {
+            Prim k;
+            if (classAt(owner, ownerId, cls, path, p.name, layerDepth, variants, k)) p.specialized.push_back(std::move(k));
+        }
+        std::vector<std::string> inherited;
         for (int round = 0; round < 8; ++round) {
             bool changed = false;
+            // Inherits: each class's opinions, stronger than variants and references.
+            const std::vector<std::string> classes = p.inherits;
+            for (const std::string& cls : classes) {
+                if (std::find(inherited.begin(), inherited.end(), cls) != inherited.end()) continue;
+                inherited.push_back(cls);
+                Prim k;
+                if (!classAt(owner, ownerId, cls, path, p.name, layerDepth, variants, k)) continue;
+                merge(p, k, 0);
+                changed = true;
+            }
             const auto selections = variants ? p.variantSelection : std::map<std::string, std::string>{};
             for (const auto& [set, sel] : selections) {
                 auto s = p.variantSets.find(set);
@@ -2028,9 +2233,11 @@ private:
             for (const Arc& a : arcs) {
                 Prim target;
                 std::string from;
+                bool external = false;
+                double ratio = 1;
                 if (a.asset.empty() && a.prim.empty()) continue;  // (an empty arc)
                 if (a.asset.empty() || a.asset == ownerId) {
-                    const Prim* t = a.prim.empty() ? nullptr : find(owner.root, a.prim);
+                    const Prim* t = a.prim.empty() ? nullptr : findPrim(owner.root, a.prim);
                     if (!t || a.prim == path || path.compare(0, a.prim.size() + 1, a.prim + "/") == 0) {
                         note("A reference to " + (a.prim.empty() ? std::string("nothing") : a.prim) + " is not found or holds itself");
                         continue;
@@ -2043,7 +2250,7 @@ private:
                     if (!l) continue;
                     std::string name = a.prim;
                     if (name.empty()) name = !l->defaultPrim.empty() ? "/" + l->defaultPrim : (!l->root.children.empty() ? "/" + l->root.children.front().name : "");
-                    const Prim* t = name.empty() ? nullptr : find(l->root, name);
+                    const Prim* t = name.empty() ? nullptr : findPrim(l->root, name);
                     if (!t) {
                         note(a.asset + " has no prim " + (name.empty() ? std::string("to reference") : name));
                         continue;
@@ -2051,16 +2258,94 @@ private:
                     if (!mayCopy(*t)) continue;
                     target = *t;
                     from = name;
+                    external = true;
+                    ratio = owner.timeCodesPerSecondOr24() / l->timeCodesPerSecondOr24();  // (its time codes to this layer's)
                 }
                 target.name = p.name;
                 remap(target, from, path, 0);
-                shiftTimes(target, a.offset, a.scale, 0);
+                shiftTimes(target, a.offset, a.scale * ratio, 0);
+                if (external) impliedInherits(target, path, owner, ownerId, layerDepth, variants, 0);
                 merge(p, target, 0);
                 changed = true;
             }
             if (!changed) break;
         }
         for (Prim& c : p.children) flatten(c, path + "/" + c.name, owner, ownerId, layerDepth, depth + 1, variants);
+    }
+
+    // The layer's relocates (its own and those its prims author): each composed prim moved to its target with every
+    // path into it, under the target's own opinions; its old place left empty.
+    void relocate(Layer& l, const std::string& id) {
+        std::vector<std::pair<std::string, std::string>> all = l.relocates;
+        if (const auto it = primRelocates_.find(id); it != primRelocates_.end()) all.insert(all.end(), it->second.begin(), it->second.end());
+        primRelocates_.erase(id);
+        for (const auto& [from, to] : all) {
+            if (from.size() < 2 || to.size() < 2 || from[0] != '/' || to[0] != '/' || within(from, to) || within(to, from)) {
+                note("A relocate from " + from + " to " + to + " is not one that can be made");
+                continue;
+            }
+            Prim* source = findPrim(l.root, from);
+            Prim* fromParent = findPrim(l.root, parentPath(from));
+            if (!source || !fromParent || source == &l.root) {
+                note("Nothing to relocate at " + from);
+                continue;
+            }
+            if (!findPrim(l.root, parentPath(to))) {
+                note("A relocate's target " + to + " has no parent");
+                continue;
+            }
+            const size_t at = size_t(source - fromParent->children.data());
+            Prim moved = std::move(*source);
+            fromParent->children.erase(fromParent->children.begin() + long(at));
+            moved.name = lastName(to);
+            remap(moved, from, to, 0);
+            remap(l.root, from, to, 0);
+            Prim* parent = findPrim(l.root, parentPath(to));  // (found again: the removal may have moved it)
+            if (!parent) continue;
+            if (Prim* there = parent->child(moved.name)) merge(*there, moved, 0);
+            else parent->children.push_back(std::move(moved));
+        }
+    }
+
+    // A prim's specializes settled, once the stage is composed: each class as the stage has it (settled first), then
+    // what the arcs carried from the layers they were authored in, weakest of all its opinions; then its children.
+    void settle(Prim& p, const std::string& path, Prim& root, std::vector<std::string>& settling, std::set<std::string>& settled, int depth) {
+        if (depth > kMaxDepth || settled.count(path)) return;
+        settled.insert(path);
+        settling.push_back(path);
+        std::vector<std::string> taken;
+        for (int round = 0; round < 8 && (!p.specialized.empty() || p.specializes.size() > taken.size()); ++round) {
+            const std::vector<std::string> classes = p.specializes;
+            for (const std::string& cls : classes) {
+                if (std::find(taken.begin(), taken.end(), cls) != taken.end()) continue;
+                taken.push_back(cls);
+                if (cls.empty() || cls[0] != '/' || within(path, cls) || within(cls, path)) {
+                    note(path + " specializes " + cls + ", which holds it or is in it: not composed");
+                    continue;
+                }
+                if (std::find(settling.begin(), settling.end(), cls) != settling.end()) {
+                    note("Classes take opinions from each other in a loop at " + cls + ": not composed");
+                    continue;
+                }
+                Prim* k = findPrim(root, cls);
+                if (!k || !mayCopy(*k)) continue;
+                settle(*k, cls, root, settling, settled, 0);
+                k = findPrim(root, cls);  // (settling may have grown the tree)
+                if (!k) continue;
+                Prim copy = *k;
+                copy.name = p.name;
+                if (copy.specifier == Prim::Specifier::Class) copy.specifier = Prim::Specifier::Over;
+                copy.specialized.clear();
+                remap(copy, cls, path, 0);
+                merge(p, copy, 0);
+            }
+            std::vector<Prim> carried = std::move(p.specialized);
+            p.specialized.clear();
+            for (const Prim& k : carried) merge(p, k, 0);
+        }
+        p.specialized.clear();
+        settling.pop_back();
+        for (size_t i = 0; i < p.children.size(); ++i) settle(p.children[i], path + "/" + p.children[i].name, root, settling, settled, depth + 1);
     }
 };
 
@@ -2148,6 +2433,370 @@ std::string quoted(const std::string& s) {
         else out += c;
     }
     return out + "\"";
+}
+
+namespace {
+
+// Types held in 32 (or 16) bits, written with as many digits as bring them back.
+bool singleType(std::string t) {
+    if (t.size() > 2 && t.compare(t.size() - 2, 2, "[]") == 0) t.resize(t.size() - 2);
+    return t.rfind("float", 0) == 0 || t.rfind("half", 0) == 0 || t.rfind("color", 0) == 0 || t.rfind("normal", 0) == 0 ||
+           t.rfind("point", 0) == 0 || t.rfind("vector", 0) == 0 || t.rfind("texCoord", 0) == 0 || (!t.empty() && (t.back() == 'f' || t.back() == 'h'));
+}
+
+std::string assetText(const std::string& a) {
+    if (a.find('@') == std::string::npos) return "@" + a + "@";
+    std::string out = "@@@";
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a.compare(i, 3, "@@@") == 0) out += "\\@@@", i += 2;
+        else out += a[i];
+    }
+    return out + "@@@";
+}
+
+// A value as USDA writes it for an attribute of `type` (empty: metadata, its texts quoted).
+std::string valueText(const Value& v, const std::string& type) {
+    if (v.kind == Value::Kind::Block) return "None";
+    std::string base = type;
+    const bool arrayType = base.size() > 2 && base.compare(base.size() - 2, 2, "[]") == 0;
+    if (arrayType) base.resize(base.size() - 2);
+    const bool array = v.array || arrayType;
+    std::string out;
+    if (v.kind == Value::Kind::Text) {
+        auto text = [&](const std::string& t) { return v.asset ? assetText(t) : quoted(t); };
+        if (!array) return text(v.text(0));
+        out = "[";
+        for (size_t i = 0; i < v.texts.size(); ++i) out += (i ? ", " : "") + text(v.texts[i]);
+        return out + "]";
+    }
+    if (v.kind != Value::Kind::Number) return array ? "[]" : "None";
+    const bool single = singleType(base), quat = base.rfind("quat", 0) == 0, matrix = base.rfind("matrix", 0) == 0;
+    const size_t w = size_t(std::max(1, v.width));
+    auto elem = [&](size_t e) {
+        const double* n = v.numbers.data() + e * w;
+        if (w == 1) return formatNumber(n[0], single);
+        std::string s = "(";
+        if (matrix && (w == 4 || w == 9 || w == 16)) {
+            const size_t rows = w == 4 ? 2 : w == 9 ? 3 : 4;
+            for (size_t r = 0; r < rows; ++r) {
+                s += r ? ", (" : "(";
+                for (size_t c = 0; c < rows; ++c) s += (c ? ", " : "") + formatNumber(n[r * rows + c], single);
+                s += ")";
+            }
+            return s + ")";
+        }
+        for (size_t c = 0; c < w; ++c) {
+            const size_t k = quat && w == 4 ? (c + 3) % 4 : c;  // (quaternions kept x, y, z, w; written w, x, y, z)
+            s += (c ? ", " : "") + formatNumber(n[k], single);
+        }
+        return s + ")";
+    };
+    const size_t count = v.numbers.size() / w;
+    if (!array) return count ? elem(0) : std::string("None");
+    out = "[";
+    for (size_t e = 0; e < count; ++e) out += (e ? ", " : "") + elem(e);
+    return out + "]";
+}
+
+std::string pathsText(const std::vector<std::string>& paths) {
+    if (paths.size() == 1) return "<" + paths[0] + ">";
+    std::string out = "[";
+    for (size_t i = 0; i < paths.size(); ++i) out += (i ? ", <" : "<") + paths[i] + ">";
+    return out + "]";
+}
+
+std::string arcsText(const std::vector<Arc>& arcs) {
+    std::string out = "[";
+    for (size_t i = 0; i < arcs.size(); ++i) {
+        const Arc& a = arcs[i];
+        out += i ? ", " : "";
+        if (!a.asset.empty()) out += assetText(a.asset);
+        if (!a.prim.empty()) out += "<" + a.prim + ">";
+        if (a.offset != 0 || a.scale != 1) out += " (offset = " + formatNumber(a.offset) + "; scale = " + formatNumber(a.scale) + ")";
+    }
+    return out + "]";
+}
+
+std::string relocatesText(const std::vector<std::pair<std::string, std::string>>& r, const std::string& indent) {
+    std::string out = "{\n";
+    for (const auto& [from, to] : r) out += indent + "    <" + from + ">: <" + to + ">,\n";
+    return out + indent + "}";
+}
+
+class LayerWriter {
+public:
+    std::ostringstream o;
+
+    LayerWriter() { o.imbue(std::locale::classic()); }
+
+    void prim(const Prim& p, int depth) {
+        const std::string in(size_t(depth) * 4, ' ');
+        o << in << (p.specifier == Prim::Specifier::Def ? "def" : p.specifier == Prim::Specifier::Over ? "over" : "class");
+        if (!p.typeName.empty()) o << ' ' << p.typeName;
+        o << ' ' << quoted(p.name);
+        primMeta(p, in);
+        o << "\n" << in << "{\n";
+        body(p, depth + 1);
+        o << in << "}\n";
+    }
+
+private:
+    void primMeta(const Prim& p, const std::string& in) {
+        std::vector<std::string> lines;
+        if (!p.kind.empty()) lines.push_back("kind = " + quoted(p.kind));
+        if (!p.active) lines.push_back("active = false");
+        if (!p.apiSchemas.empty()) {
+            std::string s = "prepend apiSchemas = [";
+            for (size_t i = 0; i < p.apiSchemas.size(); ++i) s += (i ? ", " : "") + quoted(p.apiSchemas[i]);
+            lines.push_back(s + "]");
+        }
+        if (!p.inherits.empty()) lines.push_back("prepend inherits = " + pathsText(p.inherits));
+        if (!p.specializes.empty()) lines.push_back("prepend specializes = " + pathsText(p.specializes));
+        if (!p.references.empty()) lines.push_back("prepend references = " + arcsText(p.references));
+        if (!p.payloads.empty()) lines.push_back("prepend payload = " + arcsText(p.payloads));
+        if (!p.variantSelection.empty()) {
+            std::string s = "variants = {\n";
+            for (const auto& [set, sel] : p.variantSelection) s += in + "        string " + set + " = " + quoted(sel) + "\n";
+            lines.push_back(s + in + "    }");
+        }
+        if (!p.variantSets.empty()) {
+            std::string s = "prepend variantSets = [";
+            size_t i = 0;
+            for (const auto& [set, variants] : p.variantSets) s += (i++ ? ", " : "") + quoted(set);
+            lines.push_back(s + "]");
+        }
+        if (!p.relocates.empty()) lines.push_back("relocates = " + relocatesText(p.relocates, in + "    "));
+        if (lines.empty()) return;
+        o << " (\n";
+        for (const std::string& l : lines) o << in << "    " << l << "\n";
+        o << in << ")";
+    }
+
+    void body(const Prim& p, int depth) {
+        const std::string in(size_t(depth) * 4, ' ');
+        for (const auto& [name, a] : p.attributes) {
+            std::string type = a.typeName;
+            if (type.empty()) type = a.value.kind == Value::Kind::Text ? "token" : "double";
+            const std::string head = in + (a.uniform ? "uniform " : "") + type + " " + name;
+            const bool hasDefault = a.value.kind != Value::Kind::None;
+            if (hasDefault || !a.meta.empty() || (a.samples.empty() && a.connections.empty())) {
+                o << head;
+                if (hasDefault) o << " = " << valueText(a.value, type);
+                if (!a.meta.empty()) {
+                    o << " (\n";
+                    for (const auto& [k, v] : a.meta) o << in << "    " << k << " = " << valueText(v, {}) << "\n";
+                    o << in << ")";
+                }
+                o << "\n";
+            }
+            if (!a.samples.empty()) {
+                o << head << ".timeSamples = {\n";
+                for (const auto& [t, v] : a.samples) o << in << "    " << formatNumber(t) << ": " << valueText(v, type) << ",\n";
+                o << in << "}\n";
+            }
+            if (!a.connections.empty()) o << head << ".connect = " << pathsText(a.connections) << "\n";
+        }
+        for (const auto& [name, targets] : p.relationships) {
+            o << in << "rel " << name;
+            if (!targets.empty()) o << " = " << pathsText(targets);
+            o << "\n";
+        }
+        for (const auto& [set, variants] : p.variantSets) {
+            o << in << "variantSet " << quoted(set) << " = {\n";
+            for (const auto& [name, v] : variants) {
+                o << in << "    " << quoted(name);
+                primMeta(v, in + "    ");
+                o << " {\n";
+                body(v, depth + 2);
+                o << in << "    }\n";
+            }
+            o << in << "}\n";
+        }
+        for (const Prim& c : p.children) prim(c, depth);
+    }
+};
+
+// `to` (a name relative to the files' root, '/' between folders) as seen from the file named `from`.
+std::string relativeName(const std::string& from, const std::string& to) {
+    auto parts = [](const std::string& s) {
+        std::vector<std::string> out;
+        std::string cur;
+        for (const char c : s) {
+            if (c == '/') {
+                if (!cur.empty()) out.push_back(cur);
+                cur.clear();
+            } else {
+                cur += c;
+            }
+        }
+        if (!cur.empty()) out.push_back(cur);
+        return out;
+    };
+    std::vector<std::string> a = parts(from), b = parts(to);
+    if (!a.empty()) a.pop_back();  // (its folder)
+    size_t common = 0;
+    while (common < a.size() && common + 1 < b.size() && a[common] == b[common]) ++common;
+    std::string out = "./";
+    for (size_t i = common; i < a.size(); ++i) out += "../";
+    for (size_t i = common; i < b.size(); ++i) out += b[i] + (i + 1 < b.size() ? "/" : "");
+    return out;
+}
+
+}  // namespace
+
+std::string writeLayer(const Layer& l) {
+    LayerWriter w;
+    std::ostringstream& o = w.o;
+    o << "#usda 1.0\n(\n";
+    if (!l.defaultPrim.empty()) o << "    defaultPrim = " << quoted(l.defaultPrim) << "\n";
+    if (l.upAxis != "Y") o << "    upAxis = " << quoted(l.upAxis) << "\n";
+    if (l.metersPerUnit != 0.01) o << "    metersPerUnit = " << formatNumber(l.metersPerUnit) << "\n";
+    if (l.timeCodesPerSecond > 0) o << "    timeCodesPerSecond = " << formatNumber(l.timeCodesPerSecond) << "\n";
+    if (l.framesPerSecond > 0) o << "    framesPerSecond = " << formatNumber(l.framesPerSecond) << "\n";
+    if (l.hasTimeRange) o << "    startTimeCode = " << formatNumber(l.startTimeCode) << "\n    endTimeCode = " << formatNumber(l.endTimeCode) << "\n";
+    if (!l.subLayers.empty()) {
+        o << "    subLayers = [\n";
+        for (size_t k = 0; k < l.subLayers.size(); ++k) {
+            o << "        " << assetText(l.subLayers[k]);
+            if (k < l.subLayerOffsets.size() && (l.subLayerOffsets[k].first != 0 || l.subLayerOffsets[k].second != 1))
+                o << " (offset = " << formatNumber(l.subLayerOffsets[k].first) << "; scale = " << formatNumber(l.subLayerOffsets[k].second) << ")";
+            o << (k + 1 < l.subLayers.size() ? ",\n" : "\n");
+        }
+        o << "    ]\n";
+    }
+    if (!l.relocates.empty()) o << "    relocates = " << relocatesText(l.relocates, "    ") << "\n";
+    o << ")\n";
+    for (const Prim& p : l.root.children) {
+        o << "\n";
+        w.prim(p, 0);
+    }
+    return o.str();
+}
+
+bool collectStageLayers(const std::string& rootPath, const std::string& rootName, const std::string& folder, std::vector<LayerFile>& out,
+                        std::vector<std::string>* notes, std::string* error, FileReader readFile) {
+    out.clear();
+    Stage scratch;
+    scratch.reader_ = readFile;
+    Composer c(scratch, readFile);
+    auto noted = [&](const std::string& n) {
+        if (notes && std::find(notes->begin(), notes->end(), n) == notes->end()) notes->push_back(n);
+    };
+    const std::string rootId = c.layerId(rootPath);
+    std::map<std::string, std::string> names;  // by resolved id
+    std::set<std::string> taken;               // (names in lower case: one file each on any file system)
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+        return s;
+    };
+    taken.insert(lower(rootName));
+    auto nameFor = [&](const std::string& id, bool isLayer) {
+        if (const auto it = names.find(id); it != names.end()) return it->second;
+        std::string package, inner, file = id;
+        if (splitPackaged(id, package, inner)) file = inner;
+        const QFileInfo info(QString::fromStdString(file));
+        std::string stem = info.completeBaseName().toStdString(), ext = isLayer ? std::string("usda") : info.suffix().toStdString();
+        if (stem.empty()) stem = "asset";
+        std::string name;
+        for (int n = 1;; ++n) {
+            name = (folder.empty() ? std::string() : folder + "/") + stem + (n > 1 ? "_" + std::to_string(n) : std::string()) + (ext.empty() ? "" : "." + ext);
+            if (taken.insert(lower(name)).second) break;
+        }
+        return names[id] = name;
+    };
+    if (rootId.empty()) {
+        if (error) *error = c.notes.empty() ? "Cannot read " + rootPath : c.notes.front();
+        return false;
+    }
+    names[rootId] = rootName;
+    std::vector<std::string> queue{rootId};
+    std::map<std::string, std::string> readable;  // resolved layer id: its bytes
+    for (size_t q = 0; q < queue.size(); ++q) {
+        const std::string id = queue[q];
+        std::string bytes, err;
+        Layer l;
+        if (!c.bytes(id, bytes) || !parseLayer(bytes, l, &err)) {
+            if (q == 0) {
+                if (error) *error = err.empty() ? "Cannot read " + rootPath : rootPath + ": " + err;
+                return false;
+            }
+            noted("Cannot read " + id);
+            continue;
+        }
+        const std::string self = names[id];
+        // A layer it names: the copy's name (queued to be written), or the path made absolute when it cannot be read.
+        auto layerPath = [&](const std::string& asset) {
+            if (asset.empty()) return asset;
+            const std::string resolved = c.resolve(asset, id), target = c.layerId(resolved);
+            std::string probe, perr;
+            Layer check;
+            if (target.empty() || (!names.count(target) && (!c.bytes(target, probe) || !parseLayer(probe, check, &perr)))) {
+                noted("Cannot read " + (target.empty() ? resolved : target) + ": its path is written as it is");
+                std::string package, inner;
+                return splitPackaged(resolved, package, inner) ? asset : resolved;
+            }
+            if (!names.count(target)) queue.push_back(target);
+            return relativeName(self, nameFor(target, true));
+        };
+        // Any other asset (a texture): copied beside the layers.
+        auto assetPath = [&](const std::string& asset) {
+            if (asset.empty()) return asset;
+            const std::string resolved = c.resolve(asset, id);
+            if (!names.count(resolved)) {
+                std::string data;
+                if (!c.bytes(resolved, data)) {
+                    noted("Cannot read " + resolved + ": its path is written as it is");
+                    std::string package, inner;
+                    return splitPackaged(resolved, package, inner) ? asset : resolved;
+                }
+                out.push_back({nameFor(resolved, false), std::move(data)});
+            }
+            return relativeName(self, names[resolved]);
+        };
+        for (std::string& s : l.subLayers) s = layerPath(s);
+        std::function<void(Prim&, int)> walk = [&](Prim& p, int depth) {
+            if (depth > kMaxDepth) return;
+            for (std::vector<Arc>* arcs : {&p.references, &p.payloads})
+                for (Arc& a : *arcs) a.asset = layerPath(a.asset);
+            for (auto& [n, a] : p.attributes) {
+                auto fix = [&](Value& v) {
+                    if (v.asset)
+                        for (std::string& t : v.texts) t = assetPath(t);
+                };
+                fix(a.value);
+                for (auto& s : a.samples) fix(s.second);
+            }
+            for (Prim& k : p.children) walk(k, depth + 1);
+            for (auto& [set, variants] : p.variantSets)
+                for (auto& [name, v] : variants) walk(v, depth + 1);
+        };
+        walk(l.root, 0);
+        out.push_back({self, writeLayer(l)});
+    }
+    // (the root layer first, as a package wants it)
+    const auto root = std::find_if(out.begin(), out.end(), [&](const LayerFile& f) { return f.name == rootName; });
+    if (root != out.end()) std::rotate(out.begin(), root, root + 1);
+    if (notes)
+        for (const std::string& n : c.notes) noted(n);
+    return true;
+}
+
+bool writeStageLayers(const std::string& rootPath, const std::string& outPath, std::vector<std::string>* notes, std::string* error) {
+    const QFileInfo info(QString::fromStdString(outPath));
+    std::vector<LayerFile> files;
+    if (!collectStageLayers(rootPath, info.fileName().toStdString(), info.completeBaseName().toStdString() + "_layers", files, notes, error))
+        return false;
+    const QDir dir = info.absoluteDir();
+    for (const LayerFile& f : files) {
+        const QString path = dir.filePath(QString::fromStdString(f.name));
+        QFile file(path);
+        if (!QDir().mkpath(QFileInfo(path).absolutePath()) || !file.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            file.write(f.bytes.data(), qint64(f.bytes.size())) != qint64(f.bytes.size()) || !file.flush()) {
+            if (error) *error = "Cannot write " + path.toStdString();
+            return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace montage::usd

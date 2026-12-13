@@ -1,0 +1,123 @@
+{
+    "activeSequence": 1,
+    "format": "montage-project",
+    "media": [],
+    "mediaStereo": 2,
+    "name": "Untitled",
+    "nextId": 20,
+    "sequences": [
+        {
+            "audio": [
+                {
+                    "clips": [],
+                    "id": 5,
+                    "name": "A1",
+                    "surround": null
+                },
+                {
+                    "clips": [],
+                    "id": 6,
+                    "name": "A2",
+                    "surround": null
+                },
+                {
+                    "clips": [],
+                    "id": 7,
+                    "name": "A3",
+                    "surround": null
+                }
+            ],
+            "fps": [
+                25,
+                1
+            ],
+            "height": 180,
+            "id": 1,
+            "in": -1,
+            "markers": [],
+            "name": "Sequence 1",
+            "out": -1,
+            "playhead": 0,
+            "sampleRate": 48000,
+            "video": [
+                {
+                    "clips": [
+                        {
+                            "duration": 10,
+                            "effects": [
+                                {
+                                    "id": 15,
+                                    "params": {
+                                        "follow": 1,
+                                        "follow_amount": 100,
+                                        "hide": 1,
+                                        "horizon.b": 0.92,
+                                        "horizon.g": 0.82,
+                                        "horizon.r": 0.72,
+                                        "lowest": 80,
+                                        "match": 30,
+                                        "refine": 70,
+                                        "sensitivity": 50,
+                                        "shift": 0,
+                                        "sky_blur": 0,
+                                        "sky_exposure": 0,
+                                        "soften": 1,
+                                        "source": 1,
+                                        "steady": 1,
+                                        "track": 0,
+                                        "use_depth": 0,
+                                        "view": 0,
+                                        "wrap": 20,
+                                        "wrap_width": 20,
+                                        "zenith.b": 0.7,
+                                        "zenith.g": 0.2,
+                                        "zenith.r": 0.1
+                                    },
+                                    "strings": {},
+                                    "type": "sky_replace"
+                                }
+                            ],
+                            "generator": {
+                                "id": 16,
+                                "params": {
+                                    "angle": 90,
+                                    "color_a.b": 0.95,
+                                    "color_a.g": 0.6,
+                                    "color_a.r": 0.45,
+                                    "color_b.b": 0.05,
+                                    "color_b.g": 0.25,
+                                    "color_b.r": 0.12,
+                                    "shape": 0
+                                },
+                                "type": "gradient"
+                            },
+                            "id": 14,
+                            "media": 0,
+                            "name": "",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 0
+                        }
+                    ],
+                    "id": 2,
+                    "name": "V1",
+                    "surround": null
+                },
+                {
+                    "clips": [],
+                    "id": 3,
+                    "name": "V2",
+                    "surround": null
+                },
+                {
+                    "clips": [],
+                    "id": 4,
+                    "name": "V3",
+                    "surround": null
+                }
+            ],
+            "width": 320
+        }
+    ],
+    "version": 1
+}

@@ -49,6 +49,10 @@ void lipSyncSegments(int64_t index, double fps, int64_t& first, int64_t& last);
 // -1 for a track no longer there.
 int lipSyncTrack(const Sequence& seq, const std::string& id);
 
+// The track id (a Sound From) the `order`th face from the left speaks with Every Face (0 the first): its own when one is
+// chosen (the second to the fourth), else the first face's.
+std::string lipSyncTrackId(const Effect& e, int order);
+
 // The box MuseTalk crops a face to (pixels, x1 and y1 exclusive), from its mesh: across the jaw, from as far above the
 // nose's bridge as the chin is below it down to a little under the chin.
 struct LipSyncBox {
@@ -56,6 +60,10 @@ struct LipSyncBox {
     bool empty() const { return x1 <= x0 || y1 <= y0; }
 };
 LipSyncBox lipSyncBox(const FaceMesh& face, int width, int height);
+
+// The faces Lip Sync draws, from each face's box: the largest (`every` false) or every one, from the left (by the
+// box's middle); those under 8 px either way count as none. Indices into `boxes`.
+std::vector<int> lipSyncFaces(const std::vector<LipSyncBox>& boxes, bool every);
 
 // Where the drawn mouth replaces the picture, 0..1 over the picture: the face below the nose (its outline from the mesh,
 // widened under the chin for an opening jaw), inside the box, feathered.

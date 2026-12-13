@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120  # a stuck apt mirror or model host should not hold the runner for hours (a full run is about 80 minutes: a cold build about 40, the tests about 45)
+    timeout-minutes: 150  # a stuck apt mirror or model host should not hold the runner for hours (a warm run is about 100 minutes: the build about 30, the tests about 60; with every cache cold about 125)
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
@@ -34,7 +34,8 @@ jobs:
         id: rust
         run: echo "version=$(rustc --version | tr -c 'A-Za-z0-9.\n' '-')" >> "$GITHUB_OUTPUT"
       - name: Cache the C2PA library
-        uses: actions/cache@v4
+        id: c2pa-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/c2pa
           key: c2pa-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/build-c2pa.sh') }}
@@ -43,7 +44,8 @@ jobs:
       # AV2 (dav2d and AVM, from pinned tags checked against their commits): built here only, so the AV2 tests run;
       # packages leave AV2 out (MONTAGE_WITH_AV2 is off by default: both licences are flagged, THIRD_PARTY_NOTICES).
       - name: Cache AV2's decoder and reference encoder
-        uses: actions/cache@v4
+        id: av2-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/av2
           key: av2-${{ runner.os }}-${{ hashFiles('scripts/build-av2.sh') }}
@@ -55,7 +57,8 @@ jobs:
       # SVT-JPEG-XS (JPEG XS in files, MXF and ST 2110-22), from a pinned tag checked against its commit, with its own
       # encoder and decoder, which the JPEG XS tests compare Montage's frames with.
       - name: Cache SVT-JPEG-XS
-        uses: actions/cache@v4
+        id: svt-jpegxs-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/svt-jpegxs
           key: svt-jpegxs-${{ runner.os }}-${{ hashFiles('scripts/build-svt-jpegxs.sh') }}
@@ -66,7 +69,8 @@ jobs:
       # SVT-AV1 v4.3.1, from a pinned tag checked against its commit: its encoder reads the film grain tables Montage
       # writes (--fgs-table), and the grain tests read the parameters it codes from them with Montage's own reader.
       - name: Cache SVT-AV1
-        uses: actions/cache@v4
+        id: svt-av1-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/svt-av1
           key: svt-av1-${{ runner.os }}-${{ hashFiles('scripts/build-svt-av1.sh') }}
@@ -74,6 +78,32 @@ jobs:
         run: |
           scripts/build-svt-av1.sh ~/svt-av1
           echo "MONTAGE_TEST_SVTAV1=$HOME/svt-av1/bin" >> "$GITHUB_ENV"
+      # Saved as soon as they are built, not only when the whole job passes, so a run that fails or runs out of time
+      # still leaves the next one these builds.
+      - name: Save the C2PA library in the cache
+        if: steps.c2pa-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/c2pa
+          key: c2pa-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('scripts/build-c2pa.sh') }}
+      - name: Save AV2's decoder and reference encoder in the cache
+        if: steps.av2-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/av2
+          key: av2-${{ runner.os }}-${{ hashFiles('scripts/build-av2.sh') }}
+      - name: Save SVT-JPEG-XS in the cache
+        if: steps.svt-jpegxs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/svt-jpegxs
+          key: svt-jpegxs-${{ runner.os }}-${{ hashFiles('scripts/build-svt-jpegxs.sh') }}
+      - name: Save SVT-AV1 in the cache
+        if: steps.svt-av1-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/svt-av1
+          key: svt-av1-${{ runner.os }}-${{ hashFiles('scripts/build-svt-av1.sh') }}
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMONTAGE_BUILD_APP=ON -DMONTAGE_REQUIRE_ONNXRUNTIME=ON -DMONTAGE_REQUIRE_OPENSSL=ON -DC2PA_ROOT="$HOME/c2pa" -DMONTAGE_REQUIRE_C2PA=ON -DMONTAGE_WITH_AV2=ON -DAV2_ROOT="$HOME/av2" -DSVTJPEGXS_ROOT="$HOME/svt-jpegxs" -DMONTAGE_REQUIRE_JPEGXS=ON
       - name: Build
@@ -364,7 +394,7 @@ jobs:
           MONTAGE_GPU_LOG: "1"
         run: |
           # Every GPU test must run on both: a skip (no device, no shader compiler) fails the step.
-          tests="gpuCompositorMatchesCpu gpuFallback gpuEffectsMatchCpu gpuDepthAndObjectMasks gpuYcbcrPlanes gpuHardwareFrames gpuHardwareFramesImportedOnce gpuExportMatchesCpu gpuOcioMatchesCpu gpuShapeLayers gpuDisplaceByLayer gpuAdjustmentLayersInTransitions ofxControlsAndOpenGl ofxSharedTextures gpuOfxTextures gpuTextureBudget gpuMasksAndStepsFromThePicture gpuTransformMotionBlur gpuSourceStageAndMaskedColour gpuPatchFillAndPaint gpuAdjustmentLayerMotionBlur gpuCompositeGraphNodes openFxHandlesForEveryKindAndAfterAHostEnds openFxHandlesIntoTheCompositorsTextures"
+          tests="gpuCompositorMatchesCpu gpuFallback gpuEffectsMatchCpu gpuDepthAndObjectMasks gpuYcbcrPlanes gpuHardwareFrames gpuHardwareFramesImportedOnce gpuExportMatchesCpu gpuOcioMatchesCpu gpuShapeLayers gpuDisplaceByLayer gpuAdjustmentLayersInTransitions ofxControlsAndOpenGl ofxSharedTextures gpuOfxTextures gpuTextureBudget gpuMasksAndStepsFromThePicture gpuTransformMotionBlur gpuSourceStageAndMaskedColour gpuPatchFillAndPaint gpuAdjustmentLayerMotionBlur gpuCompositeGraphNodes gpuShaderNode gpuVolumeMasks openFxHandlesForEveryKindAndAfterAHostEnds openFxHandlesIntoTheCompositorsTextures"
           for backend in opengl vulkan; do
             echo "::group::$backend"
             MONTAGE_GPU=$backend xvfb-run -a build/tests/test_render $tests -o "$RUNNER_TEMP/$backend.txt,txt" -o -,txt || failed=1

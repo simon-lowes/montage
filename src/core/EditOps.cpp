@@ -4,6 +4,9 @@
 
 #include "ProjectIO.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -152,6 +155,20 @@ void shiftKeyframes(Clip& c, FrameTime delta) {
         auto spots = e.strings.find("spots"), strokes = e.strings.find("strokes");
         if (e.type == "dust_spots" && spots != e.strings.end()) shiftFrameLines(spots->second, 0, delta);
         if (e.type == "paint" && strokes != e.strings.end()) shiftFrameLines(strokes->second, 1, delta);
+    }
+    // An OGraf graphic's keyed data (render/OGraf.h), its keys staying on their pictures.
+    if (auto k = c.generator.strings.find("dataKeys"); c.generator.type == "ograf" && k != c.generator.strings.end()) {
+        QJsonObject keys = QJsonDocument::fromJson(QByteArray::fromStdString(k->second)).object();
+        for (auto f = keys.begin(); f != keys.end(); ++f) {
+            QJsonArray list = f.value().toArray();
+            for (qsizetype i = 0; i < list.size(); ++i) {
+                QJsonObject key = list[i].toObject();
+                key["frame"] = double(FrameTime(std::llround(key.value("frame").toDouble())) + delta);
+                list[i] = key;
+            }
+            f.value() = list;
+        }
+        k->second = QJsonDocument(keys).toJson(QJsonDocument::Compact).toStdString();
     }
     for (auto& [target, e] : c.trims) shiftParamKeys(e, delta);
     // Its compositing nodes', with a media input's frame and a Track node's reference frame kept where they were.
@@ -2317,10 +2334,10 @@ Id duplicateSequence(Project& p, Id id, const std::string& name, std::map<Id, Id
             const auto to = tracks.find(it->second);
             it->second = to == tracks.end() ? std::string() : to->second;
         }
-        // An OpenFX plugin's input on a video track follows it too.
-        if (e.type == "ofx")
+        // An OpenFX plugin's input on a video track follows it too, as does an open surface's picture.
+        if (e.type == "ofx" || e.type == "model3d" || e.type == "title3d")
             for (auto& [k, v] : e.strings)
-                if (k.rfind("input.", 0) == 0 && v.rfind("track:", 0) == 0) {
+                if (v.rfind("track:", 0) == 0 && isPictureInput(e, k)) {
                     const auto to = videoTracks.find(v.substr(6));
                     v = to == videoTracks.end() ? std::string() : "track:" + to->second;
                 }
@@ -2334,6 +2351,7 @@ Id duplicateSequence(Project& p, Id id, const std::string& name, std::map<Id, Id
             for (Clip& c : t.clips) {
                 retarget(c.audio);
                 for (Effect& e : c.effects) retarget(e);
+                if (c.isGenerator() && (c.generator.type == "model3d" || c.generator.type == "title3d")) retarget(c.generator);  // (its surface's pictures)
             }
         }
     const Id out = s.id;

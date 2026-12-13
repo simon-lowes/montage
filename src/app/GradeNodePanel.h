@@ -82,7 +82,8 @@ public:
     // Where saved compound nodes are kept.
     static QString compoundsFolder();
 
-    // Each node's picture as last drawn (in the background after each change), and whether a drawing is under way.
+    // Each node's picture as last drawn (in the background after each change, and when the playhead has moved to another
+    // frame of the clip and stayed there a moment), and whether a drawing is under way.
     const std::map<int, QImage>& thumbnails() const { return thumbs_; }
     bool thumbnailsPending() const { return thumbsPending_; }
 
@@ -95,6 +96,8 @@ public:
 private:
     void sync();
     void requestThumbnails();
+    // The clip's frame the thumbnails are of at the playhead (it clamped into the clip, as they are drawn), or -1.
+    FrameTime thumbnailFrame() const;
     EditorState* state_;
     GradeNodeCanvas* canvas_ = nullptr;
     QComboBox* targetBox_ = nullptr;
@@ -122,6 +125,8 @@ private:
     std::map<int, QImage> thumbs_;
     bool thumbsPending_ = false;
     QTimer* thumbTimer_ = nullptr;
+    QTimer* playheadTimer_ = nullptr;  // (the playhead still for a moment: the thumbnails drawn there)
+    FrameTime thumbsAt_ = -1;          // the clip's frame the thumbnails were last asked for at
     std::shared_ptr<std::atomic<int>> thumbGeneration_;
     friend class GradeNodeCanvas;
 };

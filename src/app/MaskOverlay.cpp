@@ -102,7 +102,8 @@ std::vector<MaskOverlay::Pin> MaskOverlay::pins() const {
         const Clip& c = trackAt(*s, loc->track)->clips[loc->index];
         if (!c.contains(t)) continue;
         for (const Effect& e : c.effects) {
-            if (!e.enabled || e.type != "corner_pin") continue;
+            // (and a Patch Fill's plane, once it follows one)
+            if (!e.enabled || (e.type != "corner_pin" && !(e.type == "patch_fill" && e.p("planar", t - c.start, 0) > 0.5))) continue;
             const TrackQuad q = cornerPinQuad(e, t - c.start);
             Pin pin{c.id, e.id};
             for (int k = 0; k < 4; ++k) {

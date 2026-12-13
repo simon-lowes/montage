@@ -219,6 +219,9 @@ struct MediaItem {
     // Ambisonic sound (core/Ambisonics.h): its order (1 = first-order AmbiX, four channels W Y Z X), from the file's
     // spatial audio metadata (MP4 SA3D) or set by hand; 0 = channels for speakers.
     int ambisonic = 0;
+    // How its ambisonic channels are ordered and weighted: "" AmbiX (ACN, SN3D), "fuma" (Furse-Malham, to third order)
+    // or "n3d" (ACN, N3D); read as AmbiX.
+    std::string ambisonicNorm;
     // Stereoscopic 3D footage: how its two eyes are packed ("sbs", "sbs_half", "tb", "tb_half"; core/Interpretation.h; "mv"
     // for MV-HEVC spatial video, each eye a view of its own),
     // from the file's stereo metadata or Interpret Footage; "" = a flat picture. Its size is one eye's, as shown.
@@ -406,7 +409,7 @@ inline bool GradeGraph::operator==(const GradeGraph& o) const { return nodes == 
 struct CompositeNode {
     int key = 0;                   // 1, 2, 3...: unique in the clip, what links name
     Id id = 0;                     // the owner of its effects (edit::effectChain): unique in the project
-    std::string kind = "input";    // "input", "merge", "transform", "mask", "key", "track", "effect" or "grade"
+    std::string kind = "input";    // "input", "merge", "transform", "mask", "key", "track", "effect", "grade" or "shader"
     std::string label;
     bool enabled = true;           // off: it passes its first input on (an input: nothing)
     double x = 0, y = 0;           // where the node editor shows it
@@ -515,7 +518,8 @@ struct Clip {
     // streams, in order (MediaItem::audioStreams). Empty = the main audio stream mixed to stereo. One channel plays
     // in the centre, two as left and right; with more, the first, third... go left and the others right.
     std::vector<int> channels;
-    // A multi-layer OpenEXR's layer (AOV) the clip shows (media/Exr.h): "" the main picture.
+    // A multi-layer OpenEXR's layer (AOV) the clip shows (media/Exr.h): "" the main picture. For a Lottie, the clip's
+    // own words for its text layers ("text:" and JSON, media/LottieDocument.h).
     std::string layer;
 
     FrameTime end() const { return start + duration; }

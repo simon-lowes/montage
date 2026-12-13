@@ -48,6 +48,9 @@ protected:
 
 private:
     void paint(QPainter& p, const QRectF& picture);
+    // Points of the clip's frame and the widget: for a Paint or Dust Spot Removal armed, of the picture the effect works
+    // on (render/MarkMapping.h), through the effects after it that move the picture.
+    const Effect* markEffect(const Clip& c) const;
     bool toWidget(Id clip, double u, double v, QPointF& out) const;
     bool fromWidget(Id clip, const QPointF& pt, double& u, double& v) const;
     // The brush's radius as a fraction of the clip frame's width, at a widget point.

@@ -27,6 +27,7 @@
 #include <memory>
 
 #include "EditorState.h"
+#include "Settings.h"
 #include "core/History.h"
 
 namespace montage {
@@ -168,6 +169,14 @@ QualityCheckDialog::QualityCheckDialog(EditorState* state, QWidget* parent) : QD
         });
         h->addWidget(compareFile_, 1);
         h->addWidget(browse);
+        // (as the export made it: its Exact Y′CbCr conversion, remembered from the Export dialog)
+        exactYcbcr_ = new QCheckBox(tr("Exact Y′CbCr"), w);
+        exactYcbcr_->setObjectName(QStringLiteral("qcExactYcbcr"));
+        exactYcbcr_->setChecked(appSettings().value("export/exactYcbcr", false).toBool());
+        exactYcbcr_->setToolTip(tr("Make the sequence's render into the encode's Y′CbCr by the exact formula, as an export with "
+                                   "Exact Y′CbCr conversion does, instead of by the export's scaler, so an encode made that way is "
+                                   "measured against what it was made from"));
+        h->addWidget(exactYcbcr_);
         compareFile_->setToolTip(tr("Set the encode against the sequence's own render, aligned and compared frame by frame: PSNR, "
                                     "SSIM, MS-SSIM and the colour difference ΔICtCp (ITU-R BT.2124)%1")
                                      .arg(vmafAvailable() ? tr(", and VMAF") : QString()));
@@ -360,6 +369,7 @@ QcSettings QualityCheckDialog::settings() const {
     q.hrdFile = hrdFile_->text().trimmed().toStdString();
     if (!vmaf_->isChecked() || !vmafAvailable()) q.compareMetrics &= ~unsigned(MetricVmaf);
     q.compareVmafEvery = vmafQuick_->isChecked() ? 4 : 1;
+    q.compareExactYcbcr = exactYcbcr_->isChecked();
     q.qualityLimits.minPsnr = minPsnr_->value();
     q.qualityLimits.maxDeltaItp = maxDeltaItp_->value();
     q.qualityLimits.minVmaf = vmafAvailable() ? minVmaf_->value() : 0;

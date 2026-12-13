@@ -248,7 +248,7 @@ bool addToEntries(QFile& f, const Box& moov, std::vector<uint8_t>& buf, const st
 
 }  // namespace
 
-int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, bool* present) {
+int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, bool* present, bool* n3d) {
     if (channelMap) channelMap->clear();
     if (present) *present = false;
     QFile f(QString::fromStdString(path));
@@ -264,7 +264,7 @@ int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, b
         const uint8_t* b = buf.data() + at + 8;
         const uint32_t size = be32(buf.data() + at);
         const uint32_t order = be32(b + 2), channels = be32(b + 8);
-        if (b[0] != 0 || b[1] != 0 || b[6] != 0 || b[7] != 0 || order < 1 || order > 14) return 0;
+        if (b[0] != 0 || b[1] != 0 || b[6] != 0 || b[7] > 1 || order < 1 || order > 14) return 0;
         if (channels != (order + 1) * (order + 1) || size < 8 + 12 + 4 * uint64_t(channels)) return 0;
         std::vector<int> map(channels);
         std::vector<bool> seen(channels, false);
@@ -275,6 +275,7 @@ int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, b
             map[c] = int(v);
         }
         if (channelMap) *channelMap = std::move(map);
+        if (n3d) *n3d = b[7] == 1;
         return int(order);
     }
     return 0;

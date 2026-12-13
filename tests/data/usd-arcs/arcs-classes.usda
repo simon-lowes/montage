@@ -1,0 +1,29 @@
+#usda 1.0
+(
+    doc = "The classes, under arcs.usda."
+)
+
+class Xform "_class_Tree"
+{
+    double3 xformOp:translate = (0, 5, 0)
+    float3 xformOp:scale = (1, 1, 1)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+    def Mesh "Leaf"
+    {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        color3f[] primvars:displayColor = [(0, 1, 0)]
+        uniform token subdivisionScheme = "none"
+    }
+}
+
+over "World"
+{
+    def Xform "Spinner" (
+        prepend references = @./arcs-spin.usda@ (offset = 5; scale = 2)
+    )
+    {
+    }
+}

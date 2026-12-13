@@ -3187,3 +3187,354 @@ The third of the seven phases in `docs/research/phase19-25-roadmap.md` (approved
     8.9 dB), core provenance names Conv-TasNet, app `separateStemsFromTheMenu` (five choices, the language box).
   - Not done: CI fetches the speaker model and English's DME model only; the other languages' models are tested here
     only with the many-language checkpoint.
+
+# Phase 22
+
+The fourth of the seven phases in `docs/research/phase19-25-roadmap.md` (approved by the owner on 27 November 2026): VFX, 3D and motion graphics depth. Each item closes a "Not done" line an earlier phase left, or a feature the 2026 releases of other compositing and motion tools have and Montage lacks. Nothing removes, hides or simplifies an existing feature; projects saved by earlier versions open and render as they did.
+
+- [x] 1. USD composition arcs and USD written again with its layers **Done.** (in part: see Not done)
+  - `media/Usd`: stages compose inherits (with the inherits implied across references: the referencing layer's class
+    opinions are stronger than what the reference brings), specializes (the weakest arc, settled once the stage is
+    composed) and relocates (a layer's `relocates` and a prim's), in USD's order of strength, read from USDA and USDC,
+    beside the references, payloads, variants and sublayers read before. Loops (a prim inheriting itself, classes
+    inheriting or specializing each other in a ring, a specialize into the prim's own child, a relocate into itself or
+    from nowhere) are read at once, each noted on the stage, the rest composed.
+  - Written again unflattened: `writeLayer` writes a layer back as USDA with its arcs; `collectStageLayers` gathers
+    every layer and asset a stage reaches with their paths pointed at the copies, and `writeStageLayers` writes them as
+    files beside the root (`<name>_layers/`) or packs them (the root first). A sublayer that cannot be read is kept
+    as an absolute path and noted.
+  - Solved scenes: a 3D Model clip of a USD file goes into the 3D Camera Tracker's USD scene export (Inspector Export,
+    MCP `montage_camera_track` export `usd`) as an Xform placed by the clip, referencing the file's top prims from its
+    layers written again beside the scene (`<name>_Model_N`) or inside the USDZ, timed as the clip plays it (the
+    reference's offset and scale). Shapes, looping, backwards and speed-changing clips are still written as a mesh.
+  - Tests:
+    - media `usdCompositionArcs`: `arcs.usda` (classes inherited and specialized in its layer stack and across
+      references, variants, a payload, sublayer and reference time offsets) and `arcs-relocates.usda` (a layer's and a
+      prim's relocate) compose to the same prims, attributes, time samples, connections and relationships as their
+      twins flattened by hand (`tests/data/usd-arcs/*-flat.usda`, compared by `tests/UsdStageDiff.h`), and as models
+      every node's world matrix (at rest and at four times, within 1e-9) and every posed triangle are the same. The
+      cases that tell the arcs apart are read where they show (TreeB's height and Gold's tint from the referencing
+      layer's class through an inherit; Metal keeps its own tint through a specialize and takes the roughness; the
+      relocated arm gone from its old path and a relationship into it moved with it). A file of hostile arcs opens in
+      under 10 s with each loop and bad relocate noted.
+    - media `usdLayersKeptWhenWritten`: both stages written again with their layers kept compose to the same stage
+      (assets compared by their bytes); each written layer holds the same sublayers and offsets, relocates, default
+      prim, and per prim the same specifier, inherits, specializes, relocates, variant selections and variants,
+      references and payloads (prim, offset, scale), attributes, relationships and children as the layer read; the
+      root names `./kept-arcs_layers/...` for its sublayer, reference and payload; the texture is copied byte for byte.
+      Packed in a USDZ (root first) the same, and unpacked again the same once more. A sublayer that is not there is
+      noted and kept as an absolute path.
+  - Not done: the solved scene's USD export with referenced models (commit 416b883) has no test of its own; there is
+    no command to write a read USD stage again on its own (it is reached through the camera solve's USD export).
+- [x] 2. Splats lit and shadowed by the scene's lights, and splat scenes exported **Done.** (in part: see Not done)
+  - Splats Lit by the Scene (`model3d` setting `splat_lit`, off by default and in projects saved before it: drawn as trained). Each splat is lit as a small flat surface (`SplatLighting`, `render/SplatRender`): its trained colour taken as its albedo (made linear), its normal its shortest axis carried into the world and turned towards the eye, and its colour the albedo times the clip's ambient share plus its light's E / π · max(0, n·l), times the share of that light its scene's shadow map lets reach it (looked for a few of the splat's own sizes towards the light, past itself), then back to the cloud's own values. The GPU's records carry the lit colours, so GPU and CPU draw the same.
+  - Splats cast shadows: in a scene of models, cards and 3D titles (`makeSceneShadows`), a lit splat clip is a caster that draws itself into each light's map (`ModelShadowWorld::Caster::draw`, `splatShadowDepth`): its splats projected as `renderSplats` projects them and blended front to back, each texel's depth where half of it is covered. They shadow models, cards and themselves; models and cards shadow them.
+  - Exported: `sceneSplats` (`render/ModelClip`) gathers the splats a clip (or every splat clip on a shown track) draws at a frame, cleaned and cropped, placed in the world as drawn: centres moved, each covariance carried through the placing and taken apart again into a rotation and scales (a non-uniform scale kept), the harmonics turned by the placing's turn, each splat at its own opacity (a clip's opacity fades its picture as a whole, which no splat can hold: the result's notes name such clips); written as PLY, SPZ or glTF by `saveSplats`.
+  - MCP `montage_export_splats` (project, output .ply/.spz/.gltf/.glb, clip, at in seconds or a time code; returns the count, the harmonics' degree and notes). `montage_add_model` takes `settings` {"splat_lit": 1}.
+  - Inspector: "Splats lit by the scene" on the 3D Model generator.
+  - Tests:
+    - media `splatsLitShadowedExported`: a sphere of 40,000 flat splats under a sun with a fifth of its light from all round is within half a code value of the same splats coloured by hand as each one's normal takes the light, within a code value of a shaded sphere on its far side (the albedo times the ambient alone: its own shadow; measured 0) and within 8 on its lit side (measured 6.6, 3.6 on average: the splats seen nearest the camera face a little away from the light); unlit it draws as trained; the GPU's records carry the same lit colours. In a sequence, a card of splats in front of a model wall casts a shadow whose edges are within 1 px of a model card's of the same size; lit off, the wall is as with no splats at all; a box between the sun and the card leaves the card the albedo times the ambient. A turned, scaled, moved, cropped and cleaned cloud with degree-1 harmonics in a clip at 80 % opacity exported as PLY reads back with its positions, covariances, opacities, colours and harmonics within 1e-5 of the clip's own (positions 5.5e-8, covariances 2.8e-7 of a splat's size), draws the clip's picture from the file alone at the clip's opacity (within 2e-3), notes the clip's opacity, and the same over MCP.
+  - Not done: splats take a clip's own light (and its scene's shadows), not the lights of other models' files; a lit splat is lit as a flat surface (no light through it, no harmonics re-lit per light).
+- [x] 3. A shader-code node in the composite graph **Done.**
+  - `core/ShaderProgram` (namespace `shader`): a fragment program in a subset of GLSL, checked once and kept by its
+    text. Each `uniform sampler2D` is an input (up to 8, in the order declared; an input with nothing linked reads
+    transparent), each other uniform (float, int, bool, vec2, vec3, vec4, with a default and an optional
+    `// range LOW HIGH`) a setting (up to 15). Constants, functions (no recursion), if/else, for, while, break,
+    continue, ?:, swizzles and assigned components, and the usual built-in functions, `texture` (bilinear, edges held),
+    `texelFetch` and `textureSize`; built-in values `uv`, `pixel`, `resolution`, `time` and `frame` (the clip's). It
+    writes `fragColor`, premultiplied. A loop stops after 1024 turns and a pixel's loops after 65536 in all; integer
+    division by zero gives 0 and what is not a number comes out 0.
+  - Run on the CPU by closures built from the checked program and on the GPU as GLSL written from the same checked
+    program (`render/GpuCompositor`), so both do the same arithmetic. A program that does not compile names its line,
+    and the node passes its first input on, so the graph still renders.
+  - Composite panel: Shader adds a shader node after the picked node with a starting program (one undo step); the
+    canvas shows its inputs as its program declares them and "does not compile (line N)". The Inspector edits the
+    program, says while it is typed whether it compiles (and which line does not), takes it on Apply (one undo step
+    each), and lists its settings (a vec3 as a colour) to set and key like any node's.
+  - MCP `montage_composite_graph`: kind `shader`, `code` to set its program, its settings as `u.<name>` (vectors by
+    component); list gives its code, inputs and `shader_error` with `shader_error_line`.
+  - Tests:
+    - render `shaderNodeMatchesBuiltIns` and `gpuShaderNode` (the same case on the GPU, in CI's GPU list): a program
+      that inverts the clip and mixes a media input over it at an opacity matches the built-in Effect (Invert) and
+      Merge nodes within one 10-bit code value at several frames; with nothing linked to its second input it mixes
+      toward transparent exactly; it is kept between frames and drawn again when its program or a setting changes; one
+      that does not compile names its line and the graph renders its first input; its time and frame are the clip's;
+      saved and read again, the same; on the GPU within a code value of the built-ins, and no frame made on the CPU.
+    - core `shaderProgramLanguage`: the invert-and-mix program's inputs, settings and pixels worked out by hand
+      (within 1e-6); each language feature (integer division by zero, loop limits, while/break/continue, functions,
+      constants, swizzles, not-a-number, built-ins, textures, parameter kinds and the GPU's values block); programs
+      that do not compile give their line; at most 8 inputs and 15 settings.
+    - media `shaderNodeOverMcp`: added, its program set, one missing a semicolon kept with its line reported, a
+      colour setting set by channel, an unknown setting refused, saved with the project and rendered.
+    - app `compositePanelShaderNode`: the panel's Shader button, the Inspector's compile status while typing,
+      Apply as one undo step each, a colour setting's row.
+- [x] 4. Camera solves for zoom lenses, with moving things masked out **Done.**
+  - `media/CameraSolve`: Zoom Lens solves a focal length for every frame (each keyframe's in the bundle adjustment,
+    then each frame's), kept as a "c2" solve (each solved camera's focal length after its error). It is carried into
+    the `.chan` (each frame's vertical field of view), the USD scene (`focalLength.timeSamples` on a 36 mm film back),
+    the scene's camera, models and sky motion. A lens that does not zoom is written as before ("c1"), and solves
+    earlier versions wrote read as they did.
+  - Left out of the solve: the tracker's own mask (`mask.*`), or a matte track's alpha or luma taken onto the footage
+    (`matte_track`, `matte_from`), leaves what it covers, and a little round it, out of the feature tracking
+    (`maskFeatureTracks` ends a track where it is covered and starts it again once uncovered); The Mask and Matte:
+    Keep Only What They Cover solves what they cover instead.
+  - Inspector (3D Camera Tracker): Zoom Lens, The Mask and Matte, Matte Track (0: none), Matte From; the status reads
+    "Solved: a zoom from A° to B°" for a zoom. MCP `montage_camera_track` solve takes `zoom`, `matte_track`,
+    `matte_from`, `keep_only` and the mask's `params`, and reports each frame's focal length.
+  - Tests:
+    - media `cameraTrackingZoom`: a synthetic zoom from 430 to 640 px over 60 frames on a moving camera (with wrong
+      tracks and features moving on their own): every frame's focal length within 1 % (and the shortest and longest),
+      the path within 0.02 and 0.3°; a fixed lens fits the same tracks more than ten times worse; projections use each
+      frame's own focal length; ground points round-trip; the "c2" text round-trips and a short one is refused; a
+      fixed lens is written "c1" and an earlier "c1" solve reads as it did; `.chan` and USD carry each frame's lens.
+    - media `cameraTrackingMasked`: tracks split where covered; a box moving across the scene pulls the unmasked solve
+      off (path, turn or error), and masked by its outline it solves as the scene alone does (path within 0.02, error
+      within 1.1 times the scene alone's).
+    - media `cameraTrackingMaskedFootage`: ray-cast footage with a board sliding across: unmasked worse than the
+      shot without the board; the tracker's Rectangle mask keyed to the board, or the matte track's alpha, solves
+      within 1.2 times the board-less error; what the matte leaves out is the board and a little round it; Keep Only
+      solves the board's own motion; over MCP the zoom and matte track reach the solve and are kept on the effect, a
+      track that is not there refused.
+    - render `cameraSolveFromEarlierProject`: `tests/data/projects/camera-solve-before-8-dec.montage` opens with none
+      of the new settings, its "c1" solve read as one lens, solved again as before, and renders as the same project
+      made now.
+- [x] 5. A 3D scene view **Done.**
+  - `render/SceneView3D`: what a sequence's 3D scene holds at a frame, in worlds by the camera things are seen through
+    ("front": their own camera and the scene's Camera clip; "solve:<track>"; "file:<file>"): the 3D Camera Tracker's
+    points and camera path, the camera now, 3D Layers' cards, models, splats (their box), 3D titles in the scene, the
+    lights of cards and models, and the Camera clip. Each item is picked where it is seen and moved by its own
+    parameters, those the Inspector shows: a card's, model's, splats' and Camera clip's Position, a 3D title's
+    Position X and Y as near as they reach, a light's direction, height and distance (a keyed Position gets a key at
+    the frame).
+  - The 3D Scene dock (`app/SceneViewPanel`, Window menu): one world at a time at the playhead from a free camera;
+    drag to orbit, middle button or Alt to pan, wheel to come nearer, Frame All. Clicking an item selects its clip;
+    dragging moves it in the plane facing the view (with Shift, along the ground), the whole drag one undo step.
+  - Tests:
+    - render `sceneView3dContents`: a solve (one frame unsolved), a card, a box, a lit card and a 3D title through
+      the Camera clip: each solved point where the solve put it, the camera now seeing each point where the solve
+      projects it, the card's corners where `layer3dPlace` lays them, the box and lights where their settings put
+      them; picking from a free camera; drag planes facing the view and level; moves set the parameters that put each
+      handle where asked (a keyed Position keyed at the frame, a light about what it lights, a title as near as its
+      Position reaches); a model seen through its file's camera stays put.
+    - app `sceneViewPanel`: the dock draws each solved point where its camera sees it and nothing in an empty corner;
+      a card dragged is selected, only its Position changes (as the Inspector's boxes then show), its middle under the
+      pointer, and one undo puts it back.
+  - Not done: the view is not reachable over MCP (it sets ordinary parameters, which MCP sets directly).
+- [x] 6. Open physically based materials on 3D titles and models, with a clip or still as any texture input **Done.** (in part: see Not done)
+  - `OpenPbrMaterial` (`media/OpenPbr.h`): an open physically based surface after the OpenPBR Surface model: base (weight, colour, metalness), a dielectric specular (weight, colour, roughness, index of refraction), transmission (weight, colour), a coat (weight, colour, roughness, index), emission (luminance in nits, colour) and opacity, and a normal map. Every input is a value times a texture's when it has one.
+  - Drawn by `renderModel`: GGX with the height-correlated Smith term, Fresnel's equations for the dielectric (its specular weight taken in as a change of index, the coat's index above it), F82-tinted metal, the base's diffuse under one minus the specular's directional albedo, and the coat over everything (its own albedo taken off what is under it); the directional albedos integrated once into tables. Light from all round (the environment picture or the ambient colour) goes through the same albedos; transmission lets what is behind show through where the specular and coat let it.
+  - glTF files: a material with Khronos's clearcoat, transmission, ior, specular or emissive-strength extensions is drawn as an open surface, the extensions' factors and textures in its inputs; a material without them keeps the metallic-roughness model and draws exactly as before.
+  - Settings on the 3D Model and 3D Title generators: Surface (The file's materials / Lit as drawn, or Open physically based; off in projects saved before it), on one material or all (models), each input's value, and each input's picture ("… from"): a video track (as it shows at the frame, hidden as it is taken) or a clip or still in the bin (its frame at the clip's time). A colour input takes the picture's colour in linear light, a number the picture's values as the display shows them. A 3D title's base colour multiplies its own colours; with an open surface it is lit by the scene (its own light as a sun when drawn alone). Picture connections follow a duplicated sequence's tracks, come along when a sequence is imported from another project or merged, are collected by Project Manager, and count in the render cache's key.
+  - MCP: `montage_add_model` and `montage_add_title` (template 3d) take `surface`: each input by name, a number, a colour [r, g, b], or a picture (V2, or a bin item's id); `material` on a model.
+  - Inspector: the Surface choice, each input's value, and a "… from" list of tracks and bin items for each.
+  - Tests:
+    - media `openPbrMaterials`: spheres at metalness 0 and 1 and roughness 0.1, 0.35, 0.65 and 0.95, a tinted metal, a dielectric of index 2.2 weighted and tinted, and a coat over red match a reference worked out in the test from the lobes and numerically integrated albedos within 3 code values at any pixel and under one on average under a sun, and within 3 in an even white light (measured: at worst 2.0 under the sun, 0.12 on average, 0.76 in the even light); specular weight 0 is Lambert's diffuse; 100 nits of emission shows as 1.0, under a coat less the coat's reflectance; whole transmission lets through all but the Fresnel reflectance; opacity; a surface on a material no triangle uses leaves the picture bit for bit the same, and a glTF-equivalent open surface is within 3 code values of the file's material facing the camera; a glTF file's material extensions are read into its inputs.
+    - media `openPbrInputsFromClips` (also over MCP: `surface` on a sphere and a 3D title, numbers, a colour, a track and a bin item, the own track and unknown inputs refused): a track's picture as a model's base colour follows the clip there (red, then green) and draws as that colour set by hand, the track hidden; a still as roughness or metalness draws as its grey's value set by hand (within a code value of the grey); a missing track or bin item leaves the value; the still comes along with usedMedia and importFromProject; a duplicated sequence's model reads its own copy of the track; a 3D title with an open surface takes the track's colour as it changes.
+    - media `openSurfacesInProjectsSavedBefore` (fixture `tests/data/projects/open-surface-before-8-dec.montage`): a project from before open surfaces opens with no surface settings and renders byte for byte as with Surface set off by hand, differently with it on, and the same after saving and opening again.
+  - Not done: OpenPBR's subsurface, fuzz and thin-film lobes and the specular's anisotropy are not drawn; transmission is thin (what is behind shows through unbent, its colour as a share of coverage, not tinted per channel); lights reach an open surface as they reach the metallic-roughness model (no area lights).
+- [x] 7. The Keyer's plate track and a clip's surface track inside the composite graph **Done.**
+  - A graph's Key node whose Keyer uses Clean Plate: Track keys against the picture on its Plate Track (a V number, 0
+    the one above the clip's own), hides that track when Hide the Plate Track is on, and is drawn again when the plate
+    clip changes (`compositePlateTrack`, `compositePlateTracks`), as the clip's own Keyer does.
+  - A graph node's effects see the clip's surface track and media time (`compositeSurfaceTrack`: the node's own
+    Surface Tracker when tracked, else the clip's), and a Track node can follow a surface track (Follow: Surface Track;
+    MCP `montage_composite_graph` follow 4).
+  - Tests: render `compositeGraphPlateAndSurface`: a red subject crossing an uneven green screen with the screen alone
+    on V2: the per-clip Keyer against the plate takes the whole screen (under 0.02 left) and keeps every subject pixel;
+    the same Keyer in a graph's Key node gives the same frames (within 1e-6), the plate track hidden; against the
+    screen colour alone the screen stays; an empty V3 is no plate; the plate clip switched off keys the node again. A
+    surface track on the shot: an invert through an ellipse bent with the surface is the same in an Effect node as on
+    the clip; the node's own Surface Tracker is the one it sees; a Track node following the surface track carries a
+    dot within 1 px of where the track carries that point on every frame (and it moved more than 8 px).
+- [x] 8. Restoration: patches on a planar track, slanted and wandering scratches, two-frame dirt, marks through the picture's moves **Done.** (in part: see Not done)
+  - Patch Fill: Follow the Planar Track (`planar`, `plane_ref` and the plane's keyable corners `tl_x` .. `bl_y`, as
+    Corner Pin's): Track in its Inspector tracks the surface round the mask (twice its box each way to start,
+    `patchPlaneStart`) over the clip's own footage; the first track switches it on from the frame it started on, and
+    the mask and source as drawn there are carried each frame by the plane's homography (`quadHomography`,
+    `warpedMatte`). MCP `montage_add_effect` patch_fill: `planar`, `plane_ref` and the corners.
+  - Marks through the picture's moves (`render/MarkMapping`): Dust Spot Removal's spots and Paint's strokes are marked
+    on the Program monitor on the picture as shown, and mapped back through Stabilize, Rolling Shutter Repair and Lens
+    Correction after the effect, and Reframe 360° for an effect run on the source frame (the whole sphere then), so a
+    mark lands on the detail it was put on (`shownToMarkPoint`, `markToShownPoint`, `markFrameSize`, `marksMoved`).
+    Paint after them works on the picture as shown.
+  - Tests:
+    - render `restorationAgainstOneFrame`: on detail panning with noise, scratches slanting a third of a pixel a row
+      and wandering are found and repaired within 1.25 times the upright scratch's error (mean and worst); specks on
+      two frames are found and repaired within 1.25 times the one-frame specks' error.
+    - render `planarPatch`: `quadHomography` is exact through four corner pairs and refuses three in a line; a Patch
+      Fill drawn on frame 0 of a surface seen in perspective from a moving camera, its plane's corners keyed for every
+      frame as a track writes them: the copied patch lands within 1 px of the blemish on every frame (5 px or more off
+      without the plane), the blemish gone, Seamless too.
+    - render `marksThroughGeometry`: a speck on one frame behind Stabilize: the mark put where the speck shows lands
+      within 1 px of it in the source frame, maps back within 0.01 px, and a spot there removes it; the same with Lens
+      Correction after Stabilize, and through Reframe 360° on an equirectangular frame; Paint after them is not moved,
+      before them it is.
+  - Not done: the tests key the plane's corners as a track writes them, not the Track button's own tracking of the
+    patch's footage; Rolling Shutter Repair is in the mapping but not in the test.
+- [x] 9. Faces over time: eyelids, gaze, a steadied mesh; lip sync for every face **Done.** (in part: see Not done)
+  - `media/FaceMotion`: each eye's openness (lid gap over width) and the gaze (degrees right and up, from each iris
+    between the eye's corners and lids); blinks (`findBlinks`: runs under half the shot's median openness, no longer
+    than 12 frames) and gaze turns (`findGazeTurns`) over a run of frames; `steadyMeshes` keeps each frame's head fit
+    and smooths each point's place on the face over the frames either side, less where it moves more than the noise,
+    so blinks and glances are not lagged; `steadyFacesAt` follows each face out from a frame and steadies it by its own
+    frames only.
+  - Lip Sync: Faces (The Largest Face, or Every Face, From the Left), the second to fourth faces' sound
+    (`track_2` .. `track_4`, the first's when empty; a fifth and on speak with the first's) and Smoothing (0 to 4
+    frames either side: each face's mesh steadied from the source frames around). MCP `montage_add_effect` lip_sync:
+    `faces`, `smooth`, `strings.track_2` .. `track_4`. Projects saved before keep the largest face, unsmoothed.
+  - Tests:
+    - media `faceMotionOverTime`: a made mesh that blinks (shut on frame 21) and looks 30° right from frame 40: openness
+      and gaze measured exactly, the blink and the turn found at their frames, eyes shut for a second not a blink; a
+      still face with 0.5 px of noise steadied to under 0.2 px (RMS; 0.3 at the ends); moving and glancing it is
+      followed with no lag (mean offset under 0.05 px), its noise reduced, the blink and turn still found and the eyes
+      still shut at the blink; two faces in a shot each steadied by its own frames.
+    - render `lipSyncEveryFace`: `tests/data/projects/lip-sync-before-8-dec.montage` opens with the largest face,
+      unsmoothed, from its track; made now the same; two faces and one too small: the largest alone, or both from the
+      left with their own tracks; without the models the picture is left as it is either way.
+  - Not done: two faces dubbed with the lip sync models are not rendered in the tests (no models in the test build:
+    each face's choice and track are tested, not the drawn mouths). Blinks and gaze turns are not shown in the UI or
+    MCP, and the steadied mesh is used by Lip Sync's smoothing only (not Face Shape or Look at Lens).
+- [x] 10. Volume masks in 3D **Done.**
+  - `render/VolumeMask`: every effect's mask can have a volume in scene space (Volume Mask (3D): a sphere, a box
+    turned about X, Y and Z, or a noise field with a threshold and evolution) with a soft edge (smoothstep over
+    Volume Softness beyond its surface) that multiplies the drawn shape, qualifier and depth range. Each pixel's point
+    comes from a depth pass (unprojected through a pinhole camera of a set field of view; values as depth, or white
+    near or far between Nearest and Farthest Depth), a position pass (X, Y, Z in red, green, blue) on another track
+    (Pass Track, 0 the one above, hidden unless asked), or the estimated depth. Inverted, the outside. In a compositing
+    graph's Effect node the pass is found by the graph's clip's track; the render cache knows the pass. On the GPU the
+    field is drawn and sent as a texture.
+  - Inspector: the mask's Volume settings (`mask.volume`, `mask.volume_*`); MCP sets them as any effect's `mask.*`.
+  - Tests:
+    - render `volumeMasks`: a sphere with no softness over a depth pass selects exactly the pixels whose point (worked
+      out here) is inside it; softness 0.8 falls off as smoothstep over 0.8 (within 1e-5); a position pass, a
+      white-near depth pass and the estimated depth mapped the same select the same (within 1e-3); a box turned about
+      three axes selects exactly the points inside it; a noise field about half in at 50 %, repeatable and moving
+      with its evolution; inverted and pass-less cases; the GPU's texture is the same field; effects without a volume
+      are as before.
+    - render `volumeMasksInSequence` and `gpuVolumeMasks` (in CI's GPU list): a 32-bit EXR depth pass on V2 and a grey
+      clip inverted inside a sphere: exactly the pixels inside, the pass hidden; shown when asked; no pass, nothing; a
+      graph's Effect node with the same mask the same; the pass clip switched off; on the GPU within 1/1023.
+- [x] 11. Sky Replacement: a steadied matte, and the new sky reflected in water **Done.**
+  - Reflect in Water (`water`): a box over the water (Water Left, Right, Top, Bottom, its edges softened by Water Edge
+    Softness) shows the new sky mirrored about its top edge or a set line, darkened (Reflection Darkening), over
+    Reflection Strength of the water, fading toward the camera, keeping some of the water's ripples (Keep Water
+    Detail) and optionally blurred up and down (`reflectSky`); only below the line and outside the sky. MCP
+    `montage_add_effect` sky_replace: `water`, `water_*`, `mirror`, `mirror_line`, `reflect_*`. Off in projects saved
+    before.
+  - Tests:
+    - media `steadySkyMatteStatic`: a locked-off shot of the same sky, only its grain changing: Steady Through the
+      Shot's matte changes from frame to frame by a mean of under 0.002 a pixel and by at most half the frame-by-frame
+      matte's change.
+    - render `skyWaterReflection`: each water pixel is the sky mirrored about the water's top and darkened by 30 %
+      (within 1e-5), nothing else changed; about a set line, rows above the picture mirrored back into it; strength 0
+      and half; the fade toward the camera; ripples kept (and none); blur up and down leaves a sky that changes only
+      across exact; in a sequence over a far shore, darkened 40 % about the shore's foot within 0.01, the shore and sky
+      untouched.
+    - render `skyReplacementBeforeWater`: `tests/data/projects/sky-replace-before-8-dec.montage` opens with Reflect in
+      Water off and renders as the effect without it; turned on, the water changes.
+  - Not done: the water area is a box with soft edges, not a drawn mask.
+- [x] 12. Vector animation: packaged Lottie, live text in installed fonts, fuller shape layers **Done.** (in part: see Not done)
+  - `media/LottieDocument`: `.lottie` packages (either layout, entries stored or deflated) open to the manifest's
+    animation (the one it starts on) with its images and fonts inside it, and play as their JSON does; bad packages
+    say why. A text layer whose font the file does not carry is set in the installed font's own outlines (put in as
+    the file's glyphs; a font not installed is drawn in the nearest, and noted). A clip's own words for each text layer
+    (`Clip::layer` "text:{...}") are typed in the Inspector, kept with the clip and undoable, the file left as it is;
+    every key of the layer takes them.
+  - Shapes: a polygon's, star's, line's or arrow's keyed size (and a star's keyed inner radius) carries into contents
+    keyed at every frame; a stroke's dash pattern takes any number of dashes and gaps (`dash2`/`gap2` and on, up to 64
+    pairs), set in the Inspector (Add Dash, Remove Dash) and over MCP `montage_add_shape` (`dashes`).
+  - Media bin and import take `.lottie`.
+  - Tests:
+    - media `dotLottiePackages`: both package layouts (stored, and deflated with two animations starting on the second)
+      give the same facts and the same pictures bit for bit as the unpacked JSON at several times and sizes, with the
+      packaged image and the animation the manifest starts on; a package with no animation and a file that is not a
+      zip refused; on the timeline over a background it matches the JSON.
+    - media `lottieTextInstalledFonts` (Oswald installed for the test): the text layer's name, words and font; the
+      installed font's glyphs put in; drawn as the font's outlines draw the words (ink bounds within 1 px); a clip's
+      own words replace every key's in the same font; keyed words each keep their own; a file with its own glyphs left
+      as it is; a font not installed noted; on the timeline the clip's words saved with the project and drawn.
+    - media `shapeContentsKeyedSizesAndDashes`: a polygon, star (with its inner radius), line and arrow with eased and
+      held size keys draw, made into contents, exactly as their unkeyed sizes at each of ten frames, and within a code
+      value of the plain shape along the edges; a three-pair offset dash pattern as QPainter draws it (within 1),
+      shortened and made solid; two fills' own opacities and a gradient's keyed stops at halfway as QPainter draws them
+      (within 1); dashes over MCP.
+    - app `ografKeysAndLottieTextInInspector` (Lottie part): a Lottie's text typed in the Inspector is the clip's own,
+      undoable, the file kept, and typing does not rebuild the Inspector.
+  - Not done: rectangles' keyed sizes are not in the test (they were carried before); the Inspector's Add Dash and
+    Remove Dash buttons are not tested; the shape features are Montage's Shape generator's (shape layers inside Lottie
+    files are drawn by ThorVG as before).
+- [x] 13. OGraf graphics in real time on live outputs, with keyframed data **Done.**
+  - Keyed data (`render/OGraf`): a graphic's data fields can be keyed over its clip; numbers go in a straight line
+    between keys unless held (integer fields rounded), anything else holds; the graphic is loaded with the first
+    frame's data and sent the whole data (updateAction) at each frame it changes. Keys move with the clip (split,
+    trim). Inspector: each field has a key button (key at the playhead, or take it off), a keyed field edited is keyed
+    at the playhead, and the row shows the value there. MCP `montage_ograf` `keys` ({field: [{frame, value, hold}]},
+    replacing that field's, [] removing them).
+  - Live: playback, the monitors and the reference output draw a graphic whose frames are not yet rendered from a
+    browser kept playing it, each frame the picture the whole render gives. The browser's window is at least
+    640 x 480; `ografGraphics` says why a clip's frames are not cached.
+  - Tests (each skipped when no Chrome, Chromium or Edge is installed):
+    - media `ografKeyedData`: without keys as before; a level keyed 0 to 200 between frames 10 and 20, a label "off"
+      to "on" at 15 and an integer count: values before, between and after the keys; the job sends the data at the
+      frames it changes and not otherwise; held keys jump; split at frame 5, the second part's keys stay on their
+      pictures; over MCP keys set, replaced and refused; rendered, each key's value reaches the graphic at its frame.
+    - media `ografLiveOutput`: a graphic drawing its own clock and its data's level: played on a thread marked live,
+      each frame drawn with the cache empty is exactly the frame the whole render draws, forwards, jumping ahead and
+      back; to a virtual reference output at the frame rate, each frame sent shows the graphic's own frame, within a
+      frame of the one due when it went out, and the keyed level reaches it at frame 30.
+    - app `ografKeysAndLottieTextInInspector` (OGraf part): a field keyed with its key button, a second key by editing
+      at another frame, the value between shown on the line, undo and the key button taking keys off.
+- [x] 14. Layered vector artwork (SVG and PDF) as clips and editable titles **Done.** (in part: see Not done)
+  - `media/VectorLayers`: an SVG's top-level drawn elements (labelled groups as layers), or a PDF's optional content
+    groups, come in as a sequence with a clip per layer on a track of its own, bottom up (hidden layers disabled, their
+    own pictures kept), and each text element as a title with its font, size, colour and place; a layer's picture
+    leaves its text to the title.
+  - `media/Pdf`: PDF pages are read by Montage itself into SVG: object streams, cross-reference streams and appended
+    updates, Flate with predictors, paths, clips, colours, opacity, forms, images and text.
+  - Media bin: Import Layers as Sequence (on a layered SVG or PDF); the importer takes `.pdf`. MCP
+    `montage_place_media` `psd_mode` "sequence" for an SVG or PDF.
+  - Tests: media `layeredVectorImport`: an SVG of three layers (a background, soft-edged shapes, see-through shapes)
+    imports as three clips in order whose composite matches the flat render within one code value but at a few
+    antialiased edges (two at most there, under 0.3 % of the values); its text comes in as a title (ink from x 21 on
+    the baseline at y 79, within 2 px) and editing the title changes the picture; a hidden layer comes in disabled with
+    its own picture; a PDF with three optional content groups in an object stream, found through a cross-reference
+    stream, the third renamed by an appended update: its layers named (the update's name), drawn as the test paints it
+    within one code value, imported as clips whose composite matches the page (as for the SVG) and its text a title.
+  - Not done: the composite is within one code value except at a few antialiased edges (two at most), where the flat
+    drawing's 8-bit blending and the layers' own rounding differ; the media bin's Import Layers as Sequence and the MCP
+    path are not tested.
+- [x] 15. Montage's own leftovers **Done.**
+  - Ambisonic files in FuMa or N3D, read as AmbiX (closes Phase 21 item 8's "FuMa/N3D import"): media can be marked
+    as an ambisonic field in Furse-Malham channels (to third order) or N3D (media bin Ambisonic format submenu, MCP
+    `montage_ambisonics` `format`); they are put in ACN order and scaled to SN3D as they are read, the pool keeps
+    formats apart, and the project keeps the format (projects without it open as AmbiX). A Spatial Audio box declaring
+    N3D is taken for a field in N3D. Tests: media `fifthOrderAmbisonicFiles` (a third-order 1 kHz source written as
+    AmbiX, N3D and FuMa decodes to the same AmbiX channels to 16-bit rounding, the FuMa file read as it is is not;
+    FuMa past third order read to its first 16; pool keys; mixed into a third-order sequence each plays as the AmbiX
+    file; saved and reopened with its format, `tests/data/projects/ambisonic-field-before-8-dec.montage` opens as
+    AmbiX), media `ambisonicAudio` (a box in N3D is a field, one in an unknown normalisation is not, the MCP format
+    set and refused), app `higherOrderAmbisonicsUi` (the media bin's format submenu, one undo step).
+  - Shared albums and copying stills over MCP (closes Phase 21 item 6's "MCP `montage_gallery` does not reach shared
+    albums or copy stills", b538455): `montage_gallery` takes `shared` (true: the user's shared albums, listed by every project,
+    in place of the project's own) on every action, `list` also returns `shared_folder` and `shared_albums`, and a new
+    `copy` action copies a still with its grade into another album (`to_album`, `to_shared` for a shared one), refusing
+    the album it is in already. The tool's description no longer names another editor. Tests: media `galleryOverMcp`
+    (added: a shared album made over MCP and a still copied into it with its grade, under the shared folder with a new
+    id; a second project lists that album, applies its still's grade to its own clip and copies it into its own album;
+    copying into the same album, a `shared` that is not a boolean and a copy without `to_album` are refused; a still
+    removed from the shared album is gone for the first project too).
+  - Compare Encode against an exact Y′CbCr export (closes Phase 21 item 9's "Compare Encode's reference is made by the
+    scaler, so an export made with Exact Y′CbCr does not compare exactly", 0813ea2): the sequence's own render can be turned to
+    Y′CbCr by the exact conversion instead of the scaler (`CompareOptions::exactYcbcr`, Quality Check's Encode row
+    "Exact Y′CbCr" check box, on by default where exports are, MCP `montage_quality_check` `compare` `exact_ycbcr`).
+    Tests: render `compareEncodeExactYcbcr` (a 12-frame sequence of bars and flat colours exported losslessly to 10-bit
+    4:2:0 FFV1 both ways: each export compared with the reference made its own way has a worst MSE of exactly 0, at
+    offset 0 over all 12 frames, and with the reference made the other way does not; Quality Check's compare gives 0 on
+    the exact export only with the check on), media `qualityCheckComparesAnEncode` (added: over MCP, `exact_ycbcr`
+    true scores such an export PSNR inf dB, and a value that is not true or false is refused).
+  - Node thumbnails follow the playhead (closes Phase 21 item 7's "the thumbnails are not redrawn when only the playhead
+    moves", ecfb415): the Nodes panel draws its thumbnails again once the playhead has stayed on another of the clip's frames for
+    a quarter of a second (not on every frame while it plays), and not where the clip's frame drawn would be the same
+    (past the clip's ends, where it is held). Tests: app `nodeThumbnailsFollowThePlayhead` (a clip's colour keyed from
+    bright to dark red: its node's thumbnail darkens once the playhead is left on the clip's last frame after passing
+    over others, is not drawn again when the playhead moves past the clip's end, and is bright again back at the start).

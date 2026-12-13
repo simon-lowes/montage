@@ -1,0 +1,30 @@
+#usda 1.0
+(
+    defaultPrim = "Looks"
+)
+
+def Scope "Looks"
+{
+    def Material "Base"
+    {
+        float roughness = 0.5
+        float metallic = 0
+        color3f tint = (1, 1, 1)
+    }
+
+    def Material "Metal" (
+        prepend specializes = </Looks/Base>
+    )
+    {
+        float metallic = 1
+        color3f tint = (0.8, 0.8, 0.8)
+    }
+
+    def Material "Gold" (
+        prepend inherits = </Looks/Base>
+    )
+    {
+        float metallic = 1
+        color3f tint = (0.9, 0.7, 0.2)
+    }
+}

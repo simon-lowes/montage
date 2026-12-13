@@ -612,7 +612,29 @@ GradeNodePanel::GradeNodePanel(EditorState* state, QWidget* parent)
             thumbTimer_->start();
         }
     });
+    // The playhead moved to another of the clip's frames: drawn again there once it has stayed a moment (so not on
+    // every frame while it plays or is scrubbed), and not at all where the clip's frame is the one drawn (outside it,
+    // where the frame is held at its end).
+    playheadTimer_ = new QTimer(this);
+    playheadTimer_->setSingleShot(true);
+    playheadTimer_->setInterval(250);
+    connect(playheadTimer_, &QTimer::timeout, this, [this] {
+        const GradeGraph* g = graph();
+        if (!g || g->empty() || !isVisible() || thumbnailFrame() == thumbsAt_) return;
+        thumbsPending_ = true;
+        thumbTimer_->start();
+    });
+    connect(state_, &EditorState::playheadChanged, this, [this] {
+        if (thumbnailFrame() != thumbsAt_) playheadTimer_->start();
+    });
     sync();
+}
+
+FrameTime GradeNodePanel::thumbnailFrame() const {
+    const Sequence* s = state_->sequence();
+    const Clip* c = s ? edit::clipById(*s, clip()) : nullptr;
+    if (!c) return -1;
+    return std::clamp(state_->playhead(), c->start, c->start + std::max<FrameTime>(c->duration, 1) - 1) - c->start;
 }
 
 Id GradeNodePanel::clip() const {
@@ -757,6 +779,7 @@ void GradeNodePanel::requestThumbnails() {
     auto project = std::make_shared<const Project>(state_->project());
     const Id seq = s->id;
     const FrameTime at = state_->playhead();
+    thumbsAt_ = thumbnailFrame();
     QPointer<GradeNodePanel> self(this);
     std::weak_ptr<std::atomic<int>> current = thumbGeneration_;
     (void)QtConcurrent::run([project, seq, id, own, at, generation, self, current] {

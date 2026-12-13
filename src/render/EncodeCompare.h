@@ -143,6 +143,10 @@ struct CompareOptions {
     int maxFrames = 0;       // 0 = all
     // VMAF of every such frame only (1: every frame). The other metrics are of every frame whatever this is.
     int vmafEvery = 1;
+    // Against the sequence: its render made into the encode's Y′CbCr by the exact path (render/ExportScaler.h
+    // exportPictureExact), as an export with ExportSettings::exactYcbcr makes it, instead of by the export's scaler.
+    // (A size, matrix or format the exact path does not write goes through the scaler either way, as in the export.)
+    bool exactYcbcr = false;
 };
 
 struct EncodeComparison {
@@ -202,7 +206,8 @@ EncodeComparison compareEncodeFiles(const std::string& reference, const std::str
                                     const std::function<void(double)>& progress = {},
                                     const std::atomic<bool>* cancel = nullptr);
 // A file against the sequence's own render over [in, out) (out < 0: to the end), the render converted to the file's
-// layout with the file's matrix and range; frames are the sequence's. The file is taken to start at `in`, unless
+// layout with the file's matrix and range (by the export's scaler, or with `o.exactYcbcr` by the exact path); frames
+// are the sequence's. The file is taken to start at `in`, unless
 // `encodeStartsAt` says it starts at another sequence frame (a whole delivery checked over a range: 0).
 EncodeComparison compareEncodeWithSequence(const Project& p, const Sequence& s, FrameTime in, FrameTime out,
                                            const std::string& encode, const CompareOptions& o,

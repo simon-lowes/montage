@@ -67,7 +67,9 @@ public:
                          "--mute-audio",
                          "--force-color-profile=srgb",
                          "--enable-unsafe-swiftshader",
-                         QStringLiteral("--window-size=%1,%2").arg(width).arg(height),
+                         // (A window under about 640 x 480 leaves screenshots unanswered now and then: the page is
+                         // sized by Emulation.setDeviceMetricsOverride, within a window no smaller than that.)
+                         QStringLiteral("--window-size=%1,%2").arg(std::max(width, 640)).arg(std::max(height, 480)),
                          "about:blank"};
         QStringList more;
         if (!sandbox) more << "--no-sandbox";

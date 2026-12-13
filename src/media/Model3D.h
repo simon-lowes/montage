@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "media/OpenPbr.h"
+
 namespace montage {
 
 // Column-major, as glTF writes them: element (row r, column c) at [c * 4 + r].
@@ -54,6 +56,9 @@ struct ModelMaterial {
     enum class Alpha { Opaque, Mask, Blend } alpha = Alpha::Opaque;
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
+    // An open physically based surface (a glTF file's material extensions read into it) drawn in place of the
+    // metallic-roughness model above; null: that model, as models were always drawn.
+    std::shared_ptr<const OpenPbrMaterial> open;
 };
 
 struct ModelPrimitive {

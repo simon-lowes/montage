@@ -196,6 +196,11 @@ size_t frameShape(const Frame& frame, bool eightBit) {
         if (!l) return;
         mix(l->items != nullptr);
         if (l->items) items(*l->items);
+        mix(l->program != nullptr), mix(static_cast<long long>(l->programInputs.size()));
+        for (const auto& in : l->programInputs) {
+            mix(in != nullptr);
+            if (in) items(*in);
+        }
         mix(l->canvas), mix(l->frame ? l->frame->width : 0), mix(l->frame ? l->frame->height : 0);
         if (const YcbcrPlanes* yc = l->frame ? l->frame->planes.get() : nullptr) mix(yc->width), mix(yc->height), mix(yc->wide), mix(yc->hw != nullptr);
         mix(l->image.width), mix(l->image.height), mix(l->shapes ? l->shapes->width : 0), mix(l->shapes ? l->shapes->height : 0);
@@ -430,6 +435,7 @@ private:
     QRhiGraphicsPipeline* effectsPs_ = nullptr;  // (gpueffects.frag: the filter modes from 73)
     // (while a frame is drawn: a layer's own items drawn into a picture of their own, Layer::items)
     std::function<QRhiTexture*(const std::vector<Item>&)> nested_;
+    QSize frameSize_;  // (the frame being drawn's: what nested_ and a whole program make)
     bool splats_ = false;  // (brokenMutex_)
     std::string noSplats_;  // (why not; brokenMutex_)
     QRhiBuffer* splatDummy_ = nullptr;
@@ -1250,8 +1256,9 @@ Device::Program* Device::program(const ShaderStep& step, QRhiResourceUpdateBatch
         return nullptr;
     };
 #ifdef MONTAGE_WITH_GPU_SHADERS
-    // The step's function on the picture's straight colour, premultiplied again (pixels without alpha left alone).
-    const std::string source = "#version 440\n"
+    // The step's function on the picture's straight colour, premultiplied again (pixels without alpha left alone); or a
+    // whole program as it is.
+    const std::string source = step.whole ? "#version 440\n" + step.source : "#version 440\n"
                                "layout(location = 0) out vec4 fragColor;\n"
                                "layout(std140, binding = 0) uniform Params { vec4 montageValues[16]; };\n"
                                "layout(binding = 1) uniform sampler2D srcTex;\n" +
@@ -1281,9 +1288,9 @@ Device::Program* Device::program(const ShaderStep& step, QRhiResourceUpdateBatch
     using B = QRhiShaderResourceBinding;
     Program prog;
     prog.lastFrame = frameNo_;
-    QVarLengthArray<QRhiShaderResourceBinding, 8> bindings = {B::uniformBuffer(0, B::FragmentStage, ubufs_.front()),
-                                                              B::sampledTexture(1, B::FragmentStage, dummy2d_, sampler_)};
-    for (const ShaderStep::Texture& t : step.textures) {
+    QVarLengthArray<QRhiShaderResourceBinding, 8> bindings = {B::uniformBuffer(0, B::FragmentStage, ubufs_.front())};
+    for (int k = 0; k < (step.whole ? step.inputs : 1); ++k) bindings.append(B::sampledTexture(1 + k, B::FragmentStage, dummy2d_, sampler_));
+    for (const ShaderStep::Texture& t : step.whole ? std::vector<ShaderStep::Texture>() : step.textures) {
         // (Metal: half floats for a table the device filters, as Apple's GPUs filter 32-bit floats only on some devices
         // and systems; tables the shader reads texel by texel, as OCIO's, keep 32-bit floats.)
         const bool half = backend_ == QRhi::Metal && t.linear;
@@ -1378,6 +1385,39 @@ QRhiTexture* Device::layer(const Layer& l, QRhiResourceUpdateBatch*& u, QRhiText
         // (its items drawn onto a picture of their own first: a compositing graph's node)
         cur = nested_ ? nested_(*l.items) : nullptr;
         if (!cur) return nullptr;
+    } else if (l.program) {
+        // (its program run over its inputs, each drawn onto a picture of its own first: a compositing graph's shader node)
+        static const std::vector<Item> none;
+        std::vector<QRhiTexture*> inputs;
+        auto letGo = [&] {
+            for (QRhiTexture* in : inputs) release(in);
+        };
+        for (const auto& list : l.programInputs) {
+            QRhiTexture* in = nested_ ? nested_(list ? *list : none) : nullptr;
+            if (!in) {
+                letGo();
+                return nullptr;
+            }
+            inputs.push_back(in);
+        }
+        Program* prog = program(*l.program, u);
+        cur = prog ? texture(T::RGBA32F, frameSize_.width(), frameSize_.height(), true) : nullptr;
+        if (!cur || int(inputs.size()) != l.program->inputs) {
+            if (cur) release(cur);
+            letGo();
+            return nullptr;
+        }
+        using B = QRhiShaderResourceBinding;
+        std::fill(p, p + 64, 0.0f);
+        std::copy_n(l.programValues.begin(), std::min<size_t>(64, l.programValues.size()), p);
+        QVarLengthArray<QRhiShaderResourceBinding, 9> bindings = {B::uniformBuffer(0, B::FragmentStage, uniforms(u, p))};
+        for (size_t k = 0; k < inputs.size(); ++k) bindings.append(B::sampledTexture(int(1 + k), B::FragmentStage, inputs[k], sampler_));
+        QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
+        srb->setBindings(bindings.cbegin(), bindings.cend());
+        srb->create();
+        drawPass(prog->ps, cur, u, srb);
+        u = rhi_->nextResourceUpdateBatch();
+        letGo();
     } else if (l.frame && l.frame->planes) {
         // Y′CbCr as decoded: each plane uploaded as it is (or, a hardware frame's, mapped from the decoding device's
         // memory: render/GpuHardware), converted (24), resampled to the frame's size where that differs (25 along
@@ -2497,7 +2537,7 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
     };
     // (Nothing to draw, transparent: no picture, or an adjustment layer over nothing.)
     auto absent = [&](const Layer& l, QRhiTexture* canvas) {
-        return l.canvas ? !canvas : !l.frame && l.image.empty() && !l.shapes && !l.splats && !l.items;
+        return l.canvas ? !canvas : !l.frame && l.image.empty() && !l.shapes && !l.splats && !l.items && !l.program;
     };
     Layer full;  // (a picture the canvas's size already)
     full.place.full = true;
@@ -2602,6 +2642,7 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
     };
     // A layer's own items (render/Compositor's gpuGraphLayer), drawn when Device::layer comes to it: a transparent
     // picture when they draw nothing.
+    frameSize_ = QSize(W, H);
     nested_ = [&](const std::vector<Item>& list) -> QRhiTexture* {
         bool fine = true;
         QRhiTexture* made = drawItems(list, fine);

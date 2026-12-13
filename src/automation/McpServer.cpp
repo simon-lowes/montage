@@ -37,6 +37,7 @@
 #include "core/KeyframeEdit.h"
 #include "core/GradeVersions.h"
 #include "core/CompositeGraph.h"
+#include "core/ShaderProgram.h"
 #include "core/GradeGraph.h"
 #include "core/AudioChannels.h"
 #include "core/TakeLanes.h"
@@ -49,6 +50,7 @@
 #include "render/Fdl.h"
 #include "render/LearnFromClip.h"
 #include "render/ModelClip.h"
+#include "render/SurfaceInputs.h"
 #include "render/ShapeLayers.h"
 #include "render/ExtendClip.h"
 #include "render/FootageWords.h"
@@ -101,6 +103,7 @@
 #include "media/MediaPool.h"
 #include "render/Ofx.h"
 #include "media/Psd.h"
+#include "media/VectorLayers.h"
 #include "media/Exr.h"
 #include "core/AutoTag.h"
 #include "core/Automation.h"
@@ -547,6 +550,62 @@ void projectionArg(const QJsonObject& a, const Sequence& s, Clip& c) {
     if (p.contains("hide")) {
         if (!p.value("hide").isBool()) throw ArgError{"\"projection.hide\" is true or false"};
         params["proj_hide"] = Param(p.value("hide").toBool() ? 1.0 : 0.0);
+    }
+}
+
+// A 3D model's or 3D title's "surface" argument (render/SurfaceInputs.h): its open physically based surface, each input
+// by name (base_color, specular_roughness, ...) a number as the Inspector sets it, a colour [r, g, b], or the picture
+// it is taken from (a video track, "V2", or a bin item's id), on track `t` (its own track is not one to take from).
+void surfaceArg(const QJsonObject& a, const Project& p, const Sequence& s, const TrackRef& t, Clip& c) {
+    if (!a.contains("surface")) return;
+    if (!a.value("surface").isObject()) throw ArgError{"\"surface\" is an object: {base_color: [r, g, b] or \"V2\", specular_roughness: 40, ...}"};
+    const QJsonObject o = a.value("surface").toObject();
+    const EffectInfo* info = findEffectInfo(c.generator.type);
+    auto& g = c.generator;
+    g.params["pbr"] = Param(1.0);
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        const std::string key = it.key().toStdString();
+        if (key == "material") {
+            if (c.generator.type != "model3d" || !it.value().isDouble()) throw ArgError{"\"surface.material\" is a model's material (1-based; 0: all)"};
+            g.params["pbr_material"] = Param(std::clamp(double(it.value().toInt()), 0.0, 999.0));
+            continue;
+        }
+        const auto in = std::find_if(surfaceSettings().begin(), surfaceSettings().end(), [&](const SurfaceSetting& x) { return key == x.name; });
+        if (in == surfaceSettings().end()) {
+            QStringList names;
+            for (const SurfaceSetting& x : surfaceSettings()) names << QString::fromLatin1(x.name);
+            throw ArgError{QStringLiteral("\"%1\" is not an input of the surface (%2)").arg(it.key(), names.join(", "))};
+        }
+        const std::string param = in->input == OpenPbrMaterial::GeometryNormal ? "pbr_normal_scale" : "pbr_" + key;
+        const QJsonValue v = it.value();
+        if (v.isString()) {
+            if (!in->mapped) throw ArgError{QStringLiteral("\"%1\" takes no picture").arg(it.key())};
+            const QString ref = v.toString().trimmed();
+            std::string connection;
+            if (ref.startsWith('V') || ref.startsWith('v')) {
+                const TrackRef r = trackArg(ref, s, false);
+                if (r.kind != TrackKind::Video) throw ArgError{"A surface's picture is a video track's (V1, V2...) or a bin item's"};
+                if (r.index == t.index && t.kind == TrackKind::Video)
+                    throw ArgError{QStringLiteral("\"surface.%1\" is the clip's own track: take another track's picture").arg(it.key())};
+                connection = "track:" + std::to_string(s.videoTracks[size_t(r.index)].id);
+            } else if (!ref.isEmpty()) {
+                bool number = false;
+                const Id id = Id(ref.toULongLong(&number));
+                if (!number || !p.findMedia(id)) throw ArgError{QStringLiteral("No bin item %1 (a surface's picture is V2 or a bin item's id)").arg(ref)};
+                connection = "media:" + std::to_string(id);
+            }
+            g.strings[std::string("pbr_") + in->name + "_map"] = connection;
+        } else if (v.isArray()) {
+            const QJsonArray rgb = v.toArray();
+            if (!OpenPbrMaterial::isColor(in->input) || rgb.size() != 3) throw ArgError{QStringLiteral("\"surface.%1\" is not a colour [r, g, b]").arg(it.key())};
+            for (int ch = 0; ch < 3; ++ch) g.params[param + "." + "rgb"[ch]] = Param(std::clamp(rgb[ch].toDouble(), 0.0, 1.0));
+        } else if (v.isDouble()) {
+            if (OpenPbrMaterial::isColor(in->input)) throw ArgError{QStringLiteral("\"surface.%1\" is a colour [r, g, b]").arg(it.key())};
+            const auto pi = std::find_if(info->params.begin(), info->params.end(), [&](const ParamInfo& x) { return x.name == param; });
+            g.params[param] = Param(pi == info->params.end() ? v.toDouble() : std::clamp(v.toDouble(), pi->min, pi->max));
+        } else {
+            throw ArgError{QStringLiteral("\"surface.%1\" is a number, a colour [r, g, b] or a picture (V2, a bin item's id)").arg(it.key())};
+        }
     }
 }
 
@@ -2680,7 +2739,7 @@ void McpServer::Impl::addTools() {
             "image_sequence":{"type":"boolean","default":false,"description":"media is one frame of a numbered image sequence (EXR, DPX, PNG...): place the whole run"},
             "fps":{"type":"number","description":"The image sequence's frame rate; default the sequence's"},
             "psd_mode":{"type":"string","enum":["merged","layer","sequence"],"default":"merged",
-                        "description":"A Photoshop file: merged as one still, one `layer` of it, or its layers as a nested sequence (a track per layer with its blend mode, opacity, visibility, group and clipping)"},
+                        "description":"A Photoshop file: merged as one still, one `layer` of it, or its layers as a nested sequence (a track per layer with its blend mode, opacity, visibility, group and clipping). A layered SVG or PDF: sequence for its layers as a nested sequence, a track each, its text as titles"},
             "layer":{"type":["number","string"],"description":"With psd_mode layer: the layer's name or index (0 = the bottom). For an OpenEXR render: the layer (AOV) the clip shows, as montage_probe_media lists them"},
             "mode":{"type":"string","enum":["overwrite","insert","place_on_top","ripple_overwrite","smart_insert"],
                     "description":"Default overwrite (insert, when insert is true)"}},
@@ -2691,9 +2750,15 @@ void McpServer::Impl::addTools() {
             Id psdMedia = 0;
             if (const QString pm = str(a, "psd_mode", "merged"); pm != QLatin1String("merged")) {
                 const std::string file = absolute(need(a, "media")).toStdString();
-                if (!isPsdFile(file)) throw ArgError{"psd_mode is for Photoshop files (.psd, .psb)"};
+                const bool layeredVector = isLayeredVectorFile(file) && pm == QLatin1String("sequence");
+                if (!isPsdFile(file) && !layeredVector) throw ArgError{"psd_mode is for Photoshop files (.psd, .psb), and sequence for layered SVG and PDF"};
                 std::string err;
-                if (pm == QLatin1String("sequence")) {
+                if (layeredVector) {
+                    // A layered SVG or PDF: a sequence of its layers, its text as titles.
+                    const std::vector<Id> ids = importVectorLayers(l.project, file, 5, &err);
+                    if (ids.empty()) throw ArgError{QString::fromStdString(err)};
+                    psdMedia = ids.back();
+                } else if (pm == QLatin1String("sequence")) {
                     const std::vector<Id> ids = importPsd(l.project, file, PsdImport::Sequence, 5, &err);
                     if (ids.empty()) throw ArgError{QString::fromStdString(err)};
                     psdMedia = ids.back();
@@ -3714,25 +3779,30 @@ void McpServer::Impl::addTools() {
         "scale, rotation, anchor_x, crop_left..., opacity); mask (input 0 the picture, input 1 an optional mask picture; "
         "settings matte 0 alpha 1 luma 2 inverted alpha 3 inverted luma, and mask.* shapes as montage_add_effect's); key "
         "(its keyers: a Keyer to begin with); track (moves its input as clip `follow`'s transform moves from settings "
-        "reference (a clip frame): follow 0 position, 1 + scale, 2 + rotation, 3 through that clip's Corner Pin); effect "
-        "(any video effects); grade (colour effects, or a clip's whole grade with its colour nodes via action grade_from). "
+        "reference (a clip frame): follow 0 position, 1 + scale, 2 + rotation, 3 through that clip's Corner Pin, 4 carried "
+        "on that clip's surface track); effect (any video effects); grade (colour effects, or a clip's whole grade with its "
+        "colour nodes via action grade_from); shader (up to 8 inputs, made by `code`: a fragment program in a subset of "
+        "GLSL, each uniform sampler2D an input in the order declared, each other uniform a setting u.<name> (a vec2's "
+        "u.<name>.x/.y, a vec3's .r/.g/.b, a vec4's .r/.g/.b/.a), built-in values uv, pixel, resolution, time and frame, "
+        "writing fragColor premultiplied; one that does not compile passes its first input on, and list gives "
+        "shader_error with its line). "
         "`action`: list; add (`kind`, after node `after`, default the one feeding the output: a one-input node goes in "
         "series, a merge takes it as its background, an input becomes the next layer of merge `after`; a clip without a "
         "graph gets one: an input of itself into the output); remove (`node`); connect (`from`, `to` 0 the output, "
         "`input`); disconnect (`to`, `input`); set (`node`: `label`, `enabled`, `x`/`y`, `source`, `media`, `track`, "
-        "`offset`, `generator`, `blend`, `follow`, `settings` numbers; with `effect` and `params`, that effect of the "
+        "`offset`, `generator`, `blend`, `follow`, `code`, `settings` numbers; with `effect` and `params`, that effect of the "
         "node's); grade_from (`node`, clip `from`); clear (no graph); get_json / apply_json (`graph`: the graph as JSON "
         "text, a preset). Add effects to a node with montage_add_effect's `composite_node`.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
             "action":{"type":"string","enum":["list","add","remove","connect","disconnect","set","grade_from","clear","get_json","apply_json"]},
-            "kind":{"type":"string","enum":["input","merge","transform","mask","key","track","effect","grade"]},
+            "kind":{"type":"string","enum":["input","merge","transform","mask","key","track","effect","grade","shader"]},
             "node":{"type":"integer"},"after":{"type":"integer"},"from":{"type":"number"},"to":{"type":"integer"},"input":{"type":"integer"},
             "label":{"type":"string"},"enabled":{"type":"boolean"},"x":{"type":"number"},"y":{"type":"number"},
             "source":{"type":"string","enum":["clip","media","track","generator"]},"media":{"type":"number"},"track":{"type":"integer"},
             "offset":{"type":"number"},"generator":{"type":"string"},
             "generator_params":{"type":"object","additionalProperties":{"type":"number"}},
             "generator_strings":{"type":"object","additionalProperties":{"type":"string"}},
-            "blend":{"type":"string"},"follow":{"type":"number"},
+            "blend":{"type":"string"},"follow":{"type":"number"},"code":{"type":"string"},
             "settings":{"type":"object","additionalProperties":{"type":"number"}},
             "effect":{"type":"number"},"params":{"type":"object","additionalProperties":{"type":"number"}},
             "graph":{"type":"string"}},"required":["project","clip","action"]})json",
@@ -3786,6 +3856,11 @@ void McpServer::Impl::addTools() {
                 r = edit::setCompositeNode(l.project, s, id, changed);
                 if (!r.ok && !r.error.empty()) throw ArgError{QString::fromStdString(r.error)};
                 bool changedAny = r.ok;
+                if (a.contains("code")) {
+                    const edit::Result coded = edit::setCompositeShaderCode(s, id, key, str(a, "code").toStdString());
+                    if (!coded.ok && !coded.error.empty()) throw ArgError{QString::fromStdString(coded.error)};
+                    changedAny = changedAny || coded.ok;
+                }
                 const QJsonObject settings = a.value("settings").toObject();
                 if (!settings.isEmpty()) {
                     std::vector<std::pair<std::string, double>> values;
@@ -3837,6 +3912,15 @@ void McpServer::Impl::addTools() {
                 }
                 if (n.kind == "merge") o["blend"] = QString::fromStdString(n.blend), what = QString::fromStdString(n.blend);
                 if (n.kind == "track") o["follow"] = double(n.follow);
+                if (const Effect* st = compositeSettings(n); st && n.kind == "shader") {
+                    const auto program = shader::compile(st->s("code"));
+                    o["code"] = QString::fromStdString(st->s("code"));
+                    QJsonArray inputs;
+                    for (const std::string& in : program->inputs) inputs.append(QString::fromStdString(in));
+                    o["inputs"] = inputs;
+                    if (!program->ok) o["shader_error"] = QString::fromStdString(program->error), o["shader_error_line"] = program->line;
+                    what = program->ok ? QStringLiteral("program") : QString::fromStdString(program->error);
+                }
                 if (const Effect* st = compositeSettings(n)) {
                     QJsonObject settings;
                     for (const auto& [name, prm] : st->params) settings[QString::fromStdString(name)] = prm.value;
@@ -4021,6 +4105,8 @@ void McpServer::Impl::addTools() {
             "shutter":{"type":"number","default":180,"description":"Motion blur shutter angle (degrees)"},
             "samples":{"type":"integer","default":16,"description":"Motion blur samples (2-64)"},
             "spin_in":{"type":"boolean","description":"3d: spin in at the start"},
+            "surface":{"type":"object","additionalProperties":{"type":["number","string","array"]},
+                "description":"3d: an open physically based surface lit by the scene, as montage_add_model's (its base colour times the title's colours)"},
             "text_animation":{"type":"string","enum":["none","rise","fade","pop","drop","wave","scramble"],"description":"The text coming on a letter, word or line at a time"},
             "animate_by":{"type":"string","enum":["letter","word","line"],"default":"letter"},
             "animation_seconds":{"type":"number","default":1,"description":"How long the text animation takes across the whole text"},
@@ -4191,6 +4277,8 @@ void McpServer::Impl::addTools() {
                 if (m < 0) throw ArgError{"\"motion\" is still, roll, crawl_left or crawl_right"};
                 c.generator.params["motion"] = Param(double(m));
             }
+            if (type != "title3d" && a.contains("surface")) throw ArgError{"surface is for the 3d template"};
+            surfaceArg(a, l.project, s, t, c);
             c.start = timeArg(a.value("at"), s, "at");
             c.name = need(a, "text").left(40).toStdString();
             const auto r = edit::overwrite(l.project, s, t, c);
@@ -4290,7 +4378,15 @@ void McpServer::Impl::addTools() {
         "fov; file: camera_file and camera_index; scene: the Camera clip), frame (hold that frame of the sequence, in seconds "
         "or a timecode; left out, it follows time), mix (%), material (1-based; 0 all), lit (true: lit by the scene; "
         "false: as it is), hide (the track, true by default)}; a surface hidden from the projector or facing away from "
-        "it takes none of the picture.",
+        "it takes none of the picture. surface draws it with an open physically based surface (a base, a dielectric "
+        "specular, metalness, transmission, a coat over them, emission and opacity) in place of the file's materials, "
+        "on one of them with material (1-based; 0 all): each input by name (base_weight, base_color, base_metalness, "
+        "specular_weight, specular_color, specular_roughness, specular_ior, transmission_weight, transmission_color, "
+        "coat_weight, coat_color, coat_roughness, coat_ior, emission_luminance in nits, emission_color, opacity, normal) "
+        "a number as the settings take it (weights and roughnesses in %), a colour [r, g, b], or the picture its texture "
+        "is taken from: a video track (\"V2\", hidden as it is taken) or a clip or still in the bin (its id), as it "
+        "shows at each frame. A glTF file's coat, transmission, index of refraction and specular (its material "
+        "extensions) are drawn so by themselves.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"file":{"type":"string"},
             "shape":{"type":"string","enum":["plane","box","sphere","cylinder"]},
             "at":{"type":["number","string"]},"duration":{"type":["number","string"],"default":5},"track":{"type":"string"},
@@ -4303,6 +4399,7 @@ void McpServer::Impl::addTools() {
                 "camera_index":{"type":"integer","minimum":1},"camera_file":{"type":"string"},"fov":{"type":"number"},
                 "frame":{"type":["number","string","null"]},"mix":{"type":"number"},"material":{"type":"integer","minimum":0},
                 "lit":{"type":"boolean"},"hide":{"type":"boolean"}},"required":["track"]}},
+            "surface":{"type":"object","additionalProperties":{"type":["number","string","array"]}},
             "required":["project"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
@@ -4349,6 +4446,7 @@ void McpServer::Impl::addTools() {
                 c.start = a.contains("at") ? timeArg(a.value("at"), s, "at") : 0;
                 c.duration = std::max<FrameTime>(1, a.contains("duration") ? timeArg(a.value("duration"), s, "duration") : FrameTime(std::llround(5 * s.fpsValue())));
                 checkProjectionTrack(c, t);
+                surfaceArg(a, l.project, s, t, c);
                 const auto r = edit::overwrite(l.project, s, t, c);
                 check(r);
                 save(l);
@@ -4448,6 +4546,8 @@ void McpServer::Impl::addTools() {
             c.start = at;
             c.duration = std::max<FrameTime>(1, len);
             checkProjectionTrack(c, t);
+            if (cloud && a.contains("surface")) throw ArgError{"Splats take no surface: their colours are their own"};
+            surfaceArg(a, l.project, s, t, c);
             const auto r = edit::overwrite(l.project, s, t, c);
             check(r);
             save(l);
@@ -4641,6 +4741,40 @@ void McpServer::Impl::addTools() {
             return ok(QStringLiteral("%1 of %2 splats kept").arg(qulonglong(counts.kept)).arg(qulonglong(cloud->count)), out);
         });
 
+    add("montage_export_splats", "Export a scene's splats",
+        "Write the Gaussian splats showing at a time (at: seconds or a time code; the sequence's start when left out) "
+        "as one file in the world they are drawn in: each splat clip's (montage_add_model) cleaned and cropped splats "
+        "(montage_clean_splats), every one of them whatever is drawn while editing, placed as the clip places them "
+        "(turned, scaled and moved, a non-uniform scale kept in each splat's shape), their harmonics turned with them "
+        "and their opacities their own (a clip's opacity fades its picture as a whole, which the file cannot hold: said "
+        "in notes). clip: that clip's alone; otherwise every splat clip on a shown track. output: a .ply, .spz, .gltf or "
+        ".glb file. Returns how many splats were written.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},"output":{"type":"string"},"clip":{"type":"number"},
+            "at":{"type":["number","string"]}},"required":["project","output"]})json",
+        true, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            const Sequence& s = l.seq();
+            const QString to = absolute(need(a, "output"));
+            const QString suffix = QFileInfo(to).suffix().toLower();
+            if (suffix != "ply" && suffix != "spz" && suffix != "glb" && suffix != "gltf") throw ArgError{"Splats are written as .ply, .spz, .gltf or .glb"};
+            Id clip = 0;
+            if (a.contains("clip")) {
+                const Clip& c = clipArg(l, a);
+                if (c.generator.type != "model3d" || !isSplatFile(c.generator.s("file"))) throw ArgError{"That clip is not Gaussian splats"};
+                clip = c.id;
+            }
+            const FrameTime at = a.contains("at") ? timeArg(a.value("at"), s, "at") : 0;
+            SplatCloud cloud;
+            std::string err;
+            if (!sceneSplats(l.project, s, at, clip, cloud, &err)) throw ArgError{QString::fromStdString(err)};
+            if (!saveSplats(cloud, to.toStdString(), &err)) return fail(QString::fromStdString(err));
+            QJsonObject out{{"output", to}, {"splats", double(cloud.count)}, {"degree", cloud.shDegree}};
+            QJsonArray notes;
+            for (const std::string& n : cloud.notes) notes.append(QString::fromStdString(n));
+            if (!notes.isEmpty()) out["notes"] = notes;
+            return ok(QStringLiteral("%1 splats written").arg(qulonglong(cloud.count)), out);
+        });
+
     add("montage_add_camera", "Add a 3D camera",
         "Add the scene's Camera: 3D layers (montage_add_effect layer_3d), models and splats whose camera is The Scene's "
         "Camera (camera 3) are seen through it, the one on the highest track when there are several (or the track their "
@@ -4755,7 +4889,8 @@ void McpServer::Impl::addTools() {
         "{type, settings?, name?} with type a shape (rect, ellipse, polygon, star, or path with points [[x, y] or {x, y, "
         "in: [dx, dy], out: [dx, dy]}], closed, and keys [{frame, points}] to morph it), a paint (fill, stroke: settings "
         "color \"#rrggbb\", width, gradient 1 linear or 2 radial from start_x/y to end_x/y with color2, or stops "
-        "[[offset, \"#rrggbb\", opacity]], and gradient_keys [{frame, stops}] to animate the stops), an operator changing the paths above it in its group (merge: mode 0 keep "
+        "[[offset, \"#rrggbb\", opacity]], and gradient_keys [{frame, stops}] to animate the stops; a stroke's dashes [dash, gap, "
+        "dash, gap...] in pixels for a dash pattern of any length), an operator changing the paths above it in its group (merge: mode 0 keep "
         "each, 1 union, 2 subtract, 3 intersect, 4 exclude; offset: amount, join; round: radius; pucker: amount -100..100; "
         "twist: angle; zigzag: size, ridges, points 1 smooth; wiggle: size, spacing, speed, correlation, seed; trim: "
         "start, end, offset; repeater: copies, offset, pos_x/y, anchor_x/y, scale, rotation, start_opacity, end_opacity) "
@@ -4843,6 +4978,18 @@ void McpServer::Impl::addTools() {
                             if (stops.size() < 2) throw ArgError{"Each gradient key has two or more stops"};
                             if (!it.stops.empty() && stops.size() != it.stops.size()) throw ArgError{"Each gradient key has as many stops as the gradient"};
                             keyGradientStops(built, it, FrameTime(roundedArg(ko.value("frame").toDouble(), "frame")), stops);
+                        }
+                        // A stroke's dash pattern of any length: dash, gap, dash, gap... (pixels).
+                        if (o.contains("dashes")) {
+                            const QJsonArray dashes = o.value("dashes").toArray();
+                            if (it.type != "stroke") throw ArgError{"\"dashes\" is for a stroke"};
+                            std::vector<double> pattern;
+                            for (const QJsonValue& d : dashes) {
+                                if (!d.isDouble() || d.toDouble() < 0) throw ArgError{"\"dashes\" is lengths in pixels: dash, gap, dash, gap..."};
+                                pattern.push_back(d.toDouble());
+                            }
+                            if (pattern.size() > 128) throw ArgError{"\"dashes\" has up to 64 dashes and gaps"};
+                            setStrokeDashes(built, it.id, pattern);
                         }
                         if (it.type == "path") {
                             auto pointsOf = [](const QJsonArray& arr) {
@@ -5254,7 +5401,11 @@ void McpServer::Impl::addTools() {
         "of the height), refine, shift and soften shape its key, view 1 shows it; steady (on by default) carries the sky from the frames around each so its edge holds through the shot; the sky follows the camera (follow 1, "
         "measured when added; follow 2 uses the clip's camera_track solve) by follow_amount; sky_exposure, sky_blur, "
         "match (the foreground's colour moved toward the new sky's) and wrap / wrap_width (its light round the "
-        "foreground's edges) tie it in; a mask limits where the sky may be. "
+        "foreground's edges) tie it in; a mask limits where the sky may be; water 1 also shows the new sky in a water box "
+        "(water_left, water_right, water_top, water_bottom, % of the picture; water_feather px) mirrored about its top "
+        "edge (mirror 0) or mirror_line (mirror 1, % of the height), darkened by reflect_darken, over reflect_strength of "
+        "the water, fading by reflect_fade toward the bottom, keeping water_detail of its ripples, reflect_blur px "
+        "smeared up and down. "
         "face_shape reshapes each face by its mesh (percent, -100..100): face_width, jaw, chin, forehead, nose_width, "
         "nose_length, eye_size, eye_distance, mouth_width, mouth_height; show draws the mesh. look_at_lens turns each open "
         "eye's iris to the lens (amount; limit, the largest gaze off the lens in degrees it corrects, fading over the next "
@@ -5264,7 +5415,8 @@ void McpServer::Impl::addTools() {
         "frame counted from the clip's start in sequence frames, the centre as fractions of the frame's width and height, "
         "the radius as a fraction of its width); scratch_removal fills thin vertical scratches (follow 1, the default, also slanting and "
         "wandering ones); patch_fill covers its mask "
-        "with the picture source_x / source_y away (fractions of the frame), blended seamlessly; paint draws clone or heal "
+        "with the picture source_x / source_y away (fractions of the frame), blended seamlessly (planar 1 carries the mask and "
+        "source drawn on frame plane_ref with the plane its corners tl_x .. bl_y outline, keyed as corner_pin's); paint draws clone or heal "
         "strokes (strings.strokes, lines of \"clone|heal frame hold track dx dy radius softness x y x y ...\": frame as for "
         "spots, hold 1 for every frame, track 1 to follow the mask's track, dx dy to where it copies from and the points "
         "as fractions of the frame's width and height, radius a fraction of its width, softness 0-1). "
@@ -5279,7 +5431,9 @@ void McpServer::Impl::addTools() {
         "in above it by amount, where the speech is; a clip whose role is Music or Effects is left alone; it needs the "
         "models for the clip's cut-off (scripts/fetch-models.sh --bwe). "
         "lip_sync redraws the largest face's mouth and jaw to speak an audio track's sound (strings.track, e.g. \"A2\"; "
-        "every track when empty), as a dub needs (MuseTalk; amount mixes it); it needs consent: true (the person shown has "
+        "every track when empty), as a dub needs (MuseTalk; amount mixes it); faces 1 dubs every face, counted from the left, "
+        "the second to fourth with strings.track_2 .. track_4 (the first's when empty); smooth (0-4 frames either side) "
+        "steadies each face's mesh and the sound over the frames around; it needs consent: true (the person shown has "
         "agreed) and its models (scripts/fetch-models.sh --lipsync), and runs in exports and renders (about 4 s a frame on four cores). "
         "parametric_eq (audio) starts flat with no bands: `bands` adds up to 16, each {type (bell, low_shelf, high_shelf, "
         "low_cut, high_cut, notch, band_pass, tilt), hz, db (bell, shelves, tilt), q, slope (cuts: 12, 24, 36 or 48 dB an "
@@ -7440,6 +7594,7 @@ void McpServer::Impl::addTools() {
             "min_psnr":{"type":"number","description":"Frames with luma PSNR under this (dB) are problems"},
             "min_vmaf":{"type":"number","description":"Frames with VMAF under this are problems"},
             "vmaf_every":{"type":"integer","default":1,"description":"VMAF scored on every such frame only (4: about a quarter of the time), the frames between still feeding its motion; the other metrics are of every frame"},
+            "exact_ycbcr":{"type":"boolean","default":false,"description":"The sequence's render made into the encode's Y′CbCr by the exact formula, as montage_render's exact_ycbcr exports it (default: by the export's scaler)"},
             "max_delta_ictcp":{"type":"number","description":"Frames whose mean ΔE_ITP is over this are problems"}},"required":["project"]})json",
         false, [this](const QJsonObject& a) {
             Loaded l = open(a);
@@ -7468,6 +7623,8 @@ void McpServer::Impl::addTools() {
                     if (q.compareVmafEvery < 1 || q.compareVmafEvery > 1000) throw ArgError{"\"vmaf_every\" must be between 1 and 1000"};
                 }
                 q.qualityLimits.maxDeltaItp = std::max(0.0, a.value("max_delta_ictcp").toDouble(0));
+                if (a.contains("exact_ycbcr") && !a.value("exact_ycbcr").isBool()) throw ArgError{"\"exact_ycbcr\" is true or false"};
+                q.compareExactYcbcr = a.value("exact_ycbcr").toBool(false);
             }
             q.flashing = a.value("flashing").toBool(true);
             q.levels = a.value("levels").toBool(true);
@@ -12725,15 +12882,20 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_gallery", "Colour gallery stills",
-        "The colour gallery (Resolve's Gallery): stills of the cut, each with the grade of the clip it shows, kept in "
-        "albums beside the project (Gallery/<project>/<album>, a PNG and the grade as JSON). list gives the albums and "
-        "an album's stills; grab takes a still of the picture at `at` with the top clip's grade; apply puts a still's "
-        "grade (its colour effects and nodes) in place of the grade of `clips`, their other effects kept; rename, remove "
-        "and add_album tidy up. A still is named by its id or its label (1, 2...).",
+        "The colour gallery: stills of the cut, each with the grade of the clip it shows, kept in "
+        "albums beside the project (Gallery/<project>/<album>, a PNG and the grade as JSON), or in shared albums every "
+        "project lists (`shared`: the album is one of those, in the user's Shared Albums folder). list gives the albums, "
+        "the shared albums and an album's stills; grab takes a still of the picture at `at` with the top clip's grade; "
+        "apply puts a still's grade (its colour effects and nodes) in place of the grade of `clips`, their other effects "
+        "kept; copy copies a still (its pictures and grade) to `to_album` (`to_shared` for a shared one), with a new id "
+        "and the next label there; rename, remove and add_album tidy up. A still is named by its id or its label (1, 2...).",
         R"json({"type":"object","properties":{"project":{"type":"string"},
-            "action":{"type":"string","enum":["list","grab","apply","rename","remove","add_album"],"default":"list"},
+            "action":{"type":"string","enum":["list","grab","apply","copy","rename","remove","add_album"],"default":"list"},
             "album":{"type":"string","default":"Stills"},
-            "still":{"type":"string","description":"apply, rename, remove: the still's id or label"},
+            "shared":{"type":"boolean","default":false,"description":"`album` (and add_album's `name`) is a shared album"},
+            "still":{"type":"string","description":"apply, copy, rename, remove: the still's id or label"},
+            "to_album":{"type":"string","description":"copy: the album to copy the still to (made if need be)"},
+            "to_shared":{"type":"boolean","default":false,"description":"copy: `to_album` is a shared album"},
             "at":{"type":["number","string"],"description":"grab: timeline time (default the sequence's playhead)"},
             "clips":{"type":"array","items":{"type":["number","string"]},"description":"apply: video clips' ids or names"},
             "label":{"type":"string","description":"rename: its new label"},
@@ -12742,7 +12904,11 @@ void McpServer::Impl::addTools() {
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
-            const std::string folder = galleryFolder(l.path.toStdString());
+            for (const char* k : {"shared", "to_shared"})
+                if (a.contains(k) && !a.value(k).isBool()) throw ArgError{QStringLiteral("\"%1\" is true or false").arg(QLatin1String(k))};
+            const bool shared = a.value("shared").toBool(false);
+            const std::string projectFolder = galleryFolder(l.path.toStdString());
+            const std::string folder = shared ? sharedGalleryFolder() : projectFolder;
             const std::string album = str(a, "album", kDefaultAlbum).toStdString();
             const QString action = str(a, "action", "list");
             std::string err;
@@ -12760,11 +12926,30 @@ void McpServer::Impl::addTools() {
                 return g;
             };
             if (action == "list") {
-                QJsonArray albums, stills;
-                for (const std::string& name : galleryAlbums(folder)) albums.append(QString::fromStdString(name));
+                QJsonArray albums, sharedList, stills;
+                for (const std::string& name : galleryAlbums(projectFolder)) albums.append(QString::fromStdString(name));
+                for (const std::string& name : sharedAlbums()) sharedList.append(QString::fromStdString(name));
                 for (const GalleryStill& g : galleryStills(folder, album)) stills.append(stillJson(g));
-                return ok(QStringLiteral("%1 still(s) in %2").arg(stills.size()).arg(QString::fromStdString(album)),
-                          QJsonObject{{"folder", QString::fromStdString(folder)}, {"albums", albums}, {"stills", stills}});
+                return ok(QStringLiteral("%1 still(s) in %2%3").arg(stills.size()).arg(QString::fromStdString(album), shared ? QStringLiteral(" (shared)") : QString()),
+                          QJsonObject{{"folder", QString::fromStdString(folder)}, {"albums", albums}, {"shared_folder", QString::fromStdString(sharedGalleryFolder())},
+                                      {"shared_albums", sharedList}, {"stills", stills}});
+            }
+            if (action == "copy") {
+                // (to an album of this project's gallery or a shared one, as the Gallery's Copy to Album does)
+                const GalleryStill g = still();
+                const bool toShared = a.value("to_shared").toBool(false);
+                const std::string to = need(a, "to_album").toStdString();
+                const std::string toFolder = toShared ? sharedGalleryFolder() : projectFolder;
+                if (toFolder == folder && to == album) throw ArgError{"The still is in that album already"};
+                GalleryStill copied;
+                if (!copyStill(folder, g, toFolder, to, &copied, &err)) return fail(QString::fromStdString(err));
+                QJsonObject o = stillJson(copied);
+                o["album"] = QString::fromStdString(to);
+                o["shared"] = toShared;
+                return ok(QStringLiteral("Copied still %1 to %2%3 as %4")
+                              .arg(QString::fromStdString(g.label), QString::fromStdString(to), toShared ? QStringLiteral(" (shared)") : QString(),
+                                   QString::fromStdString(copied.label)),
+                          o);
             }
             if (action == "add_album") {
                 if (!addAlbum(folder, need(a, "name").toStdString(), &err)) return fail(QString::fromStdString(err));
@@ -12786,7 +12971,7 @@ void McpServer::Impl::addTools() {
                 if (!removeStill(folder, still())) return fail("Cannot remove the still");
                 return ok(QStringLiteral("Removed"));
             }
-            if (action != "apply") throw ArgError{"\"action\" is list, grab, apply, rename, remove or add_album"};
+            if (action != "apply") throw ArgError{"\"action\" is list, grab, apply, copy, rename, remove or add_album"};
             const GalleryStill g = still();
             std::vector<Id> clips;
             for (const QJsonValue& v : a.value("clips").toArray()) clips.push_back(videoClipArg(l, QJsonObject{{"clip", v}}).id);
@@ -14861,17 +15046,24 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_camera_track", "3D camera tracking",
-        "The camera that filmed a video clip, solved from its footage (as Fusion's Camera Tracker and After Effects' 3D "
-        "Camera Tracker do): features followed through the clip, the camera's path and focal length and the features' "
+        "The camera that filmed a video clip, solved from its footage: features followed through the clip, the camera's path and focal length and the features' "
         "places in the scene, stood on the ground the most features lie on (y up, the first solved frame's camera 1.6 high). "
-        "The camera needs to move (not only turn) over a scene with depth. solve keeps it on the clip in a 3D Camera "
+        "The camera needs to move (not only turn) over a scene with depth. A zoom lens (zoom) has its focal length solved "
+        "for every frame; what moves on its own is left out by the effect's mask (its mask.* settings, as montage_add_effect "
+        "and montage_set_effect set them) or a matte track. "
+        "solve keeps it on the clip in a 3D Camera "
         "Tracker effect (redoing it replaces it); info reports it; place puts a title in the scene: on the ground where "
         "the point (x, y) of the picture at `at` is (or standing there, `upright`), pinned to it in every frame; export "
         "writes the camera as a Nuke .chan file, the points as a PLY, and/or a USD scene (.usda) holding the camera (time "
         "codes 0, 1, 2... a frame), the points and the 3D models placed in the shot.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
             "action":{"type":"string","enum":["solve","info","place","export"],"default":"solve"},
-            "field_of_view":{"type":"number","description":"solve: the lens's horizontal field of view in degrees, when known (else it is solved)"},
+            "field_of_view":{"type":"number","description":"solve: the lens's horizontal field of view in degrees, when known (else it is solved; with zoom, where it starts)"},
+            "zoom":{"type":"boolean","description":"solve: the lens zooms, so its focal length is solved for every frame (kept on the effect)"},
+            "matte_track":{"type":"integer","minimum":0,"description":"solve: a video track (1-based; 0 none) whose picture covers what moves on its own, left out of the solve as the effect's own mask is (kept on the effect)"},
+            "matte_from":{"type":"string","enum":["alpha","luma"],"description":"solve: what of the matte track's picture covers"},
+            "keep_only":{"type":"boolean","description":"solve: keep only what the effect's mask and matte cover, leaving the rest out (default: leave out what they cover)"},
+            "params":{"type":"object","additionalProperties":{"type":"number"},"description":"solve: the 3D Camera Tracker's settings set before it solves, its mask's among them (mask.shape, mask.x, mask.y, mask.w, mask.h, mask.invert...; keys with montage_keyframes)"},
             "text":{"type":"string","default":"Title","description":"place: the title's text"},
             "at":{"type":["number","string"],"description":"place: when on the timeline to pick the point (default the clip's start)"},
             "x":{"type":"number","default":0.5,"description":"place: across the picture, 0 to 1"},
@@ -14891,20 +15083,61 @@ void McpServer::Impl::addTools() {
             auto summary = [](const CameraSolve& cs) {
                 int solved = 0;
                 for (const SolvedCamera& k : cs.cameras) solved += k.valid ? 1 : 0;
-                return QJsonObject{{"focal_px", cs.focal}, {"field_of_view", cs.fieldOfView()}, {"width", cs.width}, {"height", cs.height},
-                                   {"error_px", cs.error}, {"frames", int(cs.cameras.size())}, {"frames_solved", solved},
-                                   {"keyframes", cs.keyframes}, {"points", int(cs.points.size())}, {"on_ground", cs.oriented}};
+                QJsonObject r{{"focal_px", cs.focal}, {"field_of_view", cs.fieldOfView()}, {"width", cs.width}, {"height", cs.height},
+                              {"error_px", cs.error}, {"frames", int(cs.cameras.size())}, {"frames_solved", solved},
+                              {"keyframes", cs.keyframes}, {"points", int(cs.points.size())}, {"on_ground", cs.oriented}, {"zoom", cs.zoom}};
+                if (cs.zoom) {  // (each frame's focal length, null where the camera is not solved)
+                    double shortest = 0, longest = 0;
+                    cs.focalRange(shortest, longest);
+                    QJsonArray each;
+                    for (int i = 0; i < int(cs.cameras.size()); ++i) each.append(cs.cameras[size_t(i)].valid ? QJsonValue(cs.focalAt(i)) : QJsonValue());
+                    r["focal_px_shortest"] = shortest;
+                    r["focal_px_longest"] = longest;
+                    r["focal_px_each_frame"] = each;
+                }
+                return r;
             };
             auto line = [](const CameraSolve& cs) {
-                return QStringLiteral("Focal length %1 px (%2° across), error %3 px, %4 points%5")
+                return QStringLiteral("Focal length %1 px (%2° across)%6, error %3 px, %4 points%5")
                     .arg(cs.focal, 0, 'f', 1)
                     .arg(cs.fieldOfView(), 0, 'f', 1)
                     .arg(cs.error, 0, 'f', 2)
                     .arg(cs.points.size())
-                    .arg(cs.oriented ? QString() : QStringLiteral(" (no ground found: titles cannot be placed)"));
+                    .arg(cs.oriented ? QString() : QStringLiteral(" (no ground found: titles cannot be placed)"))
+                    .arg(cs.zoom ? QStringLiteral(" at the first frame, zooming") : QString());
             };
             if (action == "solve") {
-                CameraSolveOptions o;
+                // The effect first: its Zoom Lens, mask and matte track say how it is solved.
+                Effect* e = nullptr;
+                for (Effect& x : c.effects)
+                    if (!e && x.type == "camera_track") e = &x;
+                if (!e) {
+                    c.effects.push_back(makeEffect(l.project, "camera_track"));
+                    e = &c.effects.back();
+                }
+                const QJsonObject params = a.value("params").toObject();
+                const EffectInfo* info = findEffectInfo("camera_track");
+                for (auto it = params.begin(); it != params.end(); ++it) {
+                    const std::string name = it.key().toStdString();
+                    const bool known = name.rfind("mask.", 0) == 0 ||
+                                       std::any_of(info->params.begin(), info->params.end(), [&](const ParamInfo& pi) { return pi.name == name; });
+                    if (!known || !it.value().isDouble()) throw ArgError{QStringLiteral("The 3D Camera Tracker has no setting \"%1\" (a number)").arg(it.key())};
+                    e->params[name] = Param(it.value().toDouble());
+                }
+                if (a.contains("zoom")) e->params["zoom"] = Param(a.value("zoom").toBool() ? 1.0 : 0.0);
+                if (a.contains("keep_only")) e->params["solve_mask"] = Param(a.value("keep_only").toBool() ? 1.0 : 0.0);
+                if (a.contains("matte_track")) {
+                    const int mt = a.value("matte_track").toInt(-1);
+                    if (!a.value("matte_track").isDouble() || mt < 0 || mt > int(s.videoTracks.size()))
+                        throw ArgError{QStringLiteral("\"matte_track\" is a video track from 1 to %1, or 0 for none").arg(s.videoTracks.size())};
+                    e->params["matte_track"] = Param(double(mt));
+                }
+                if (a.contains("matte_from")) {
+                    const QString from = a.value("matte_from").toString();
+                    if (from != "alpha" && from != "luma") throw ArgError{"\"matte_from\" is alpha or luma"};
+                    e->params["matte_from"] = Param(from == "luma" ? 1.0 : 0.0);
+                }
+                CameraSolveOptions o = cameraTrackOptions(l.project, s, c, *e);
                 if (a.contains("field_of_view")) {
                     const double fov = a.value("field_of_view").toDouble();
                     if (!(fov > 1 && fov < 179)) throw ArgError{"\"field_of_view\" is degrees, between 1 and 179"};
@@ -14913,13 +15146,6 @@ void McpServer::Impl::addTools() {
                 CameraSolve cs;
                 if (!solveClipCamera(l.project, s, c, o, cs, {}, cancelFlag(), &err))
                     return fail(QStringLiteral("Could not solve the camera: %1").arg(QString::fromStdString(err)));
-                Effect* e = nullptr;
-                for (Effect& x : c.effects)
-                    if (!e && x.type == "camera_track") e = &x;
-                if (!e) {
-                    c.effects.push_back(makeEffect(l.project, "camera_track"));
-                    e = &c.effects.back();
-                }
                 e->strings["solve"] = cameraSolveToString(cs);
                 QJsonObject r = summary(cs);
                 r["effect_id"] = double(e->id);
@@ -15168,8 +15394,11 @@ void McpServer::Impl::addTools() {
         "of its data with their defaults. add puts one on a video track at `at` for `duration` (default 5 s), its data the "
         "defaults with `data` over them; it plays in at its start, steps on every `advance` seconds when it has steps, and "
         "plays out `out` seconds before its end (default 1, 0 never), or follows `actions` instead ([{\"at\": seconds, "
-        "\"type\": \"playAction\" | \"stopAction\" | \"updateAction\" | \"customAction\", \"params\": {...}}]). set changes a "
-        "clip's data (merged), graphic or actions. render renders a clip's frames now (they are otherwise rendered the "
+        "\"type\": \"playAction\" | \"stopAction\" | \"updateAction\" | \"customAction\", \"params\": {...}}]). `keys` keys "
+        "fields of the data over the clip ({\"field\": [{\"frame\": clip frame, \"value\": ..., \"hold\": true}]}, replacing "
+        "that field's keys; [] removes them): numbers go in a straight line between keys unless held, anything else holds, "
+        "and the graphic is sent the data (updateAction) at each frame it changes. set changes a "
+        "clip's data (merged), graphic, actions or keys. render renders a clip's frames now (they are otherwise rendered the "
         "first time they are shown) and says why when the graphic fails. Graphics render offline in an installed Chrome, "
         "Chromium or Edge (or MONTAGE_CHROMIUM).",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -15179,6 +15408,7 @@ void McpServer::Impl::addTools() {
             "at":{"type":["number","string"]},"duration":{"type":["number","string"],"default":5},"track":{"type":"string"},
             "data":{"type":"object","description":"Values for the graphic's fields (see info)"},
             "actions":{"type":"array","items":{"type":"object"}},
+            "keys":{"type":"object","description":"Keyed fields: {field: [{frame, value, hold}]}"},
             "out":{"type":"number","default":1},"advance":{"type":"number","default":0}},
             "required":[]})json",
         false, [](const QJsonObject& a) {
@@ -15228,6 +15458,16 @@ void McpServer::Impl::addTools() {
             }
             for (const char* key : {"out", "advance"})
                 if (a.contains(key) && !a.value(key).isDouble()) throw ArgError{QStringLiteral("\"%1\" is a number").arg(key)};
+            if (a.contains("keys")) {
+                if (!a.value("keys").isObject()) throw ArgError{"\"keys\" is an object: {field: [{frame, value, hold}]}"};
+                const QJsonObject keys = a.value("keys").toObject();
+                for (auto it = keys.begin(); it != keys.end(); ++it) {
+                    if (!it.value().isArray()) throw ArgError{QStringLiteral("The keys of %1 are a list").arg(it.key())};
+                    for (const QJsonValue& v : it.value().toArray())
+                        if (!v.toObject().value("frame").isDouble() || !v.toObject().contains("value"))
+                            throw ArgError{QStringLiteral("Each key of %1 has \"frame\" (a clip frame) and \"value\"").arg(it.key())};
+                }
+            }
             // The data, the actions and the timing onto a generator.
             auto apply = [&](Effect& e, const QJsonObject& base) {
                 QJsonObject data = base;
@@ -15240,6 +15480,21 @@ void McpServer::Impl::addTools() {
                 }
                 if (a.contains("out")) e.params["out"] = Param(std::clamp(a.value("out").toDouble(), 0.0, 30.0));
                 if (a.contains("advance")) e.params["advance"] = Param(std::clamp(a.value("advance").toDouble(), 0.0, 60.0));
+                if (a.contains("keys")) {
+                    OGrafDataKeys keys = ografDataKeys(e);
+                    const QJsonObject given = a.value("keys").toObject();
+                    for (auto it = given.begin(); it != given.end(); ++it) {
+                        std::vector<OGrafDataKey>& list = keys[it.key().toStdString()];
+                        list.clear();
+                        for (const QJsonValue& v : it.value().toArray()) {
+                            const QJsonObject k = v.toObject();
+                            const QByteArray value = QJsonDocument(QJsonArray{k.value("value")}).toJson(QJsonDocument::Compact);
+                            list.push_back({FrameTime(std::llround(k.value("frame").toDouble())), value.mid(1, value.size() - 2).toStdString(),
+                                            k.value("hold").toBool(false)});
+                        }
+                    }
+                    setOGrafDataKeys(e, keys);
+                }
             };
             Loaded l = open(a);
             Sequence& s = l.seq();
@@ -15839,7 +16094,8 @@ void McpServer::Impl::addTools() {
         "Ambisonic (spatial) sound, as Premiere's VR audio, Fairlight and YouTube's spatial audio take it: AmbiX (ACN, SN3D) "
         "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to fifth (36 channels), found from a file's "
         "spatial audio metadata or marked here with `media` and `ambisonic` (to `order`, default the highest its channels "
-        "hold). With `clip` (an audio clip of ambisonic media): turn its field with `yaw` (degrees right), `pitch` (up) and "
+        "hold; `format` \"fuma\" for Furse-Malham channels, to third order, or \"n3d\" for N3D ones, read as AmbiX; "
+        "\"ambix\" the default). With `clip` (an audio clip of ambisonic media): turn its field with `yaw` (degrees right), `pitch` (up) and "
         "`roll` (clockwise), keyed at `at` when given; `follow_view` (default true) turns it with the linked picture's "
         "Reframe 360° view so the sound follows the picture; `decode` binaural (headphones, the default) or stereo "
         "(speakers) in a stereo mix (a surround mix decodes it to its speakers, AllRAD). A sequence whose audio layout is "
@@ -15849,6 +16105,7 @@ void McpServer::Impl::addTools() {
         "spherical-head model), \"ku100\" (SADIE II's measured KU100 dummy head, once downloaded) or a SOFA file's path.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"media":{"type":"number"},"ambisonic":{"type":"boolean"},
             "order":{"type":"integer","minimum":1,"maximum":5},
+            "format":{"type":"string","enum":["ambix","fuma","n3d"]},
             "clip":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"},"roll":{"type":"number"},"at":{"type":"integer"},
             "follow_view":{"type":"boolean"},"decode":{"type":"string","enum":["binaural","stereo"]},"hrtf":{"type":"string"}},"required":["project"]})json",
         false, [](const QJsonObject& a) {
@@ -15859,13 +16116,19 @@ void McpServer::Impl::addTools() {
                 if (!m || !m->hasAudio || m->kind == MediaKind::Sequence) throw ArgError{"No such sound media"};
                 const bool on = a.value("ambisonic").toBool(true);
                 if (on && m->channels < kFoaChannels) throw ArgError{"Ambisonic sound has at least four channels"};
-                const int most = ambisonicOrderForChannels(m->channels);
+                const QString format = a.value("format").toString(m->ambisonicNorm.empty() ? QStringLiteral("ambix") : QString::fromStdString(m->ambisonicNorm));
+                if (format != "ambix" && format != "fuma" && format != "n3d") throw ArgError{"format is ambix, fuma or n3d"};
+                const int most = std::min(ambisonicOrderForChannels(m->channels), format == "fuma" ? 3 : kMaxAmbisonicOrder);
                 const int order = a.contains("order") ? a.value("order").toInt() : most;
                 if (on && (order < 1 || order > most))
-                    throw ArgError{QStringLiteral("Its %1 channels hold orders 1 to %2").arg(m->channels).arg(most)};
+                    throw ArgError{QStringLiteral("Its %1 channels hold orders 1 to %2%3").arg(m->channels).arg(most).arg(format == "fuma" ? QStringLiteral(" in FuMa") : QString())};
                 m->ambisonic = on ? order : 0;
+                m->ambisonicNorm = on && format != "ambix" ? format.toStdString() : std::string();
                 for (MediaItem& sub : l.project.media)
-                    if (sub.subclipOf == m->id) sub.ambisonic = m->ambisonic;
+                    if (sub.subclipOf == m->id) {
+                        sub.ambisonic = m->ambisonic;
+                        sub.ambisonicNorm = m->ambisonicNorm;
+                    }
                 done << QStringLiteral("%1 is %2").arg(QString::fromStdString(m->name),
                                                        on ? QStringLiteral("an ambisonic field (order %1)").arg(order) : QStringLiteral("channels for speakers"));
             }

@@ -226,9 +226,11 @@ bool decodeAudioStereoBlocks(const std::string& path, int sampleRate, size_t blo
 
 // The ambisonic field (ACN order, SN3D: W, Y, Z, X and on) of the audio stream decodeAudio mixes from, to the highest
 // order its channels hold or `maxOrder`, whichever is lower (fifth at most: 4, 9, 16, 25 or 36 channels), in ACN order
-// (an MP4 or MOV file's Spatial Audio box's channel map followed). Aligned like decodeAudio.
+// (an MP4 or MOV file's Spatial Audio box's channel map followed). Aligned like decodeAudio. A file in another
+// normalisation is read as AmbiX: "fuma" (Furse-Malham: channels W X Y Z R S T U V K L M N O P Q, W 3 dB down, to
+// third order at most; its channels in the file's order) or "n3d" (ACN order, each order l √(2l + 1) louder).
 AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::string* error = nullptr,
-                               const std::atomic<bool>* cancel = nullptr, int maxOrder = 5);
+                               const std::atomic<bool>* cancel = nullptr, int maxOrder = 5, const std::string& normalisation = {});
 
 // Min/max envelope for waveform drawing: one (min, max) pair per bucket.
 struct Peaks {

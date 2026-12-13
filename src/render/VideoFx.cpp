@@ -291,6 +291,17 @@ void lensCorrection(const Effect& e, FrameTime t, Image& img) {
     });
 }
 
+void lensCorrectionSourcePoint(const Effect& e, FrameTime t, int W, int H, double x, double y, double& sx, double& sy) {
+    sx = x, sy = y;
+    const std::shared_ptr<const lens::Lens> lens = profileLens(e.s("profile"));
+    if (!lens || W < 2 || H < 2) return;
+    const lens::Correction c(*lens, lensSettings(e, t), W, H);
+    if (!c.geometric()) return;
+    double at[6];
+    c.source(x, y, at);
+    sx = at[2], sy = at[3];
+}
+
 bool lensCorrectionPlan(const Effect& e, FrameTime t, int width, int height, LensPlan& plan) {
     const std::shared_ptr<const lens::Lens> lens = profileLens(e.s("profile"));
     if (!lens || width < 2 || height < 2) return false;

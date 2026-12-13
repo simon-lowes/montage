@@ -1,6 +1,8 @@
 #include "RenderCache.h"
 #include "CleanPlate.h"
 #include "TrimPasses.h"
+#include "CompositeRender.h"
+#include "VolumeMask.h"
 #include "core/GradeGraph.h"
 #include "media/LipSync.h"
 #include "media/MotionDeblur.h"
@@ -141,6 +143,17 @@ void addClipAt(QCryptographicHash& h, const Project& p, const Sequence& seq, con
                 h.addData(QByteArray("|plate"));
                 addClipAt(h, p, seq, *pc, t, o, depth + 1);
             }
+    // Its volume masks' depth or position passes (render/VolumeMask.h) and its compositing graph's Keyers' clean plates,
+    // muted or not.
+    std::vector<int> reads = volumePassTracks(seq, c, t);
+    for (int m : compositePlateTracks(seq, c, t))
+        if (std::find(reads.begin(), reads.end(), m) == reads.end()) reads.push_back(m);
+    if (depth < 4)
+        for (int m : reads)
+            if (const Clip* pc = edit::clipAt(seq, TrackRef{TrackKind::Video, m}, t); pc && pc->enabled) {
+                h.addData(QByteArray("|pass") + QByteArray::number(m));
+                addClipAt(h, p, seq, *pc, t, o, depth + 1);
+            }
     // Its colour groups' grades run on it too (and their graphs).
     for (const ColorGroup* g : colorGroupsOf(seq, c))
         for (const auto* chain : {&g->pre, &g->post}) {
@@ -257,15 +270,20 @@ bool addFrame(QCryptographicHash& h, const Project& p, const Sequence& seq, Fram
     if (!seq.workingSpace.empty()) h.addData(QByteArray::fromStdString("|working " + seq.workingSpace + ' ' + seq.outputTransform));
     if (seq.stereo3d) h.addData("|stereo");  // clips placed in depth (a nested sequence's too)
     bool any = false;
-    // Tracks an OpenFX effect here reads as an input (render/Ofx.h inputKey): they count even when not shown.
+    // Tracks an OpenFX effect or an open surface here reads as an input (render/Ofx.h inputKey, render/SurfaceInputs.h):
+    // they count even when not shown.
     std::set<std::string> inputs;
+    auto read = [&](const Effect& e) {
+        for (const auto& [k, v] : e.strings)
+            if (v.rfind("track:", 0) == 0 && isPictureInput(e, k)) inputs.insert(v.substr(6));
+    };
     for (const Track& track : seq.videoTracks)
         for (const Clip& c : track.clips)
-            if (c.contains(t))
+            if (c.contains(t)) {
                 for (const Effect& e : c.effects)
-                    if (e.type == "ofx")
-                        for (const auto& [k, v] : e.strings)
-                            if (k.rfind("input.", 0) == 0 && v.rfind("track:", 0) == 0) inputs.insert(v.substr(6));
+                    if (e.type == "ofx") read(e);
+                if (c.isGenerator()) read(c.generator);
+            }
     for (size_t ti = 0; ti < seq.videoTracks.size(); ++ti) {
         const Track& track = seq.videoTracks[ti];
         if ((o.soloVideoTrack >= 0 ? int(ti) != o.soloVideoTrack : track.muted) && !inputs.count(std::to_string(track.id))) continue;

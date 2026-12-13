@@ -36,6 +36,16 @@ struct SplatRenderStats {
     size_t offered = 0, projected = 0, drawn = 0;
 };
 
+// The scene's light on splats (SplatRenderOptions::lighting). Each splat is lit as a small flat surface: its colour as
+// its photographs show it taken as its albedo (made linear), its normal its shortest axis turned towards the eye, and
+// its colour albedo x (ambient + each light's E / pi x max(0, n.l) x the share of that light its shadow map lets
+// reach it), in linear light, then back to the cloud's own values.
+struct SplatLighting {
+    std::vector<ModelLight> lights;
+    std::vector<std::shared_ptr<const ModelShadowMap>> maps;  // each light's shadow map (null: none)
+    std::array<float, 3> ambient{0, 0, 0};
+};
+
 struct SplatRenderOptions {
     int threads = 0;  // 0: the shared workers; otherwise this many threads (1: this one alone)
     // Only the splats whose centres are in this box (in the cloud's own space) are drawn.
@@ -49,6 +59,8 @@ struct SplatRenderOptions {
     bool cullToView = true;
     // Each splat's centre alone, as one pixel of its colour, the nearest in front (a quick look at a heavy capture).
     bool points = false;
+    // Lit by the scene (null: their colours as trained).
+    std::shared_ptr<const SplatLighting> lighting;
     SplatRenderStats* stats = nullptr;
 };
 
@@ -64,6 +76,12 @@ std::vector<uint8_t> splatsUnderBrush(const SplatCloud& cloud, const Mat4& place
 // splats in front have covered half the pixel (else their weighted mean), 0 where nothing is drawn.
 Image renderSplats(const SplatCloud& cloud, const Mat4& place, const ModelCamera& camera, int w, int h,
                    std::vector<float>* depth = nullptr, const SplatRenderOptions& options = {});
+
+// The splats the options keep (their crop and keep; Gaussians, whatever `points` says) seen from a shadow map
+// (ModelShadowView): each texel's depth where they have first covered half of it, blended front to back as
+// renderSplats blends them, kept in `depth` (size x size) where nearer than it holds already.
+void splatShadowDepth(const SplatCloud& cloud, const Mat4& place, const SplatRenderOptions& options, const ModelShadowView& view,
+                      std::vector<float>& depth);
 
 // The splats renderSplats would blend (the options as it takes them; `depth` aside), worked out here with its
 // arithmetic, for a renderer that sorts and blends them itself (the GPU compositor): each one's depth in front of the

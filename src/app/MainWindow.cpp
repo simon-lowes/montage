@@ -181,6 +181,7 @@ extern "C" {
 #include "media/Relink.h"
 #include "KeyframePanel.h"
 #include "CompositeNodePanel.h"
+#include "SceneViewPanel.h"
 #include "GradeNodePanel.h"
 #include "GalleryPanel.h"
 #include "TrimPanel.h"
@@ -822,6 +823,8 @@ void MainWindow::buildPanels() {
     // The picked clip's compositing node graph.
     compositeNodes_ = new CompositeNodePanel(state_, this);
     compositeDock_ = makeDock(tr("Composite"), "composite", compositeNodes_);
+    // The 3D scene at the playhead from a free camera: what the camera solve found, cards, models and lights moved there.
+    makeDock(tr("3D Scene"), "sceneView", new SceneViewPanel(state_, this));
     // The lined script (the screenplay with each take's line down what it reads).
     linedScript_ = new LinedScriptPanel(state_, this);
     linedScriptDock_ = makeDock(tr("Script"), "linedScript", linedScript_);

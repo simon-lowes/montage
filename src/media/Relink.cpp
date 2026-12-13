@@ -63,6 +63,8 @@ void takeDetails(MediaItem& m, const MediaItem& n, bool replace) {
     // A field stays one unless the new file has too few channels to be (or says it is one).
     if (n.ambisonic > 0) m.ambisonic = n.ambisonic;
     else if (n.channels < 4) m.ambisonic = 0;
+    if (!n.ambisonicNorm.empty()) m.ambisonicNorm = n.ambisonicNorm;
+    else if (!m.ambisonic) m.ambisonicNorm.clear();
     if (!n.projection.empty()) m.projection = n.projection;
     if (!m.subclipOf) m.duration = n.duration;
     if (replace) {

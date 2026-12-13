@@ -69,6 +69,15 @@ std::vector<ParamInfo> gradientStopParams(const ShapeItem& item);
 // Keys every stop of a listed gradient at t to `stops` (offset 0-1, r, g, b, a), the list made as long first.
 void keyGradientStops(Effect& g, ShapeItem& item, FrameTime t, const std::vector<std::array<double, 5>>& stops);
 
+// A stroke's dash pattern: dash, gap, dash, gap... in pixels at t (empty for a solid line). The first pair is its
+// "dash" and "gap", the rest "dash2", "gap2"... (up to 64 pairs), each keyable like any setting.
+std::vector<double> strokeDashes(const Effect& g, const std::string& id, FrameTime t = 0);
+// Sets it (pairs it keeps keep their keys only where the value is unchanged; pairs past its end go). An odd count
+// repeats the pattern twice, as SVG does.
+void setStrokeDashes(Effect& g, const std::string& id, std::vector<double> pattern);
+// The settings of the pairs after the first (for the Inspector), as many as the stroke has.
+std::vector<ParamInfo> strokeDashParams(const Effect& g, const std::string& id);
+
 // An id not yet used in the contents (the type and a number: "rect3").
 std::string newShapeItemId(const std::vector<ShapeItem>& items, const std::string& type);
 // The item with this id anywhere in the contents, with the list it is in and where (null when there is none).

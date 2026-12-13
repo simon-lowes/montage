@@ -14,6 +14,7 @@
 #include "core/EditOps.h"
 #include "core/Effects.h"
 #include "render/Compositor.h"
+#include "render/MarkMapping.h"
 #include "render/MeshWarp.h"
 #include "render/Processing.h"
 #include "render/Restoration.h"
@@ -73,12 +74,24 @@ std::optional<PaintOverlay::Target> PaintOverlay::target() const {
     return std::nullopt;
 }
 
+const Effect* PaintOverlay::markEffect(const Clip& c) const {
+    // Spots and strokes are where their effect works: through the effects after it that move the picture.
+    const Id armed = state_->paintEffect();
+    for (const Effect& e : c.effects)
+        if (e.id == armed && (e.type == "paint" || e.type == "dust_spots")) return &e;
+    return nullptr;
+}
+
 bool PaintOverlay::toWidget(Id clip, double u, double v, QPointF& out) const {
     const Sequence* seq = state_->sequence();
     const Clip* c = seq ? edit::clipById(*seq, clip) : nullptr;
     const QRectF r = viewer_->imageRect();
     double x = 0, y = 0;
-    if (!c || r.isEmpty() || !clipFrameToSequence(state_->project(), *seq, *c, state_->playhead(), u, v, x, y)) return false;
+    if (!c || r.isEmpty()) return false;
+    if (const Effect* e = markEffect(*c); e && marksMoved(*seq, *c, *e) &&
+                                          !markToShownPoint(state_->project(), *seq, *c, *e, state_->playhead() - c->start, u, v, u, v))
+        return false;
+    if (!clipFrameToSequence(state_->project(), *seq, *c, state_->playhead(), u, v, x, y)) return false;
     out = QPointF(r.left() + x * r.width() / seq->width, r.top() + y * r.height() / seq->height);
     return true;
 }
@@ -89,7 +102,10 @@ bool PaintOverlay::fromWidget(Id clip, const QPointF& pt, double& u, double& v) 
     const QRectF r = viewer_->imageRect();
     if (!c || r.isEmpty()) return false;
     const double x = (pt.x() - r.left()) * seq->width / r.width(), y = (pt.y() - r.top()) * seq->height / r.height();
-    return sequenceToClipFrame(state_->project(), *seq, *c, state_->playhead(), x, y, u, v);
+    if (!sequenceToClipFrame(state_->project(), *seq, *c, state_->playhead(), x, y, u, v)) return false;
+    if (const Effect* e = markEffect(*c); e && marksMoved(*seq, *c, *e))
+        return shownToMarkPoint(state_->project(), *seq, *c, *e, state_->playhead() - c->start, u, v, u, v);
+    return true;
 }
 
 double PaintOverlay::brushRadius(const Target& t, const QPointF& at) const {
@@ -97,7 +113,11 @@ double PaintOverlay::brushRadius(const Target& t, const QPointF& at) const {
     const Clip* c = seq ? edit::clipById(*seq, t.clip) : nullptr;
     const QRectF r = viewer_->imageRect();
     double fw = 0, fh = 0, u0, v0, u1, v1;
-    if (!c || r.isEmpty() || !clipFrameSize(state_->project(), *seq, *c, fw, fh) || fw <= 0) return 0.01;
+    // (the picture the spot or stroke is put on: the whole sphere for a spot on 360° footage)
+    const Effect* e = c ? markEffect(*c) : nullptr;
+    if (!c || r.isEmpty() || !(e ? markFrameSize(state_->project(), *seq, *c, *e, fw, fh) : clipFrameSize(state_->project(), *seq, *c, fw, fh)) ||
+        fw <= 0)
+        return 0.01;
     const double widget = t.brush / 2 * r.width() / seq->width;
     if (!fromWidget(t.clip, at, u0, v0) || !fromWidget(t.clip, at + QPointF(widget, 0), u1, v1)) return 0.01;
     return std::max(1e-4, std::hypot(u1 - u0, (v1 - v0) * fh / fw));

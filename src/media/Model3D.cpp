@@ -479,6 +479,42 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
                                                            : ModelMaterial::Alpha::Opaque;
         m.alphaCutoff = g.alpha_cutoff;
         m.doubleSided = g.double_sided;
+        if (g.has_pbr_metallic_roughness && (g.has_clearcoat || g.has_transmission || g.has_ior || g.has_specular)) {
+            // Its coat, transmission, index of refraction and specular (Khronos's material extensions) drawn as an
+            // open surface: the base and emission as above, the extensions' factors and textures in their inputs.
+            auto o = std::make_shared<OpenPbrMaterial>();
+            auto set = [&](OpenPbrMaterial::Input i, float a, int tex = -1, int channel = -1, float b = 0, float c = 0) {
+                OpenPbrInput& in = o->inputs[i];
+                in.value = {a, b, c};
+                in.texture = tex, in.channel = channel;
+            };
+            set(OpenPbrMaterial::BaseColor, m.baseColor[0], m.baseTexture, -1, m.baseColor[1], m.baseColor[2]);
+            set(OpenPbrMaterial::BaseMetalness, m.metallic, m.metallicRoughnessTexture, 2);
+            set(OpenPbrMaterial::SpecularRoughness, m.roughness, m.metallicRoughnessTexture, 1);
+            set(OpenPbrMaterial::GeometryOpacity, m.baseColor[3]);
+            set(OpenPbrMaterial::GeometryNormal, m.normalScale, m.normalTexture);
+            set(OpenPbrMaterial::EmissionColor, g.emissive_factor[0], m.emissiveTexture, -1, g.emissive_factor[1], g.emissive_factor[2]);
+            set(OpenPbrMaterial::EmissionLuminance, 100 * (g.has_emissive_strength ? g.emissive_strength.emissive_strength : 1));
+            if (g.has_ior) set(OpenPbrMaterial::SpecularIor, g.ior.ior);
+            if (g.has_specular) {
+                const cgltf_specular& sp = g.specular;
+                set(OpenPbrMaterial::SpecularWeight, sp.specular_factor, texture(sp.specular_texture, false), 3);
+                set(OpenPbrMaterial::SpecularColor, sp.specular_color_factor[0], texture(sp.specular_color_texture, true), -1,
+                    sp.specular_color_factor[1], sp.specular_color_factor[2]);
+            }
+            if (g.has_transmission) {
+                // (thin glass tinted by its base colour, as the extension has it)
+                set(OpenPbrMaterial::TransmissionWeight, g.transmission.transmission_factor, texture(g.transmission.transmission_texture, false), 0);
+                set(OpenPbrMaterial::TransmissionColor, m.baseColor[0], m.baseTexture, -1, m.baseColor[1], m.baseColor[2]);
+            }
+            if (g.has_clearcoat) {
+                const cgltf_clearcoat& cc = g.clearcoat;
+                set(OpenPbrMaterial::CoatWeight, cc.clearcoat_factor, texture(cc.clearcoat_texture, false), 0);
+                set(OpenPbrMaterial::CoatRoughness, cc.clearcoat_roughness_factor, texture(cc.clearcoat_roughness_texture, false), 1);
+                set(OpenPbrMaterial::CoatIor, 1.5f);
+            }
+            m.open = std::move(o);
+        }
         out.materials.push_back(m);
     }
 
