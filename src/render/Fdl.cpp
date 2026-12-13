@@ -1,6 +1,7 @@
 #include "Fdl.h"
 
 #include <QFile>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -285,6 +286,89 @@ int fdlCanvasFor(const FdlContext& ctx, const MediaItem& m) {
     return ctx.canvases.empty() ? -1 : 0;
 }
 
+namespace {
+// The media's context of the FDL (by contextFor's `minScore`) attached to it: the FDL cut down to that context.
+bool attachContext(MediaItem& m, const FdlDocument& doc, const QJsonObject& root, const QJsonArray& contexts, int minScore) {
+    const int ci = contextFor(doc, m, minScore);
+    if (ci < 0 || ci >= contexts.size()) return false;
+    QJsonObject one = root;
+    one["contexts"] = QJsonArray{contexts[ci]};
+    m.fdl = QJsonDocument(one).toJson(QJsonDocument::Indented).toStdString();
+    m.fdlFraming.clear();
+    return true;
+}
+
+// The JSON object holding the key at `key` in `text` (from the nearest brace before it whose object runs past it),
+// or "" if there is none.
+std::string enclosingObject(const QByteArray& text, qsizetype key) {
+    for (qsizetype start = key; (start = text.lastIndexOf('{', start - 1)) >= 0 && key - start < (1 << 20);) {
+        int depth = 0;
+        bool inString = false, escaped = false;
+        for (qsizetype i = start; i < text.size() && i - start < (8 << 20); ++i) {
+            const char c = text[i];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') inString = false;
+                continue;
+            }
+            if (c == '"') inString = true;
+            else if (c == '{') ++depth;
+            else if (c == '}' && --depth == 0) {
+                if (i > key) return text.mid(start, i - start + 1).toStdString();
+                break;  // (closed before the key: an object inside the one holding it)
+            }
+        }
+        if (start == 0) break;
+    }
+    return {};
+}
+
+// The first FDL (a JSON object with contexts that reads as one) in `text`; XML text unescaped first where it is.
+std::string fdlIn(QByteArray text) {
+    if (text.contains("&quot;contexts&quot;"))
+        text.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&apos;", "'").replace("&amp;", "&");
+    for (qsizetype at = 0; (at = text.indexOf("\"contexts\"", at)) >= 0; ++at) {
+        const std::string json = enclosingObject(text, at);
+        FdlDocument doc;
+        if (!json.empty() && parseFdl(json, doc) && !doc.contexts.empty()) return json;
+    }
+    return {};
+}
+}  // namespace
+
+std::string embeddedFdl(const std::string& path) {
+    const QFileInfo info(QString::fromStdString(path));
+    // In the file: its first 2 MB and last 4 MB (where containers keep their metadata).
+    constexpr qint64 kHead = 2 << 20, kTail = 4 << 20;
+    QFile f(info.filePath());
+    if (f.open(QIODevice::ReadOnly)) {
+        QByteArray head = f.read(kHead);
+        if (!head.contains("contexts")) head.clear();
+        std::string json = head.isEmpty() ? std::string() : fdlIn(head);
+        if (json.empty() && f.size() > kHead && f.seek(std::max(kHead, f.size() - kTail))) {
+            const QByteArray tail = f.readAll();
+            if (tail.contains("contexts")) json = fdlIn(tail);
+        }
+        if (!json.empty()) return json;
+    }
+    // Beside it: the clip's XML.
+    const QString stem = info.dir().filePath(info.completeBaseName());
+    for (const QString& sidecar : {stem + ".xml", stem + ".XML", stem + "M01.XML", stem + "M01.xml"}) {
+        QFile x(sidecar);
+        if (x.size() > kTail || !x.open(QIODevice::ReadOnly)) continue;
+        if (std::string json = fdlIn(x.readAll()); !json.empty()) return json;
+    }
+    return {};
+}
+
+bool attachEmbeddedFdl(MediaItem& m, const std::string& json) {
+    FdlDocument doc;
+    if (!parseFdl(json, doc) || doc.contexts.empty()) return false;
+    const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(json)).object();
+    return attachContext(m, doc, root, root.value("contexts").toArray(), 1);
+}
+
 int attachFdl(Project& p, const std::string& json, const std::vector<Id>& media, std::string* error) {
     FdlDocument doc;
     if (!parseFdl(json, doc, error)) return 0;
@@ -301,13 +385,7 @@ int attachFdl(Project& p, const std::string& json, const std::vector<Id>& media,
         const bool listed = std::find(media.begin(), media.end(), m.id) != media.end();
         if (!media.empty() && !listed) continue;
         if (m.kind == MediaKind::Audio || m.kind == MediaKind::Sequence || m.subclipOf) continue;
-        const int ci = contextFor(doc, m, listed ? 1 : anyNamed ? 0 : 2);
-        if (ci < 0 || ci >= contexts.size()) continue;
-        QJsonObject one = root;
-        one["contexts"] = QJsonArray{contexts[ci]};
-        m.fdl = QJsonDocument(one).toJson(QJsonDocument::Indented).toStdString();
-        m.fdlFraming.clear();
-        ++attached;
+        if (attachContext(m, doc, root, contexts, listed ? 1 : anyNamed ? 0 : 2)) ++attached;
     }
     if (!attached && error)
         *error = media.empty() ? "The FDL describes none of the project's footage (no clip it names, nor any of its canvases' size)"

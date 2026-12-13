@@ -17264,6 +17264,88 @@ colorspaces:
         }
     }
 
+    void fdlInsideCameraFiles() {
+#ifndef MONTAGE_WITH_FDL
+        QSKIP("Built without FDL support");
+#else
+        QTemporaryDir dir;
+        QFile fdlFile(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fdl/A001C005.fdl"));
+        QVERIFY(fdlFile.open(QIODevice::ReadOnly));
+        const std::string json = fdlFile.readAll().toStdString();
+        // Two camera recordings of the FDL's canvas size: one carrying its FDL in its metadata (a MOV's comment, in its
+        // user data), one with it in the card's sidecar XML beside it (the JSON escaped as XML text, naming that clip).
+        Project src;
+        src.sequences.emplace_back();
+        Sequence& made = src.sequences.back();
+        made.id = src.newId();
+        made.width = 1920, made.height = 1080;
+        made.videoTracks.emplace_back();
+        made.videoTracks[0].clips.push_back(makeGeneratorClip(src, "bars", 2));
+        std::string err;
+        auto record = [&](const std::string& file, const std::string& comment) {
+            ExportSettings st;
+            st.path = file;
+            st.videoCodec = "ffv1";
+            st.audioCodec = "none";
+            if (!comment.empty()) st.formatMetadata["comment"] = comment;
+            return exportSequence(src, made, st, nullptr, nullptr, &err);
+        };
+        const std::string inside = dir.filePath("A001C005.mov").toStdString(), plain = dir.filePath("A001C006.mov").toStdString();
+        QVERIFY2(record(inside, json), err.c_str());
+        QVERIFY2(record(plain, ""), err.c_str());
+        std::string sidecarJson = json;
+        for (const std::string from : {"A001C005.mov", "A001C005"}) sidecarJson.replace(sidecarJson.find(from), from.size(), "A001C006" + from.substr(8));
+        {
+            QFile xml(dir.filePath("A001C006M01.XML"));
+            QVERIFY(xml.open(QIODevice::WriteOnly));
+            xml.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<NonRealTimeMeta>\n  <FramingDecisionList>");
+            xml.write(QString::fromStdString(sidecarJson).toHtmlEscaped().toUtf8());
+            xml.write("</FramingDecisionList>\n</NonRealTimeMeta>\n");
+        }
+        QVERIFY(!embeddedFdl(inside).empty());
+        QVERIFY(!embeddedFdl(plain).empty());
+        // Imported, each frames its clip as the same FDL attached from its own file does: the same FDL on the media, the
+        // same frame lines, and the same picture once framed by the FDL's canvas template.
+        for (const auto& [file, fdl] : {std::pair{inside, json}, std::pair{plain, sidecarJson}}) {
+            Project carried, attached;
+            for (Project* p : {&carried, &attached}) {
+                p->sequences.emplace_back();
+                Sequence& s = p->sequences.back();
+                s.id = p->newId();
+                s.width = 384, s.height = 216;
+                s.videoTracks.emplace_back();
+                MediaItem m;
+                QVERIFY2(probeMedia(file, m, &err), err.c_str());
+                QVERIFY2(!m.fdl.empty(), file.c_str());
+                m.id = p->newId();
+                if (p == &attached) m.fdl.clear();
+                p->media.push_back(m);
+                if (p == &attached) QCOMPARE(attachFdl(*p, fdl, {m.id}, &err), 1);
+                QVERIFY(edit::placeMedia(*p, s, m.id, 0, 0, 2, {TrackKind::Video, 0}, {}, false).ok);
+            }
+            const MediaItem &a = carried.media.back(), &b = attached.media.back();
+            QCOMPARE(a.fdl, b.fdl);
+            const std::vector<FrameLine> la = mediaFrameLines(a), lb = mediaFrameLines(b);
+            QVERIFY(!la.empty() && la.size() == lb.size());
+            for (size_t i = 0; i < la.size(); ++i) QVERIFY(la[i].kind == lb[i].kind && la[i].corners == lb[i].corners);
+            Sequence &sa = carried.sequences.back(), &sb = attached.sequences.back();
+            RenderOptions o;
+            const Image before = renderProgramFrame(carried, sa, 0, o);
+            QCOMPARE(frameClipsWithFdl(carried, sa, {}, "", "", false, nullptr, &err).size(), size_t(1));
+            QCOMPARE(frameClipsWithFdl(attached, sb, {}, "", "", false, nullptr, &err).size(), size_t(1));
+            const Image ia = renderProgramFrame(carried, sa, 0, o), ib = renderProgramFrame(attached, sb, 0, o);
+            QVERIFY(ia.width == ib.width && ia.height == ib.height && std::equal(ia.px.begin(), ia.px.end(), ib.px.begin()));
+            // (and framing it changed the picture: the framing decision fills the frame)
+            QVERIFY(!std::equal(ia.px.begin(), ia.px.end(), before.px.begin()));
+        }
+        // A file carrying none, with no sidecar: nothing attached.
+        QVERIFY(QFile::remove(dir.filePath("A001C006M01.XML")));
+        QVERIFY(embeddedFdl(plain).empty());
+        MediaItem none;
+        QVERIFY(probeMedia(plain, none, &err) && none.fdl.empty());
+#endif
+    }
+
     void fdlFraming() {
 #ifndef MONTAGE_WITH_FDL
         QSKIP("Built without FDL support");

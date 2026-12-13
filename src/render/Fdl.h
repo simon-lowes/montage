@@ -86,6 +86,14 @@ int fdlCanvasFor(const FdlContext& ctx, const MediaItem& m);
 // `error` saying why, when the FDL could not be read or described none of them.
 int attachFdl(Project& p, const std::string& json, const std::vector<Id>& media, std::string* error = nullptr);
 
+// An FDL a camera file carries: in its own metadata (a MOV or MP4's user data, an MXF's descriptive metadata: any JSON
+// FDL in the first 2 MB or the last 4 MB of the file) or in the clip's sidecar XML (NAME.xml, or a card's NAMEM01.XML, with the
+// JSON escaped as XML text). The JSON, or "" for none.
+std::string embeddedFdl(const std::string& path);
+// That FDL attached to the media it came with, as attachFdl attaches one to footage chosen (the context naming it,
+// else one whose canvas is its size or shape); false if it describes none of it.
+bool attachEmbeddedFdl(MediaItem& m, const std::string& json);
+
 // The media's FDL as attached (MediaItem::fdl), read; false when it has none (or it no longer reads).
 bool mediaFdl(const MediaItem& m, FdlDocument& doc);
 // Its canvas and the framing decision shown (MediaItem::fdlFraming, else the default intent's, else the first).

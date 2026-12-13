@@ -62,6 +62,7 @@ extern "C" {
 #include "render/ColorSpace.h"
 #include "render/HdrStill.h"
 #include "media/GainMap.h"
+#include "render/Fdl.h"
 
 namespace montage {
 
@@ -1129,6 +1130,10 @@ VideoDecoder::~VideoDecoder() { close(); }
 
 void VideoDecoder::freeCodec() {
     avcodec_free_context(&ctx_);
+    // A framing decision list the camera file carries (in its metadata or its sidecar XML), attached as an FDL file
+    // chosen for it would be.
+    if (ImageSequence seq; m.kind == MediaKind::Video && m.fdl.empty() && !parseImageSequencePath(path, seq))
+        if (const std::string fdl = embeddedFdl(uninterpretedPath(path)); !fdl.empty()) attachEmbeddedFdl(m, fdl);
     if (hwSlot_) releaseHwDecoderSlot();
     hwSlot_ = false;
     hwPixFmt_ = -1;
