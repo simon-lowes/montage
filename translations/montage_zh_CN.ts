@@ -1241,10 +1241,6 @@
         <translation type="unfinished">DNxHR HQ（MXF）</translation>
     </message>
     <message>
-        <source>DNxHR HQ in MXF OP1a, each channel a mono track (Avid&apos;s layout)</source>
-        <translation type="unfinished">MXF OP1a 封装的 DNxHR HQ，每声道独立为单声道音轨（Avid 布局）</translation>
-    </message>
-    <message>
         <source>DNxHR HQX (10-bit)</source>
         <translation type="unfinished">DNxHR HQX（10 位）</translation>
     </message>
@@ -7139,6 +7135,10 @@
     <message>
         <source>Zoom Lens (focal length solved for every frame)</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>DNxHR HQ in MXF OP1a, each channel a mono track</source>
+        <translation type="unfinished">MXF OP1a 封装的 DNxHR HQ，每声道独立为单声道音轨</translation>
     </message>
 </context>
 <context>

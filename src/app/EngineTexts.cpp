@@ -399,7 +399,7 @@ const char* const kTexts[] = {
     QT_TRANSLATE_NOOP("Engine", "DNxHR 444 (10-bit)"),
     QT_TRANSLATE_NOOP("Engine", "DNxHR HQ"),
     QT_TRANSLATE_NOOP("Engine", "DNxHR HQ (MXF)"),
-    QT_TRANSLATE_NOOP("Engine", "DNxHR HQ in MXF OP1a, each channel a mono track (Avid's layout)"),
+    QT_TRANSLATE_NOOP("Engine", "DNxHR HQ in MXF OP1a, each channel a mono track"),
     QT_TRANSLATE_NOOP("Engine", "DNxHR HQX (10-bit)"),
     QT_TRANSLATE_NOOP("Engine", "DNxHR LB"),
     QT_TRANSLATE_NOOP("Engine", "DNxHR SQ"),

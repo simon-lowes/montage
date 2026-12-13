@@ -1273,10 +1273,6 @@
         <translation type="unfinished">مقر قيادة إدارة الموارد البشرية (MXF)</translation>
     </message>
     <message>
-        <source>DNxHR HQ in MXF OP1a, each channel a mono track (Avid&apos;s layout)</source>
-        <translation type="unfinished">DNXHR مقر قيادة في MXF OP1a، كل قناة مسار أحادي (مخطط أفيد)</translation>
-    </message>
-    <message>
         <source>DNxHR HQX (10-bit)</source>
         <translation type="unfinished">DNXHR مقر المقر X (10 بت)</translation>
     </message>
@@ -7159,6 +7155,10 @@
     <message>
         <source>Zoom Lens (focal length solved for every frame)</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>DNxHR HQ in MXF OP1a, each channel a mono track</source>
+        <translation type="unfinished">DNXHR مقر قيادة في MXF OP1a، كل قناة مسار أحادي</translation>
     </message>
 </context>
 <context>
