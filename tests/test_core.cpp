@@ -4001,6 +4001,36 @@ private slots:
         QCOMPARE(bt.captions[0].wordTimes.size(), size_t(5));
         QVERIFY(std::fabs(bt.captions[0].wordTimes[2] - want[2]) < 1e-3);
         s.captionTracks.clear();
+        // For translating, one caption to each sentence, from its first word to its last: "two three." from frame
+        // 100 to "three."'s end at 3.4 s of media (frame 111.25, so 112), "Four five six." from 3.5 s (frame 112.5,
+        // so 112) to frame 130; in the transcript's language, each word's time kept.
+        p.media[0].transcript = [&] {
+            auto en = std::make_shared<Transcript>(*p.media[0].transcript);
+            en->language = "en";
+            return en;
+        }();
+        const CaptionTrack sentences = transcriptSentenceTrack(p, s);
+        QCOMPARE(sentences.name, std::string("Transcript"));
+        QCOMPARE(sentences.language, std::string("en"));
+        QCOMPARE(sentences.captions.size(), size_t(2));
+        QCOMPARE(QString::fromStdString(sentences.captions[0].text), QString("two three."));
+        QCOMPARE(sentences.captions[0].start, FrameTime(100));
+        QCOMPARE(sentences.captions[0].end, FrameTime(112));
+        QCOMPARE(QString::fromStdString(sentences.captions[1].text), QString("Four five six."));
+        QCOMPARE(sentences.captions[1].start, FrameTime(112));
+        QCOMPARE(sentences.captions[1].end, FrameTime(130));
+        QCOMPARE(sentences.captions[1].wordTimes.size(), size_t(3));
+        QCOMPARE(sentences.captions[1].wordTimes[0], 0.5 / 18);  // ("Four" at frame 112.5 of 112-130)
+        // Translated, each sentence keeps its time; the new words have no times of their own.
+        const CaptionTrack german = translatedTrack(sentences, {"zwei drei.", "vier fuenf sechs."}, p.newId(), "de", "German");
+        QCOMPARE(german.name, std::string("Transcript (German)"));
+        QCOMPARE(german.captions.size(), size_t(2));
+        for (size_t i = 0; i < 2; ++i) {
+            QCOMPARE(german.captions[i].start, sentences.captions[i].start);
+            QCOMPARE(german.captions[i].end, sentences.captions[i].end);
+            QVERIFY(german.captions[i].wordTimes.empty());
+        }
+        QCOMPARE(QString::fromStdString(german.captions[1].text), QString("vier fuenf sechs."));
         // Without transcripts there is nothing to caption.
         p.media[0].transcript.reset();
         QVERIFY(captionsFromTranscripts(p, s).empty());

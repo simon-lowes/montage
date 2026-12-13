@@ -11238,17 +11238,22 @@ void McpServer::Impl::addTools() {
 
     add("montage_translate_captions", "Translate captions",
         "Translate a caption track into another language on this computer (Opus-MT), as a new track with the same "
-        "timings (hidden until chosen). Languages are ISO 639-1 codes (de, fr, es, ja...); pairs without a direct model go "
-        "through English. The models must be downloaded (the app asks the first time; or scripts/fetch-models.sh).",
+        "timings (hidden until chosen). With transcript: true, the sequence's transcript instead: each sentence said is "
+        "translated whole into a caption of its own, at the time the original words take (\"Transcript (<language>)\"). "
+        "Languages are ISO 639-1 codes (de, fr, es, ja...); pairs without a direct model go "
+        "through English. The models must be downloaded (the app asks the first time; or scripts/fetch-models.sh --translation).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"to":{"type":"string"},
             "track":{"type":"integer","default":0,"description":"Caption track index"},
-            "from":{"type":"string","description":"The track's language, if its setting is wrong"}},"required":["project","to"]})json",
+            "transcript":{"type":"boolean","default":false,"description":"Translate what the transcripts say, a caption to each sentence"},
+            "from":{"type":"string","description":"The track's (or transcript's) language, if its setting is wrong"}},"required":["project","to"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
             const int index = a.value("track").toInt(0);
-            if (index < 0 || index >= int(s.captionTracks.size())) return fail("No such caption track");
-            const CaptionTrack source = s.captionTracks[size_t(index)];
+            const bool fromTranscript = a.value("transcript").toBool();
+            if (!fromTranscript && (index < 0 || index >= int(s.captionTracks.size()))) return fail("No such caption track");
+            const CaptionTrack source = fromTranscript ? transcriptSentenceTrack(l.project, s) : s.captionTracks[size_t(index)];
+            if (source.captions.empty()) return fail(fromTranscript ? "Nothing in the sequence is transcribed" : "There are no captions to translate");
             const std::string to = need(a, "to").toLower().toStdString();
             const std::string from = a.contains("from") ? a.value("from").toString().toLower().toStdString()
                                                         : (source.language.empty() ? "en" : source.language);

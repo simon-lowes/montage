@@ -151,6 +151,12 @@ struct CaptionRules {
 std::vector<Caption> captionsFromTranscripts(const Project& p, const Sequence& seq, const CaptionRules& rules = {},
                                              std::vector<std::string>* speakers = nullptr);
 
+// What the sequence says (its transcripts, as captionsFromTranscripts reads them) one sentence to a caption
+// (sentenceSpans: to a word ending one, or a pause), from its first word's start to its last word's end, with each
+// word's time; named "Transcript", in the language most of its transcribed clips are in. Translated (translatedTrack),
+// every sentence keeps its time: the transcript in another language, timed to the original words.
+CaptionTrack transcriptSentenceTrack(const Project& p, const Sequence& seq);
+
 // SubRip / WebVTT text for the captions (times from the sequence frame rate).
 std::string captionsToSrt(const std::vector<Caption>& captions, Rational fps);
 std::string captionsToVtt(const std::vector<Caption>& captions, Rational fps);

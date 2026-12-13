@@ -260,6 +260,7 @@
 #include "media/Matting.h"
 #include "media/TextToSpeech.h"
 #include "media/VoiceClone.h"
+#include "media/WordAlign.h"
 #include "media/SoundSearch.h"
 #include "media/BanditSeparation.h"
 #include "media/SpeakerSeparation.h"
@@ -32128,6 +32129,79 @@ private slots:
         Project back;
         QVERIFY(loadProject(project.toStdString(), back, &err));
         QVERIFY(isRed(renderSequenceFrame(back, *back.active(), 0, {}), 0.03, 0.03));
+    }
+
+    void wordsTimedFromGeneratedSpeech() {
+        // Words generated one at a time and joined with pauses of known lengths, so where each is said is known to the
+        // sample. Read back from the sound alone, every start and end falls within 20 ms of where it is; shared out
+        // over the length by letters (as regenerated words were timed before), they do not.
+        if (!ttsAvailable() || !ttsModel().installed()) QSKIP("Set MONTAGE_TTS_MODEL to test word times read from generated speech");
+        const std::vector<std::string> words = {"our", "dear", "fellow", "men", "and", "women"};
+        const double pauses[] = {0.09, 0.14, 0.11, 0.25, 0.08};
+        std::vector<float> joined(size_t(0.3 * kTtsSampleRate), 0.f);
+        std::vector<std::pair<double, double>> truth;
+        for (size_t i = 0; i < words.size(); ++i) {
+            std::vector<float> audio;
+            std::string err;
+            QVERIFY2(synthesizeSpeech(words[i], "am_michael", 1.0, audio, &err), err.c_str());
+            float peak = 0;
+            for (float v : audio) peak = std::max(peak, std::fabs(v));
+            size_t a = 0, b = audio.size();
+            while (a < b && std::fabs(audio[a]) < peak * 0.01f) ++a;
+            while (b > a && std::fabs(audio[b - 1]) < peak * 0.01f) --b;
+            const double at = double(joined.size()) / kTtsSampleRate;
+            truth.push_back({at, at + double(b - a) / kTtsSampleRate});
+            joined.insert(joined.end(), audio.begin() + long(a), audio.begin() + long(b));
+            joined.insert(joined.end(), size_t((i + 1 < words.size() ? pauses[i] : 0.3) * kTtsSampleRate), 0.f);
+        }
+        // A faint hiss under it all (about -70 dBFS), as a recording has.
+        uint32_t seed = 12345;
+        for (float& v : joined) {
+            seed = seed * 1664525u + 1013904223u;
+            v += (float(seed >> 8) / float(1 << 24) - 0.5f) * 0.0006f;
+        }
+        auto worst = [&](const std::vector<TranscriptWord>& got) {
+            double e = 0;
+            for (size_t i = 0; i < got.size(); ++i)
+                e = std::max({e, std::fabs(got[i].start - truth[i].first), std::fabs(got[i].end - truth[i].second)});
+            return e;
+        };
+        std::vector<TranscriptWord> got;
+        std::string err;
+        QVERIFY2(alignWords(joined, kTtsSampleRate, words, got, {}, nullptr, &err), err.c_str());
+        QCOMPARE(got.size(), words.size());
+        for (size_t i = 0; i < got.size(); ++i) QCOMPARE(got[i].text, words[i]);
+        QVERIFY2(worst(got) < 0.02, qPrintable(QString("off by %1 s").arg(worst(got))));
+        // Shared out by letters over the whole length, as before: well off.
+        std::vector<TranscriptWord> spread;
+        double letters = 0, at = 0;
+        for (const std::string& w : words) letters += double(w.size()) + 1;
+        const double length = double(joined.size()) / kTtsSampleRate;
+        for (const std::string& w : words) {
+            TranscriptWord t;
+            t.start = at;
+            at += length * (double(w.size()) + 1) / letters;
+            t.end = at;
+            spread.push_back(t);
+        }
+        QVERIFY(worst(spread) > 0.1);
+        // The same from the file the speech is written to (read at 16 kHz), as regenerated words are timed.
+        const std::string wav = path("aligned-words.wav");
+        QVERIFY(writeSpeechWav(wav, joined, &err));
+        Transcript t;
+        QVERIFY2(alignTextToFile(wav, "our dear fellow men and women", "en", t, {}, nullptr, &err), err.c_str());
+        QCOMPARE(t.model, std::string("aligned"));
+        QCOMPARE(t.segments.size(), size_t(1));
+        QCOMPARE(t.segments[0].words.size(), words.size());
+        QVERIFY2(worst(t.segments[0].words) < 0.02, qPrintable(QString("off by %1 s").arg(worst(t.segments[0].words))));
+        // With a speech-to-text model to place words said without a pause, those with pauses stay where they are heard.
+        const QByteArray whisper = qgetenv("MONTAGE_TEST_WHISPER_MODEL");
+        if (whisper.isEmpty()) return;
+        WordAlignOptions o;
+        o.model = whisper.toStdString();
+        o.language = "en";
+        QVERIFY2(alignWords(joined, kTtsSampleRate, words, got, o, nullptr, &err), err.c_str());
+        QVERIFY2(worst(got) < 0.02, qPrintable(QString("off by %1 s with speech-to-text").arg(worst(got))));
     }
 
     void slateFromSpeech() {

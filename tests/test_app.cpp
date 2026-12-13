@@ -17002,6 +17002,80 @@ private slots:
         state()->newProject();
     }
 
+    void translateTranscriptBySentence() {
+        // What is said, translated a sentence at a time into a caption track: one caption to each original sentence,
+        // at the time its words take.
+        auto* panel = win_->findChild<TranscriptPanel*>();
+        QVERIFY(panel);
+        QVERIFY(panel->findChild<QAction*>("translateTranscript"));
+        const ModelPack* ende = translationModel("en", "de");
+        if (!translatorAvailable() || !ende || !ende->installed()) QSKIP("Set MONTAGE_TRANSLATION_MODELS to test with the en-de model");
+        state()->newProject();
+        QVERIFY(state()->edit("Talk", [&](Project& p, Sequence& s) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = MediaKind::Audio;
+            m.hasAudio = true;
+            m.duration = 12;
+            m.name = "talk.wav";
+            auto t = std::make_shared<Transcript>();
+            t->language = "en";
+            TranscriptSegment seg;
+            const std::vector<std::pair<const char*, double>> said = {
+                {"Hello", 0.5},  {"world.", 0.9},   {"The", 2.0},       {"meeting", 2.3},  {"starts", 2.8}, {"at", 3.2},
+                {"nine", 3.4},   {"o'clock", 3.8},  {"tomorrow", 4.4},  {"morning.", 5.0}, {"Thank", 7.2},  {"you.", 7.6}};
+            for (const auto& [w, at] : said) seg.words.push_back({at, at + 0.35, w, 1});
+            t->segments.push_back(seg);
+            m.transcript = t;
+            p.media.push_back(m);
+            Clip c;
+            c.id = p.newId();
+            c.mediaId = m.id;
+            c.duration = FrameTime(12 * s.fpsValue());
+            s.audioTracks.at(0).clips.push_back(c);
+            return true;
+        }));
+        panel->setMode(TranscriptPanel::Mode::Sequence);
+        const CaptionTrack english = transcriptSentenceTrack(state()->project(), *state()->sequence());
+        QCOMPARE(english.captions.size(), size_t(3));
+        QString error;
+        const Id made = panel->translateTranscript("de", &error);
+        QVERIFY2(made, qPrintable(error));
+        const CaptionTrack& german = state()->sequence()->captionTracks.back();
+        QCOMPARE(german.id, made);
+        QCOMPARE(german.language, std::string("de"));
+        QCOMPARE(QString::fromStdString(german.name), QString("Transcript (German)"));
+        QCOMPARE(german.captions.size(), english.captions.size());
+        for (size_t i = 0; i < german.captions.size(); ++i) {
+            QCOMPARE(german.captions[i].start, english.captions[i].start);
+            QCOMPARE(german.captions[i].end, english.captions[i].end);
+            QVERIFY(!german.captions[i].text.empty() && german.captions[i].text != english.captions[i].text);
+        }
+        QVERIFY2(QString::fromStdString(german.captions[0].text).startsWith("Hallo"), german.captions[0].text.c_str());
+        QCOMPARE(state()->undoText(), QString("Translate Transcript"));
+        state()->undo();
+        QVERIFY(state()->sequence()->captionTracks.empty());
+        // The same through MCP, on the saved project.
+        const QString path = dir_.path() + "/translate-transcript.montage";
+        QVERIFY(saveProject(state()->project(), path.toStdString()));
+        McpServer server;
+        const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                              {"params", QJsonObject{{"name", "montage_translate_captions"},
+                                                     {"arguments", QJsonObject{{"project", path}, {"to", "de"}, {"transcript", true}}},
+                                                     {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                           {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+        const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+        const QJsonObject result = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        QVERIFY2(!result.value("isError").toBool(), QJsonDocument(result).toJson().constData());
+        Project back;
+        QVERIFY(loadProject(path.toStdString(), back));
+        QCOMPARE(back.active()->captionTracks.size(), size_t(1));
+        const CaptionTrack& viaMcp = back.active()->captionTracks[0];
+        QCOMPARE(viaMcp.captions.size(), english.captions.size());
+        for (size_t i = 0; i < viaMcp.captions.size(); ++i) QCOMPARE(viaMcp.captions[i].start, english.captions[i].start);
+        state()->newProject();
+    }
+
     void captionsPanelFileFormats() {
         // Each format the Captions panel writes, read back as a new track with the same captions.
         auto* panel = win_->findChild<CaptionsPanel*>();

@@ -784,10 +784,19 @@ bool failed(TaskRun& t, const std::string& error) {
 bool runTranslateCaptions(TaskRun& t) {
     const Sequence* s = sequenceOf(t);
     if (!s) return noSequence(t);
+    // The track's captions, or (with "transcript") what the transcripts say, a caption to each sentence.
     const Id id = idOf(t.input.value("track"));
-    const auto source = std::find_if(s->captionTracks.begin(), s->captionTracks.end(), [&](const CaptionTrack& c) { return c.id == id; });
-    if (source == s->captionTracks.end()) {
+    const auto found = std::find_if(s->captionTracks.begin(), s->captionTracks.end(), [&](const CaptionTrack& c) { return c.id == id; });
+    const bool transcript = t.input.value("transcript").toBool();
+    if (!transcript && found == s->captionTracks.end()) {
         t.error = "The caption track is gone";
+        return false;
+    }
+    CaptionTrack sentences = transcript ? transcriptSentenceTrack(*t.project, *s) : CaptionTrack{};
+    if (transcript && t.input.contains("from")) sentences.language = t.input.value("from").toString().toStdString();
+    const CaptionTrack* source = transcript ? &sentences : &*found;
+    if (source->captions.empty()) {
+        t.error = transcript ? "Nothing in the sequence is transcribed" : "There are no captions to translate";
         return false;
     }
     const std::string from = source->language.empty() ? "en" : source->language, to = t.input.value("to").toString().toStdString();
@@ -804,7 +813,7 @@ bool runTranslateCaptions(TaskRun& t) {
 QJsonObject applyTranslateCaptions(EditorState* state, const QJsonObject& input, const QJsonObject& result) {
     CaptionTrack t;
     if (!trackFrom(result, t)) return {{"changed", false}, {"failed", true}};
-    const Id id = addCaptionTrack(state, input, CaptionText::tr("Translate Captions"), t, false);
+    const Id id = addCaptionTrack(state, input, input.value("transcript").toBool() ? CaptionText::tr("Translate Transcript") : CaptionText::tr("Translate Captions"), t, false);
     if (!id) return {{"changed", false}, {"failed", true}};
     return {{"changed", true}, {"track", QString::number(id)}, {"message", CaptionText::tr("Translated into %1").arg(QString::fromStdString(translationLanguageName(t.language)))}};
 }

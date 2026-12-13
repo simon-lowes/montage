@@ -14,6 +14,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -34,14 +35,20 @@
 #include <limits>
 #include <map>
 
+#include "DialogJobs.h"
 #include "EditorState.h"
+#include "ModelPacks.h"
 #include "SpeechDialog.h"
 #include "Theme.h"
 #include "core/History.h"
 #include "core/Bleep.h"
+#include "core/Captions.h"
 #include "core/TranscriptEdit.h"
 #include "core/TranscriptCorrect.h"
+#include "media/Translator.h"
+#include "media/Transcriber.h"
 #include "media/VoiceClone.h"
+#include "media/WordAlign.h"
 
 namespace montage {
 
@@ -240,7 +247,38 @@ TranscriptPanel::TranscriptPanel(EditorState* state, QWidget* parent) : QWidget(
                 state_->message(err, 6000);
         });
         regen->setObjectName(QStringLiteral("regenerateWords"));
-        connect(menu, &QMenu::aboutToShow, this, [this, fix, revert, near, regen] {
+        // The transcript in another language: a caption to each sentence, timed to the words said.
+        QAction* translate = menu->addAction(tr("Translate Transcript…"), this, [this] {
+            const Sequence* s = state_->sequence();
+            if (mode_ != Mode::Sequence || !s) return;
+            const std::string spoken = transcriptSentenceTrack(state_->project(), *s).language, from = spoken.empty() ? "en" : spoken;
+            QStringList names;
+            std::vector<std::string> codes;
+            for (const TranslationLanguage& l : translationLanguages())
+                if (l.code != from && !translationRoute(from, l.code).empty()) {
+                    names << QString::fromStdString(l.name);
+                    codes.push_back(l.code);
+                }
+            if (codes.empty()) {
+                state_->message(tr("There is no translation from %1").arg(QString::fromStdString(translationLanguageName(from))));
+                return;
+            }
+            bool ok = false;
+            const QString pick = QInputDialog::getItem(this, tr("Translate Transcript"),
+                                                       tr("Translate what is said (%1) into:").arg(QString::fromStdString(translationLanguageName(from))),
+                                                       names, 0, false, &ok);
+            if (!ok) return;
+            const std::string to = codes[size_t(names.indexOf(pick))];
+            for (const ModelPack* pack : translationRoute(from, to))
+                if (!ensureModelPack(window(), *pack, tr("Translate Transcript"),
+                                     tr("Translation runs on this computer with Opus-MT (University of Helsinki, CC-BY-4.0), one model per language pair.")))
+                    return;
+            QString err;
+            if (!translateTranscript(to, &err) && !err.isEmpty() && err != QLatin1String("Cancelled")) state_->message(err, 6000);
+        });
+        translate->setObjectName(QStringLiteral("translateTranscript"));
+        connect(menu, &QMenu::aboutToShow, this, [this, fix, revert, near, regen, translate] {
+            translate->setEnabled(mode_ == Mode::Sequence && !words_.empty() && translatorAvailable());
             const bool source = mode_ == Mode::Source && selectedWords().first >= 0;
             fix->setEnabled(source);
             revert->setEnabled(source);
@@ -761,14 +799,27 @@ Id TranscriptPanel::regenerateSelection(const QString& text, const std::string& 
     // The same words on the other tracks (a linked copy of the channels, the next clip's speech) go too, in the same step.
     carrying.erase(std::remove_if(carrying.begin(), carrying.end(), [track](const TrackRef& r) { return r.index == track; }), carrying.end());
     if (!carrying.empty()) state_->amend([&](Project& p, Sequence& sq) { return edit::liftRange(p, sq, from, to, carrying).ok; });
-    // The new words in its transcript (spread over its length by their letters), so the transcript still reads.
+    // The new words in its transcript, so the transcript still reads: each at the time it is said in the new sound
+    // (media/WordAlign.h: the pauses heard, and speech-to-text where there is none, when its model is here), or, if
+    // that cannot be read, spread over its length by their letters.
     const Clip* c = edit::clipById(*state_->sequence(), made.front());
     if (!c) return made.front();
     const Id media = c->mediaId;
     const QStringList said = text.simplified().split(' ');
+    Transcript aligned;
+    if (const MediaItem* m = state_->project().findMedia(media)) {
+        WordAlignOptions o;
+        bool checking = false;
+        o.model = transcriptionModelPathChecked(&checking);
+        if (!alignTextToFile(m->path, text.simplified().toStdString(), voice.language, aligned, o)) aligned = Transcript();
+    }
     state_->amend([&](Project& p, Sequence&) {
         MediaItem* m = p.findMedia(media);
         if (!m || said.isEmpty()) return false;
+        if (!aligned.segments.empty() && aligned.segments.front().words.size() == size_t(said.size())) {
+            m->transcript = std::make_shared<Transcript>(aligned);
+            return true;
+        }
         auto t = std::make_shared<Transcript>();
         t->language = voice.language;
         t->model = "typed";
@@ -791,6 +842,29 @@ Id TranscriptPanel::regenerateSelection(const QString& text, const std::string& 
         return true;
     });
     return made.front();
+}
+
+Id TranscriptPanel::translateTranscript(const std::string& to, QString* error) {
+    const Sequence* s = state_->sequence();
+    if (mode_ != Mode::Sequence || !s) return 0;
+    const CaptionTrack sentences = transcriptSentenceTrack(state_->project(), *s);
+    if (sentences.captions.empty()) {
+        if (error) *error = tr("Nothing in the sequence is transcribed");
+        return 0;
+    }
+    const std::string from = sentences.language.empty() ? "en" : sentences.language;
+    if (translationRoute(from, to).empty()) {
+        if (error)
+            *error = tr("There is no translation from %1 to %2")
+                         .arg(QString::fromStdString(translationLanguageName(from)), QString::fromStdString(translationLanguageName(to)));
+        return 0;
+    }
+    // A background job ("captions-translate" reading the transcript, DialogTasks.cpp), the new track one undo step.
+    const QJsonObject input{{"sequence", QString::number(s->id)}, {"transcript", true}, {"to", QString::fromStdString(to)}};
+    const TaskOutcome r = DialogJobs::of(this)->run(state_, QStringLiteral("captions-translate"), tr("Translating the transcript…"), input, this);
+    if (r.how == TaskOutcome::Failed && error) *error = r.error;
+    if (!r.done() || !r.applied.value("changed").toBool()) return 0;
+    return Id(r.applied.value("track").toString().toULongLong());
 }
 
 int TranscriptPanel::replaceInAllTranscripts(const QString& find, const QString& with) {

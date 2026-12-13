@@ -124,6 +124,7 @@ add_library(montage_engine STATIC
   media/Matting.h media/Matting.cpp
   media/TextToSpeech.h media/TextToSpeech.cpp
   media/VoiceClone.h media/VoiceClone.cpp
+  media/WordAlign.h media/WordAlign.cpp
   media/ContentCredentials.h media/ContentCredentials.cpp
   media/SoundSearch.h media/SoundSearch.cpp
   media/SoundLibrary.h media/SoundLibrary.cpp
