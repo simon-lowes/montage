@@ -12404,7 +12404,9 @@ private slots:
         QCOMPARE(t, FrameTime(300));
         QVERIFY(!SpeedEditorControl::readTimecodeEntry("12a", {25, 1}, t, relative));
         QVERIFY(!SpeedEditorControl::readTimecodeEntry("123456789", {25, 1}, t, relative));
-        // TIME CODE, then the keys typed as a key sequence, then DUR ENTER: the playhead at that timecode.
+        // TIME CODE, then the keys typed as a key sequence, then DUR ENTER: the playhead at that timecode (TIMELINE first,
+        // so the program monitor is the one it moves).
+        press(Key::Timeline);
         state()->setPlayhead(0);
         press(Key::Timecode);
         QVERIFY(se->enteringTimecode());
