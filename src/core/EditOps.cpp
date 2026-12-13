@@ -2666,8 +2666,17 @@ namespace {
 // The clips `all` (linked partners already included) moved into a new sequence of the same tracks, from frame `lo`,
 // and replaced by one compound clip of it from `lo` to `hi`; with `pictureIfAny`, the compound has a picture only
 // when one of them has (a range of sound alone nests as sound).
+// How the nested sound is mixed so it sounds as it did (Nest In to Out): each audio track's fader as far as it differs
+// from the track the compound plays through, or, for tracks mixed apart, each outer track's own settings carried in and
+// the compound's sound put on `target`, a track that changes nothing.
+struct NestAudio {
+    std::map<int, double> faderDb;
+    std::map<int, Track> carry;  // (copies, without their clips)
+    int target = -1;             // the audio track for the compound's sound; -1 the lowest one used
+};
+
 Result nestClips(Project& p, Sequence& s, const std::vector<Id>& all, const std::string& name, FrameTime lo, FrameTime hi,
-                 bool pictureIfAny, const std::map<int, double>* audioFaderDb = nullptr) {
+                 bool pictureIfAny, const NestAudio* audio = nullptr) {
     const Id outerId = s.id;  // `s` lives in p.sequences, which we append to below
     Sequence nested = makeSequence(p, name, s.width, s.height, s.fps, int(s.videoTracks.size()),
                                    int(s.audioTracks.size()));
@@ -2704,9 +2713,32 @@ Result nestClips(Project& p, Sequence& s, const std::vector<Id>& all, const std:
     for (auto* list : {&nested.videoTracks, &nested.audioTracks})
         for (auto& t : *list) normalize(t);
     // (each audio track's fader as far as it differs from the track the compound will play through)
-    if (audioFaderDb)
-        for (const auto& [index, db] : *audioFaderDb)
+    if (audio)
+        for (const auto& [index, db] : audio->faderDb)
             if (index >= 0 && size_t(index) < nested.audioTracks.size()) nested.audioTracks[size_t(index)].volumeDb = db;
+    // (or the outer track's own mix: fader with its folder's, pan, inserts and automation, keyed from the nest's start)
+    if (audio)
+        for (const auto& [index, from] : audio->carry) {
+            if (index < 0 || size_t(index) >= nested.audioTracks.size()) continue;
+            Track& t = nested.audioTracks[size_t(index)];
+            const double folder = folderGain(s, TrackKind::Audio, from.folder);
+            t.volumeDb = from.volumeDb + folder;
+            t.pan = from.pan;
+            t.surround = from.surround;
+            t.automation = from.automation;
+            t.volumeAuto = from.volumeAuto, t.panAuto = from.panAuto, t.volumeTrim = from.volumeTrim, t.muteAuto = from.muteAuto;
+            t.surroundXAuto = from.surroundXAuto, t.surroundYAuto = from.surroundYAuto, t.surroundZAuto = from.surroundZAuto;
+            for (Keyframe& k : t.volumeAuto.keys) k.v += folder;
+            for (Param* lane : {&t.volumeAuto, &t.panAuto, &t.volumeTrim, &t.muteAuto, &t.surroundXAuto, &t.surroundYAuto, &t.surroundZAuto}) {
+                for (Keyframe& k : lane->keys) k.t -= lo;
+                if (!lane->expr.empty()) lane->exprFrom -= lo;
+            }
+            t.effects = from.effects;
+            for (Effect& e : t.effects) {
+                e.id = p.newId();
+                shiftParamKeys(e, -lo);
+            }
+        }
 
     // Lowest video / audio track used by the selection.
     int vIdx = int(s.videoTracks.size()), aIdx = int(s.audioTracks.size());
@@ -2734,6 +2766,7 @@ Result nestClips(Project& p, Sequence& s, const std::vector<Id>& all, const std:
     const bool hasVideo = vIdx < int(sq.videoTracks.size());
     if (vIdx >= int(sq.videoTracks.size())) vIdx = 0;
     if (aIdx >= int(sq.audioTracks.size())) aIdx = 0;
+    if (audio && audio->target >= 0 && audio->target < int(sq.audioTracks.size())) aIdx = audio->target;
     Result placed = placeMedia(p, sq, m.id, lo, 0, double(hi - lo), {TrackKind::Video, vIdx}, {TrackKind::Audio, aIdx}, false,
                                hasVideo || !pictureIfAny, true);
     // A range that ends in an empty stretch: the nested sequence ends at its last clip, and the compound is as long as
@@ -2790,6 +2823,14 @@ bool mixedAlike(const Track& x, const Track& y) {
            x.surroundXAuto == y.surroundXAuto && x.surroundYAuto == y.surroundYAuto && x.surroundZAuto == y.surroundZAuto &&
            x.muteAuto == y.muteAuto && x.automation == y.automation;
 }
+
+// An audio track whose mix changes nothing: no inserts or sends, its fader and trim at 0 dB, centred, no automation, in
+// no folder with a fader of its own, feeding `output`.
+bool mixesNothing(const Sequence& s, const Track& t, Id output) {
+    return t.effects.empty() && t.sends.empty() && t.volumeDb == 0 && t.pan == 0 && t.surround == SurroundPan{} && !t.volumeAuto.varies() &&
+           !t.panAuto.varies() && !t.volumeTrim.varies() && t.volumeTrim.value == 0 && !t.muteAuto.varies() && !t.surroundXAuto.varies() &&
+           !t.surroundYAuto.varies() && !t.surroundZAuto.varies() && t.output == output && folderGain(s, TrackKind::Audio, t.folder) == 0;
+}
 }  // namespace
 
 std::vector<TrackRef> nestRangeStays(const Sequence& s, FrameTime a, FrameTime b, const std::vector<TrackRef>& given) {
@@ -2809,97 +2850,221 @@ Result nestRange(Project& p, Sequence& s, FrameTime a, FrameTime b, const std::v
     b = std::min(b, s.duration());
     if (b <= a) return Result::fail("Nothing between In and Out to nest");
     // The tracks taking part: unlocked, and seen or heard (a muted track's clips, or those silenced by another track's
-    // solo, would be seen or heard once inside the compound: they stay where they are, as a locked track's do).
-    std::vector<TrackRef> tracks;
-    for (TrackRef r : given) {
-        const Track* t = trackAt(s, r);
-        if (!editable(t) || !trackPlays(s, r) || std::find(tracks.begin(), tracks.end(), r) != tracks.end()) continue;
-        if (overlapsRange(*t, a, b)) tracks.push_back(r);
-    }
+    // solo, would be seen or heard once inside the compound: they stay where they are, as a locked track's do), with
+    // clips over [lo, hi).
+    FrameTime lo = a, hi = b;
+    auto takingPart = [&] {
+        std::vector<TrackRef> out;
+        for (TrackRef r : given) {
+            const Track* t = trackAt(s, r);
+            if (!editable(t) || !trackPlays(s, r) || std::find(out.begin(), out.end(), r) != out.end()) continue;
+            if (overlapsRange(*t, lo, hi)) out.push_back(r);
+        }
+        return out;
+    };
+    std::vector<TrackRef> tracks = takingPart();
     if (tracks.empty()) return Result::fail("Nothing between In and Out to nest");
-    // Everything that would change the picture or the sound is refused before anything is cut.
-    // A transition across In or Out would lose a side.
-    for (TrackRef r : tracks) {
-        const Track& t = *trackAt(s, r);
-        for (const Transition& tr : t.transitions) {
-            FrameTime from = 0, to = 0;
-            if (!transitionRange(t, tr, from, to)) continue;
-            for (FrameTime at : {a, b})
-                if (from < at && to > at)
-                    return Result::fail("A transition on " + trackWords(s, r) + " crosses " + (at == a ? "In" : "Out") +
-                                        ": move the point clear of it, or remove the transition");
-        }
-    }
-    // A video track with a picture in the range that stays, between two that go: the compound sits on the lowest, so
-    // what was above that track would come out below it.
-    {
-        int lowest = int(s.videoTracks.size()), highest = -1;
-        for (TrackRef r : tracks)
-            if (r.kind == TrackKind::Video) lowest = std::min(lowest, r.index), highest = std::max(highest, r.index);
-        for (int k = lowest + 1; k < highest; ++k) {
-            const TrackRef r{TrackKind::Video, k};
-            if (std::find(tracks.begin(), tracks.end(), r) != tracks.end()) continue;
-            if (trackPlays(s, r) && overlapsRange(s.videoTracks[size_t(k)], a, b))
-                return Result::fail(trackWords(s, r) + " stays as it is (it is locked or left out) between tracks that are nested: what is above it "
-                                    "would end up below it. Unlock it, or nest the tracks above and below it apart");
-        }
-    }
-    // Sound: the compound plays through the lowest audio track's mix. One track's sound stays as it was; several are
-    // summed first, which is the same only when they are mixed alike. Their faders' levels may differ: the difference
-    // goes with each track into the nested sequence.
-    std::map<int, double> nestedFaderDb;
-    {
-        int holder = -1;
-        for (TrackRef r : tracks)
-            if (r.kind == TrackKind::Audio && (holder < 0 || r.index < holder)) holder = r.index;
+    // Everything that would change the picture or the sound is kept, or refused before anything is cut.
+    // A transition across In or Out goes in whole, with the frames on the far side of In or Out that it mixes: the nest
+    // starts where the first such transition starts and ends where the last ends, on every track taking part (so what
+    // lies over those frames on other tracks keeps its place above or below them). The compound is cut at In and Out
+    // after, so its clip between them is the range asked for, with its pieces either side playing on as before.
+    for (bool grew = true; grew;) {
+        grew = false;
         for (TrackRef r : tracks) {
-            if (r.kind != TrackKind::Audio || r.index == holder) continue;
-            const Track& h = s.audioTracks[size_t(holder)];
-            const Track& t = s.audioTracks[size_t(r.index)];
-            if (!mixedAlike(h, t))
-                return Result::fail(trackWords(s, {TrackKind::Audio, holder}) + " and " + trackWords(s, r) +
-                                    " are mixed differently (pan, inserts, sends, output or automation): as one clip they would not sound "
-                                    "as they do. Nest them one track at a time");
-            // (alike in automation, so by the same amount at every frame)
-            if (const double more = trackVolumeAt(t, double(a)) - trackVolumeAt(h, double(a)); more != 0) nestedFaderDb[r.index] = more;
-        }
-    }
-    // Cut at In and Out on each track taking part; the pieces between get link groups of their own (so the clips
-    // left outside are not pulled in with them).
-    // The pieces after Out get theirs too, so they are not linked to those before In across the compound.
-    std::map<Id, Id> regroup, regroupTail;
-    std::vector<Id> inside;
-    std::vector<TrackRef> seen;
-    for (TrackRef r : tracks) {
-        Track* t = trackAt(s, r);
-        if (!editable(t) || std::find(seen.begin(), seen.end(), r) != seen.end()) continue;
-        seen.push_back(r);
-        for (FrameTime at : {a, b})
-            for (size_t i = 0; i < t->clips.size(); ++i)
-                if (t->clips[i].start < at && t->clips[i].end() > at) {
-                    const Id group = t->clips[i].linkGroup;
-                    const Id right = splitClip(p, *t, i, at);
-                    if (at == b && group) {
-                        auto it = regroupTail.find(group);
-                        if (it == regroupTail.end()) it = regroupTail.emplace(group, p.newId()).first;
-                        for (Clip& c : t->clips)
-                            if (c.id == right) c.linkGroup = it->second;
-                    }
-                    break;
-                }
-        normalize(*t);
-        for (Clip& c : t->clips) {
-            if (c.start < a || c.end() > b) continue;
-            if (c.linkGroup) {
-                auto it = regroup.find(c.linkGroup);
-                if (it == regroup.end()) it = regroup.emplace(c.linkGroup, p.newId()).first;
-                c.linkGroup = it->second;
+            const Track& t = *trackAt(s, r);
+            for (const Transition& tr : t.transitions) {
+                FrameTime from = 0, to = 0;
+                if (!transitionRange(t, tr, from, to)) continue;
+                if (from < lo && to > lo) lo = from, grew = true;
+                if (from < hi && to > hi) hi = to, grew = true;
             }
-            inside.push_back(c.id);
+        }
+        if (lo < 0) return Result::fail("A transition across In starts before the sequence does: move In clear of it");
+        if (grew) tracks = takingPart();
+    }
+    // A video track that stays (locked or left out) with a picture in the range between two that go keeps its place:
+    // the tracks below it and those above it are nested apart, a compound each, one above the other. The sound goes
+    // with the lowest.
+    std::vector<std::vector<TrackRef>> bands(1);
+    {
+        std::vector<int> video;
+        for (TrackRef r : tracks)
+            if (r.kind == TrackKind::Video) video.push_back(r.index);
+        std::sort(video.begin(), video.end());
+        for (size_t i = 0; i < video.size(); ++i) {
+            if (i > 0)
+                for (int k = video[i - 1] + 1; k < video[i]; ++k)
+                    if (trackPlays(s, {TrackKind::Video, k}) && overlapsRange(s.videoTracks[size_t(k)], lo, hi)) {
+                        bands.emplace_back();
+                        break;
+                    }
+            bands.back().push_back({TrackKind::Video, video[i]});
+        }
+        for (TrackRef r : tracks)
+            if (r.kind == TrackKind::Audio) bands.front().push_back(r);
+    }
+    // Sound: the compound plays through one audio track's mix. One track's sound stays as it was. Several mixed alike
+    // are summed first and played through the lowest one's mix, their faders' (and folders' faders') differences going
+    // with each track into the nested sequence. Several mixed apart each take their own track's mix (fader, pan, inserts
+    // and automation) into the nested sequence, and the compound's sound goes on a track whose mix changes nothing: one
+    // of theirs, another free over the range, or a new one.
+    NestAudio sound;
+    bool newSoundTrack = false;
+    {
+        std::vector<int> audio;
+        for (TrackRef r : tracks)
+            if (r.kind == TrackKind::Audio) audio.push_back(r.index);
+        std::sort(audio.begin(), audio.end());
+        if (audio.size() > 1) {
+            const Track& h = s.audioTracks[size_t(audio[0])];
+            auto level = [&](const Track& t) { return trackVolumeAt(t, double(a)) + folderGain(s, TrackKind::Audio, t.folder); };
+            const bool alike = std::all_of(audio.begin() + 1, audio.end(), [&](int i) { return mixedAlike(h, s.audioTracks[size_t(i)]); });
+            if (alike) {
+                // (alike in automation, so by the same amount at every frame)
+                for (size_t k = 1; k < audio.size(); ++k)
+                    if (const double more = level(s.audioTracks[size_t(audio[k])]) - level(h); more != 0) sound.faderDb[audio[k]] = more;
+            } else {
+                for (int i : audio) {
+                    const Track& t = s.audioTracks[size_t(i)];
+                    const std::string words = trackWords(s, {TrackKind::Audio, i});
+                    if (s.audioLayout != "stereo")
+                        return Result::fail(trackWords(s, {TrackKind::Audio, audio[0]}) + " and " + words +
+                                            " are mixed differently (pan, inserts, sends, output or automation): in a surround mix, as one clip "
+                                            "they would not sound as they do. Nest them one track at a time");
+                    if (!t.sends.empty())
+                        return Result::fail(words + " sends to a bus and is mixed differently from the other tracks: as one clip it would not "
+                                            "sound as it does. Nest it on its own");
+                    if (t.output != h.output)
+                        return Result::fail(trackWords(s, {TrackKind::Audio, audio[0]}) + " and " + words +
+                                            " feed different buses: as one clip they would not sound as they do. Nest them one track at a time");
+                }
+                for (int i : audio) {
+                    Track settings = s.audioTracks[size_t(i)];
+                    settings.clips.clear(), settings.transitions.clear(), settings.lanes.clear(), settings.versions.clear();
+                    sound.carry.emplace(i, std::move(settings));
+                }
+                for (int i : audio)
+                    if (mixesNothing(s, s.audioTracks[size_t(i)], h.output)) {
+                        sound.target = i;
+                        break;
+                    }
+                for (size_t i = 0; sound.target < 0 && i < s.audioTracks.size(); ++i) {
+                    const TrackRef r{TrackKind::Audio, int(i)};
+                    const Track& t = s.audioTracks[i];
+                    if (std::find(tracks.begin(), tracks.end(), r) == tracks.end() && editable(&t) && trackPlays(s, r) &&
+                        !overlapsRange(t, lo, hi) && mixesNothing(s, t, h.output))
+                        sound.target = int(i);
+                }
+                newSoundTrack = sound.target < 0;
+            }
         }
     }
-    if (inside.empty()) return Result::fail("Nothing between In and Out to nest");
-    return nestClips(p, s, inside, name, a, b, true, &nestedFaderDb);
+    if (newSoundTrack) {
+        // (fed where the nested tracks were, and soloed when another track's solo silences the rest, as theirs were)
+        const Id output = s.audioTracks[size_t(sound.carry.begin()->first)].output;
+        const bool anySolo = std::any_of(s.audioTracks.begin(), s.audioTracks.end(), [](const Track& t) { return t.solo; });
+        const TrackRef added = addTrack(p, s, TrackKind::Audio);
+        Track& t = *trackAt(s, added);
+        t.output = output;
+        t.solo = anySolo;
+        sound.target = added.index;
+    }
+    // Cut at lo and hi on each track taking part; the pieces between get link groups of their own (so the clips
+    // left outside are not pulled in with them).
+    // The pieces after hi get theirs too, so they are not linked to those before lo across the compound.
+    std::map<Id, Id> regroup, regroupTail;
+    std::vector<std::vector<Id>> inside(bands.size());
+    for (size_t band = 0; band < bands.size(); ++band)
+        for (TrackRef r : bands[band]) {
+            Track* t = trackAt(s, r);
+            for (FrameTime at : {lo, hi})
+                for (size_t i = 0; i < t->clips.size(); ++i)
+                    if (t->clips[i].start < at && t->clips[i].end() > at) {
+                        const Id group = t->clips[i].linkGroup;
+                        const Id right = splitClip(p, *t, i, at);
+                        if (at == hi && group) {
+                            auto it = regroupTail.find(group);
+                            if (it == regroupTail.end()) it = regroupTail.emplace(group, p.newId()).first;
+                            for (Clip& c : t->clips)
+                                if (c.id == right) c.linkGroup = it->second;
+                        }
+                        break;
+                    }
+            normalize(*t);
+            for (Clip& c : t->clips) {
+                if (c.start < lo || c.end() > hi) continue;
+                if (c.linkGroup) {
+                    auto it = regroup.find(c.linkGroup);
+                    if (it == regroup.end()) it = regroup.emplace(c.linkGroup, p.newId()).first;
+                    c.linkGroup = it->second;
+                }
+                inside[band].push_back(c.id);
+            }
+        }
+    const Id outerId = s.id;  // (`s` lives in p.sequences, which each nest appends to)
+    Result out;
+    std::vector<Id> pieces;
+    int made = 0;
+    for (size_t band = 0; band < bands.size(); ++band) {
+        if (inside[band].empty()) continue;
+        Sequence& now = *p.findSequence(outerId);
+        const std::string bandName = made == 0 ? name : name + " " + std::to_string(made + 1);
+        Result placed = nestClips(p, now, inside[band], bandName, lo, hi, true, made == 0 ? &sound : nullptr);
+        if (!placed.ok) return placed;
+        ++made;
+        // The compound cut at In and Out where it starts before or ends after them: its clip between them first, linked
+        // to its sound there; the pieces either side linked to each other's.
+        Sequence& sq = *p.findSequence(outerId);
+        std::vector<Id> body, ends;
+        Id headGroup = 0, tailGroup = 0;
+        for (Id id : placed.created) {
+            Id mid = id;
+            for (const FrameTime at : {a, b}) {
+                const auto loc = locate(sq, mid);
+                if (!loc) break;
+                Track& t = *trackAt(sq, loc->track);
+                const Clip& c = t.clips[loc->index];
+                if (c.start >= at || c.end() <= at) continue;
+                const bool linked = c.linkGroup != 0;
+                const Id right = splitClip(p, t, loc->index, at);
+                if (!right) continue;
+                if (at == a) {
+                    if (linked) clipById(sq, mid)->linkGroup = headGroup ? headGroup : (headGroup = p.newId());
+                    ends.push_back(mid);
+                    mid = right;
+                } else {
+                    if (linked) clipById(sq, right)->linkGroup = tailGroup ? tailGroup : (tailGroup = p.newId());
+                    ends.push_back(right);
+                }
+            }
+            body.push_back(mid);
+        }
+        out.created.insert(out.created.end(), body.begin(), body.end());
+        pieces.insert(pieces.end(), ends.begin(), ends.end());
+    }
+    if (!made) return Result::fail("Nothing between In and Out to nest");
+    if (made > 1) {
+        // Compounds either side of a track left out move together: their clips between In and Out are one link group,
+        // and so are their pieces before In and their pieces after Out.
+        Sequence& sq = *p.findSequence(outerId);
+        auto link = [&](const std::vector<Id>& ids) {
+            Id group = 0;
+            for (Id id : ids)
+                if (const Clip* c = clipById(sq, id); c && c->linkGroup) group = group ? group : c->linkGroup;
+            if (!group) group = p.newId();
+            for (Id id : ids)
+                if (Clip* c = clipById(sq, id)) c->linkGroup = group;
+        };
+        std::vector<Id> before, after;
+        for (Id id : pieces)
+            if (const Clip* c = clipById(sq, id)) (c->start < a ? before : after).push_back(id);
+        link(out.created);
+        if (!before.empty()) link(before);
+        if (!after.empty()) link(after);
+    }
+    out.created.insert(out.created.end(), pieces.begin(), pieces.end());
+    return out;
 }
 
 // ---- Duplicate frames -------------------------------------------------------------

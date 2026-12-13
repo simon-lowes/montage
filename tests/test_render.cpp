@@ -2012,6 +2012,112 @@ private slots:
         QVERIFY2(worstSample < 1e-5f, qPrintable(QString::number(worstSample)));
     }
 
+    // Nest In to Out keeps a dissolve across In and one across Out (their frames outside carried into the nested
+    // sequence), a locked track between nested ones, and sound tracks mixed differently (pan, fader, an insert,
+    // automation and a folder's fader): every frame and sample is as it was, and one undo puts everything back.
+    void nestInToOutKeepsTransitionsAndMixes() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 160, s.height = 90, s.fps = {25, 1};
+        MediaItem m;
+        std::string err;
+        QVERIFY2(probeMedia(MONTAGE_TEST_DATA_DIR "/jfk.wav", m, &err), err.c_str());
+        m.id = p.newId();
+        p.media.push_back(m);
+        // V1: red into blue at 30 through a 10-frame dissolve (25 to 35), across In at 28.
+        Clip red = colorClip(p, 0.8f, 0.2f, 0.1f, 0, 30), blue = colorClip(p, 0.1f, 0.3f, 0.9f, 30, 50);
+        const Id redId = red.id;
+        s.videoTracks[0].clips = {red, blue};
+        QVERIFY(edit::addTransition(p, s, redId, edit::Edge::Out, "cross_dissolve", 10).ok);
+        // V2, locked: a smaller half-transparent picture over all of it.
+        Clip mid = colorClip(p, 0.9f, 0.9f, 0.2f, 0, 90);
+        mid.motion.params["opacity"] = 70.0;
+        mid.motion.params["scale"] = 40.0;
+        s.videoTracks[1].clips = {mid};
+        s.videoTracks[1].locked = true;
+        // V3: green into bars at 55 through a 12-frame dissolve (49 to 61), across Out at 60.
+        Clip green = colorClip(p, 0.2f, 0.9f, 0.3f, 10, 45);
+        green.motion.params["opacity"] = 50.0;
+        green.motion.params["scale"] = 60.0;
+        const Id greenId = green.id;
+        Clip bars = makeGeneratorClip(p, "bars", 35);
+        bars.start = 55;
+        bars.motion.params["scale"] = 30.0;
+        s.videoTracks[2].clips = {green, bars};
+        QVERIFY(edit::addTransition(p, s, greenId, edit::Edge::Out, "cross_dissolve", 12).ok);
+        // Sound on A1 (panned right, its fader down) and A2 (its left polarity turned over, its fader automated, in a
+        // folder whose fader is down); A3 is free.
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, 80, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false, false, true).ok);
+        QVERIFY(edit::placeMedia(p, s, m.id, 12, 100, 170, {TrackKind::Video, 0}, {TrackKind::Audio, 1}, false, false, true).ok);
+        s.audioTracks[0].pan = 0.6;
+        s.audioTracks[0].volumeDb = -4;
+        Effect flip = makeEffect(p, "channels");
+        flip.params["invert_l"] = 1.0;
+        s.audioTracks[1].effects.push_back(flip);
+        s.audioTracks[1].volumeAuto.keys = {{0, -10.0}, {80, 0.0}};
+        QVERIFY(edit::setTrackFolder(s, {{TrackKind::Audio, 1}}, "Effects").ok);
+        edit::setFolderGain(s, TrackKind::Audio, "Effects", -2);
+        const Id seqId = s.id;
+        const FrameTime a = 28, b = 60, lo = 25, hi = 61;
+        const size_t spf = 48000 / 25;
+        RenderOptions ro;
+        auto frames = [&](const Sequence& q) {
+            std::vector<Image> out;
+            for (FrameTime t = lo - 2; t < hi + 2; ++t) out.push_back(renderProgramFrame(p, q, t, ro));
+            return out;
+        };
+        auto sound = [&](const Sequence& q) {
+            AudioMixer mixer;
+            std::vector<float> out(size_t(hi - lo + 4) * spf * 2);
+            mixer.mix(p, q, int64_t(lo - 2) * int64_t(spf), int((hi - lo + 4) * FrameTime(spf)), out.data());
+            return out;
+        };
+        const std::vector<Image> before = frames(s);
+        const std::vector<float> heard = sound(s);
+        const Project was = p;
+        History h;
+        h.push("Nest In to Out", p);
+        const edit::Result r = edit::nestRange(p, *p.findSequence(seqId), a, b, allTracks(*p.findSequence(seqId)), "Range");
+        QVERIFY2(r.ok, r.error.c_str());
+        const Sequence& after = *p.findSequence(seqId);
+        // A compound on V1 and one on V3 (the locked V2 between them as it was), the sound's on A3; each from In to Out
+        // first, with its pieces from 25 to In and from Out to 61.
+        QCOMPARE(after.videoTracks[1].clips.size(), size_t(1));
+        QCOMPARE(after.audioTracks.size(), size_t(3));
+        QCOMPARE(r.created.size(), size_t(9));
+        for (size_t k = 0; k < 3; ++k) {
+            const Clip* c = edit::clipById(after, r.created[k]);
+            QVERIFY(c && c->start == a && c->end() == b);
+            QCOMPARE(p.findMedia(c->mediaId)->kind, MediaKind::Sequence);
+        }
+        for (size_t k = 3; k < r.created.size(); ++k) {
+            const Clip* c = edit::clipById(after, r.created[k]);
+            QVERIFY(c && ((c->start == lo && c->end() == a) || (c->start == b && c->end() == hi)));
+        }
+        QVERIFY(edit::clipById(after, r.created[0])->linkGroup == edit::clipById(after, r.created[2])->linkGroup);
+        QVERIFY(std::none_of(after.audioTracks[2].clips.begin(), after.audioTracks[2].clips.end(),
+                             [&](const Clip& c) { return p.findMedia(c.mediaId)->kind != MediaKind::Sequence; }));
+        const std::vector<Image> now = frames(after);
+        QCOMPARE(now.size(), before.size());
+        float worst = 0;
+        for (size_t f = 0; f < now.size(); ++f) {
+            QCOMPARE(now[f].px.size(), before[f].px.size());
+            for (size_t i = 0; i < now[f].px.size(); ++i) worst = std::max(worst, std::fabs(now[f].px[i] - before[f].px[i]));
+        }
+        QVERIFY2(worst < 1e-4f, qPrintable(QString::number(worst)));
+        const std::vector<float> nowHeard = sound(after);
+        float worstSample = 0, loud = 0;
+        for (size_t i = 0; i < heard.size(); ++i) {
+            worstSample = std::max(worstSample, std::fabs(nowHeard[i] - heard[i]));
+            loud = std::max(loud, std::fabs(heard[i]));
+        }
+        QVERIFY(loud > 0.02f);
+        QVERIFY2(worstSample < 1e-5f, qPrintable(QString::number(worstSample)));
+        // One undo step puts the project back exactly.
+        QVERIFY(h.undo(p));
+        QVERIFY(p == was);
+    }
+
     void losslessExportComparesExactly() {
         QTemporaryDir dir;
         Project p = makeDefaultProject();

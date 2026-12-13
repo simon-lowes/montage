@@ -2893,7 +2893,11 @@ void McpServer::Impl::addTools() {
         "Replace a stretch of the timeline with one compound clip: every unlocked track (or just `tracks`) is cut at "
         "`in` and `out` and what lies between, linked sound with its picture and gaps kept, moves into a new sequence "
         "named `name`, played by one compound clip from `in` on the lowest video and audio tracks that had any. Its "
-        "picture and sound are the range's as they were. Default `in` and `out`: the sequence's In and Out. One undo step.",
+        "picture and sound are the range's as they were: a transition across `in` or `out` goes in whole (the compound "
+        "is cut at `in` and `out`, its pieces either side playing the transition's frames outside them); a locked track "
+        "with a picture between nested ones keeps its place (the tracks above it become a second compound); audio "
+        "tracks mixed differently take their fader, pan, inserts and automation into the nested sequence. `clips`: the "
+        "compound clips from `in` to `out` first. Default `in` and `out`: the sequence's In and Out. One undo step.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
             "in":{"type":["number","string"],"description":"Timeline time the range starts; default the sequence's In"},
             "out":{"type":["number","string"],"description":"Timeline time it ends (the first frame after it); default after the sequence's Out"},

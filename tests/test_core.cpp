@@ -7001,46 +7001,147 @@ private slots:
             return !r.ok && r.error.find(word) != std::string::npos && f.s() == was && f.p.sequences.size() == sequences && f.p.media.size() == media;
         };
         {
-            // Audio tracks mixed differently: an insert on one, another pan, or automation on one.
+            // Audio tracks mixed differently (another pan, an insert, automation) take their mix into the nested
+            // sequence, and the compound's sound goes on a track whose mix changes nothing.
+            const TrackRef A3{TrackKind::Audio, 2};
             Fixture f;
             sound(f, A1, 0, 60);
             sound(f, A2, 0, 60);
             trackAt(f.s(), A2)->pan = 0.5;
-            QVERIFY(refused(f, 10, 50, "mixed differently"));
+            const Id seq = f.s().id;
+            {
+                Fixture g = f;
+                const Result r = nestRange(g.p, g.s(), 10, 50, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Sequence& outer = *g.p.findSequence(seq);
+                // (A1's own mix changes nothing: the compound's sound is on it)
+                const Sequence* nested = compoundOn(g.p, *trackAt(outer, A1));
+                QVERIFY(nested);
+                QCOMPARE(trackAt(*nested, A2)->pan, 0.5);
+                QCOMPARE(trackAt(*nested, A1)->pan, 0.0);
+                QCOMPARE(trackAt(outer, A2)->pan, 0.5);
+            }
             trackAt(f.s(), A2)->pan = 0;
             trackAt(f.s(), A2)->effects.push_back(makeEffect(f.p, "compressor"));
-            QVERIFY(refused(f, 10, 50, "mixed differently"));
-            trackAt(f.s(), A2)->effects.clear();
             trackAt(f.s(), A1)->volumeAuto.keys = {{0, -6.0}, {60, 0.0}};
-            QVERIFY(refused(f, 10, 50, "mixed differently"));
+            {
+                // Neither A1 nor A2 is plain: the compound's sound goes on A3, empty there and plain.
+                Fixture g = f;
+                const Result r = nestRange(g.p, g.s(), 10, 50, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Sequence& outer = *g.p.findSequence(seq);
+                QCOMPARE(outer.audioTracks.size(), size_t(3));
+                const Sequence* nested = compoundOn(g.p, *trackAt(outer, A3));
+                QVERIFY(nested);
+                QCOMPARE(trackAt(*nested, A2)->effects.size(), size_t(1));
+                QCOMPARE(trackAt(*nested, A2)->effects[0].type, std::string("compressor"));
+                QVERIFY(trackAt(*nested, A2)->effects[0].id != trackAt(outer, A2)->effects[0].id);
+                // (A1's lane keyed from the nest's start: 0 and 60 become -10 and 50)
+                QCOMPARE(trackAt(*nested, A1)->volumeAuto.keys.size(), size_t(2));
+                QCOMPARE(trackAt(*nested, A1)->volumeAuto.keys[0].t, FrameTime(-10));
+                QCOMPARE(trackAt(*nested, A1)->volumeAuto.keys[1].t, FrameTime(50));
+                QCOMPARE(trackAt(outer, A1)->volumeAuto.keys[0].t, FrameTime(0));
+            }
+            {
+                // With A3 in use over the range too, a new track takes the sound.
+                Fixture g = f;
+                sound(g, A3, 0, 60);
+                trackAt(g.s(), A3)->pan = -0.5;
+                const Result r = nestRange(g.p, g.s(), 10, 50, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Sequence& outer = *g.p.findSequence(seq);
+                QCOMPARE(outer.audioTracks.size(), size_t(4));
+                QVERIFY(compoundOn(g.p, outer.audioTracks[3]));
+                QCOMPARE(trackAt(*compoundOn(g.p, outer.audioTracks[3]), A3)->pan, -0.5);
+            }
+            // A track sending to a bus, or tracks feeding different buses, are still refused.
+            Bus bus;
+            bus.id = f.p.newId();
+            f.s().buses.push_back(bus);
+            trackAt(f.s(), A2)->sends.push_back(Send{bus.id});
+            QVERIFY(refused(f, 10, 50, "sends to a bus"));
+            trackAt(f.s(), A2)->sends.clear();
+            trackAt(f.s(), A2)->output = bus.id;
+            QVERIFY(refused(f, 10, 50, "different buses"));
             // One of them alone nests, its track's automation playing on as before.
-            const Id seq = f.s().id;
             QVERIFY(nestRange(f.p, f.s(), 10, 50, {A1}, "Range").ok);
             QCOMPARE(trackAt(*f.p.findSequence(seq), A1)->volumeAuto.keys.size(), size_t(2));
         }
         {
-            // A locked track with a picture in the range, between two that are nested.
+            // A locked track with a picture in the range, between two that are nested, keeps its place: the tracks
+            // below it and above it become a compound each.
             Fixture f;
             f.put(V1, 0, 60);
-            f.put(V2, 0, 60);
+            const Id kept = f.put(V2, 0, 60);
             f.put(V3, 0, 60);
             trackAt(f.s(), V2)->locked = true;
-            QVERIFY(refused(f, 10, 50, "between tracks"));
-            // Turned off as well, it is not seen, so nothing ends up on the wrong side of it.
-            trackAt(f.s(), V2)->muted = true;
-            QVERIFY(nestRange(f.p, f.s(), 10, 50, allTracks(f.s()), "Range").ok);
+            const Id seq = f.s().id;
+            const Result r = nestRange(f.p, f.s(), 10, 50, allTracks(f.s()), "Range");
+            QVERIFY2(r.ok, r.error.c_str());
+            QCOMPARE(r.created.size(), size_t(2));
+            const Sequence& outer = *f.p.findSequence(seq);
+            QCOMPARE(trackAt(outer, V2)->clips.size(), size_t(1));
+            QVERIFY(trackAt(outer, V2)->clips[0].id == kept && trackAt(outer, V2)->clips[0].duration == 60);
+            const Sequence* below = compoundOn(f.p, *trackAt(outer, V1));
+            const Sequence* above = compoundOn(f.p, *trackAt(outer, V3));
+            QVERIFY(below && above && below != above);
+            QCOMPARE(above->name, std::string("Range 2"));
+            QVERIFY(trackAt(*below, V3)->clips.empty() && trackAt(*above, V1)->clips.empty());
+            QCOMPARE(trackAt(*above, V3)->clips.size(), size_t(1));
+            QCOMPARE(trackAt(outer, V3)->clips[1].start, FrameTime(10));
+            QCOMPARE(trackAt(outer, V3)->clips[1].duration, FrameTime(40));
+            // The two compounds move together.
+            QVERIFY(clipById(outer, r.created[0])->linkGroup != 0);
+            QCOMPARE(clipById(outer, r.created[0])->linkGroup, clipById(outer, r.created[1])->linkGroup);
         }
         {
-            // A dissolve across In, and a fade that Out would cut through.
+            // A dissolve across In goes into the compound whole: the nest starts where the dissolve does, and the
+            // compound is cut at In, its piece before In playing the dissolve's first frames.
             Fixture f;
             const Id first = f.put(V1, 0, 30, 20);
             f.put(V1, 30, 30, 20);
+            f.put(V2, 0, 60);
             const Result tr = addTransition(f.p, f.s(), first, Edge::Out, "cross_dissolve", 10);
             QVERIFY2(tr.ok, tr.error.c_str());
-            QVERIFY(refused(f, 30, 50, "crosses In"));
-            QVERIFY(refused(f, 5, 28, "crosses Out"));
-            // Clear of it on both sides, the dissolve goes into the compound with its two clips.
             const Id seq = f.s().id;
+            {
+                Fixture g = f;
+                const Result r = nestRange(g.p, g.s(), 30, 50, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Sequence& outer = *g.p.findSequence(seq);
+                const Track& v1 = *trackAt(outer, V1);
+                QCOMPARE(v1.clips.size(), size_t(4));  // 0-25, the compound's piece 25-30, the compound 30-50, 50-60
+                QCOMPARE(v1.clips[0].end(), FrameTime(25));
+                QCOMPARE(v1.clips[1].start, FrameTime(25));
+                QCOMPARE(v1.clips[2].start, FrameTime(30));
+                QCOMPARE(v1.clips[2].duration, FrameTime(20));
+                QCOMPARE(v1.clips[2].sourceIn, 5.0);
+                QCOMPARE(v1.clips[1].mediaId, v1.clips[2].mediaId);
+                QCOMPARE(r.created.at(0), v1.clips[2].id);
+                QVERIFY(v1.transitions.empty());
+                // (V2 too from 25, so it stays above the dissolve)
+                QCOMPARE(trackAt(outer, V2)->clips[0].end(), FrameTime(25));
+                const Sequence* nested = compoundOn(g.p, v1);
+                QVERIFY(nested);
+                QCOMPARE(trackAt(*nested, V1)->transitions.size(), size_t(1));
+                QCOMPARE(trackAt(*nested, V1)->clips[0].start, FrameTime(0));
+                QCOMPARE(trackAt(*nested, V1)->clips[0].end(), FrameTime(5));
+                QCOMPARE(trackAt(*nested, V2)->clips.size(), size_t(1));
+            }
+            {
+                // Across Out: the nest ends where the dissolve does, and the compound's piece after Out plays its end.
+                Fixture g = f;
+                const Result r = nestRange(g.p, g.s(), 5, 28, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Track& v1 = *trackAt(*g.p.findSequence(seq), V1);
+                QCOMPARE(v1.clips.size(), size_t(4));  // 0-5, the compound 5-28, its piece 28-35, 35-60
+                QCOMPARE(v1.clips[1].start, FrameTime(5));
+                QCOMPARE(v1.clips[1].end(), FrameTime(28));
+                QCOMPARE(v1.clips[2].end(), FrameTime(35));
+                QCOMPARE(v1.clips[3].start, FrameTime(35));
+                QCOMPARE(r.created.size(), size_t(2));
+            }
+            // Clear of it on both sides, the dissolve goes into the compound with its two clips.
             QVERIFY(nestRange(f.p, f.s(), 20, 40, allTracks(f.s()), "Range").ok);
             const Sequence* nested = compoundOn(f.p, *trackAt(*f.p.findSequence(seq), V1));
             QVERIFY(nested);

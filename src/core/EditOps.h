@@ -404,17 +404,25 @@ Result restoreUnrendered(Sequence& s, Id clip);
 
 Result makeCompound(Project& p, Sequence& s, const std::vector<Id>& ids, const std::string& name);
 // Nest In to Out: each unlocked track of `tracks` cut at frames `a` and `b`, and what lies between (linked sound with
-// its picture) moved into a new sequence of the same tracks, gaps kept, and replaced by one compound clip from `a`
-// on the lowest video and audio tracks that had any (a range of sound alone nests as sound). Its picture and sound
-// are the range's as they were, or it is refused before anything is cut:
+// its picture) moved into a new sequence of the same tracks, gaps kept, and replaced by one compound clip from `a` to
+// `b` on the lowest video and audio tracks that had any (a range of sound alone nests as sound; one ending in an empty
+// stretch is as long all the same). Its picture and sound are the range's as they were, or it is refused before
+// anything is cut:
 //  - a muted track, or an audio track silenced by another's solo, takes no part (its clips would be seen or heard
 //    inside the compound), as a locked one takes none;
-//  - a transition across In or Out, or a video track that stays between two that are nested, is refused;
-//  - several audio tracks are nested together only when they are mixed alike (no inserts or sends, the same pan,
-//    output and automation); their faders may differ, each track's difference going into the nested sequence.
+//  - a transition across In or Out goes in whole: the nest starts where it starts (or ends where it ends) on every
+//    track taking part, the frames outside In and Out it mixes carried in, and the compound is cut at In and Out, its
+//    pieces either side playing them as before (created: the clips from In to Out first, then those pieces);
+//  - a video track that stays (locked or left out) with a picture between two that are nested keeps its place: the
+//    tracks below and above it are nested apart, a compound each (the second named `name` 2, and so on), linked;
+//  - several audio tracks mixed alike (no inserts or sends, the same pan, output and automation) play through the
+//    lowest one's mix, each track's fader (and folder fader) difference going into the nested sequence; mixed apart,
+//    each track's own fader, pan, inserts and automation go into the nested sequence with it, and the compound's sound
+//    goes on a track whose mix changes nothing (one of theirs, another free over the range, else a new one). Tracks
+//    mixed apart that send to buses, feed different buses or are in a surround mix are refused.
 Result nestRange(Project& p, Sequence& s, FrameTime a, FrameTime b, const std::vector<TrackRef>& tracks, const std::string& name);
 // The locked tracks among `tracks` with clips in [a, b): nestRange leaves their clips where they are (above or below
-// the compound; one between two tracks that are nested is refused), which a user is told before anything is cut.
+// the compound, or between two), which a user is told before anything is cut.
 std::vector<TrackRef> nestRangeStays(const Sequence& s, FrameTime a, FrameTime b, const std::vector<TrackRef>& tracks);
 
 // ---- Sound to the sample ------------------------------------------------------------------
