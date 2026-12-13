@@ -1403,6 +1403,45 @@ private slots:
             c0.markers.clear();
             c0.sourceIn = 0;
         }
+        // Shot changes found inside a clip's footage as the caption check runs (kept with the project as the footage's
+        // stored analysis, in seconds of the file) count where the clip shows them, with no marker made for them.
+        {
+            Fixture fx;
+            const double f = fx.s().fps.toDouble();
+            const Id c = fx.put(V1, 0, 100, 30);  // source frames 30 to 130
+            QCOMPARE(footageWantingShotChanges(fx.p, fx.s()), std::vector<Id>{fx.media});
+            QVERIFY(captionShotChanges(fx.s(), &fx.p).empty());
+            // Cuts at source frames 70 and 110, and one past the clip's end.
+            QVERIFY(storeShotChanges(fx.p, fx.media, "/nonexistent/clip.mov", {500 / f, 70 / f, 110 / f}, ""));
+            QVERIFY(captionShotChanges(fx.s()).empty());
+            QCOMPARE(captionShotChanges(fx.s(), &fx.p), (std::vector<FrameTime>{40, 80}));
+            QVERIFY(edit::clipById(fx.s(), c)->markers.empty());
+            // Looked at once: not wanted again, and not stored over.
+            QVERIFY(footageWantingShotChanges(fx.p, fx.s()).empty());
+            QVERIFY(!storeShotChanges(fx.p, fx.media, "/nonexistent/clip.mov", {1.0}, ""));
+            QCOMPARE(fx.p.findMedia(fx.media)->analysis->cuts.size(), size_t(3));
+            // They stay on their moment of the footage when the clip is slipped.
+            edit::clipById(fx.s(), c)->sourceIn = 40;
+            QCOMPARE(captionShotChanges(fx.s(), &fx.p), (std::vector<FrameTime>{30, 70}));
+            // A caption starting just after one is reported, and fixed onto it.
+            std::vector<Caption> caps = {{34, 60, "Starts just after it"}};
+            QVERIFY(checkCaptions(caps, fx.s().fps, {}, captionShotChanges(fx.s(), &fx.p))[0] & kCaptionNearShotChange);
+            QCOMPARE(fixCaptionTiming(caps, fx.s().fps, {}, captionShotChanges(fx.s(), &fx.p)), 1);
+            QCOMPARE(caps[0].start, FrameTime(30));
+            // Another file in the item's place now is looked at afresh; footage that could not be read is not looked at again.
+            QVERIFY(!storeShotChanges(fx.p, fx.media, "/elsewhere/clip.mov", {}, ""));
+            Fixture bad;
+            bad.put(V1, 0, 50, 0);
+            QVERIFY(storeShotChanges(bad.p, bad.media, "/nonexistent/clip.mov", {}, "Its pictures could not be read"));
+            QVERIFY(footageWantingShotChanges(bad.p, bad.s()).empty());
+            QVERIFY(bad.p.findMedia(bad.media)->analysis->failed.count("cuts"));
+            QVERIFY(captionShotChanges(bad.s(), &bad.p).empty());
+            // Clips on a track that is not shown, and disabled ones, are not looked at.
+            Fixture hidden;
+            const Id h = hidden.put(V1, 0, 50, 0);
+            edit::clipById(hidden.s(), h)->enabled = false;
+            QVERIFY(footageWantingShotChanges(hidden.p, hidden.s()).empty());
+        }
         // A shot change marked on a picture goes on its linked sound too, at the sound's own source time for that
         // frame and once only; a clip that is not linked, or not playing at that frame, gets none; and the sequence
         // counts the shot change once.
@@ -1522,7 +1561,8 @@ private slots:
             t.captions = caps;
             Sequence seq;
             seq.fps = fps;
-            QCOMPARE(exportCaptions(t, seq, "ebu-tt-d"), doc);
+            // (with the metadata a sequence gives: what wrote it, and the picture's shape)
+            QCOMPARE(exportCaptions(t, seq, "ebu-tt-d"), captionsToEbuTtD(caps, fps, "de", style, ebuTtDMetadataFor(seq)));
             // The EBU's schema passes it, where MONTAGE_TEST_EBUTTD_SCHEMA names it (and xmllint is at hand).
             const QString schema = qEnvironmentVariable("MONTAGE_TEST_EBUTTD_SCHEMA");
             if (schema.isEmpty()) continue;
@@ -1536,6 +1576,107 @@ private slots:
             QVERIFY2(lint.waitForFinished(120000), "xmllint did not finish");
             QVERIFY2(lint.exitCode() == 0, lint.readAll().constData());
         }
+
+        // Its optional metadata: the originating system, the picture's aspect ratio and AFD, and bar data (top and
+        // bottom bars, or left and right ones), written in the schema's order and read back as set.
+        const std::vector<Caption> two = {{10, 50, "First"}, {60, 100, "Second"}};
+        EbuTtDMetadata letterbox;
+        letterbox.originatingSystem = "Montage 9.9 & co";
+        letterbox.aspectRatio = "16:9";
+        letterbox.activeFormat = "0100";
+        letterbox.topBarEnd = 131, letterbox.bottomBarStart = 948;
+        EbuTtDMetadata pillarbox = letterbox;
+        pillarbox.aspectRatio = "4:3";
+        pillarbox.topBarEnd = pillarbox.bottomBarStart = -1;
+        pillarbox.leftBarEnd = 239, pillarbox.rightBarStart = 1680;
+        for (const EbuTtDMetadata& set : {letterbox, pillarbox, EbuTtDMetadata{}}) {
+            const std::string doc = captionsToEbuTtD(two, Rational{25, 1}, "en", {}, set);
+            EbuTtDMetadata back;
+            QCOMPARE(readEbuTtDMetadata(doc, back), !(set == EbuTtDMetadata{}));
+            QCOMPARE(back, set);
+            std::vector<Caption> read;
+            QVERIFY(parseTtml(doc, Rational{25, 1}, read));
+            QCOMPARE(read, two);
+            const size_t conforms = doc.find("conformsToStandard"), system = doc.find("documentOriginatingSystem"),
+                         ratio = doc.find("documentTargetAspectRatio"), afd = doc.find("documentTargetActiveFormatDescriptor"),
+                         bars = doc.find("documentIntendedTargetBarData");
+            if (!set.originatingSystem.empty()) QVERIFY(conforms < system && system < ratio && ratio < afd && afd < bars && bars != std::string::npos);
+            if (set.topBarEnd >= 0)
+                QVERIFY(doc.find("position=\"topBottom\" lineNumberEndOfTopBar=\"131\" lineNumberStartOfBottomBar=\"948\"") != std::string::npos);
+            if (set.leftBarEnd >= 0)
+                QVERIFY(doc.find("position=\"leftRight\" pixelNumberEndOfLeftBar=\"239\" pixelNumberStartOfRightBar=\"1680\"") != std::string::npos);
+            const QString schema = qEnvironmentVariable("MONTAGE_TEST_EBUTTD_SCHEMA");
+            if (schema.isEmpty()) continue;
+            QTemporaryFile file(QDir::temp().filePath("ebuttd-XXXXXX.xml"));
+            QVERIFY(file.open());
+            file.write(doc.data(), qint64(doc.size()));
+            file.close();
+            QProcess lint;
+            lint.setProcessChannelMode(QProcess::MergedChannels);
+            lint.start("xmllint", {"--noout", "--nonet", "--schema", schema, file.fileName()});
+            QVERIFY2(lint.waitForFinished(120000), "xmllint did not finish");
+            QVERIFY2(lint.exitCode() == 0, lint.readAll().constData());
+        }
+        // Exported by name, it says Montage made it and the sequence's aspect ratio, unless other metadata is given.
+        CaptionTrack t;
+        t.captions = two;
+        Sequence seq;
+        seq.fps = Rational{25, 1};
+        seq.width = 3840, seq.height = 1600;
+        EbuTtDMetadata made;
+        QVERIFY(readEbuTtDMetadata(exportCaptions(t, seq, "ebu-tt-d"), made));
+        QCOMPARE(made.originatingSystem, std::string("Montage ") + MONTAGE_VERSION);
+        QCOMPARE(made.aspectRatio, std::string("12:5"));
+        QVERIFY(readEbuTtDMetadata(exportCaptions(t, seq, "ebu-tt-d", &letterbox), made));
+        QCOMPARE(made, letterbox);
+    }
+
+    void imsc13() {
+        // IMSC 1.3 text: the profile signalled as TTML2 has it (IMSC 1.3's designator, and 1.1's beside it), the picture's
+        // aspect ratio, and the captions read back as written at each rate.
+        for (const Rational fps : {Rational{24000, 1001}, Rational{25, 1}, Rational{60, 1}}) {
+            std::vector<Caption> caps = {{10, 50, "First line\nsecond line"}, {60, 100, "On top & <left>"}, {120, 3600 * 30, "Long"}};
+            caps[1].vertical = kCaptionTop, caps[1].align = kCaptionLeft;
+            caps[2].italic = true;
+            caps[2].colour = "#ffff00";
+            CaptionStyle style;
+            style.boxOpacity = 0.5;
+            const std::string doc = captionsToImsc13(caps, fps, "fr", style, 1920, 1080);
+            QVERIFY(doc.find("ttp:contentProfiles=\"http://www.w3.org/ns/ttml/profile/imsc1.1/text "
+                             "http://www.w3.org/ns/ttml/profile/imsc1.3/text\"") != std::string::npos);
+            QVERIFY(doc.find("ttp:displayAspectRatio=\"16 9\"") != std::string::npos);
+            QVERIFY(doc.find("ttp:profile=") == std::string::npos);  // (TTML2's signalling only)
+            std::vector<Caption> back;
+            std::string err;
+            QVERIFY2(parseTtml(doc, fps, back, &err), err.c_str());
+            QCOMPARE(back, caps);
+            CaptionTrack t;
+            t.language = "fr";
+            t.style = style;
+            t.captions = caps;
+            Sequence seq;
+            seq.fps = fps;
+            seq.width = 1920, seq.height = 1080;
+            QCOMPARE(exportCaptions(t, seq, "imsc-1.3"), doc);
+            QVERIFY(captionFormatKnown("imsc-1.3"));
+            // TTML2's schema passes it, where MONTAGE_TEST_TTML_SCHEMA names it (and xmllint is at hand).
+            const QString schema = qEnvironmentVariable("MONTAGE_TEST_TTML_SCHEMA");
+            if (schema.isEmpty()) {
+                qInfo("MONTAGE_TEST_TTML_SCHEMA not set: the document is not checked against TTML2's schema");
+                continue;
+            }
+            QTemporaryFile file(QDir::temp().filePath("imsc13-XXXXXX.ttml"));
+            QVERIFY(file.open());
+            file.write(doc.data(), qint64(doc.size()));
+            file.close();
+            QProcess lint;
+            lint.setProcessChannelMode(QProcess::MergedChannels);
+            lint.start("xmllint", {"--noout", "--nonet", "--schema", schema, file.fileName()});
+            QVERIFY2(lint.waitForFinished(120000), "xmllint did not finish");
+            QVERIFY2(lint.exitCode() == 0, lint.readAll().constData());
+        }
+        // Without a frame size, no aspect ratio.
+        QVERIFY(captionsToImsc13({{0, 10, "A"}}, Rational{25, 1}).find("displayAspectRatio") == std::string::npos);
     }
 
     void captionChecksAndTools() {

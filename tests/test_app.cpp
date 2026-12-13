@@ -17163,6 +17163,101 @@ private slots:
         state()->newProject();
     }
 
+    void captionsFollowShotChangesInsideClips() {
+        // One clip whose footage cuts from red to green at frame 50: a caption starting just after that cut is fixed onto
+        // it without Detect Shot Changes run first (the panel looks inside the clip as its check runs, and keeps what it
+        // found with the project).
+        auto* panel = win_->findChild<CaptionsPanel*>();
+        QVERIFY(panel);
+        const QString film = dir_.path() + "/inside-cut.mp4";
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = 320, gs.height = 180, gs.fps = {25, 1};
+            for (int i = 0; i < 2; ++i) {
+                Clip c = makeGeneratorClip(gen, "color", 50);
+                c.start = i * 50;
+                c.generator.params["color.r"] = Param(i ? 0.1 : 0.8);
+                c.generator.params["color.g"] = Param(i ? 0.7 : 0.1);
+                c.generator.params["color.b"] = Param(0.1);
+                QVERIFY(edit::overwrite(gen, gs, {TrackKind::Video, 0}, c).ok);
+            }
+            ExportSettings st = findExportPreset("H.264 - High Quality")->settings;
+            st.path = film.toStdString();
+            st.preset = "ultrafast";
+            st.audioCodec = "none";
+            std::string err;
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+        }
+        state()->newProject();
+        const auto media = state()->importFiles({film});
+        QCOMPARE(media.size(), size_t(1));
+        Id track = 0;
+        QVERIFY(state()->edit("Place", [&](Project& p, Sequence& s) {
+            s.width = 320, s.height = 180, s.fps = {25, 1};
+            if (!edit::placeMedia(p, s, media[0], 0, 0, 100, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok) return false;
+            CaptionTrack t;
+            t.id = track = p.newId();
+            t.captions = {{55, 120, "Starts just after the cut", {}}};
+            s.captionTracks.push_back(t);
+            return true;
+        }));
+        const CaptionLimits saved = panel->limits();
+        panel->setLimits(CaptionLimits{});
+        panel->setCurrentTrack(track);
+        auto caps = [&] { return state()->sequence()->captionTracks.front().captions; };
+        // Fix Timing waits for the look to end, then starts the caption on the cut.
+        QCOMPARE(panel->fixTiming(), 1);
+        QCOMPARE(caps()[0].start, FrameTime(50));
+        QCOMPARE(panel->shotChangeLooks(), 0);
+        QCOMPARE(panel->shotChanges(), std::vector<FrameTime>{50});
+        // Nothing was marked: what was found is the footage's, kept with the project (and not undone with the fix).
+        const Clip& clip = state()->sequence()->videoTracks[0].clips[0];
+        QVERIFY(clip.markers.empty());
+        const MediaItem* item = state()->project().findMedia(media[0]);
+        QVERIFY(item && item->analysis && item->analysis->has(AnalysisKind::SceneCuts));
+        QCOMPARE(item->analysis->cuts.size(), size_t(1));
+        QVERIFY(std::abs(item->analysis->cuts[0] - 2.0) < 0.05);
+        state()->undo();
+        QCOMPARE(caps()[0].start, FrameTime(55));
+        QVERIFY(panel->issues()[0] & kCaptionNearShotChange);
+        QCOMPARE(panel->shotChanges(), std::vector<FrameTime>{50});
+        // Saved and opened again, it is not looked for again.
+        const QString saved_ = dir_.path() + "/inside-cut.montage";
+        QVERIFY(saveProject(state()->project(), saved_.toStdString()));
+        Project back;
+        QVERIFY(loadProject(saved_.toStdString(), back));
+        QVERIFY(footageWantingShotChanges(back, *back.active()).empty());
+        QCOMPARE(captionShotChanges(*back.active(), &back), std::vector<FrameTime>{50});
+
+        // Over MCP, a project whose footage was never looked at: checked, the caption is reported near the cut, and
+        // fix_timing starts it on it.
+        {
+            Project fresh = back;
+            for (MediaItem& m : fresh.media) m.analysis.reset();
+            const QString path = dir_.path() + "/inside-cut-mcp.montage";
+            QVERIFY(saveProject(fresh, path.toStdString()));
+            McpServer server;
+            auto call = [&](const QJsonObject& args) {
+                const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                      {"params", QJsonObject{{"name", "montage_edit_captions"}, {"arguments", args},
+                                                             {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                   {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+                const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+                return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            };
+            const QJsonObject listed = call({{"project", path}, {"action", "shot_changes"}}).value("structuredContent").toObject();
+            QCOMPARE(listed.value("shot_changes").toArray().size(), 1);
+            QCOMPARE(listed.value("shot_changes").toArray()[0].toObject().value("frame").toInt(), 50);
+            QVERIFY(!call({{"project", path}, {"action", "fix_timing"}}).value("isError").toBool());
+            Project fixed;
+            QVERIFY(loadProject(path.toStdString(), fixed));
+            QCOMPARE(fixed.active()->captionTracks.front().captions[0].start, FrameTime(50));
+        }
+        panel->setLimits(saved);
+        state()->newProject();
+    }
+
     void captionLooksInPanel() {
         auto* panel = win_->findChild<CaptionsPanel*>();
         QVERIFY(panel);

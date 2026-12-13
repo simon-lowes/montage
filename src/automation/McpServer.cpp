@@ -10780,7 +10780,9 @@ void McpServer::Impl::addTools() {
         "Write a caption track to a file in the format its extension names: .srt (SubRip), .vtt (WebVTT), .scc "
         "(Scenarist, CEA-608), .mcc (MCC captions: CEA-608 and CTA-708, with the track's places and colours), .ttml / .xml / .dfxp (TTML, IMSC 1.1 Text profile, with the track's colours), .stl "
         "(EBU Tech 3264, 25 or 30 fps) or .ass / .ssa (SubStation Alpha, with the track's style); `format` ebu-tt-d writes EBU-TT-D "
-        "(EBU Tech 3380, the TTML profile European broadcasters take; an .xml file); or as pictures drawn in "
+        "(EBU Tech 3380, the TTML profile European broadcasters take; an .xml file; `ebu_metadata` sets its optional "
+        "metadata: originating_system and aspect_ratio, by default Montage and the sequence's, active_format and bar data) "
+        "and imsc-1.3 IMSC 1.3 text (TTML signalled for IMSC 1.3 and 1.1, with the picture's aspect ratio); or as pictures drawn in "
         "the track's style (`format`): pgs (Blu-ray: .sup, or Matroska .mks/.mkv), dvb (MPEG-TS .ts, or Matroska), "
         "vobsub (DVD: .idx with its .sub, or Matroska) or imsc_image (IMSC 1.1 Image: a .ttml document with a PNG a "
         "caption beside it); .sup, .idx and .ts need no `format`. Or read any of them as a new caption track (`import`: "
@@ -10794,7 +10796,12 @@ void McpServer::Impl::addTools() {
         "capitals ([DOOR SLAMS], SPEAKER:) or colours (DOOR SLAMS, a colour per speaker). "
         "`track` is a caption track index (default: the visible one).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"export":{"type":"string","description":"A file to write"},
-            "format":{"type":"string","enum":["ebu-tt-d","pgs","dvb","vobsub","imsc_image"],"description":"Export as EBU-TT-D, or as subtitle pictures"},
+            "format":{"type":"string","enum":["ebu-tt-d","imsc-1.3","pgs","dvb","vobsub","imsc_image"],"description":"Export as EBU-TT-D or IMSC 1.3, or as subtitle pictures"},
+            "ebu_metadata":{"type":"object","description":"EBU-TT-D's optional document metadata (\"\" leaves one out)","properties":{
+                "originating_system":{"type":"string"},"aspect_ratio":{"type":"string","description":"width:height, e.g. 16:9"},
+                "active_format":{"type":"string","description":"The AFD code, e.g. 1000"},
+                "top_bar_end":{"type":"integer","description":"Bar data: the last line of the top bar"},"bottom_bar_start":{"type":"integer"},
+                "left_bar_end":{"type":"integer","description":"Or the last pixel of the left bar"},"right_bar_start":{"type":"integer"}}},
             "width":{"type":"integer","description":"The pictures' frame (default: the sequence's)"},"height":{"type":"integer"},
             "import":{"type":"string","description":"A file to read as a new track"},"track":{"type":"integer"},
             "import_embedded":{"type":"number","description":"A video clip (id): the captions inside its file as a new track, where the clip plays them"},
@@ -10965,12 +10972,27 @@ void McpServer::Impl::addTools() {
                 if (!t && !s.captionTracks.empty()) t = &s.captionTracks.front();
             }
             if (!t) return fail("The sequence has no captions");
-            const bool ebu = a.value("format").toString() == QLatin1String("ebu-tt-d");
-            const std::string ext = ebu ? std::string("ebu-tt-d") : "." + QFileInfo(path).suffix().toLower().toStdString();
+            const QString textFormat = a.value("format").toString();
+            const bool ebu = textFormat == QLatin1String("ebu-tt-d"), text = ebu || textFormat == QLatin1String("imsc-1.3");
+            const std::string ext = text ? textFormat.toStdString() : "." + QFileInfo(path).suffix().toLower().toStdString();
             ImageSubtitleFormat pictureFormat = ImageSubtitleFormat::Pgs;
-            const bool pictures = ebu ? false : a.contains("format") ? true : imageSubtitleFormatFor(ext, pictureFormat) || ext == ".mks";
-            if (a.contains("format") && !ebu && !imageSubtitleFormatFromId(a.value("format").toString().toStdString(), pictureFormat))
-                throw ArgError{"\"format\" is ebu-tt-d, pgs, dvb, vobsub or imsc_image"};
+            const bool pictures = text ? false : a.contains("format") ? true : imageSubtitleFormatFor(ext, pictureFormat) || ext == ".mks";
+            if (a.contains("format") && !text && !imageSubtitleFormatFromId(a.value("format").toString().toStdString(), pictureFormat))
+                throw ArgError{"\"format\" is ebu-tt-d, imsc-1.3, pgs, dvb, vobsub or imsc_image"};
+            EbuTtDMetadata ebuMeta = ebuTtDMetadataFor(s);
+            if (a.contains("ebu_metadata")) {
+                const QJsonObject e = a.value("ebu_metadata").toObject();
+                auto field = [&](const char* key, std::string& to) {
+                    if (e.contains(key)) to = e.value(key).toString().toStdString();
+                };
+                field("originating_system", ebuMeta.originatingSystem);
+                field("aspect_ratio", ebuMeta.aspectRatio);
+                field("active_format", ebuMeta.activeFormat);
+                ebuMeta.topBarEnd = e.value("top_bar_end").toInt(-1), ebuMeta.bottomBarStart = e.value("bottom_bar_start").toInt(-1);
+                ebuMeta.leftBarEnd = e.value("left_bar_end").toInt(-1), ebuMeta.rightBarStart = e.value("right_bar_start").toInt(-1);
+                if ((ebuMeta.topBarEnd >= 0 || ebuMeta.bottomBarStart >= 0) && (ebuMeta.leftBarEnd >= 0 || ebuMeta.rightBarStart >= 0))
+                    throw ArgError{"Bar data is top and bottom bars or left and right ones, not both"};
+            }
             if (pictures) {
                 std::string err;
                 ImageSubtitleResult r;
@@ -10985,7 +11007,7 @@ void McpServer::Impl::addTools() {
             if (!captionFormatKnown(ext))
                 throw ArgError{QStringLiteral("Unknown caption format \"%1\": use .srt, .vtt, .scc, .mcc, .ttml, .stl or .ass")
                                    .arg(QString::fromStdString(ext))};
-            const std::string data = exportCaptions(*t, s, ext);
+            const std::string data = exportCaptions(*t, s, ext, &ebuMeta);
             QFile o(path);
             if (!o.open(QIODevice::WriteOnly) || o.write(data.data(), qint64(data.size())) != qint64(data.size()))
                 return fail(QStringLiteral("Cannot write %1").arg(path));
@@ -11076,7 +11098,8 @@ void McpServer::Impl::addTools() {
         "right, e.g. \"top left\": where the captions sit, kept in every caption format) or raise_over_titles (captions "
         "shown over lower thirds and other low titles move to the top). `captions` (indices) limits shift, replace and place. Limits "
         "can be changed: max_cps, max_line_chars, max_lines, min_seconds, max_seconds, min_gap_frames. Shot changes (the "
-        "sequence's cuts and its shot-change markers; `shot_changes` adds markers at those times first, each on the clip "
+        "sequence's cuts, its shot-change markers and the shot changes inside its clips, looked for in each clip's footage "
+        "the first time and kept with the project; `shot_changes` adds markers at those times first, each on the clip "
         "shown there so that it moves with the clip, or on the sequence where there is none; action "
         "shot_changes lists them) are kept clear of by check and fix_timing under `profile` netflix (the default: no caption "
         "starts or ends within half a second of one, except starting on it or ending min_gap_frames before it; "
@@ -11114,7 +11137,17 @@ void McpServer::Impl::addTools() {
             bool marked = false;
             for (const QJsonValue& v : a.value("shot_changes").toArray())
                 if (markShotChange(s, timeArg(v, s, "shot_changes"))) marked = true;
-            const std::vector<FrameTime> cuts = lim.shotZoneSeconds > 0 ? captionShotChanges(s) : std::vector<FrameTime>();
+            // The shot changes inside the clips: footage not yet looked at is looked at now, and what is found kept with
+            // the project (core/StoredAnalysis.h), so it is looked at once.
+            if (lim.shotZoneSeconds > 0)
+                for (const Id id : footageWantingShotChanges(l.project, s)) {
+                    const MediaItem* m = l.project.findMedia(id);
+                    std::string error;
+                    const std::vector<double> found = detectSceneCuts(analysisSource(*m), 0.5, {}, nullptr, &error);
+                    if (!error.empty()) error = "Its shot changes could not be found: " + error;
+                    if (storeShotChanges(l.project, id, m->path, found, error)) marked = true;
+                }
+            const std::vector<FrameTime> cuts = lim.shotZoneSeconds > 0 ? captionShotChanges(s, &l.project) : std::vector<FrameTime>();
             std::vector<size_t> chosen;
             for (const QJsonValue& v : a.value("captions").toArray()) {
                 const int i = v.toInt(-1);
@@ -11126,7 +11159,7 @@ void McpServer::Impl::addTools() {
             if (action == "shot_changes") {
                 QJsonArray list;
                 QStringList at;
-                for (FrameTime f : captionShotChanges(s)) {
+                for (FrameTime f : captionShotChanges(s, &l.project)) {
                     list.append(QJsonObject{{"frame", double(f)}, {"at", tc(f, s)}});
                     at << tc(f, s);
                 }

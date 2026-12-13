@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <limits>
 #include <map>
+#include <numeric>
 
 #include "Captions.h"
 #include "Cea708.h"
@@ -101,7 +102,10 @@ QString attr(const QXmlStreamAttributes& attrs, const char* name) {
 
 }  // namespace
 
-std::string captionsToTtml(const std::vector<Caption>& captions, Rational fps, const std::string& language, const CaptionStyle& style) {
+namespace {
+// A text profile TTML document (IMSC 1.1, IMSC 1.3): `profile` the root element's profile attributes.
+std::string imscText(const std::vector<Caption>& captions, Rational fps, const std::string& language, const CaptionStyle& style,
+                     const std::string& profile) {
     const double f = frameRate(fps, 30);
     char colour[16], box[16];
     std::snprintf(colour, sizeof colour, "#%02x%02x%02x", byte01(style.textR), byte01(style.textG), byte01(style.textB));
@@ -113,8 +117,7 @@ std::string captionsToTtml(const std::vector<Caption>& captions, Rational fps, c
     std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     out += "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:ttp=\"http://www.w3.org/ns/ttml#parameter\" "
            "xmlns:tts=\"http://www.w3.org/ns/ttml#styling\" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" "
-           "ttp:timeBase=\"media\" ttp:cellResolution=\"32 15\" "
-           "ttp:profile=\"http://www.w3.org/ns/ttml/profile/imsc1.1/text\" xml:lang=\"" +
+           "ttp:timeBase=\"media\" ttp:cellResolution=\"32 15\" " + profile + " xml:lang=\"" +
            xmlEscape(language.empty() ? "en" : language) + "\">\n";
     out += "  <head>\n    <styling>\n";
     out += "      <style xml:id=\"caption\" tts:fontFamily=\"proportionalSansSerif\" tts:fontSize=\"" + std::to_string(fontSize) +
@@ -156,8 +159,64 @@ std::string captionsToTtml(const std::vector<Caption>& captions, Rational fps, c
     out += "    </div>\n  </body>\n</tt>\n";
     return out;
 }
+}  // namespace
 
-std::string captionsToEbuTtD(const std::vector<Caption>& captions, Rational fps, const std::string& language, const CaptionStyle& style) {
+std::string captionsToTtml(const std::vector<Caption>& captions, Rational fps, const std::string& language, const CaptionStyle& style) {
+    return imscText(captions, fps, language, style, "ttp:profile=\"http://www.w3.org/ns/ttml/profile/imsc1.1/text\"");
+}
+
+std::string captionsToImsc13(const std::vector<Caption>& captions, Rational fps, const std::string& language, const CaptionStyle& style,
+                             int width, int height) {
+    // (it conforms to IMSC 1.1's Text Profile too, which is named beside it for players that know only that)
+    std::string profile = "ttp:contentProfiles=\"http://www.w3.org/ns/ttml/profile/imsc1.1/text "
+                          "http://www.w3.org/ns/ttml/profile/imsc1.3/text\"";
+    if (width > 0 && height > 0) {
+        const int g = std::gcd(width, height);
+        profile += " ttp:displayAspectRatio=\"" + std::to_string(width / g) + " " + std::to_string(height / g) + "\"";
+    }
+    return imscText(captions, fps, language, style, profile);
+}
+
+EbuTtDMetadata ebuTtDMetadataFor(const Sequence& seq) {
+    EbuTtDMetadata m;
+    m.originatingSystem = std::string("Montage ") + MONTAGE_VERSION;
+    if (seq.width > 0 && seq.height > 0) {
+        const int g = std::gcd(seq.width, seq.height);
+        m.aspectRatio = std::to_string(seq.width / g) + ":" + std::to_string(seq.height / g);
+    }
+    return m;
+}
+
+bool readEbuTtDMetadata(const std::string& text, EbuTtDMetadata& out) {
+    QXmlStreamReader x(QByteArray(text.data(), qsizetype(text.size())));
+    x.setNamespaceProcessing(false);
+    out = {};
+    bool any = false;
+    while (!x.atEnd()) {
+        if (x.readNext() != QXmlStreamReader::StartElement) continue;
+        const QString name = local(x.qualifiedName());
+        const QXmlStreamAttributes as = x.attributes();
+        auto number = [&](const char* a) {
+            bool ok = false;
+            const int v = attr(as, a).toInt(&ok);
+            return ok ? v : -1;
+        };
+        if (name == QLatin1String("documentOriginatingSystem")) out.originatingSystem = x.readElementText().trimmed().toStdString(), any = true;
+        else if (name == QLatin1String("documentTargetAspectRatio")) out.aspectRatio = x.readElementText().trimmed().toStdString(), any = true;
+        else if (name == QLatin1String("documentTargetActiveFormatDescriptor")) out.activeFormat = x.readElementText().trimmed().toStdString(), any = true;
+        else if (name == QLatin1String("documentIntendedTargetBarData")) {
+            out.topBarEnd = number("lineNumberEndOfTopBar"), out.bottomBarStart = number("lineNumberStartOfBottomBar");
+            out.leftBarEnd = number("pixelNumberEndOfLeftBar"), out.rightBarStart = number("pixelNumberStartOfRightBar");
+            any = true;
+        } else if (name == QLatin1String("body")) {
+            break;
+        }
+    }
+    return any;
+}
+
+std::string captionsToEbuTtD(const std::vector<Caption>& captions, Rational fps, const std::string& language, const CaptionStyle& style,
+                             const EbuTtDMetadata& metadata) {
     const double f = frameRate(fps, 30);
     char colour[16], box[16];
     std::snprintf(colour, sizeof colour, "#%02x%02x%02x", byte01(style.textR), byte01(style.textG), byte01(style.textB));
@@ -180,8 +239,24 @@ std::string captionsToEbuTtD(const std::vector<Caption>& captions, Rational fps,
            "ttp:timeBase=\"media\" ttp:cellResolution=\"32 15\" xml:lang=\"" +
            xmlEscape(language.empty() ? "en" : language) + "\">\n";
     out += "  <head>\n    <metadata>\n      <ebuttm:documentMetadata>\n"
-           "        <ebuttm:conformsToStandard>urn:ebu:tt:distribution:2018-04</ebuttm:conformsToStandard>\n"
-           "      </ebuttm:documentMetadata>\n    </metadata>\n";
+           "        <ebuttm:conformsToStandard>urn:ebu:tt:distribution:2018-04</ebuttm:conformsToStandard>\n";
+    // The optional document metadata, in the order EBU-TT-D's schema has it.
+    auto item = [&](const char* name, const std::string& value) {
+        if (!value.empty()) out += std::string("        <ebuttm:") + name + ">" + xmlEscape(value) + "</ebuttm:" + name + ">\n";
+    };
+    item("documentOriginatingSystem", metadata.originatingSystem);
+    item("documentTargetAspectRatio", metadata.aspectRatio);
+    item("documentTargetActiveFormatDescriptor", metadata.activeFormat);
+    // Bar data: top and bottom bars, or else left and right ones (never both pairs).
+    const bool rows = metadata.topBarEnd >= 0 || metadata.bottomBarStart >= 0, columns = metadata.leftBarEnd >= 0 || metadata.rightBarStart >= 0;
+    if (rows || columns) {
+        auto at = [](const char* name, int v) { return v >= 0 ? std::string(" ") + name + "=\"" + std::to_string(v) + "\"" : std::string(); };
+        out += std::string("        <ebuttm:documentIntendedTargetBarData position=\"") + (rows ? "topBottom\"" : "leftRight\"") +
+               (rows ? at("lineNumberEndOfTopBar", metadata.topBarEnd) + at("lineNumberStartOfBottomBar", metadata.bottomBarStart)
+                     : at("pixelNumberEndOfLeftBar", metadata.leftBarEnd) + at("pixelNumberStartOfRightBar", metadata.rightBarStart)) +
+               "/>\n";
+    }
+    out += "      </ebuttm:documentMetadata>\n    </metadata>\n";
     out += "    <styling>\n";
     out += "      <style xml:id=\"paragraph\" tts:fontFamily=\"proportionalSansSerif\" tts:fontSize=\"" + std::to_string(fontSize) +
            "%\" tts:lineHeight=\"125%\" tts:textAlign=\"center\" ebutts:linePadding=\"0.5c\"/>\n";
@@ -1057,20 +1132,22 @@ std::string formatOf(std::string ext) {
     if (ext == "ssa" || ext == "ass") return "ass";
     if (ext == "srt" || ext == "vtt" || ext == "scc" || ext == "stl" || ext == "mcc") return ext;
     if (ext == "ebu-tt-d" || ext == "ebuttd") return "ebuttd";
+    if (ext == "imsc-1.3" || ext == "imsc13") return "imsc13";
     return {};
 }
 }  // namespace
 
 bool captionFormatKnown(const std::string& extension) { return !formatOf(extension).empty(); }
 
-std::string exportCaptions(const CaptionTrack& track, const Sequence& seq, const std::string& extension) {
+std::string exportCaptions(const CaptionTrack& track, const Sequence& seq, const std::string& extension, const EbuTtDMetadata* ebu) {
     const std::string f = formatOf(extension);
     if (f == "srt") return captionsToSrt(track.captions, seq.fps);
     if (f == "vtt") return captionsToVtt(track.captions, seq.fps);
     if (f == "scc") return captionsToScc(track.captions, seq.fps);
     if (f == "mcc") return captionsToMcc(track.captions, seq.fps, track.style);
     if (f == "ttml") return captionsToTtml(track.captions, seq.fps, track.language, track.style);
-    if (f == "ebuttd") return captionsToEbuTtD(track.captions, seq.fps, track.language, track.style);
+    if (f == "ebuttd") return captionsToEbuTtD(track.captions, seq.fps, track.language, track.style, ebu ? *ebu : ebuTtDMetadataFor(seq));
+    if (f == "imsc13") return captionsToImsc13(track.captions, seq.fps, track.language, track.style, seq.width, seq.height);
     if (f == "stl") return captionsToStl(track.captions, seq.fps, track.language, seq.name);
     if (f == "ass") return captionsToAss(track.captions, seq.fps, track.style, seq.width, seq.height);
     return {};

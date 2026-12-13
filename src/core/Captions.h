@@ -191,11 +191,31 @@ bool parseScc(const std::string& text, Rational fps, std::vector<Caption>& out, 
 // family): times as media clock time, lines as <br/>, the style's colours.
 std::string captionsToTtml(const std::vector<Caption>& captions, Rational fps, const std::string& language = "en",
                            const CaptionStyle& style = {});
+// TTML in IMSC 1.3's Text Profile (W3C, 2026): the IMSC 1.1 document above signalled by ttp:contentProfiles (IMSC 1.3's
+// designator, and IMSC 1.1's, which it conforms to as well), with the picture's aspect ratio (ttp:displayAspectRatio)
+// when `width` and `height` are given. Read back by parseTtml.
+std::string captionsToImsc13(const std::vector<Caption>& captions, Rational fps, const std::string& language = "en",
+                             const CaptionStyle& style = {}, int width = 0, int height = 0);
+// EBU-TT-D's optional document metadata (its ebuttm:documentMetadata, from EBU Tech 3390): each left out when "" or -1.
+struct EbuTtDMetadata {
+    std::string originatingSystem;  // the software and version that made the document
+    std::string aspectRatio;        // of the picture it was made for, width:height ("16:9")
+    std::string activeFormat;       // the picture's Active Format Description code, as SMPTE ST 2016-1 numbers it
+    // Where the picture is when its AFD alone does not say (bar data, progressive lines and pixels from 0): the last
+    // line of the bar at the top and the first of the bar at the bottom, or else the last pixel of the bar at the left
+    // and the first of the bar at the right (one pair or the other, never both).
+    int topBarEnd = -1, bottomBarStart = -1, leftBarEnd = -1, rightBarStart = -1;
+    bool operator==(const EbuTtDMetadata&) const = default;
+};
+// What Montage writes by default: itself and its version as the originating system, the sequence's aspect ratio.
+EbuTtDMetadata ebuTtDMetadataFor(const Sequence& seq);
+// The optional metadata an EBU-TT-D document carries (false when it has none).
+bool readEbuTtDMetadata(const std::string& document, EbuTtDMetadata& out);
 // EBU-TT-D (EBU Tech 3380 v1.0.1), the TTML profile European broadcasters deliver subtitles in: media times in
 // hh:mm:ss.sss, regions in percent of the picture, every style by reference (a caption's own colour too), its
-// conformance in the document's metadata. Read back by parseTtml.
+// conformance and `metadata` in the document's metadata. Read back by parseTtml.
 std::string captionsToEbuTtD(const std::vector<Caption>& captions, Rational fps, const std::string& language = "en",
-                             const CaptionStyle& style = {});
+                             const CaptionStyle& style = {}, const EbuTtDMetadata& metadata = {});
 // Reads TTML: clock times (with frames at ttp:frameRate) and offsets (h, m, s,
 // ms, f, t), times nested in body and div, spans and <br/>.
 bool parseTtml(const std::string& text, Rational fps, std::vector<Caption>& out, std::string* error = nullptr);
@@ -236,9 +256,9 @@ std::string captionsToDcst(const std::vector<Caption>& captions, const CaptionSt
 bool parseDcst(const std::string& xml, Rational fps, std::vector<Caption>& out, std::string* error = nullptr, DcstInfo* info = nullptr);
 
 // A caption track in the format a file extension names: srt, vtt, scc, mcc (core/Cea708.h), ttml
-// (also xml, dfxp), stl, ass (also ssa), or ebu-tt-d (a format name: EBU-TT-D files end in .xml). Empty for an
-// unknown extension.
+// (also xml, dfxp), stl, ass (also ssa), or ebu-tt-d and imsc-1.3 (format names: their files end in .xml and .ttml).
+// Empty for an unknown extension. EBU-TT-D carries `ebu`'s metadata, else ebuTtDMetadataFor the sequence.
 bool captionFormatKnown(const std::string& extension);
-std::string exportCaptions(const CaptionTrack& track, const Sequence& seq, const std::string& extension);
+std::string exportCaptions(const CaptionTrack& track, const Sequence& seq, const std::string& extension, const EbuTtDMetadata* ebu = nullptr);
 
 }  // namespace montage

@@ -983,7 +983,7 @@ void TimelineWidget::paintCaptionLanes(QPainter& p) {
     p.setFont(f);
     // (not with shot changes Off in the captions' reading limits)
     const bool shotChangesShown = !s->captionTracks.empty() && appSettings().value("captions/shotZoneSeconds", 0.5).toDouble() > 0;
-    const std::vector<FrameTime> cuts = shotChangesShown ? captionShotChanges(*s) : std::vector<FrameTime>();
+    const std::vector<FrameTime> cuts = shotChangesShown ? captionShotChanges(*s, &state_->project()) : std::vector<FrameTime>();
     for (const CaptionTrack& ct : s->captionTracks) {
         p.fillRect(QRect(kHeaderW, y, W - kHeaderW, kCaptionH), theme::kPanel.darker(118));
         p.setPen(QColor(0, 0, 0, 90));
@@ -2585,7 +2585,7 @@ void TimelineWidget::updateDrag(QMouseEvent* e) {
                     const int gap = std::max(0, appSettings().value("captions/minGapFrames", 2).toInt());
                     std::vector<FrameTime> ins, outs;
                     const bool shotChangesOn = appSettings().value("captions/shotZoneSeconds", 0.5).toDouble() > 0;
-                    for (FrameTime cut : shotChangesOn ? captionShotChanges(*base) : std::vector<FrameTime>()) {
+                    for (FrameTime cut : shotChangesOn ? captionShotChanges(*base, &state_->project()) : std::vector<FrameTime>()) {
                         ins.push_back(cut);
                         outs.push_back(cut - gap);
                         outs.push_back(cut);

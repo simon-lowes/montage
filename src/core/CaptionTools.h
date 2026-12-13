@@ -43,8 +43,16 @@ int shotChangeZone(Rational fps, const CaptionLimits& limits = {});
 // Where the sequence's shot changes are: its cuts (the picture's clip edges on tracks shown, not under a picture on a
 // track above, not a through edit or a transition, not titles or other generators) and its shot-change markers
 // (Marker::shotChange: scene detection's on a clip's source, where the clip shows them now; those given on the
-// sequence), sorted, after its first frame.
-std::vector<FrameTime> captionShotChanges(const Sequence& seq);
+// sequence), sorted, after its first frame. With `project`, also the shot changes found in each picture clip's footage
+// (its stored analysis, core/StoredAnalysis.h: the caption check's own look inside clips, or Simple mode's), where the
+// clip shows them now, as markers on its source are.
+std::vector<FrameTime> captionShotChanges(const Sequence& seq, const Project* project = nullptr);
+// The footage whose shot changes the caption check still has to look for: the videos of the sequence's picture clips
+// (enabled, on tracks shown) not yet analysed for them (StoredAnalysis's SceneCuts made or failed), each once.
+std::vector<Id> footageWantingShotChanges(const Project& project, const Sequence& seq);
+// Keeps what was found in `media`'s footage (`path`, as analysed): its shot changes in seconds of the file, or why none
+// could be found (`error`, not looked for again). False when the item is gone or now names another file.
+bool storeShotChanges(Project& project, Id media, const std::string& path, const std::vector<double>& cuts, const std::string& error);
 // Marks a shot change at timeline frame `f`: on the source of the picture clip shown there (the top one, with `f`
 // inside it), so the marker moves, slips and trims with the clip as scene detection's do; on the sequence where no
 // clip shows a picture at `f`, or where a retimed clip has no whole source frame that lands on `f`. False when the

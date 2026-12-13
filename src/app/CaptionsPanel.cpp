@@ -22,6 +22,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QEventLoop>
+#include <QFutureWatcher>
+#include <QProgressDialog>
+#include <QtConcurrent>
+#include <atomic>
 #include <functional>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -49,6 +54,8 @@
 #include "media/TextToSpeech.h"
 #include "media/VoiceClone.h"
 #include "media/Translator.h"
+#include "media/Analysis.h"
+#include "media/Proxy.h"
 #include "TranscribeDialog.h"
 #include "core/History.h"
 
@@ -293,6 +300,9 @@ void CaptionsPanel::rebuild() {
                       : flagged                 ? tr("%1 of %2 captions break the reading limits").arg(flagged).arg(t->captions.size())
                                                 : tr("All %1 captions are within the reading limits").arg(t->captions.size());
     if (misspelt) summary += tr("; %n with spelling mistakes", "", misspelt);
+    // (the shot changes inside its clips are looked for as the check runs, and the check runs again when found)
+    if (t && s && !t->captions.empty() && lookForShotChanges(false) > 0)
+        summary += tr("; looking for shot changes in %n clip(s)", "", shotChangeLooks());
     summary_->setText(summary);
     if (t && s) {
         table_->setRowCount(int(t->captions.size()));
@@ -948,7 +958,8 @@ bool CaptionsPanel::exportFile(const QString& path, QString* error, const QStrin
         if (error) *error = tr("There are no captions to export");
         return false;
     }
-    const std::string suffix = pictures == QLatin1String("ebu-tt-d") ? std::string("ebu-tt-d") : QFileInfo(path).suffix().toLower().toStdString();
+    const std::string suffix = pictures == QLatin1String("ebu-tt-d") || pictures == QLatin1String("imsc-1.3") ? pictures.toStdString()
+                                                                                                          : QFileInfo(path).suffix().toLower().toStdString();
     ImageSubtitleFormat format = ImageSubtitleFormat::Pgs;
     if ((!pictures.isEmpty() && imageSubtitleFormatFromId(pictures.toStdString(), format)) || imageSubtitleFormatFor(suffix, format) || suffix == "mks") {
         std::string err;
@@ -989,6 +1000,7 @@ void CaptionsPanel::exportDialog() {
                                                     {tr("MCC captions, CEA-608 and CTA-708 (*.mcc)"), ".mcc"},
                                                     {tr("TTML, IMSC 1.1 (*.ttml *.xml *.dfxp)"), ".ttml"},
                                                     {tr("EBU-TT-D (*.xml)"), ".xml"},
+                                                    {tr("TTML, IMSC 1.3 (*.ttml)"), ".ttml"},
                                                     {tr("EBU STL (*.stl)"), ".stl"},
                                                     {tr("Advanced SubStation Alpha (*.ass *.ssa)"), ".ass"},
                                                     {tr("Blu-ray subtitle pictures, PGS (*.sup)"), ".sup"},
@@ -1009,7 +1021,10 @@ void CaptionsPanel::exportDialog() {
             if (f.first == filter) path += f.second;
     settings.setValue("captions/dir", QFileInfo(path).absolutePath());
     QString err;
-    const QString as = filter == formats.back().first ? QStringLiteral("imsc_image") : filter == formats[5].first ? QStringLiteral("ebu-tt-d") : QString();
+    const QString as = filter == formats.back().first ? QStringLiteral("imsc_image")
+                       : filter == formats[5].first ? QStringLiteral("ebu-tt-d")
+                       : filter == formats[6].first ? QStringLiteral("imsc-1.3")
+                                                    : QString();
     if (!exportFile(path, &err, as))
         QMessageBox::warning(this, tr("Export Captions"), err);
     else state_->message(tr("Exported %1").arg(QFileInfo(path).fileName()));
@@ -1271,7 +1286,84 @@ std::vector<unsigned> CaptionsPanel::issues() const {
 
 std::vector<FrameTime> CaptionsPanel::shotChanges() const {
     const Sequence* s = state_->sequence();
-    return s && limits().shotZoneSeconds > 0 ? captionShotChanges(*s) : std::vector<FrameTime>();
+    return s && limits().shotZoneSeconds > 0 ? captionShotChanges(*s, &state_->project()) : std::vector<FrameTime>();
+}
+
+struct CaptionsPanel::ShotLook {
+    std::string path;    // the item's file (what the result is kept for)
+    std::string source;  // what is read: its proxy when it has one (quicker, and there when the file is not)
+    std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<double>> done = std::make_shared<std::atomic<double>>(0.0);
+    QFutureWatcher<std::pair<std::vector<double>, std::string>>* watcher = nullptr;
+};
+
+CaptionsPanel::~CaptionsPanel() {
+    // (a look still running stops at its next frame; nothing of the panel's is touched by it)
+    for (auto& [id, look] : looking_) {
+        *look->cancel = true;
+        if (look->watcher) look->watcher->disconnect(this);
+    }
+}
+
+int CaptionsPanel::lookForShotChanges(bool wait) {
+    const Sequence* s = state_->sequence();
+    if (s && limits().shotZoneSeconds > 0)
+        for (const Id id : footageWantingShotChanges(state_->project(), *s)) {
+            if (looking_.count(id)) continue;
+            const MediaItem* m = state_->project().findMedia(id);
+            if (!m) continue;
+            auto look = std::make_shared<ShotLook>();
+            look->path = m->path;
+            look->source = analysisSource(*m);
+            look->watcher = new QFutureWatcher<std::pair<std::vector<double>, std::string>>(this);
+            connect(look->watcher, &QFutureWatcherBase::finished, this, [this, id, look] { shotLookFinished(id, look); });
+            looking_[id] = look;
+            const std::string source = look->source;
+            const auto cancel = look->cancel;
+            const auto done = look->done;
+            look->watcher->setFuture(QtConcurrent::run([source, cancel, done] {
+                std::string error;
+                std::vector<double> cuts = detectSceneCuts(source, 0.5, [done](double f) { *done = f; }, cancel.get(), &error);
+                return std::make_pair(std::move(cuts), std::move(error));
+            }));
+        }
+    if (wait && !looking_.empty()) {
+        QProgressDialog progress(tr("Looking for shot changes inside the clips..."), tr("Skip"), 0, 1000, this);
+        progress.setWindowModality(Qt::WindowModal);
+        progress.setMinimumDuration(300);
+        QEventLoop loop;
+        QTimer tick;
+        bool skipped = false;
+        connect(&progress, &QProgressDialog::canceled, &loop, [&] { skipped = true, loop.quit(); });
+        connect(&tick, &QTimer::timeout, &loop, [&] {
+            if (looking_.empty()) return loop.quit();
+            double sum = 0;
+            for (const auto& [id, look] : looking_) sum += look->done->load();
+            progress.setValue(int(999 * sum / double(looking_.size())));
+        });
+        tick.start(50);
+        loop.exec();
+        tick.stop();
+        progress.disconnect(&loop);
+        progress.close();
+        // (skipped: what is found later still shows in the check)
+        (void)skipped;
+    }
+    return int(looking_.size());
+}
+
+void CaptionsPanel::shotLookFinished(Id media, const std::shared_ptr<ShotLook>& look) {
+    const auto it = looking_.find(media);
+    if (it == looking_.end() || it->second != look) return;
+    looking_.erase(it);
+    look->watcher->deleteLater();
+    if (look->cancel->load()) return;  // (looked for again next time)
+    auto [cuts, error] = look->watcher->result();
+    if (!error.empty()) error = "Its shot changes could not be found: " + error;
+    const std::string path = look->path;
+    // (on every state, as Simple mode's analyses: undoing an edit does not take away what was found)
+    state_->amendFacts([&](Project& p) { return storeShotChanges(p, media, path, cuts, error); });
+    rebuild();
 }
 
 std::vector<size_t> CaptionsPanel::selectedCaptions() const {
@@ -1286,6 +1378,7 @@ int CaptionsPanel::fixTiming() {
     if (!s) return 0;
     const Rational fps = s->fps;
     const CaptionLimits l = limits();
+    lookForShotChanges(true);  // (the shot changes inside its clips, found first)
     const std::vector<FrameTime> cuts = shotChanges();
     int changed = 0;
     editTrack(tr("Fix Caption Timing"), [&](CaptionTrack& t) { return (changed = fixCaptionTiming(t.captions, fps, l, cuts)) > 0; });
