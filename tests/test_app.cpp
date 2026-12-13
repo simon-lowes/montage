@@ -12447,6 +12447,7 @@ private slots:
         QCOMPARE(list->header()->sortIndicatorSection(), MediaBinModel::columnOf("created"));
         press(Key::ClipName);
         QCOMPARE(list->header()->sortIndicatorSection(), MediaBinModel::columnOf("name"));
+        list->sortByColumn(-1, Qt::AscendingOrder);  // (back to project order: the bin's board in later tests shows it)
 
         // SHTL in Trim mode trims the edit as it plays, at the shuttle's speed (moved by hand here); back to the middle
         // keeps it, in one undo step.
