@@ -7551,6 +7551,78 @@ colorspaces:
         }
     }
 
+    void moreCameraLogCurves() {
+        // Each maker's formula written out here as published: Sony's S-Log curve over 155/219 of the light in legal
+        // range, Fujifilm's F-Log data sheet, and Insta360's I-Log white paper.
+        auto slog2 = [](double l) {
+            const double t = l * 155 / 219 / 0.9;
+            const double y = t >= 0 ? 0.432699 * std::log10(t + 0.037584) + 0.616596 + 0.03 : t * 5 + 0.030001222851889303;
+            return (64 + y * (940 - 64)) / 1023;
+        };
+        auto flog = [](double x) { return x >= 0.00089 ? 0.344676 * std::log10(0.555556 * x + 0.009468) + 0.790453 : 8.735631 * x + 0.092864; };
+        auto ilog = [](double x) { return x > 0.01104854 ? 0.623992 + 0.280055 * std::log10(x + 0.01) : 5.77837328 * x + 0.09055934; };
+        struct Curve {
+            const char* id;
+            Transfer t;
+            std::function<double(double)> formula;
+            double published[3];  // the makers' own code values for 0 %, 18 % grey and (I-Log: 2200 %, else) 90 % white
+        };
+        const Curve curves[] = {
+            {"slog2-sgamut", Transfer::SLog2, slog2, {90.0 / 1023, 347.0 / 1023, 582.0 / 1023}},
+            {"flog-fgamut", Transfer::FLog, flog, {95.0 / 1023, 470.0 / 1023, 705.0 / 1023}},
+            {"ilog-rec2020", Transfer::ILog, ilog, {0.0905593, 0.422003, 1.0}},
+        };
+        const double lin[7] = {-0.01, 0.0, 0.005, 0.01, 0.18, 0.9, 4.0};
+        for (const Curve& c : curves) {
+            // 0, grey and white against the formula and the makers' tables.
+            const double points[3] = {0.0, 0.18, c.t == Transfer::ILog ? 22.0 : 0.9};
+            for (int i = 0; i < 3; ++i) {
+                const double e = fromLinear(c.t, points[i]);
+                QVERIFY2(std::fabs(e - c.formula(points[i])) < 1e-9, qPrintable(QString("%1 at %2: %3").arg(c.id).arg(points[i]).arg(e, 0, 'f', 9)));
+                QVERIFY2(std::fabs(e - c.published[i]) < 0.001, qPrintable(QString("%1 at %2: %3, published %4").arg(c.id).arg(points[i]).arg(e, 0, 'f', 6).arg(c.published[i], 0, 'f', 6)));
+            }
+            QVERIFY2(std::fabs(fromLinear(c.t, 0.9) - c.formula(0.9)) < 1e-9, c.id);
+            // Back to the same light, below black and past white too.
+            for (double l : lin) {
+                const double e = fromLinear(c.t, l);
+                QVERIFY2(std::fabs(e - c.formula(l)) < 1e-9, qPrintable(QString("%1 at %2").arg(c.id).arg(l)));
+                QVERIFY2(std::fabs(toLinear(c.t, e) - l) < 1e-9 * std::max(1.0, l), qPrintable(QString("%1 back at %2: %3").arg(c.id).arg(l).arg(toLinear(c.t, e))));
+            }
+            // A clip tagged with the space (its Interpret Colour) decodes to the formula's light, in its own gamut and
+            // as a grey in Linear Rec.709; it is offered as a scene-referred input and carries an interop ID.
+            MediaItem m;
+            m.colorOverride = c.id;
+            const ColorSpace& cs = mediaColorSpace(m);
+            QCOMPARE(cs.id, std::string(c.id));
+            QVERIFY(cs.sceneReferred);
+            QVERIFY(std::find(workingColorSpaces().begin(), workingColorSpaces().end(), &cs) != workingColorSpaces().end());
+            QCOMPARE(colorSpaceForInteropId(colorInteropId(cs)), &cs);
+            Image img(4, 1);
+            const double codes[4] = {c.formula(0.0), c.formula(0.05), c.formula(0.18), c.formula(0.9)};
+            const double light[4] = {0.0, 0.05, 0.18, 0.9};
+            for (int x = 0; x < 4; ++x) {
+                float* p = img.at(x, 0);
+                p[0] = float(codes[x]), p[1] = float(codes[(x + 1) % 4]), p[2] = float(codes[(x + 2) % 4]), p[3] = 1;
+            }
+            convertExactly(img, cs, linearColorSpace(cs.primaries));
+            for (int x = 0; x < 4; ++x)
+                for (int ch = 0; ch < 3; ++ch) {
+                    const double want = light[(x + ch) % 4], got = img.at(x, 0)[ch];
+                    QVERIFY2(std::fabs(got - want) < 1e-5 * std::max(1.0, want), qPrintable(QString("%1 pixel %2.%3: %4, wanted %5").arg(c.id).arg(x).arg(ch).arg(got).arg(want)));
+                }
+            const float g = float(c.formula(0.18));
+            Image grey = solid(1, 1, g, g, g);
+            convertColor(grey, cs, *findColorSpace("linear-rec709"), 1000);
+            float out[4];
+            rgb(grey, 0, 0, out);
+            for (int ch = 0; ch < 3; ++ch) QVERIFY2(std::fabs(out[ch] - 0.18f) < 2e-3f, qPrintable(QString("%1 grey: %2").arg(c.id).arg(out[ch])));
+        }
+        // S-Log2's ACES input transforms (a camera's own matrix) read as S-Log2 / S-Gamut, near.
+        bool exact = true;
+        QCOMPARE(acesInputSpace("urn:ampas:aces:transformId:v1.5:IDT.Sony.SLog2_SGamut_Daylight_10i.a1.v1", &exact), std::string("slog2-sgamut"));
+        QVERIFY(!exact);
+    }
+
     void curvesAndLuts() {
         auto id = buildCurve("0,0 1,1", 256);
         QVERIFY(near(id[128], 128.0f / 256, 0.002f));
