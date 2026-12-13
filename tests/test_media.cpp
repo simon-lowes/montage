@@ -56034,10 +56034,206 @@ private:
         avformat_close_input(&src);
     }
 
+    // Protocol buffers' wire format, for writing DJI's metadata: a field's key, a varint, a length-delimited field, a
+    // float.
+    static void pbVarint(std::vector<uint8_t>& b, uint64_t v) {
+        do {
+            b.push_back(uint8_t((v & 0x7f) | (v >= 0x80 ? 0x80 : 0)));
+            v >>= 7;
+        } while (v);
+    }
+    static void pbBytes(std::vector<uint8_t>& b, int field, const std::vector<uint8_t>& v) {
+        pbVarint(b, uint64_t(field) << 3 | 2);
+        pbVarint(b, v.size());
+        b.insert(b.end(), v.begin(), v.end());
+    }
+    static void pbUint(std::vector<uint8_t>& b, int field, uint64_t v) {
+        pbVarint(b, uint64_t(field) << 3);
+        pbVarint(b, v);
+    }
+    static void pbFloat(std::vector<uint8_t>& b, int field, float f) {
+        pbVarint(b, uint64_t(field) << 3 | 5);
+        uint32_t u;
+        std::memcpy(&u, &f, 4);
+        for (int k = 0; k < 4; ++k) b.push_back(uint8_t(u >> (8 * k)));
+    }
+    static void pbDouble(std::vector<uint8_t>& b, int field, double d) {
+        pbVarint(b, uint64_t(field) << 3 | 1);
+        uint64_t u;
+        std::memcpy(&u, &d, 8);
+        for (int k = 0; k < 8; ++k) b.push_back(uint8_t(u >> (8 * k)));
+    }
+    static void putBE(std::vector<uint8_t>& b, uint64_t v, int bytes) {
+        for (int k = bytes - 1; k >= 0; --k) b.push_back(uint8_t(v >> (8 * k)));
+    }
+    static void putLE(std::vector<uint8_t>& b, uint64_t v, int bytes) {
+        for (int k = 0; k < bytes; ++k) b.push_back(uint8_t(v >> (8 * k)));
+    }
+    static uint32_t floatU(float f) {
+        uint32_t u;
+        std::memcpy(&u, &f, 4);
+        return u;
+    }
+    static uint64_t doubleU(double d) {
+        uint64_t u;
+        std::memcpy(&u, &d, 8);
+        return u;
+    }
+    // A local tag (two-byte tag and length, big-endian) and its value.
+    static void localTag(std::vector<uint8_t>& b, uint16_t tag, const std::vector<uint8_t>& v) {
+        putBE(b, tag, 2);
+        putBE(b, v.size(), 2);
+        b.insert(b.end(), v.begin(), v.end());
+    }
+    // The camera's orientation as the sensor sees it (sensor to world, w x y z): the camera's turn (a rotation vector)
+    // then the sensor's axes, (-z, -x, y) of the camera's (ShakyCamera::sensor).
+    static std::array<double, 4> sensorAttitude(const std::array<double, 3>& turn) {
+        const double a = std::sqrt(turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2]);
+        std::array<double, 4> q{1, 0, 0, 0};
+        if (a > 0) q = {std::cos(a / 2), std::sin(a / 2) * turn[0] / a, std::sin(a / 2) * turn[1] / a, std::sin(a / 2) * turn[2] / a};
+        // The sensor's axes in the camera's (the transpose of the turn that gives (-z, -x, y)): 120° about (-1, 1, 1) / √3.
+        const double h = 0.5;
+        const std::array<double, 4> p{h, -h, h, h};
+        return {q[0] * p[0] - q[1] * p[1] - q[2] * p[2] - q[3] * p[3], q[0] * p[1] + q[1] * p[0] + q[2] * p[3] - q[3] * p[2],
+                q[0] * p[2] - q[1] * p[3] + q[2] * p[0] + q[3] * p[1], q[0] * p[3] + q[1] * p[2] - q[2] * p[1] + q[3] * p[0]};
+    }
+    // DJI's metadata for one frame: the clip's own in the first (readout, focal length in pixels, the lens's fisheye
+    // coefficients, the stabilisation), then the frame's attitude readings.
+    static std::vector<uint8_t> djmdFrame(const std::vector<std::array<double, 4>>& attitude, bool first, double readout, double focalPixels,
+                                          const std::vector<float>& coefficients, int eis = 0) {
+        std::vector<uint8_t> product;
+        if (first) {
+            std::vector<uint8_t> clip, header, coeffs, packed, ro, fl, es;
+            pbBytes(header, 10, std::vector<uint8_t>{'T', 'e', 's', 't'});
+            pbBytes(clip, 1, header);
+            for (float c : coefficients) putLE(packed, floatU(c), 4);
+            if (!coefficients.empty()) {
+                pbBytes(coeffs, 1, packed);
+                pbBytes(clip, 3, coeffs);
+            }
+            pbUint(ro, 1, uint64_t(std::llround(readout * 1e9)));
+            pbBytes(clip, 4, ro);
+            pbFloat(fl, 1, float(focalPixels));
+            pbBytes(clip, 8, fl);
+            pbUint(es, 1, uint64_t(eis));
+            pbBytes(clip, 9, es);
+            pbBytes(product, 1, clip);
+        }
+        std::vector<uint8_t> frame, header, imu, att;
+        pbUint(header, 2, 123456);
+        pbBytes(frame, 1, header);
+        pbUint(att, 1, 1000);
+        for (const auto& q : attitude) {
+            std::vector<uint8_t> qb;
+            for (int k = 0; k < 4; ++k) pbFloat(qb, k + 1, float(q[size_t(k)]));
+            pbBytes(att, 3, qb);
+        }
+        pbFloat(att, 4, 0.0f);
+        pbBytes(imu, 2, att);
+        pbBytes(frame, 3, imu);
+        pbBytes(product, 3, frame);
+        return product;
+    }
+    // Insta360's trailer: the metadata (protocol buffers) and gyro records, each followed by its format, type and size,
+    // then the footer.
+    static std::vector<uint8_t> insta360Trailer(const std::vector<uint8_t>& metadata, const std::vector<uint8_t>& gyro) {
+        std::vector<uint8_t> t = metadata;
+        t.push_back(1), t.push_back(1);
+        putLE(t, metadata.size(), 4);
+        t.insert(t.end(), gyro.begin(), gyro.end());
+        t.push_back(0), t.push_back(3);
+        putLE(t, gyro.size(), 4);
+        t.insert(t.end(), 32, uint8_t(0));
+        putLE(t, t.size() + 4 + 4 + 32, 4);
+        putLE(t, 3, 4);
+        const char* magic = "8db42d694ccc418790edff439fe026bf";
+        t.insert(t.end(), magic, magic + 32);
+        return t;
+    }
+    // A camera with a fisheye lens (equidistant, with DJI's four coefficients) shaking in front of a wall a unit away:
+    // grey, with cards near its middle row to follow and thin dark lines straight across it above and below them, and
+    // straight up and down beside them.
+    struct FisheyeCamera {
+        double fps = 25, focal = 0.42;
+        std::array<double, 4> k{0.06, -0.02, 0.004, -0.0005};
+        int width = 320, height = 180, frames = 40;
+        // The wall's middle drawn at 1000 points a unit (x -1.8 to 1.8, y -0.8 to 0.8), with cards within 0.2 of the
+        // middle line; beyond it, the lines alone.
+        static constexpr int kTexW = 3600, kTexH = 1600;
+        std::vector<float> tex;
+        FisheyeCamera() : tex(size_t(kTexW) * kTexH) {
+            for (int j = 0; j < kTexH; ++j)
+                for (int i = 0; i < kTexW; ++i) tex[size_t(j) * kTexW + size_t(i)] = float(lines((i + 0.5) / 1000 - 1.8, (j + 0.5) / 1000 - 0.8));
+            std::mt19937 rng(9);
+            std::uniform_real_distribution<double> x(-1.6, 1.6), y(-0.12, 0.12), sz(0.03, 0.08), g(0.05, 0.95);
+            for (int n = 0; n < 260; ++n) {
+                const double cx = x(rng), cy = y(rng), h = sz(rng), shade = g(rng), cross = g(rng);
+                for (int j = int((cy - h + 0.8) * 1000); j < int((cy + h + 0.8) * 1000); ++j)
+                    for (int i = int((cx - h + 1.8) * 1000); i < int((cx + h + 1.8) * 1000); ++i) {
+                        const double px = (i + 0.5) / 1000 - 1.8, py = (j + 0.5) / 1000 - 0.8;
+                        tex[size_t(j) * kTexW + size_t(i)] = float(std::fabs(px - cx) < h / 4 || std::fabs(py - cy) < h / 4 ? cross : shade);
+                    }
+            }
+        }
+        // Grey, with thin dark lines across at y = ±0.42 and up and down at x = ±0.95.
+        static double lines(double x, double y) {
+            const double w = 0.008;
+            double v = 0.8;
+            for (double ly : {-0.42, 0.42}) v -= 0.6 * std::exp(-(y - ly) * (y - ly) / (w * w));
+            for (double lx : {-0.95, 0.95})
+                if (std::fabs(y) < 0.6) v -= 0.6 * std::exp(-(x - lx) * (x - lx) / (w * w));
+            return std::max(v, 0.05);
+        }
+        double wall(double x, double y) const {
+            const double u = (x + 1.8) * 1000 - 0.5, v = (y + 0.8) * 1000 - 0.5;
+            if (u < 0 || v < 0 || u >= kTexW - 1 || v >= kTexH - 1) return lines(x, y);
+            const int i = int(u), j = int(v);
+            const double fu = u - i, fv = v - j;
+            const float* t = &tex[size_t(j) * kTexW + size_t(i)];
+            return (t[0] * (1 - fu) + t[1] * fu) * (1 - fv) + (t[kTexW] * (1 - fu) + t[kTexW + 1] * fu) * fv;
+        }
+        std::array<double, 3> turn(double t) const {
+            const double w = 2 * M_PI;
+            return {0.04 * std::sin(w * 1.3 * t) + 0.015 * std::sin(w * 3.1 * t), 0.05 * std::sin(w * 0.9 * t) + 0.02 * std::sin(w * 2.7 * t),
+                    0.03 * std::sin(w * 1.7 * t)};
+        }
+        GyroLens lens() const {
+            GyroLens l;
+            l.model = GyroLens::Fisheye;
+            for (size_t i = 0; i < 4; ++i) l.k[i] = k[i];
+            return l;
+        }
+        // The camera's view at time t through its lens (four samples a pixel, a global shutter).
+        QImage view(double t) const {
+            QImage img(width, height, QImage::Format_RGB32);
+            const auto tr = turn(t);
+            const double a0 = std::sqrt(tr[0] * tr[0] + tr[1] * tr[1] + tr[2] * tr[2]);
+            QMatrix4x4 r;
+            if (a0 > 0) r.rotate(float(a0 * 180 / M_PI), float(tr[0] / a0), float(tr[1] / a0), float(tr[2] / a0));
+            const GyroLens l = lens();
+            for (int y = 0; y < height; ++y) {
+                auto* line = reinterpret_cast<QRgb*>(img.scanLine(y));
+                for (int x = 0; x < width; ++x) {
+                    double sum = 0;
+                    for (int s = 0; s < 4; ++s) {
+                        const double u = (x + 0.25 + 0.5 * (s & 1) - width / 2.0) / (focal * width);
+                        const double v = (y + 0.25 + 0.5 * (s >> 1) - height / 2.0) / (focal * width);
+                        double rx, ry, rz;
+                        if (!gyroUnproject(l, u, v, rx, ry, rz)) continue;
+                        const QVector3D d = r.map(QVector3D(float(rx), float(ry), float(rz)));
+                        sum += d.z() > 1e-3f ? wall(d.x() / d.z(), d.y() / d.z()) : 0.05;
+                    }
+                    const int g = std::clamp(int(sum / 4 * 255 + 0.5), 0, 255);
+                    line[x] = qRgb(g, g, g);
+                }
+            }
+            return img;
+        }
+    };
     // Copies a video's picture into a new file with a data track of the given packets (seconds, bytes), tagged gpmd;
-    // `camm` then renames the tag in the file.
+    // another `tag` (four characters) then renames it in the file.
     void addDataTrack(const std::string& in, const std::string& out, const std::vector<std::pair<double, std::vector<uint8_t>>>& packets,
-                      double packetSeconds, bool camm) {
+                      double packetSeconds, const char* tag = "gpmd") {
         AVFormatContext* src = nullptr;
         QVERIFY(avformat_open_input(&src, in.c_str(), nullptr, nullptr) >= 0);
         QVERIFY(avformat_find_stream_info(src, nullptr) >= 0);
@@ -56083,12 +56279,12 @@ private:
         avio_closep(&dst->pb);
         avformat_free_context(dst);
         avformat_close_input(&src);
-        if (camm) {
+        if (std::strcmp(tag, "gpmd") != 0) {
             QFile f(QString::fromStdString(out));
             QVERIFY(f.open(QIODevice::ReadWrite));
             QByteArray bytes = f.readAll();
             QVERIFY(bytes.count("gpmd") >= 1);
-            bytes.replace("gpmd", "camm");
+            bytes.replace("gpmd", QByteArray(tag, 4));
             f.seek(0);
             f.write(bytes);
         }
@@ -56276,7 +56472,7 @@ private slots:
             camm.push_back({tau + 0.0025, ab});
         }
         const std::string cammVideo = path("shaky-camm.mov");
-        addDataTrack(video, cammVideo, camm, 0.0025, true);
+        addDataTrack(video, cammVideo, camm, 0.0025, "camm");
         MotionData dc;
         QVERIFY2(readMotionData(cammVideo, dc, &err), err.c_str());
         QCOMPARE(QString::fromStdString(dc.source), QStringLiteral("CAMM"));
@@ -56319,7 +56515,7 @@ private slots:
             gpmf.push_back({double(second), klv("DEVC", 0, 1, int(devc.size()), devc)});
         }
         const std::string gpmfVideo = path("shaky-gpmf.mp4");
-        addDataTrack(video, gpmfVideo, gpmf, 1.0, false);
+        addDataTrack(video, gpmfVideo, gpmf, 1.0);
         MotionData dg;
         QVERIFY2(readMotionData(gpmfVideo, dg, &err), err.c_str());
         QCOMPARE(QString::fromStdString(dg.source), QStringLiteral("GoPro GPMF"));
@@ -56339,6 +56535,335 @@ private slots:
         for (ImuSample& r : d.samples) r.gyro = {noise(rng), noise(rng), noise(rng)};
         GyroSync wrong;
         QVERIFY(!syncMotionData(d, cm, wrong, &err));
+    }
+
+    void cameraMotionFormats() {
+        // The shaky camera's footage, and its readings (37 ms behind the picture) written as each kind of camera writes
+        // them: Sony's rtmd, DJI's djmd, Canon's cndm and Blackmagic RAW's tracks, and Insta360's trailer.
+        const ShakyCamera cam;
+        std::vector<QImage> frames;
+        for (int i = 0; i < cam.frames; ++i) frames.push_back(cam.view(i / cam.fps, true));
+        const std::string video = path("formats.mp4");
+        writeFrames(video, frames, cam.fps);
+        const double lag = 0.037, readout = cam.readout / cam.fps;
+        const int dataFrames = cam.frames + 6;
+        std::string err;
+        const CameraMotion cm = analyzeCameraMotion(video, 0, cam.frames / cam.fps, {}, nullptr, &err);
+        QVERIFY2(cm.steps.size() > 16, err.c_str());
+        auto spinAt = [&](double t) { return ShakyCamera::sensor(cam.spin(t - lag)); };
+        auto pushAt = [&](double t) { return ShakyCamera::sensor(cam.push(t - lag)); };
+        // Each file reads to the readings written into it (within what the format keeps of them), and lines up with
+        // the picture as the .gcsv log of gyroStabilization does.
+        auto check = [&](const std::string& file, const QString& source, double rate, double tolerance, bool accel, double readoutWritten,
+                         double focal) {
+            QVERIFY2(hasMotionData(file), qPrintable(source));
+            MotionData d;
+            QVERIFY2(readMotionData(file, d, &err), err.c_str());
+            QCOMPARE(QString::fromStdString(d.source), source);
+            QVERIFY2(std::fabs(d.rate() - rate) < rate * 0.02, qPrintable(source + " " + QString::number(d.rate())));
+            QCOMPARE(d.hasAccel, accel);
+            QVERIFY2(std::fabs(d.readout - readoutWritten) < 1e-6, qPrintable(source + " " + QString::number(d.readout)));
+            QVERIFY2(std::fabs(d.focal - focal) < 1e-6 && d.lens.empty(), qPrintable(source));
+            double worst = 0, worstAccel = 0;
+            int compared = 0;
+            for (const ImuSample& s : d.samples) {
+                if (s.t < 0.02 || s.t > cam.frames / cam.fps) continue;
+                const auto g = spinAt(s.t), a = pushAt(s.t);
+                for (size_t k = 0; k < 3; ++k) {
+                    worst = std::max(worst, std::fabs(s.gyro[k] - g[k]));
+                    if (accel) worstAccel = std::max(worstAccel, std::fabs(s.accel[k] - a[k]));
+                }
+                ++compared;
+            }
+            QVERIFY2(compared > rate && worst < tolerance, qPrintable(source + " " + QString::number(worst)));
+            QVERIFY2(worstAccel < 0.08, qPrintable(source + " " + QString::number(worstAccel)));
+            GyroSync sync;
+            QVERIFY2(syncMotionData(d, cm, sync, &err), err.c_str());
+            QVERIFY2(std::fabs(sync.offset - lag) < 0.004 && sync.axis == (std::array<int, 3>{1, 2, 0}) && sync.sign == (std::array<int, 3>{-1, 1, -1}),
+                     qPrintable(source + " " + QString::number(sync.offset)));
+            if (focal > 0) QCOMPARE(sync.focal, focal);
+        };
+        auto half = [](std::vector<uint8_t>& b, double v) {
+            const qfloat16 h = qfloat16(static_cast<float>(v));
+            uint16_t bits;
+            std::memcpy(&bits, &h, 2);
+            putBE(b, bits, 2);
+        };
+        const double deg = 180 / M_PI;
+
+        // Sony: a frame's sample (its 28-byte header, a set's key, then tags in a container): the readout, the gyro in
+        // degrees a second at 100 counts a unit less a zero-rate offset, the accelerometer in g at 4096 a unit.
+        {
+            std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+            const std::array<int, 3> zero{12, -7, 3};
+            for (int i = 0; i < dataFrames; ++i) {
+                std::vector<uint8_t> tags, gyro, accl;
+                putBE(tags, 0xe40e, 2), putBE(tags, 4, 2), putBE(tags, uint32_t(std::lround(readout * 1e6)), 4);
+                localTag(tags, 0xe438, {0});
+                std::vector<uint8_t> v;
+                putBE(v, floatU(100), 4);
+                localTag(tags, 0xe439, v);
+                v.clear();
+                for (int z : zero) putBE(v, uint16_t(int16_t(z)), 2);
+                localTag(tags, 0xe43d, v);
+                localTag(tags, 0xe43e, {0x80, 0x00});
+                v.clear();
+                putBE(v, floatU(4096), 4);
+                localTag(tags, 0xe448, {0});
+                localTag(tags, 0xe449, v);
+                putBE(gyro, 16, 4), putBE(gyro, 6, 4), putBE(accl, 16, 4), putBE(accl, 6, 4);
+                for (int k = 0; k < 16; ++k) {
+                    const double t = i / cam.fps + k / 400.0;
+                    const auto g = spinAt(t), a = pushAt(t);
+                    for (size_t c = 0; c < 3; ++c) {
+                        putBE(gyro, uint16_t(int16_t(std::lround(g[c] * deg * 100) + zero[c])), 2);
+                        putBE(accl, uint16_t(int16_t(std::lround(a[c] / 9.80665 * 4096))), 2);
+                    }
+                }
+                localTag(tags, 0xe43b, gyro);
+                localTag(tags, 0xe44b, accl);
+                std::vector<uint8_t> b(0x1c, 0);
+                b[1] = 0x1c;
+                const uint8_t key[16] = {0x06, 0x0e, 0x2b, 0x34, 0x02, 0x53, 0x01, 0x01, 0x0c, 0x02, 0x01, 0x01, 0x02, 0x01, 0x00, 0x00};
+                b.insert(b.end(), key, key + 16);
+                localTag(b, 0x8300, tags);
+                packets.push_back({i / cam.fps, b});
+            }
+            const std::string file = path("formats-sony.mp4");
+            addDataTrack(video, file, packets, 1 / cam.fps, "rtmd");
+            check(file, "Sony rtmd", 400, 0.0006, true, readout, 0);
+            if (QTest::currentTestFailed()) return;
+        }
+        // DJI: each frame's attitude readings (16, the sensor's orientation), the clip's readout and focal length (in
+        // pixels) in the first; the gyro readings come from the turns between them.
+        {
+            std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+            for (int i = 0; i < dataFrames; ++i) {
+                std::vector<std::array<double, 4>> att;
+                for (int k = 0; k < 16; ++k) att.push_back(sensorAttitude(cam.turn(i / cam.fps + k / 400.0 - lag)));
+                packets.push_back({i / cam.fps, djmdFrame(att, i == 0, readout, cam.focal * cam.width, {})});
+            }
+            const std::string file = path("formats-dji.mp4");
+            addDataTrack(video, file, packets, 1 / cam.fps, "djmd");
+            check(file, "DJI djmd", 400, 0.002, false, readout, cam.focal);
+            if (QTest::currentTestFailed()) return;
+            // A clip the camera stabilised itself is refused, with that reason.
+            MotionData steadied;
+            const std::vector<uint8_t> steadiedFrame = djmdFrame({{1, 0, 0, 0}, {1, 0, 0, 0}}, true, readout, 192, {}, 1);
+            QVERIFY(parseDjmd(steadiedFrame.data(), steadiedFrame.size(), 0, 0.04, 320, steadied));
+            QVERIFY(steadied.steadiedInCamera);
+        }
+        // Canon: a frame's timecode and acquisition metadata (a set's key, a long-form length, then tags): the readout in
+        // nanoseconds, how many readings are stored, the gyro in degrees a second and the accelerometer in g as half
+        // floats, followed by unused room.
+        {
+            std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+            for (int i = 0; i < dataFrames; ++i) {
+                std::vector<uint8_t> tags, gyro, accl, v;
+                putBE(v, uint32_t(std::lround(readout * 1e9)), 4);
+                localTag(tags, 0xe209, v);
+                localTag(tags, 0xe21e, {16, 16, 0});
+                localTag(tags, 0xe226, {0});
+                for (int k = 0; k < 16; ++k) {
+                    const double t = i / cam.fps + k / 400.0;
+                    const auto g = spinAt(t), a = pushAt(t);
+                    for (size_t c = 0; c < 3; ++c) half(gyro, g[c] * deg), half(accl, a[c] / 9.80665);
+                }
+                gyro.resize(gyro.size() + 4 * 6, 0), accl.resize(accl.size() + 4 * 6, 0);
+                localTag(tags, 0xe21f, gyro);
+                localTag(tags, 0xe220, accl);
+                std::vector<uint8_t> acquisition = {0x06, 0x0e, 0x2b, 0x34, 0x02, 0x53, 0x01, 0x01, 0x0c, 0x02, 0x01, 0x01, 0x7f, 0x01, 0x00, 0x00, 0x82};
+                putBE(acquisition, tags.size(), 2);
+                acquisition.insert(acquisition.end(), tags.begin(), tags.end());
+                std::vector<uint8_t> b;
+                putLE(b, 1, 4), putLE(b, 12, 4);
+                b.insert(b.end(), 12, uint8_t(0));
+                putLE(b, 2, 4), putLE(b, acquisition.size(), 4);
+                b.insert(b.end(), acquisition.begin(), acquisition.end());
+                packets.push_back({i / cam.fps, b});
+            }
+            const std::string file = path("formats-canon.mp4");
+            addDataTrack(video, file, packets, 1 / cam.fps, "CNDM");
+            check(file, "Canon cndm", 400, 0.0006, true, readout, 0);
+            if (QTest::currentTestFailed()) return;
+        }
+        // Blackmagic RAW: a reading a packet ("mogy", radians a second; "moac", the acceleration felt, m/s²), in a track
+        // of no type Montage knows: the packets tell.
+        {
+            std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+            for (double t = 0; t < dataFrames / cam.fps; t += 1 / 400.0) {
+                const auto g = spinAt(t), a = pushAt(t + 1 / 800.0);
+                std::vector<uint8_t> gb, ab;
+                putBE(gb, 20, 4), putBE(ab, 20, 4);
+                gb.insert(gb.end(), {'m', 'o', 'g', 'y'});
+                ab.insert(ab.end(), {'m', 'o', 'a', 'c'});
+                for (size_t c = 0; c < 3; ++c) putLE(gb, floatU(float(g[c])), 4), putLE(ab, floatU(float(-a[c])), 4);
+                packets.push_back({t, gb});
+                packets.push_back({t + 1 / 800.0, ab});
+            }
+            const std::string file = path("formats-braw.mov");
+            addDataTrack(video, file, packets, 1 / 800.0, "imud");
+            check(file, "Blackmagic RAW", 400, 0.0001, true, -1, 0);
+            if (QTest::currentTestFailed()) return;
+        }
+        // Insta360: the trailer appended to the file: the metadata (its first frame at 5 s on the camera's clock in
+        // milliseconds, the readout) and the readings as doubles (g, radians a second) 200 times a second.
+        {
+            std::vector<uint8_t> meta, gyro;
+            pbUint(meta, 24, 5000);
+            pbDouble(meta, 25, readout * 1000);
+            pbUint(meta, 62, 0);
+            for (int n = 0; n < int(dataFrames / cam.fps * 200); ++n) {
+                const double t = n / 200.0;
+                putLE(gyro, uint64_t(5000 + 5 * n), 8);
+                const auto g = spinAt(t), a = pushAt(t);
+                for (size_t c = 0; c < 3; ++c) putLE(gyro, doubleU(a[c] / 9.80665), 8);
+                for (size_t c = 0; c < 3; ++c) putLE(gyro, doubleU(g[c]), 8);
+            }
+            const std::string file = path("formats-insta360.mp4");
+            QVERIFY(QFile::copy(QString::fromStdString(video), QString::fromStdString(file)));
+            {
+                QFile f(QString::fromStdString(file));
+                QVERIFY(f.open(QIODevice::Append));
+                const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+                f.write(reinterpret_cast<const char*>(t.data()), qint64(t.size()));
+            }
+            check(file, "Insta360", 200, 0.0001, true, readout, 0);
+            if (QTest::currentTestFailed()) return;
+            // The raw kind: the clock in microseconds, offset counts over the sensors' ranges (±16 g, ±2000°/s).
+            std::vector<uint8_t> rawMeta, rawGyro, range;
+            pbUint(rawMeta, 24, 5000000);
+            pbUint(rawMeta, 62, 1);
+            pbUint(range, 1, 16), pbUint(range, 2, 2000);
+            pbBytes(rawMeta, 65, range);
+            for (int n = 0; n < 400; ++n) {
+                const double t = n / 400.0;
+                putLE(rawGyro, uint64_t(5000000 + 2500 * n), 8);
+                const auto g = spinAt(t), a = pushAt(t);
+                for (size_t c = 0; c < 3; ++c) putLE(rawGyro, uint16_t(std::lround(a[c] / 9.80665 / 16 * 32768) + 32768), 2);
+                for (size_t c = 0; c < 3; ++c) putLE(rawGyro, uint16_t(std::lround(g[c] * deg / 2000 * 32768) + 32768), 2);
+            }
+            const std::vector<uint8_t> t = insta360Trailer(rawMeta, rawGyro);
+            MotionData raw;
+            QVERIFY2(parseInsta360(t.data(), t.size(), raw, &err), err.c_str());
+            QCOMPARE(int(raw.samples.size()), 400);
+            for (int n : {0, 133, 399}) {
+                const auto g = spinAt(n / 400.0);
+                QVERIFY(std::fabs(raw.samples[size_t(n)].t - n / 400.0) < 1e-9);
+                for (size_t c = 0; c < 3; ++c) QVERIFY(std::fabs(raw.samples[size_t(n)].gyro[c] - g[c]) < 0.002);
+            }
+        }
+    }
+
+    void gyroLensDistortion() {
+        // A fisheye camera shaking before a wall with straight lines on it, and DJI's metadata for it: the attitude 16
+        // times a frame (37 ms behind the picture), the lens's focal length and its four coefficients.
+        const FisheyeCamera cam;
+        std::vector<QImage> frames;
+        for (int i = 0; i < cam.frames; ++i) frames.push_back(cam.view(i / cam.fps));
+        const std::string video = path("fisheye.mp4");
+        writeFrames(video, frames, cam.fps);
+        const double lag = 0.037;
+        std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+        for (int i = 0; i < cam.frames + 6; ++i) {
+            std::vector<std::array<double, 4>> att;
+            for (int k = 0; k < 16; ++k) att.push_back(sensorAttitude(cam.turn(i / cam.fps + k / 400.0 - lag)));
+            packets.push_back({i / cam.fps, djmdFrame(att, i == 0, 0, cam.focal * cam.width, {float(cam.k[0]), float(cam.k[1]), float(cam.k[2]), float(cam.k[3])})});
+        }
+        const std::string file = path("fisheye-dji.mp4");
+        addDataTrack(video, file, packets, 1 / cam.fps, "djmd");
+        MotionData d;
+        std::string err;
+        QVERIFY2(readMotionData(file, d, &err), err.c_str());
+        QVERIFY(d.lens.model == GyroLens::Fisheye && std::fabs(d.focal - cam.focal) < 1e-6);
+        for (size_t i = 0; i < 4; ++i) QVERIFY(std::fabs(d.lens.k[i] - cam.k[i]) < 1e-6);
+
+        // Analyze lines the data up with the fisheye picture and keeps the lens in the camera's path.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = cam.width, s.height = cam.height, s.fps = {25, 1};
+        MediaItem mi = probeOrFail(p, file);
+        p.media.push_back(mi);
+        QVERIFY(edit::placeMedia(p, s, mi.id, 0, 0, cam.frames, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip& clip = trackAt(s, {TrackKind::Video, 0})->clips.at(0);
+        std::string motion, gyro, note;
+        QVERIFY2(analyzeClipStabilization(p, s, clip, motion, {}, nullptr, &err, &gyro, &note), err.c_str());
+        QVERIFY2(gyro.rfind("gyro 2\n", 0) == 0, note.c_str());
+        GyroPath gp;
+        QVERIFY(gyroPathFromString(gyro, gp));
+        QVERIFY(gp.lens.model == GyroLens::Fisheye && std::fabs(gp.lens.k[1] - d.lens.k[1]) < 1e-9 && std::fabs(gp.focal - d.focal) < 1e-9);
+        std::string source;
+        double focal = 0;
+        GyroLens summary;
+        QVERIFY(gyroPathSummary(gyro, source, focal, &summary) && summary.model == GyroLens::Fisheye && source == "DJI djmd");
+        QVERIFY(gyroFieldOfView(focal, summary) > 2 * std::atan(0.5 / focal) * 180 / M_PI);  // (a fisheye sees more)
+
+        // Held at the first frame's view (level) with the distortion removed, showing the edges as they are.
+        Effect st = makeEffect(p, "stabilize");
+        st.strings["motion"] = motion;
+        st.strings["gyro"] = gyro;
+        st.params["method"] = Param(3.0);
+        st.params["smoothness"] = Param(0.0);
+        st.params["framing"] = Param(1.0);
+        clip.effects.push_back(st);
+        // How far a dark line strays from straight: the middle of its darkness in each column (or row) given, over the
+        // rows (or columns) at0 to at1, a straight line fitted through them, the worst distance from it (pixels) and
+        // where it lies at the middle of `along`.
+        auto straightness = [&](const Image& img, bool across, const std::vector<int>& along, int at0, int at1, double& where) {
+            std::vector<std::pair<double, double>> pts;
+            for (int a : along) {
+                double top = 0, sum = 0, weight = 0;
+                bool covered = true;
+                for (int b = at0; b <= at1; ++b) {
+                    const float* px = across ? img.at(a, b) : img.at(b, a);
+                    covered = covered && px[3] > 0.99f;
+                    top = std::max(top, double(px[1]));
+                }
+                if (!covered) continue;
+                for (int b = at0; b <= at1; ++b) {
+                    const float* px = across ? img.at(a, b) : img.at(b, a);
+                    const double w = std::max(0.0, top - px[1] - 0.05);
+                    sum += w * b, weight += w;
+                }
+                if (weight > 0) pts.push_back({double(a), sum / weight});
+            }
+            if (pts.size() < along.size() * 3 / 4) return 1e9;
+            double sx = 0, sy = 0, sxx = 0, sxy = 0;
+            for (const auto& [x, y] : pts) sx += x, sy += y, sxx += x * x, sxy += x * y;
+            const double n = double(pts.size()), b = (n * sxy - sx * sy) / (n * sxx - sx * sx), a = (sy - b * sx) / n;
+            double worst = 0;
+            for (const auto& [x, y] : pts) worst = std::max(worst, std::fabs(y - (a + b * x)));
+            where = a + b * (along.front() + along.back()) / 2.0;
+            return worst;
+        };
+        auto span = [](std::initializer_list<std::pair<int, int>> ranges) {
+            std::vector<int> v;
+            for (const auto& [a, b] : ranges)
+                for (int i = a; i <= b; ++i) v.push_back(i);
+            return v;
+        };
+        // In the straightened view (focal length 134.4 pixels) the line across at y = 0.42 lies at row 90 + 0.42 x
+        // 134.4 = 146.4, the one up and down at x = 0.95 at column 160 + 0.95 x 134.4 = 287.7 (measured clear of the
+        // other lines and the cards).
+        const std::vector<int> columns = span({{50, 265}}), rows = span({{40, 60}, {120, 140}, {152, 168}});
+        for (int f : {9, 22, 33}) {
+            const Image img = renderProgramFrame(p, s, f, {});
+            double y = 0, x = 0;
+            const double acrossErr = straightness(img, true, columns, 134, 158, y);
+            const double downErr = straightness(img, false, rows, 276, 299, x);
+            QVERIFY2(acrossErr < 1 && std::fabs(y - 146.4) < 1.5, qPrintable(QString("%1: %2 at %3").arg(f).arg(acrossErr).arg(y)));
+            QVERIFY2(downErr < 1 && std::fabs(x - 287.7) < 1.5, qPrintable(QString("%1: %2 at %3").arg(f).arg(downErr).arg(x)));
+        }
+        // As shot, and stabilised keeping the lens's look, the line across bends (it is below the lens's middle).
+        double y = 0;
+        const std::vector<int> fisheyeColumns = span({{70, 250}});
+        clip.effects.back().enabled = false;
+        const double asShot = straightness(renderProgramFrame(p, s, 22, {}), true, fisheyeColumns, 128, 160, y);
+        QVERIFY2(asShot > 2, std::to_string(asShot).c_str());
+        clip.effects.back().enabled = true;
+        clip.effects.back().params["gyro_lens"] = Param(1.0);
+        const double kept = straightness(renderProgramFrame(p, s, 22, {}), true, fisheyeColumns, 128, 160, y);
+        QVERIFY2(kept > 2, std::to_string(kept).c_str());
     }
 
     void floatPicturesKeepTheirRange() {

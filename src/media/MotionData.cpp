@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <sstream>
 
 extern "C" {
@@ -76,6 +77,25 @@ constexpr double kStandardGravity = 9.80665;
 // Puts the readings in time order and gives each gyro reading the acceleration at its time (from accelerometer
 // readings sent apart from the gyro's).
 void finish(MotionData& d) {
+    // Orientation readings: the turn between each two, at their mean speed, a gyro reading half way between them.
+    if (!d.attitude.empty()) {
+        auto& a = d.attitude;
+        std::stable_sort(a.begin(), a.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+        for (size_t i = 0; i + 1 < a.size(); ++i) {
+            const double dt = a[i + 1].first - a[i].first;
+            const Q p = qnorm(a[i].second);
+            Q q = qnorm(a[i + 1].second);
+            if (!(dt > 1e-7) || !std::isfinite(qdot(p, q))) continue;
+            if (qdot(p, q) < 0)
+                for (double& v : q) v = -v;
+            const V w = qlog(qmul(qconj(p), q));  // (in the camera's own axes)
+            ImuSample s;
+            s.t = (a[i].first + a[i + 1].first) / 2;
+            s.gyro = {float(w[0] / dt), float(w[1] / dt), float(w[2] / dt)};
+            d.samples.push_back(s);
+        }
+        a.clear();
+    }
     // (readings that are not numbers, from a damaged file, are left out)
     auto finite = [](const ImuSample& s) {
         return std::isfinite(s.t) && std::isfinite(s.accel[0]) && std::isfinite(s.accel[1]) && std::isfinite(s.accel[2]) &&
@@ -216,6 +236,121 @@ void readGpmf(const uint8_t* p, size_t size, double t0, double t1, MotionData& o
     });
 }
 
+// ---- The other cameras' formats ------------------------------------------------------------------------------------
+float floatBits(uint32_t u) {
+    float f;
+    std::memcpy(&f, &u, 4);
+    return f;
+}
+double doubleBits(uint64_t u) {
+    double f;
+    std::memcpy(&f, &u, 8);
+    return f;
+}
+// An IEEE half-precision number.
+float halfFloat(uint16_t h) {
+    const int sign = h >> 15, exp = (h >> 10) & 0x1f, man = h & 0x3ff;
+    float v;
+    if (exp == 0) v = std::ldexp(float(man), -24);
+    else if (exp == 31) v = man ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity();
+    else v = std::ldexp(float(man + 1024), exp - 25);
+    return sign ? -v : v;
+}
+
+// Local tags as SMPTE's KLV sets carry them (and Sony's and Canon's metadata): a two-byte tag and a two-byte length
+// (big-endian), then the value; a 16-byte key (06 0E 2B 34...) between them is passed over, tag 8300 holds tags of its
+// own, and tag 0 or FFFF ends its level. Calls f(tag, value, length) for each.
+template <typename F>
+void walkLocalTags(const uint8_t* p, size_t size, F&& f) {
+    std::vector<size_t> ends{size};
+    size_t at = 0;
+    while (!ends.empty()) {
+        const size_t end = ends.back();
+        if (at + 2 > end) {
+            at = end;
+            ends.pop_back();
+            continue;
+        }
+        const uint16_t tag = AV_RB16(p + at);
+        if (tag == 0x060e) {
+            at += 16;
+            continue;
+        }
+        if (tag == 0 || tag == 0xffff || at + 4 > end) {
+            at = end;
+            continue;
+        }
+        const size_t len = AV_RB16(p + at + 2);
+        at += 4;
+        if (at + len > end) {
+            at = end;
+            continue;
+        }
+        if (tag == 0x8300) {
+            if (ends.size() < 64) ends.push_back(at + len);
+            else at += len;
+            continue;
+        }
+        f(tag, p + at, len);
+        at += len;
+    }
+}
+
+// Protocol buffers' wire format: each field's number, wire type and value (a number for varints and fixed sizes, the
+// bytes of a length-delimited one).
+struct Proto {
+    const uint8_t* p;
+    size_t size, at = 0;
+    struct Field {
+        uint32_t number = 0;
+        int wire = 0;
+        uint64_t value = 0;
+        const uint8_t* data = nullptr;
+        size_t length = 0;
+    };
+    bool varint(uint64_t& v) {
+        v = 0;
+        for (int shift = 0; shift < 64 && at < size; shift += 7) {
+            const uint8_t b = p[at++];
+            v |= uint64_t(b & 0x7f) << shift;
+            if (!(b & 0x80)) return true;
+        }
+        return false;
+    }
+    bool next(Field& f) {
+        uint64_t key;
+        if (at >= size || !varint(key)) return false;
+        f = Field{};
+        f.number = uint32_t(key >> 3);
+        f.wire = int(key & 7);
+        switch (f.wire) {
+            case 0: return varint(f.value);
+            case 1:
+                if (at + 8 > size) return false;
+                f.value = AV_RL64(p + at), at += 8;
+                return true;
+            case 2: {
+                uint64_t len;
+                if (!varint(len) || len > size - at) return false;
+                f.data = p + at, f.length = size_t(len), at += size_t(len);
+                return true;
+            }
+            case 5:
+                if (at + 4 > size) return false;
+                f.value = AV_RL32(p + at), at += 4;
+                return true;
+            default: return false;
+        }
+    }
+};
+// Calls f(field) for each field of a message.
+template <typename F>
+void walkProto(const uint8_t* p, size_t size, F&& f) {
+    Proto pb{p, size};
+    Proto::Field field;
+    while (pb.next(field)) f(field);
+}
+
 double fileOrigin(const AVFormatContext* fmt) {
     return fmt->start_time == AV_NOPTS_VALUE ? 0.0 : double(fmt->start_time) / AV_TIME_BASE;
 }
@@ -231,18 +366,123 @@ std::filesystem::path sidecar(const std::string& videoPath) {
     return {};
 }
 
-int motionStream(AVFormatContext* fmt, bool& gpmf) {
-    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
-        const uint32_t tag = fmt->streams[i]->codecpar->codec_tag;
-        if (tag == MKTAG('g', 'p', 'm', 'd') || tag == MKTAG('c', 'a', 'm', 'm')) {
-            gpmf = tag == MKTAG('g', 'p', 'm', 'd');
-            return int(i);
-        }
+// The kinds of motion track, by the track's sample type, else by what a packet holds.
+enum class MotionTrack { None, Gpmf, Camm, Rtmd, Djmd, Cndm, Braw };
+MotionTrack trackByTag(uint32_t tag) {
+    if (tag == MKTAG('g', 'p', 'm', 'd')) return MotionTrack::Gpmf;
+    if (tag == MKTAG('c', 'a', 'm', 'm')) return MotionTrack::Camm;
+    if (tag == MKTAG('r', 't', 'm', 'd')) return MotionTrack::Rtmd;
+    if (tag == MKTAG('d', 'j', 'm', 'd')) return MotionTrack::Djmd;
+    if (tag == MKTAG('C', 'N', 'D', 'M') || tag == MKTAG('c', 'n', 'd', 'm')) return MotionTrack::Cndm;
+    return MotionTrack::None;
+}
+MotionTrack trackByPacket(const uint8_t* d, size_t n) {
+    if (n >= 20 && (std::memcmp(d + 4, "mogy", 4) == 0 || std::memcmp(d + 4, "moac", 4) == 0)) return MotionTrack::Braw;
+    if (n > 0x1c + 4 && d[0] == 0 && d[1] == 0x1c) return MotionTrack::Rtmd;
+    // Canon's: entries (a type, a length) of which the acquisition metadata is KLV sets.
+    for (size_t at = 0; at + 8 <= n;) {
+        const uint32_t id = AV_RL32(d + at), len = AV_RL32(d + at + 4);
+        if ((id != 1 && id != 2) || len > n - at - 8) break;
+        if (id == 2 && len >= 16 && AV_RB32(d + at + 8) == 0x060e2b34) return MotionTrack::Cndm;
+        at += 8 + len;
     }
-    return -1;
+    return MotionTrack::None;
+}
+const char* trackSource(MotionTrack k) {
+    switch (k) {
+        case MotionTrack::Gpmf: return "GoPro GPMF";
+        case MotionTrack::Camm: return "CAMM";
+        case MotionTrack::Rtmd: return "Sony rtmd";
+        case MotionTrack::Djmd: return "DJI djmd";
+        case MotionTrack::Cndm: return "Canon cndm";
+        case MotionTrack::Braw: return "Blackmagic RAW";
+        default: return "";
+    }
+}
+bool candidate(const AVStream* st) {
+    return st->codecpar->codec_type == AVMEDIA_TYPE_DATA || trackByTag(st->codecpar->codec_tag) != MotionTrack::None;
+}
+
+// An Insta360 trailer at the end of the file: its bytes (with the footer), or none.
+std::vector<uint8_t> insta360Trailer(const std::string& videoPath) {
+    std::ifstream f(std::filesystem::u8path(videoPath), std::ios::binary | std::ios::ate);
+    if (!f) return {};
+    const std::streamoff size = f.tellg();
+    if (size < 72) return {};
+    std::vector<uint8_t> footer(72);
+    f.seekg(size - 72);
+    if (!f.read(reinterpret_cast<char*>(footer.data()), 72) || std::memcmp(footer.data() + 40, "8db42d694ccc418790edff439fe026bf", 32) != 0)
+        return {};
+    const std::streamoff trailer = std::streamoff(AV_RL32(footer.data() + 32));
+    if (trailer < 72 || trailer > size || trailer > (std::streamoff(1) << 30)) return {};
+    std::vector<uint8_t> bytes(static_cast<size_t>(trailer));
+    f.seekg(size - trailer);
+    if (!f.read(reinterpret_cast<char*>(bytes.data()), trailer)) return {};
+    return bytes;
 }
 
 }  // namespace
+
+bool gyroProject(const GyroLens& lens, double x, double y, double z, double& u, double& v) {
+    const auto& k = lens.k;
+    if (lens.model == GyroLens::Fisheye) {
+        const double r = std::hypot(x, y), th = std::atan2(r, z), t2 = th * th;
+        // (past where the drawn angle stops growing, the model no longer holds)
+        if (1 + t2 * (3 * k[0] + t2 * (5 * k[1] + t2 * (7 * k[2] + t2 * 9 * k[3]))) <= 0) return false;
+        const double d = th * (1 + t2 * (k[0] + t2 * (k[1] + t2 * (k[2] + t2 * k[3]))));
+        if (r < 1e-12) {
+            if (z <= 0) return false;
+            u = v = 0;
+            return true;
+        }
+        u = d * x / r, v = d * y / r;
+        return true;
+    }
+    if (z <= 1e-9) return false;
+    u = x / z, v = y / z;
+    if (lens.model == GyroLens::Radial) {
+        const double r2 = u * u + v * v;
+        if (1 + r2 * (3 * k[0] + r2 * (5 * k[1] + r2 * 7 * k[2])) <= 0) return false;
+        const double d = 1 + r2 * (k[0] + r2 * (k[1] + r2 * k[2]));
+        u *= d, v *= d;
+    }
+    return true;
+}
+
+bool gyroUnproject(const GyroLens& lens, double u, double v, double& x, double& y, double& z) {
+    const auto& k = lens.k;
+    const double rd = std::hypot(u, v);
+    if (lens.model == GyroLens::None || rd < 1e-12) {
+        x = u, y = v, z = 1;
+        return true;
+    }
+    // The undistorted radius (an angle for a fisheye) by Newton's method from the drawn one.
+    const bool fish = lens.model == GyroLens::Fisheye;
+    double r = rd;
+    bool done = false;
+    for (int it = 0; it < 30 && !done; ++it) {
+        const double r2 = r * r;
+        const double f = fish ? r * (1 + r2 * (k[0] + r2 * (k[1] + r2 * (k[2] + r2 * k[3])))) - rd
+                              : r * (1 + r2 * (k[0] + r2 * (k[1] + r2 * k[2]))) - rd;
+        const double df = fish ? 1 + r2 * (3 * k[0] + r2 * (5 * k[1] + r2 * (7 * k[2] + r2 * 9 * k[3])))
+                               : 1 + r2 * (3 * k[0] + r2 * (5 * k[1] + r2 * 7 * k[2]));
+        if (df <= 0) return false;
+        const double step = f / df;
+        r -= step;
+        if (r < 0) return false;
+        done = std::fabs(step) < 1e-12;
+    }
+    if (!done) return false;
+    if (fish) {
+        if (r >= M_PI) return false;
+        const double s = std::sin(r);
+        x = s * u / rd, y = s * v / rd, z = std::cos(r);
+        if (z > 1e-9) x /= z, y /= z, z = 1;
+    } else {
+        x = r * u / rd, y = r * v / rd, z = 1;
+    }
+    return true;
+}
 
 double MotionData::rate() const {
     if (samples.size() < 2) return 0;
@@ -285,6 +525,310 @@ bool parseCamm(const uint8_t* data, size_t size, double t, MotionData& out) {
             return true;
         default: return true;  // (angle axis, position, GPS, magnetic field: not needed)
     }
+}
+
+bool parseRtmd(const uint8_t* data, size_t size, double t0, double t1, MotionData& out) {
+    if (size <= 0x1c || data[0] != 0 || data[1] != 0x1c) return false;
+    // Per sensor: its readings, the raw counts a unit (gyro: degrees a second, or radians when flagged; accelerometer:
+    // g, or m/s² when flagged), and the zero-rate offset taken off when flagged valid.
+    struct Sensor {
+        std::vector<std::array<int16_t, 3>> raw;
+        double scale = 0;
+        bool otherUnit = false;
+        std::array<int16_t, 3> zero{0, 0, 0};
+        bool zeroValid = false;
+    } gyro, accel;
+    auto readings = [](const uint8_t* v, size_t len, Sensor& s) {
+        if (len < 8) return;
+        const uint32_t count = AV_RB32(v), each = AV_RB32(v + 4);
+        if (each != 6) return;
+        for (uint32_t i = 0; i < count && 8 + 6 * size_t(i) + 6 <= len; ++i)
+            s.raw.push_back({int16_t(AV_RB16(v + 8 + 6 * i)), int16_t(AV_RB16(v + 10 + 6 * i)), int16_t(AV_RB16(v + 12 + 6 * i))});
+    };
+    walkLocalTags(data + 0x1c, size - 0x1c, [&](uint16_t tag, const uint8_t* v, size_t len) {
+        switch (tag) {
+            case 0xe40e:  // the frame's readout, microseconds
+                if (len >= 4 && int32_t(AV_RB32(v)) > 0) out.readout = int32_t(AV_RB32(v)) / 1e6;
+                break;
+            case 0xe438: if (len >= 1) gyro.otherUnit = v[0] != 0; break;
+            case 0xe439: if (len >= 4) gyro.scale = floatBits(AV_RB32(v)); break;
+            case 0xe43b: readings(v, len, gyro); break;
+            case 0xe43d:
+                if (len >= 6) gyro.zero = {int16_t(AV_RB16(v)), int16_t(AV_RB16(v + 2)), int16_t(AV_RB16(v + 4))};
+                break;
+            case 0xe43e: if (len >= 2) gyro.zeroValid = AV_RB16(v) & 0x8000; break;
+            case 0xe448: if (len >= 1) accel.otherUnit = v[0] != 0; break;
+            case 0xe449: if (len >= 4) accel.scale = floatBits(AV_RB32(v)); break;
+            case 0xe44b: readings(v, len, accel); break;
+            case 0xe44d:
+                if (len >= 6) accel.zero = {int16_t(AV_RB16(v)), int16_t(AV_RB16(v + 2)), int16_t(AV_RB16(v + 4))};
+                break;
+            case 0xe44e: if (len >= 2) accel.zeroValid = AV_RB16(v) & 0x8000; break;
+            default: break;
+        }
+    });
+    if (gyro.raw.empty() || !(gyro.scale != 0) || !std::isfinite(gyro.scale)) return false;
+    auto emit = [&](const Sensor& s, bool isGyro) {
+        const double unit = isGyro ? (s.otherUnit ? 1.0 : M_PI / 180) : (s.otherUnit ? 1.0 : kStandardGravity);
+        for (size_t i = 0; i < s.raw.size(); ++i) {
+            ImuSample r;
+            r.t = t0 + (t1 - t0) * double(i) / double(s.raw.size());
+            std::array<float, 3> v{};
+            for (size_t a = 0; a < 3; ++a) v[a] = float((s.raw[i][a] - (s.zeroValid ? s.zero[a] : 0)) / s.scale * unit);
+            if (isGyro) r.gyro = v;
+            else r.accelOnly = true, r.accel = v;
+            out.samples.push_back(r);
+        }
+    };
+    emit(gyro, true);
+    if (!accel.raw.empty() && accel.scale != 0 && std::isfinite(accel.scale)) emit(accel, false);
+    return true;
+}
+
+bool parseDjmd(const uint8_t* data, size_t size, double t0, double t1, int width, MotionData& out) {
+    bool any = false;
+    walkProto(data, size, [&](const Proto::Field& top) {
+        if (top.wire != 2) return;
+        if (top.number == 1) {  // the clip's metadata (the first sample's)
+            std::vector<double> coefficients;
+            double focalPixels = 0;
+            walkProto(top.data, top.length, [&](const Proto::Field& f) {
+                if (f.wire != 2) return;
+                walkProto(f.data, f.length, [&](const Proto::Field& g) {
+                    if (g.number != 1) return;
+                    switch (f.number) {
+                        case 3:  // the lens's distortion (a fisheye's four coefficients), packed or one by one
+                            if (g.wire == 5) coefficients.push_back(floatBits(uint32_t(g.value)));
+                            else if (g.wire == 2)
+                                for (size_t k = 0; k + 4 <= g.length; k += 4) coefficients.push_back(floatBits(AV_RL32(g.data + k)));
+                            break;
+                        case 4:  // the sensor's readout, nanoseconds
+                            if (g.wire == 0 && g.value > 0 && g.value < 1000000000ull) out.readout = double(g.value) / 1e9;
+                            break;
+                        case 8:  // the focal length, in pixels of the picture
+                            if (g.wire == 5) focalPixels = floatBits(uint32_t(g.value));
+                            break;
+                        case 9:  // the camera's electronic stabilisation: off, or off with the crop it would take
+                            if (g.wire == 0 && g.value != 0 && g.value != 7) out.steadiedInCamera = true;
+                            break;
+                        default: break;
+                    }
+                });
+            });
+            if (width > 0 && focalPixels > 0 && std::isfinite(focalPixels)) {
+                out.focal = focalPixels / width;
+                if (coefficients.size() >= 4 && std::all_of(coefficients.begin(), coefficients.begin() + 4, [](double c) { return std::isfinite(c); })) {
+                    out.lens.model = GyroLens::Fisheye;
+                    for (size_t k = 0; k < 4; ++k) out.lens.k[k] = coefficients[k];
+                }
+            }
+        } else if (top.number == 3) {  // a frame's: its IMU's attitude readings after fusion
+            walkProto(top.data, top.length, [&](const Proto::Field& f) {
+                if (f.number != 3 || f.wire != 2) return;
+                walkProto(f.data, f.length, [&](const Proto::Field& imu) {
+                    if (imu.number != 2 || imu.wire != 2) return;
+                    std::vector<std::array<double, 4>> qs;
+                    double offset = 0;
+                    walkProto(imu.data, imu.length, [&](const Proto::Field& a) {
+                        if (a.number == 4 && a.wire == 5) offset = floatBits(uint32_t(a.value));
+                        if (a.number != 3 || a.wire != 2) return;
+                        std::array<double, 4> q{std::numeric_limits<double>::quiet_NaN(), 0, 0, 0};
+                        walkProto(a.data, a.length, [&](const Proto::Field& c) {
+                            if (c.wire == 5 && c.number >= 1 && c.number <= 4) q[c.number - 1] = floatBits(uint32_t(c.value));
+                        });
+                        qs.push_back(q);
+                    });
+                    // The readings span the frame, the first `offset` readings before it started.
+                    if (!std::isfinite(offset)) offset = 0;
+                    for (size_t i = 0; i < qs.size(); ++i) {
+                        const auto& q = qs[i];
+                        if (!std::isfinite(q[0] + q[1] + q[2] + q[3]) || q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] < 1e-6) continue;
+                        out.attitude.push_back({t0 + (t1 - t0) * (double(i) - offset) / double(qs.size()), q});
+                        any = true;
+                    }
+                });
+            });
+        }
+    });
+    return any;
+}
+
+bool parseCndm(const uint8_t* data, size_t size, double t0, double t1, MotionData& out) {
+    bool any = false;
+    for (size_t at = 0; at + 8 <= size;) {
+        const uint32_t id = AV_RL32(data + at), len = AV_RL32(data + at + 4);
+        if (len > size - at - 8) break;
+        const uint8_t* body = data + at + 8;
+        at += 8 + len;
+        if (id != 2) continue;  // (1: the timecode)
+        // The acquisition metadata: KLV sets (a 16-byte key, a BER length) of local tags.
+        for (size_t k = 0; k + 17 <= len;) {
+            if (AV_RB32(body + k) != 0x060e2b34) break;
+            size_t n = body[k + 16], p = k + 17;
+            if (n & 0x80) {
+                const int bytes = int(n & 0x7f);
+                if (bytes > 8 || p + size_t(bytes) > len) break;
+                n = 0;
+                for (int b = 0; b < bytes; ++b) n = n << 8 | body[p++];
+            }
+            if (n > len - p) break;
+            std::array<int, 3> stored{-1, -1, -1};
+            std::vector<std::array<float, 3>> gyro, accel;
+            auto readings = [](const uint8_t* v, size_t l, std::vector<std::array<float, 3>>& r) {
+                for (size_t i = 0; i + 6 <= l; i += 6) r.push_back({halfFloat(AV_RB16(v + i)), halfFloat(AV_RB16(v + i + 2)), halfFloat(AV_RB16(v + i + 4))});
+            };
+            walkLocalTags(body + p, n, [&](uint16_t tag, const uint8_t* v, size_t l) {
+                switch (tag) {
+                    case 0xe209:  // the readout, nanoseconds
+                        if (l >= 4 && AV_RB32(v) > 0 && AV_RB32(v) != 0xffffffffu) out.readout = AV_RB32(v) / 1e9;
+                        break;
+                    case 0xe21e:  // how many readings of the gyro, accelerometer and magnetometer are stored
+                        for (size_t i = 0; i < 3 && i < l; ++i) stored[i] = v[i];
+                        break;
+                    case 0xe21f: readings(v, l, gyro); break;
+                    case 0xe220: readings(v, l, accel); break;
+                    case 0xe226:  // the electronic stabiliser: off, on, high (FF: not known)
+                        if (l >= 1 && (v[0] == 1 || v[0] == 2)) out.steadiedInCamera = true;
+                        break;
+                    default: break;
+                }
+            });
+            // The readings stored (else those up to the last that is not all zeros: the rest is padding).
+            auto trim = [](std::vector<std::array<float, 3>>& r, int count) {
+                if (count >= 0) r.resize(std::min(r.size(), size_t(count)));
+                else
+                    while (!r.empty() && r.back()[0] == 0 && r.back()[1] == 0 && r.back()[2] == 0) r.pop_back();
+            };
+            trim(gyro, stored[0]);
+            trim(accel, stored[1]);
+            for (size_t i = 0; i < gyro.size(); ++i) {
+                ImuSample s;
+                s.t = t0 + (t1 - t0) * double(i) / double(gyro.size());
+                for (size_t a = 0; a < 3; ++a) s.gyro[a] = float(gyro[i][a] * M_PI / 180);
+                out.samples.push_back(s);
+                any = true;
+            }
+            for (size_t i = 0; i < accel.size(); ++i) {
+                ImuSample s;
+                s.t = t0 + (t1 - t0) * double(i) / double(accel.size());
+                s.accelOnly = true;
+                for (size_t a = 0; a < 3; ++a) s.accel[a] = float(accel[i][a] * kStandardGravity);
+                out.samples.push_back(s);
+            }
+            k = p + n;
+        }
+    }
+    return any;
+}
+
+bool parseBrawImu(const uint8_t* data, size_t size, double t, MotionData& out) {
+    if (size < 20) return false;
+    const bool gyro = std::memcmp(data + 4, "mogy", 4) == 0, accel = std::memcmp(data + 4, "moac", 4) == 0;
+    if (!gyro && !accel) return false;
+    const std::array<float, 3> v{floatBits(AV_RL32(data + 8)), floatBits(AV_RL32(data + 12)), floatBits(AV_RL32(data + 16))};
+    ImuSample s;
+    s.t = t;
+    if (gyro) {
+        s.gyro = v;
+    } else {
+        // (the acceleration as felt, pointing down at rest: its opposite is the push against gravity)
+        s.accelOnly = true;
+        s.accel = {-v[0], -v[1], -v[2]};
+    }
+    out.samples.push_back(s);
+    return true;
+}
+
+bool parseInsta360(const uint8_t* data, size_t size, MotionData& out, std::string* error) {
+    // The footer: 32 bytes, the trailer's size (with the footer) and version (little-endian), then the magic.
+    static const char kMagic[] = "8db42d694ccc418790edff439fe026bf";
+    constexpr size_t kFooter = 32 + 4 + 4 + 32;
+    if (size < kFooter || std::memcmp(data + size - 32, kMagic, 32) != 0) {
+        if (error) *error = "The file has no Insta360 trailer";
+        return false;
+    }
+    const size_t trailer = AV_RL32(data + size - 40);
+    if (trailer < kFooter || trailer > size) {
+        if (error) *error = "The Insta360 trailer is cut short";
+        return false;
+    }
+    const uint8_t* start = data + size - trailer;
+    // The records: each one's bytes, then its format, type and size; the last before the footer. A table of the
+    // records (type 0) there instead says where each is.
+    std::map<int, std::pair<const uint8_t*, size_t>> records;
+    size_t back = kFooter + 6;
+    if (back <= trailer && data[size - back + 1] == 0) {
+        const size_t len = AV_RL32(data + size - back + 2);
+        if (len <= trailer - back)
+            for (const uint8_t* e = data + size - back - len; e + 10 <= data + size - back; e += 10) {
+                const size_t rs = AV_RL32(e + 2), ro = AV_RL32(e + 6);
+                if (e[0] > 0 && ro <= trailer && rs <= trailer - ro) records[e[0]] = {start + ro, rs};
+            }
+    }
+    const bool fromTable = !records.empty();
+    for (int n = 0; !fromTable && n < 256 && back <= trailer; ++n) {
+        const int id = data[size - back + 1];
+        const size_t len = AV_RL32(data + size - back + 2);
+        if (len > trailer - back) break;
+        records.emplace(id, std::make_pair(data + size - back - len, len));
+        back += len + 6;
+    }
+    // The metadata (protocol buffers): the camera, its first frame's time, the readout, how the readings are kept.
+    bool raw = false, gyroStamp = false;
+    double firstFrame = 0, gyroOffset = 0, gyroRange = 2000, accRange = 16;
+    if (const auto m = records.find(1); m != records.end()) {
+        walkProto(m->second.first, m->second.second, [&](const Proto::Field& f) {
+            switch (f.number) {
+                case 24: if (f.wire == 0) firstFrame = double(int64_t(f.value)); break;
+                case 25:  // the readout, milliseconds
+                    if (f.wire == 1 && doubleBits(f.value) > 0 && doubleBits(f.value) < 1000) out.readout = doubleBits(f.value) / 1000;
+                    break;
+                case 28: if (f.wire == 1) gyroOffset = doubleBits(f.value); break;
+                case 29: if (f.wire == 0) gyroStamp = f.value != 0; break;
+                case 42: if (f.wire == 0 && f.value) out.steadiedInCamera = true; break;  // stabilised in the camera
+                case 62: if (f.wire == 0) raw = f.value != 0; break;
+                case 65:
+                    if (f.wire == 2)
+                        walkProto(f.data, f.length, [&](const Proto::Field& g) {
+                            if (g.wire == 0 && g.value > 0 && g.number == 1) accRange = double(g.value);
+                            if (g.wire == 0 && g.value > 0 && g.number == 2) gyroRange = double(g.value);
+                        });
+                    break;
+                default: break;
+            }
+        });
+    }
+    if (!gyroStamp) gyroOffset = 0;
+    // The readings: each a time (milliseconds, or microseconds when raw) then the acceleration and the gyro, as
+    // doubles (g, radians a second) or raw (offset by 32768; g and degrees a second over the sensors' ranges).
+    const auto g = records.find(3);
+    if (g == records.end()) {
+        if (error) *error = "The Insta360 trailer has no gyro readings";
+        return false;
+    }
+    const size_t item = raw ? 8 + 12 : 8 + 48;
+    const uint8_t* p = g->second.first;
+    const size_t before = out.samples.size();
+    for (size_t at = 0; at + item <= g->second.second; at += item) {
+        const double stamp = double(AV_RL64(p + at));
+        ImuSample s;
+        s.t = (raw ? (stamp - firstFrame) / 1e6 : (stamp - firstFrame) / 1e3) - gyroOffset / 1e3;
+        for (size_t a = 0; a < 3; ++a) {
+            if (raw) {
+                s.accel[a] = float((int(AV_RL16(p + at + 8 + 2 * a)) - 32768) * accRange / 32768 * kStandardGravity);
+                s.gyro[a] = float((int(AV_RL16(p + at + 14 + 2 * a)) - 32768) * gyroRange / 32768 * M_PI / 180);
+            } else {
+                s.accel[a] = float(doubleBits(AV_RL64(p + at + 8 + 8 * a)) * kStandardGravity);
+                s.gyro[a] = float(doubleBits(AV_RL64(p + at + 32 + 8 * a)));
+            }
+        }
+        out.samples.push_back(s);
+    }
+    if (out.samples.size() == before) {
+        if (error) *error = "The Insta360 trailer has no gyro readings";
+        return false;
+    }
+    return true;
 }
 
 bool parseGcsv(const std::string& text, MotionData& out, std::string* error) {
@@ -361,32 +905,77 @@ bool parseGcsv(const std::string& text, MotionData& out, std::string* error) {
 
 bool hasMotionData(const std::string& videoPath) {
     if (!sidecar(videoPath).empty()) return true;
+    {
+        std::ifstream f(std::filesystem::u8path(videoPath), std::ios::binary | std::ios::ate);
+        char magic[32];
+        if (f && f.tellg() >= 72 && f.seekg(-32, std::ios::end) && f.read(magic, 32) && std::memcmp(magic, "8db42d694ccc418790edff439fe026bf", 32) == 0)
+            return true;
+    }
     AVFormatContext* fmt = nullptr;
     if (avformat_open_input(&fmt, videoPath.c_str(), nullptr, nullptr) < 0) return false;
-    bool gpmf = false;
-    const bool found = motionStream(fmt, gpmf) >= 0;
+    bool found = false, unknown = false;
+    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+        AVStream* st = fmt->streams[i];
+        const bool c = candidate(st);
+        found = found || trackByTag(st->codecpar->codec_tag) != MotionTrack::None;
+        unknown = unknown || (c && trackByTag(st->codecpar->codec_tag) == MotionTrack::None);
+        st->discard = c ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+    }
+    // Data tracks of no known type: their first packets tell.
+    if (!found && unknown) {
+        AVPacket* pkt = av_packet_alloc();
+        for (int n = 0; !found && n < 64 && av_read_frame(fmt, pkt) >= 0; ++n) {
+            found = trackByPacket(pkt->data, size_t(pkt->size)) != MotionTrack::None;
+            av_packet_unref(pkt);
+        }
+        av_packet_free(&pkt);
+    }
     avformat_close_input(&fmt);
     return found;
 }
 
 bool readMotionData(const std::string& videoPath, MotionData& out, std::string* error) {
     out = MotionData{};
+    // Each kind found, read apart; the one with the most readings is taken.
+    std::map<MotionTrack, MotionData> found;
+    bool anyTrack = false;
     AVFormatContext* fmt = nullptr;
-    int stream = -1;
-    bool gpmf = false;
     if (avformat_open_input(&fmt, videoPath.c_str(), nullptr, nullptr) >= 0) {
-        stream = motionStream(fmt, gpmf);
-        if (stream >= 0) {
-            for (unsigned i = 0; i < fmt->nb_streams; ++i) fmt->streams[i]->discard = int(i) == stream ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
-            const AVStream* st = fmt->streams[stream];
-            const double tb = av_q2d(st->time_base), origin = fileOrigin(fmt);
-            out.source = gpmf ? "GoPro GPMF" : "CAMM";
+        int width = 0;
+        double frame = 1 / 30.0;
+        for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+            AVStream* st = fmt->streams[i];
+            if (st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && !(st->disposition & AV_DISPOSITION_ATTACHED_PIC) && width == 0) {
+                width = st->codecpar->width;
+                if (st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0) frame = av_q2d(av_inv_q(st->avg_frame_rate));
+            }
+            st->discard = candidate(st) ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+            anyTrack = anyTrack || candidate(st);
+        }
+        if (anyTrack) {
+            const double origin = fileOrigin(fmt);
             AVPacket* pkt = av_packet_alloc();
             while (av_read_frame(fmt, pkt) >= 0) {
-                if (pkt->stream_index == stream && pkt->pts != AV_NOPTS_VALUE) {
-                    const double t0 = double(pkt->pts) * tb - origin;
-                    if (gpmf) parseGpmf(pkt->data, size_t(pkt->size), t0, t0 + double(std::max<int64_t>(pkt->duration, 1)) * tb, out);
-                    else parseCamm(pkt->data, size_t(pkt->size), t0, out);
+                const AVStream* st = fmt->streams[pkt->stream_index];
+                if (pkt->pts != AV_NOPTS_VALUE && pkt->size > 0) {
+                    MotionTrack kind = trackByTag(st->codecpar->codec_tag);
+                    if (kind == MotionTrack::None) kind = trackByPacket(pkt->data, size_t(pkt->size));
+                    if (kind != MotionTrack::None) {
+                        const double tb = av_q2d(st->time_base), t0 = double(pkt->pts) * tb - origin;
+                        const double t1 = pkt->duration > 0 ? t0 + double(pkt->duration) * tb : t0 + frame;
+                        MotionData& d = found[kind];
+                        const uint8_t* b = pkt->data;
+                        const size_t n = size_t(pkt->size);
+                        switch (kind) {
+                            case MotionTrack::Gpmf: parseGpmf(b, n, t0, t0 + double(std::max<int64_t>(pkt->duration, 1)) * tb, d); break;
+                            case MotionTrack::Camm: parseCamm(b, n, t0, d); break;
+                            case MotionTrack::Rtmd: parseRtmd(b, n, t0, t1, d); break;
+                            case MotionTrack::Djmd: parseDjmd(b, n, t0, t1, width, d); break;
+                            case MotionTrack::Cndm: parseCndm(b, n, t0, t1, d); break;
+                            case MotionTrack::Braw: parseBrawImu(b, n, t0, d); break;
+                            default: break;
+                        }
+                    }
                 }
                 av_packet_unref(pkt);
             }
@@ -394,7 +983,22 @@ bool readMotionData(const std::string& videoPath, MotionData& out, std::string* 
         }
         avformat_close_input(&fmt);
     }
-    if (out.samples.empty()) {
+    for (auto& [kind, d] : found) d.source = trackSource(kind);
+    {
+        const std::vector<uint8_t> trailer = insta360Trailer(videoPath);
+        MotionData d;
+        if (!trailer.empty() && parseInsta360(trailer.data(), trailer.size(), d)) {
+            d.source = "Insta360";
+            found[MotionTrack::None] = std::move(d);
+        }
+    }
+    auto readings = [](const MotionData& d) {
+        return std::count_if(d.samples.begin(), d.samples.end(), [](const ImuSample& s) { return !s.accelOnly; }) + long(d.attitude.size());
+    };
+    for (auto& [kind, d] : found)
+        if (out.source.empty() || readings(d) > readings(out)) out = d;
+    const bool hadTrack = !found.empty();
+    if (readings(out) == 0) {
         const std::filesystem::path s = sidecar(videoPath);
         if (!s.empty()) {
             std::ifstream f(s, std::ios::binary);
@@ -407,7 +1011,7 @@ bool readMotionData(const std::string& videoPath, MotionData& out, std::string* 
     }
     finish(out);
     if (out.samples.size() < 16) {
-        if (error) *error = stream >= 0 ? "The clip's motion data track has no gyro readings" : "The clip has no camera motion data";
+        if (error) *error = hadTrack ? "The clip's motion data track has no gyro readings" : "The clip has no camera motion data";
         return false;
     }
     return true;
@@ -498,14 +1102,25 @@ bool syncMotionData(const MotionData& d, const CameraMotion& tracked, GyroSync& 
     }
     std::array<std::vector<double>, 3> g;
     for (auto& v : g) v.resize(n);
+    // Frames the readings cover at an offset (a camera's data often ends with its picture, so some offsets leave the
+    // clip's last or first frames without readings): only those are compared, at least three quarters of them.
+    std::vector<char> covered(n, 1);
+    const size_t fewest = std::max<size_t>(16, (3 * n + 3) / 4);
+    std::array<std::vector<double>, 3> tc, gc;
     auto match = [&](double offset) {
+        for (int k = 0; k < 3; ++k) tc[size_t(k)].clear(), gc[size_t(k)].clear();
         for (size_t i = 0; i < n; ++i) {
             const double a = tracked.start + double(i) / tracked.fps + offset, b = a + 1 / tracked.fps;
-            for (int k = 0; k < 3; ++k) g[size_t(k)][i] = in.at(k, b) - in.at(k, a);
+            covered[i] = a >= in.t0 - 1e-9 && b <= in.end() + 1e-9;
+            for (int k = 0; k < 3; ++k) {
+                g[size_t(k)][i] = covered[i] ? in.at(k, b) - in.at(k, a) : 0.0;
+                if (covered[i]) tc[size_t(k)].push_back(target[size_t(k)][i]), gc[size_t(k)].push_back(g[size_t(k)][i]);
+            }
         }
+        if (tc[0].size() < fewest) return Match{};
         double c[3][3];
         for (int t = 0; t < 3; ++t)
-            for (int k = 0; k < 3; ++k) c[t][k] = correlation(target[size_t(t)], g[size_t(k)]);
+            for (int k = 0; k < 3; ++k) c[t][k] = correlation(tc[size_t(t)], gc[size_t(k)]);
         // Across follows the turn about y, down the turn about x, roll the turn about z: the best of the six ways the
         // channels could be assigned, with across and down counting most (roll is often slight).
         Match best;
@@ -526,8 +1141,9 @@ bool syncMotionData(const MotionData& d, const CameraMotion& tracked, GyroSync& 
     // Coarse, then fine.
     Match best;
     double bestOffset = 0;
-    const double lo = std::max(-searchSeconds, in.t0 - tracked.start);
-    const double hi = std::min(searchSeconds, in.end() - (tracked.start + double(n + 1) / tracked.fps));
+    const double quarter = double(n) / tracked.fps / 4;
+    const double lo = std::max(-searchSeconds, in.t0 - tracked.start - quarter);
+    const double hi = std::min(searchSeconds, in.end() - (tracked.start + double(n + 1) / tracked.fps) + quarter);
     if (hi < lo) {
         if (error) *error = "The motion data does not cover the clip";
         return false;
@@ -567,6 +1183,7 @@ bool syncMotionData(const MotionData& d, const CameraMotion& tracked, GyroSync& 
     match(bestOffset);
     double num = 0, den = 0;
     for (size_t i = 0; i < n; ++i) {
+        if (!covered[i]) continue;
         const double wx = out.sign[0] * g[size_t(out.axis[0])][i], wy = out.sign[1] * g[size_t(out.axis[1])][i];
         num += target[0][i] * -wy + target[1][i] * wx;
         den += wx * wx + wy * wy;
@@ -576,6 +1193,10 @@ bool syncMotionData(const MotionData& d, const CameraMotion& tracked, GyroSync& 
         if (error) *error = "The motion data does not match the picture's movement: the camera may have stabilised the picture itself, "
                           "barely moved, or the data is another clip's";
         return false;
+    }
+    if (d.focal > 0) {  // (the camera's own: its lens may be a fisheye, whose movement no pinhole matches)
+        out.focal = d.focal;
+        return true;
     }
     if (!(out.focal > 0.25 && out.focal < 6)) {  // (wider than 127°: not a flat picture)
         if (error) *error = "Could not measure the lens from the motion data";
@@ -593,6 +1214,7 @@ GyroPath gyroPath(const MotionData& d, const GyroSync& sync, double fps, double 
     p.perFrame = std::max(1, perFrame);
     p.focal = sync.focal;
     p.readout = sync.readout >= 0 ? sync.readout : d.readout;
+    p.lens = d.lens;
     if (d.samples.size() < 2 || fps <= 0 || to <= from) return p;
     // In the camera's axes: x right, y down, z forward.
     auto camera = [&](const std::array<float, 3>& v) {
@@ -665,7 +1287,12 @@ std::string gyroPathToString(const GyroPath& p) {
     o.precision(10);
     std::string source = p.source;
     std::replace(source.begin(), source.end(), '\n', ' ');
-    o << "gyro 1\n" << source << "\n" << p.fps << ' ' << p.start << ' ' << p.perFrame << ' ' << p.focal << ' ' << p.readout << ' '
+    // (a lens's distortion makes it version 2, its own line after the source's)
+    o << (p.lens.empty() ? "gyro 1\n" : "gyro 2\n") << source << "\n";
+    if (!p.lens.empty())
+        o << "lens " << (p.lens.model == GyroLens::Fisheye ? "fisheye" : "radial") << ' ' << p.lens.k[0] << ' ' << p.lens.k[1] << ' '
+          << p.lens.k[2] << ' ' << p.lens.k[3] << '\n';
+    o << p.fps << ' ' << p.start << ' ' << p.perFrame << ' ' << p.focal << ' ' << p.readout << ' '
       << p.samples.size() << '\n';
     Q prev{1, 0, 0, 0};
     V carried{0, 0, 0};  // what rounding has not passed on yet
@@ -688,8 +1315,18 @@ bool gyroPathFromString(const std::string& s, GyroPath& p) {
     p = GyroPath{};
     std::istringstream in(s);
     std::string line;
-    if (!std::getline(in, line) || line != "gyro 1") return false;
+    if (!std::getline(in, line) || (line != "gyro 1" && line != "gyro 2")) return false;
+    const bool hasLens = line == "gyro 2";
     if (!std::getline(in, p.source)) return false;
+    if (hasLens) {
+        std::string word, model;
+        if (!std::getline(in, line)) return false;
+        std::istringstream ls(line);
+        if (!(ls >> word >> model >> p.lens.k[0] >> p.lens.k[1] >> p.lens.k[2] >> p.lens.k[3]) || word != "lens") return false;
+        if (model == "fisheye") p.lens.model = GyroLens::Fisheye;
+        else if (model == "radial") p.lens.model = GyroLens::Radial;
+        else return false;
+    }
     size_t n = 0;
     if (!(in >> p.fps >> p.start >> p.perFrame >> p.focal >> p.readout >> n) || p.fps <= 0 || p.perFrame < 1 || n > 100000000) return false;
     Q q{1, 0, 0, 0};
@@ -721,6 +1358,10 @@ void pathAt(const GyroPath& p, double t, Q& q, V& up) {
 
 bool refineGyroLens(const std::string& videoPath, const MotionData& d, GyroSync& sync, double fps, double from, double to,
                     std::string* error, const std::atomic<bool>* cancel) {
+    if (d.focal > 0) {  // (the camera gives it)
+        sync.focal = d.focal;
+        return true;
+    }
     if (fps <= 0 || to - from < 4 / fps || sync.focal <= 0) {
         if (error) *error = "Too short to measure the lens";
         return false;
@@ -826,13 +1467,31 @@ bool refineGyroLens(const std::string& videoPath, const MotionData& d, GyroSync&
     return true;
 }
 
-bool gyroPathSummary(const std::string& s, std::string& source, double& focal) {
+bool gyroPathSummary(const std::string& s, std::string& source, double& focal, GyroLens* lens) {
     std::istringstream in(s);
     std::string line;
-    if (!std::getline(in, line) || line != "gyro 1" || !std::getline(in, source)) return false;
+    if (!std::getline(in, line) || (line != "gyro 1" && line != "gyro 2") || !std::getline(in, source)) return false;
+    if (line == "gyro 2") {
+        if (!std::getline(in, line)) return false;
+        // (the lens line, read as the whole path reads it)
+        std::istringstream ls(line);
+        std::string word, model;
+        GyroLens l;
+        if (!(ls >> word >> model >> l.k[0] >> l.k[1] >> l.k[2] >> l.k[3]) || word != "lens") return false;
+        l.model = model == "fisheye" ? GyroLens::Fisheye : model == "radial" ? GyroLens::Radial : GyroLens::None;
+        if (lens) *lens = l;
+    } else if (lens) {
+        *lens = GyroLens{};
+    }
     double fps = 0, start = 0;
     int perFrame = 0;
     return bool(in >> fps >> start >> perFrame >> focal) && fps > 0 && focal > 0;
+}
+
+double gyroFieldOfView(double focal, const GyroLens& lens) {
+    double x = 0.5 / focal, y = 0, z = 1;
+    if (focal <= 0 || !gyroUnproject(lens, 0.5 / focal, 0, x, y, z)) return 0;
+    return 2 * std::atan2(x, z) * 180 / M_PI;
 }
 
 // ---- Stabilising -------------------------------------------------------------------------------------------------------
@@ -916,11 +1575,24 @@ std::vector<GyroCorrection> gyroCorrections(const GyroPath& p, const GyroStabili
 }
 
 bool gyroSourcePoint(const GyroCorrection& c, double focal, double readout, double aspect, double x, double y, double& sx,
-                     double& sy) {
-    const V cam = mv(c.r, V{x / focal, y / focal, 1});
-    if (cam[2] <= 1e-6) return false;
-    sx = focal * cam[0] / cam[2];
-    sy = focal * cam[1] / cam[2];
+                     double& sy, const GyroLens& lens, GyroLensOutput output) {
+    V view{x / focal, y / focal, 1};
+    if (!lens.empty() && output == GyroLensOutput::Kept && !gyroUnproject(lens, x / focal, y / focal, view[0], view[1], view[2]))
+        return false;
+    const V cam = mv(c.r, view);
+    auto project = [&](const V& ray) {
+        if (lens.empty()) {
+            if (ray[2] <= 1e-6) return false;
+            sx = focal * ray[0] / ray[2];
+            sy = focal * ray[1] / ray[2];
+            return true;
+        }
+        double u, v;
+        if (!gyroProject(lens, ray[0], ray[1], ray[2], u, v)) return false;
+        sx = focal * u, sy = focal * v;
+        return true;
+    };
+    if (!project(cam)) return false;
     if (readout > 0) {
         // That row was read `dt` frames from the middle one: the camera had turned on by its speed times dt.
         for (int it = 0; it < 2; ++it) {
@@ -928,9 +1600,7 @@ bool gyroSourcePoint(const GyroCorrection& c, double focal, double readout, doub
             const V a{c.spin[0] * dt, c.spin[1] * dt, c.spin[2] * dt};
             const Q turn = qexp(a);
             const V moved = qrot(qconj(turn), cam);
-            if (moved[2] <= 1e-6) return false;
-            sx = focal * moved[0] / moved[2];
-            sy = focal * moved[1] / moved[2];
+            if (!project(moved)) return false;
         }
     }
     return true;
@@ -940,14 +1610,15 @@ std::array<double, 9> gyroTurnAt(const GyroCorrection& c, double dt) {
     return qmat(qconj(qexp({c.spin[0] * dt, c.spin[1] * dt, c.spin[2] * dt})));
 }
 
-double gyroZoom(const std::vector<GyroCorrection>& cs, double focal, double readout, double aspect) {
+double gyroZoom(const std::vector<GyroCorrection>& cs, double focal, double readout, double aspect, const GyroLens& lens,
+                GyroLensOutput output) {
     double zoom = 1;
     const double hw = 0.5, hh = aspect / 2;
     const double pts[8][2] = {{-hw, -hh}, {0, -hh}, {hw, -hh}, {hw, 0}, {hw, hh}, {0, hh}, {-hw, hh}, {-hw, 0}};
     auto covered = [&](const GyroCorrection& c, double z) {
         for (const auto& pt : pts) {
             double sx, sy;
-            if (!gyroSourcePoint(c, focal, readout, aspect, pt[0] / z, pt[1] / z, sx, sy)) return false;
+            if (!gyroSourcePoint(c, focal, readout, aspect, pt[0] / z, pt[1] / z, sx, sy, lens, output)) return false;
             if (std::fabs(sx) > hw + 1e-9 || std::fabs(sy) > hh + 1e-9) return false;
         }
         return true;

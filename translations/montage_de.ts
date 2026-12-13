@@ -7144,6 +7144,18 @@
         <source>DNxHR HQ in MXF OP1a, each channel a mono track</source>
         <translation type="unfinished">DNxHR HQ in MXF OP1a, jeder Kanal ein Monotrack</translation>
     </message>
+    <message>
+        <source>Kept</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lens Distortion (Camera Gyro)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removed</source>
+        <translation type="unfinished">Entfernt</translation>
+    </message>
 </context>
 <context>
     <name>InterpretFootageDialog</name>
@@ -15752,10 +15764,6 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
         <translation type="unfinished">Drehen Sie jeden Rahmen durch die eigenen Bewegungsdaten der Kamera</translation>
     </message>
     <message>
-        <source>Analyze a clip with camera motion data (a GoPro GPMF or CAMM track, or a .gcsv log beside it) first</source>
-        <translation type="unfinished">Analysieren Sie zunächst einen Clip mit Kamera-Bewegungsdaten (eine GoPro GPMF oder CAMM Spur, oder ein .gcsv Protokoll daneben)</translation>
-    </message>
-    <message>
         <source>Analyze</source>
         <translation type="unfinished">Analysieren</translation>
     </message>
@@ -17241,6 +17249,14 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Key over the clip, starting at the playhead</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>; camera motion data: %1, %2° lens, its distortion known</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Analyze a clip with camera motion data first (GoPro, Sony, DJI, Insta360, Canon or Blackmagic RAW files, a CAMM track, or a .gcsv log beside the clip)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
