@@ -56319,6 +56319,37 @@ private:
         QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
     }
 
+    // A take of a camera panning over fine detail (value noise, 3 pixels across and 1 down a frame), its own for each
+    // seed, `size` times the given width and height.
+    static std::vector<QImage> noiseTake(uint32_t seed, int W, int H, int frames, int size = 1) {
+        auto hash = [](uint32_t sd, int x, int y) {
+            uint32_t h = sd * 374761393u + uint32_t(x) * 668265263u + uint32_t(y) * 2246822519u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return double(h ^ (h >> 16)) / 4294967295.0;
+        };
+        auto noise = [&](uint32_t sd, double x, double y, double cell) {
+            const double fx = x / cell, fy = y / cell;
+            const int ix = int(std::floor(fx)), iy = int(std::floor(fy));
+            const double u = fx - ix, v = fy - iy, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+            return (hash(sd, ix, iy) * (1 - su) + hash(sd, ix + 1, iy) * su) * (1 - sv) +
+                   (hash(sd, ix, iy + 1) * (1 - su) + hash(sd, ix + 1, iy + 1) * su) * sv;
+        };
+        std::vector<QImage> out;
+        for (int f = 0; f < frames; ++f) {
+            QImage img(W * size, H * size, QImage::Format_RGB32);
+            for (int y = 0; y < H * size; ++y)
+                for (int x = 0; x < W * size; ++x) {
+                    const double X = double(x) / size + 3 * f, Y = double(y) / size + f;
+                    const double l = 0.5 * noise(seed, X, Y, 26) + 0.32 * noise(seed + 1, X, Y, 9) + 0.18 * noise(seed + 2, X, Y, 4);
+                    const double c = noise(seed + 3, X, Y, 60) - 0.5;
+                    const int v = std::clamp(int(std::lround(255 * l)), 0, 255);
+                    img.setPixel(x, y, qRgb(std::clamp(int(v + 60 * c), 0, 255), v, std::clamp(int(v - 60 * c), 0, 255)));
+                }
+            out.push_back(img);
+        }
+        return out;
+    }
+
     // Copies a video into a new file whose packets from `gapAt` on come a frame later (a frame missing from its times)
     // and whose packet `corruptAt` has the middle of its bytes overwritten, as a broken transfer leaves them.
     void remuxDamaged(const std::string& in, const std::string& out, std::vector<int> gapsAt, int corruptAt) {
@@ -57825,6 +57856,207 @@ private slots:
         err.clear();
         QVERIFY(montage::conformCheck(p, fixedSeq, 999999, {}, {}, nullptr, &err).empty());
         QVERIFY(!err.empty());
+    }
+
+    void transformMatching() {
+        // An offline cut of four shots, three of one take moved, scaled and rotated by known amounts (one of them only
+        // nudged by a pixel or two), its reference movie carrying burnt-in timecode; the conformed sequence has them
+        // at 100 % and the fourth shot from another take the reference does not show (scaled 103 %). Transform
+        // matching finds each Transform within half a pixel and a tenth of a degree and sets them; the fourth is
+        // reported as not found and keeps its own.
+        const int W = 320, H = 180, frames = 90;
+        const std::string takeA = path("match-take-a.mp4"), takeB = path("match-take-b.mp4");
+        writeFrames(takeA, noiseTake(41, W, H, frames), 25);
+        writeFrames(takeB, noiseTake(77, W, H, frames), 25);
+        struct Want {
+            double posX, posY, scale, rotation;
+        };
+        const Want wants[3] = {{-12, 7, 106, -0.8}, {15, -9, 94, 2.3}, {1.5, -2, 100, 0}};
+        auto build = [&](Project& p) {
+            Sequence& s = *p.active();
+            s.width = W, s.height = H, s.fps = {25, 1};
+            for (const std::string& f : {takeA, takeB}) p.media.push_back(probeOrFail(p, f));
+        };
+        auto place = [&](Project& p, int media, FrameTime at, double sourceIn) -> Clip& {
+            Sequence& s = *p.active();
+            Clip c = makeClip(p, p.media[size_t(media)], TrackKind::Video, s);
+            c.start = at, c.sourceIn = sourceIn, c.duration = 20;
+            if (!edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok) qWarning("could not place a clip at %lld", (long long)at);
+            for (Clip& on : s.videoTracks[0].clips)
+                if (on.start == at) return on;
+            return s.videoTracks[0].clips.back();
+        };
+        std::string err;
+        Project off = makeDefaultProject();
+        build(off);
+        for (int i = 0; i < 3; ++i) {
+            Clip& c = place(off, 0, 20 * i, 5 + 20 * i);
+            c.motion.params["pos_x"] = Param(wants[i].posX);
+            c.motion.params["pos_y"] = Param(wants[i].posY);
+            c.motion.params["scale"] = Param(wants[i].scale);
+            c.motion.params["rotation"] = Param(wants[i].rotation);
+        }
+        place(off, 0, 60, 65);
+        ExportSettings st;
+        st.path = path("match-reference.mp4");
+        st.audioCodec = "none";
+        st.preset = "ultrafast";
+        st.burnIn.timecode = true;
+        st.burnIn.size = 0.07;
+        QVERIFY2(exportSequence(off, *off.active(), st, nullptr, nullptr, &err), err.c_str());
+
+        Project p = makeDefaultProject();
+        build(p);
+        p.media.push_back(probeOrFail(p, st.path));
+        const Id ref = p.media.back().id;
+        std::vector<Id> ids;
+        for (int i = 0; i < 3; ++i) ids.push_back(place(p, 0, 20 * i, 5 + 20 * i).id);
+        Clip& other = place(p, 1, 60, 65);
+        other.motion.params["scale"] = Param(103.0);
+        ids.push_back(other.id);
+        Sequence& s = *p.active();
+        std::vector<ConformShot> shots = matchTransforms(p, s, ref, {}, {}, {}, nullptr, &err);
+        QVERIFY2(shots.size() == 4, err.c_str());
+        for (const ConformShot& sh : shots) qInfo("%s: %s (%.3f)", conformVerdictName(sh.verdict), sh.details.c_str(), sh.score);
+        for (int i = 0; i < 3; ++i) {
+            const ConformShot& sh = shots[size_t(i)];
+            QCOMPARE(sh.clip, ids[size_t(i)]);
+            QCOMPARE(sh.verdict, ConformVerdict::Reframed);
+            QCOMPARE(sh.keys.size(), size_t(1));
+            const ConformKey& k = sh.keys[0];
+            QVERIFY2(std::fabs(k.posX - wants[i].posX) < 0.5 && std::fabs(k.posY - wants[i].posY) < 0.5, sh.details.c_str());
+            QVERIFY2(std::fabs(k.rotation - wants[i].rotation) < 0.1 && std::fabs(k.scale - wants[i].scale) < 0.2, sh.details.c_str());
+        }
+        QCOMPARE(shots[3].verdict, ConformVerdict::NoMatch);
+        QVERIFY2(QString::fromStdString(shots[3].details).startsWith("not found in the reference"), shots[3].details.c_str());
+        QVERIFY(!shots[3].fixable());
+        // Only the clips asked for.
+        const std::vector<ConformShot> one = matchTransforms(p, s, ref, {ids[1]}, {}, {}, nullptr, &err);
+        QCOMPARE(one.size(), size_t(1));
+        QCOMPARE(one[0].clip, ids[1]);
+        // Over MCP: the Transforms set (one save), the shot not found reported and left as it was; then each shot
+        // matches the reference as it is.
+        const QString project = QString::fromStdString(path("match.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                              {"params", QJsonObject{{"name", "montage_match_transforms"},
+                                                     {"arguments", QJsonObject{{"project", project}, {"reference", "match-reference.mp4"}}},
+                                                     {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                           {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+        const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+        const QJsonObject r = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const QJsonObject out = r.value("structuredContent").toObject();
+        QCOMPARE(out.value("set").toInt(), 3);
+        QCOMPARE(out.value("not_found").toInt(), 1);
+        QCOMPARE(out.value("shots").toArray().at(3).toObject().value("verdict").toString(), QString("not_found"));
+        QVERIFY(loadProject(project.toStdString(), p));
+        Sequence& fixedSeq = *p.active();
+        for (int i = 0; i < 3; ++i) {
+            const Clip* c = edit::clipById(fixedSeq, ids[size_t(i)]);
+            QVERIFY(c);
+            QVERIFY2(std::fabs(c->motion.p("pos_x", 0) - wants[i].posX) < 0.5 && std::fabs(c->motion.p("pos_y", 0) - wants[i].posY) < 0.5 &&
+                         std::fabs(c->motion.p("rotation", 0) - wants[i].rotation) < 0.1 && std::fabs(c->motion.p("scale", 0, 100) - wants[i].scale) < 0.2,
+                     qPrintable(QString::number(i)));
+        }
+        const Clip* left = edit::clipById(fixedSeq, ids[3]);
+        QVERIFY(left && left->motion.p("scale", 0, 100) == 103.0 && left->motion.p("pos_x", 0) == 0 && left->motion.p("rotation", 0) == 0);
+        shots = matchTransforms(p, fixedSeq, ref, {ids[0], ids[1], ids[2]}, {}, {}, nullptr, &err);
+        QCOMPARE(shots.size(), size_t(3));
+        for (const ConformShot& sh : shots) QVERIFY2(sh.verdict == ConformVerdict::Matches, sh.details.c_str());
+        // Looked at over MCP as their difference: next to black on a matched shot, bright on the one not found.
+        auto difference = [&](double at) {  // (seconds)
+            const QJsonObject call{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"},
+                                   {"params", QJsonObject{{"name", "montage_conform_frame"},
+                                                          {"arguments", QJsonObject{{"project", project}, {"reference", "match-reference.mp4"},
+                                                                                    {"at", at}, {"view", "difference"}, {"width", 320}}},
+                                                          {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto got = server.handle(QJsonDocument(call).toJson(QJsonDocument::Compact).toStdString());
+            const QJsonObject res = QJsonDocument::fromJson(QByteArray::fromStdString(got.back())).object().value("result").toObject();
+            if (res.value("isError").toBool() || !res.value("structuredContent").toObject().value("in_reference").toBool()) return -1.0;
+            QImage img;
+            for (const QJsonValue& c : res.value("content").toArray())
+                if (c.toObject().value("type").toString() == "image")
+                    img = QImage::fromData(QByteArray::fromBase64(c.toObject().value("data").toString().toLatin1()), "PNG");
+            if (img.isNull()) return -1.0;
+            double sum = 0;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x) sum += qGreen(img.pixel(x, y));
+            return sum / (img.width() * img.height());
+        };
+        const double matched = difference(10 / 25.0), notFound = difference(70 / 25.0);
+        qInfo("difference: %.1f on a matched shot, %.1f on the one not found", matched, notFound);
+        QVERIFY2(matched >= 0 && matched < 20 && notFound > 3 * matched + 20, qPrintable(QString("%1 %2").arg(matched).arg(notFound)));
+    }
+
+    void conformTakeLookup() {
+        // Four takes over two scenes; the reference's first shot is take C, logged under the other scene from the take
+        // the conformed sequence has there (A). Looked up by its picture among all the project's takes, the right take
+        // is offered first (checked frame by frame), the others after it; another can be picked instead.
+        const int W = 320, H = 180, frames = 50;
+        const char* names[4] = {"lookup-a.mp4", "lookup-b.mp4", "lookup-c.mp4", "lookup-d.mp4"};
+        const uint32_t seeds[4] = {101, 211, 307, 401};
+        const char* scenes[4] = {"12", "12", "14", "14"};
+        for (int i = 0; i < 4; ++i) writeFrames(path(names[i]), noiseTake(seeds[i], W, H, frames), 25);
+        auto build = [&](Project& p) {
+            Sequence& s = *p.active();
+            s.width = W, s.height = H, s.fps = {25, 1};
+            for (int i = 0; i < 4; ++i) {
+                MediaItem m = probeOrFail(p, path(names[i]));
+                m.metadata["scene"] = scenes[i];
+                p.media.push_back(m);
+            }
+        };
+        auto place = [&](Project& p, int media, FrameTime at, double sourceIn) {
+            Sequence& s = *p.active();
+            Clip c = makeClip(p, p.media[size_t(media)], TrackKind::Video, s);
+            c.start = at, c.sourceIn = sourceIn, c.duration = 20;
+            const edit::Result r = edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+            return r.created.empty() ? Id(0) : r.created[0];
+        };
+        std::string err;
+        Project off = makeDefaultProject();
+        build(off);
+        place(off, 2, 0, 12);  // take C
+        place(off, 3, 20, 4);  // take D
+        ExportSettings st;
+        st.path = path("lookup-reference.mp4");
+        st.audioCodec = "none";
+        st.preset = "ultrafast";
+        QVERIFY2(exportSequence(off, *off.active(), st, nullptr, nullptr, &err), err.c_str());
+        Project p = makeDefaultProject();
+        build(p);
+        p.media.push_back(probeOrFail(p, st.path));
+        const Id ref = p.media.back().id, idC = p.media[2].id;
+        const Id wrong = place(p, 0, 0, 12);  // take A
+        QVERIFY(wrong && place(p, 3, 20, 4));
+        Sequence& s = *p.active();
+        std::vector<ConformShot> shots = montage::conformCheck(p, s, ref, {}, {}, nullptr, &err);
+        QVERIFY2(shots.size() == 2, err.c_str());
+        for (const ConformShot& sh : shots) qInfo("%s: %s (%.3f)", conformVerdictName(sh.verdict), sh.details.c_str(), sh.score);
+        QCOMPARE(shots[0].clip, wrong);
+        QCOMPARE(shots[0].verdict, ConformVerdict::OtherTake);
+        QVERIFY(shots[0].takes.size() >= 2);
+        QCOMPARE(shots[0].takes[0].media, idC);
+        QVERIFY(shots[0].takes[0].verified);
+        QVERIFY(std::none_of(shots[0].takes.begin() + 1, shots[0].takes.end(), [&](const ConformTake& t) { return t.media == idC || t.media == p.media[0].id; }));
+        QVERIFY(shots[0].takes[0].score > shots[0].takes[1].score);
+        QCOMPARE(shots[0].media, idC);
+        QVERIFY2(std::fabs(shots[0].sourceIn - 12) < 0.5, std::to_string(shots[0].sourceIn).c_str());
+        QCOMPARE(shots[1].verdict, ConformVerdict::Matches);
+        // Another take picked from those offered becomes the fix; the first goes back to its place among them.
+        ConformShot picked = shots[0];
+        QVERIFY(picked.useTake(1));
+        QCOMPARE(picked.media, shots[0].takes[1].media);
+        QCOMPARE(picked.takes[1].media, idC);
+        QVERIFY(!picked.useTake(99));
+        // Put right, the shot matches.
+        QVERIFY(applyConformFix(p, s, shots[0]));
+        QCOMPARE(edit::clipById(s, wrong)->mediaId, idC);
+        shots = montage::conformCheck(p, s, ref, {}, {}, nullptr, &err);
+        QCOMPARE(shots.at(0).verdict, ConformVerdict::Matches);
     }
 
     void dialogueAlignment() {

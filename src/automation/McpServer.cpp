@@ -889,6 +889,61 @@ MediaItem& projectMedia(Project& p, const QString& ref) {
     throw ArgError{QStringLiteral("No media \"%1\" in the project (see montage_project_info)").arg(ref)};
 }
 
+// Conform Check's reference movie: a media item's name or path, or a file (added to the project; `added` says so).
+Id conformReferenceArg(Project& p, const QJsonObject& a, bool* added = nullptr) {
+    const QString ref = a.value("reference").toString();
+    if (ref.isEmpty()) throw ArgError{"\"reference\" names the reference movie"};
+    try {
+        return projectMedia(p, ref).id;
+    } catch (const ArgError&) {
+        if (!QFileInfo(absolute(ref)).isFile()) throw;  // (not in the project, and no such file)
+        const size_t before = p.media.size();
+        const Id id = mediaFor(p, ref);
+        if (added) *added = p.media.size() > before;
+        return id;
+    }
+}
+
+// A shot of a conform check or transform matching as the tools list it.
+QJsonObject conformShotJson(const Project& p, const Sequence& s, const ConformShot& c) {
+    const Clip* clip = edit::clipById(s, c.clip);
+    QJsonObject row{{"clip", double(c.clip)},
+                    {"name", QString::fromStdString(clip ? clip->name : std::string())},
+                    {"at", tc(c.start, s)},
+                    {"at_seconds", secs(c.start, s)},
+                    {"length", double(c.length)},
+                    {"verdict", QString::fromLatin1(conformVerdictName(c.verdict)).toLower().replace(' ', '_')},
+                    {"likeness", std::round(c.score * 1000) / 1000},
+                    {"details", QString::fromStdString(c.details)}};
+    if (c.verdict == ConformVerdict::Slipped) row["slip"] = double(c.slip);
+    if (c.verdict == ConformVerdict::OtherTake) {
+        const MediaItem* m = p.findMedia(c.media);
+        row["media"] = QString::fromStdString(m ? m->name : std::string());
+        row["source_in"] = c.sourceIn / s.fpsValue();
+    }
+    auto keysJson = [](const std::vector<ConformKey>& keys) {
+        QJsonArray out;
+        for (const ConformKey& k : keys)
+            out.append(QJsonObject{{"at", double(k.at)}, {"pos_x", k.posX}, {"pos_y", k.posY}, {"scale", k.scale}, {"rotation", k.rotation}});
+        return out;
+    };
+    if (!c.keys.empty()) row["transform"] = keysJson(c.keys);
+    if (!c.takes.empty()) {
+        QJsonArray takes;
+        for (const ConformTake& t : c.takes) {
+            const MediaItem* m = p.findMedia(t.media);
+            QJsonObject o{{"media", QString::fromStdString(m ? m->name : std::string())},
+                          {"source_in", t.sourceIn / s.fpsValue()},
+                          {"likeness", std::round(t.score * 1000) / 1000},
+                          {"checked", t.verified}};
+            if (!t.keys.empty()) o["transform"] = keysJson(t.keys);
+            takes.append(o);
+        }
+        row["takes"] = takes;
+    }
+    return row;
+}
+
 std::vector<std::string> stringList(const QJsonObject& a, const char* key) {
     std::vector<std::string> out;
     const QJsonValue v = a.value(key);
@@ -9341,16 +9396,8 @@ void McpServer::Impl::addTools() {
             "required":["project","reference"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
-            Id ref = 0;
             bool added = false;
-            try {
-                ref = projectMedia(l.project, need(a, "reference")).id;
-            } catch (const ArgError&) {
-                if (!QFileInfo(absolute(need(a, "reference"))).isFile()) throw;  // (not in the project, and no such file)
-                const size_t before = l.project.media.size();
-                ref = mediaFor(l.project, need(a, "reference"));
-                added = l.project.media.size() > before;
-            }
+            const Id ref = conformReferenceArg(l.project, a, &added);
             Sequence& s = l.seq();
             ConformOptions o;
             if (a.contains("reference_start")) o.referenceStart = timeArg(a.value("reference_start"), s, "reference_start");
@@ -9361,28 +9408,7 @@ void McpServer::Impl::addTools() {
             std::map<ConformVerdict, int> n;
             for (const ConformShot& c : shots) {
                 ++n[c.verdict];
-                const Clip* clip = edit::clipById(s, c.clip);
-                QJsonObject row{{"clip", double(c.clip)},
-                              {"name", QString::fromStdString(clip ? clip->name : std::string())},
-                              {"at", tc(c.start, s)},
-                              {"at_seconds", secs(c.start, s)},
-                              {"length", double(c.length)},
-                              {"verdict", QString::fromLatin1(conformVerdictName(c.verdict)).toLower().replace(' ', '_')},
-                              {"likeness", std::round(c.score * 1000) / 1000},
-                              {"details", QString::fromStdString(c.details)}};
-                if (c.verdict == ConformVerdict::Slipped) row["slip"] = double(c.slip);
-                if (c.verdict == ConformVerdict::OtherTake) {
-                    const MediaItem* m = l.project.findMedia(c.media);
-                    row["media"] = QString::fromStdString(m ? m->name : std::string());
-                    row["source_in"] = c.sourceIn / s.fpsValue();
-                }
-                if (!c.keys.empty()) {
-                    QJsonArray keys;
-                    for (const ConformKey& k : c.keys)
-                        keys.append(QJsonObject{{"at", double(k.at)}, {"pos_x", k.posX}, {"pos_y", k.posY}, {"scale", k.scale}, {"rotation", k.rotation}});
-                    row["transform"] = keys;
-                }
-                list.append(row);
+                list.append(conformShotJson(l.project, s, c));
             }
             int fixed = 0, marked = 0;
             if (a.value("markers").toBool()) {
@@ -9407,6 +9433,105 @@ void McpServer::Impl::addTools() {
             if (fixed) text += QStringLiteral("; fixed %1").arg(fixed);
             if (marked) text += QStringLiteral("; %1 marker(s)").arg(marked);
             return ok(text, QJsonObject{{"shots", list}, {"fixed", fixed}, {"markers", marked}});
+        });
+
+    add("montage_match_transforms", "Match transforms to the offline reference",
+        "Transform matching: each shot's position, scale and rotation found by matching its picture to the offline cut's "
+        "reference movie at its own place in the sequence (keyed every 12 frames where it moves, one key where it does not), "
+        "however little it differs, and set as the clip's Transform (Fit, flips and crop kept; anchor back to the centre). "
+        "A shot that is not in the reference there is reported (not_found) and left as it is. Grades and the reference's "
+        "burnt-in timecode are not counted. One save.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},
+            "reference":{"type":"string","description":"The reference movie: a media item's name or path, or a file (added to the project)"},
+            "reference_start":{"type":["number","string"],"description":"The sequence time the reference's first frame belongs at (default 0)"},
+            "clips":{"type":"array","items":{"type":"number"},"description":"The clips to match (default: every shot)"},
+            "apply":{"type":"boolean","default":true,"description":"Set the Transforms found (false: only report them)"}},
+            "required":["project","reference"]})json",
+        false, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            bool added = false;
+            const Id ref = conformReferenceArg(l.project, a, &added);
+            Sequence& s = l.seq();
+            ConformOptions o;
+            if (a.contains("reference_start")) o.referenceStart = timeArg(a.value("reference_start"), s, "reference_start");
+            std::vector<Id> clips;
+            for (const QJsonValue& v : a.value("clips").toArray()) {
+                if (!edit::clipById(s, jsonId(v))) throw ArgError{QStringLiteral("No clip %1 in the active sequence").arg(v.toDouble())};
+                clips.push_back(jsonId(v));
+            }
+            std::string err;
+            const std::vector<ConformShot> shots = matchTransforms(l.project, s, ref, clips, o, {}, cancelFlag(), &err);
+            if (shots.empty() && !err.empty()) return fail(QString::fromStdString(err));
+            const bool apply = a.value("apply").toBool(true);
+            QJsonArray list;
+            int matched = 0, set = 0, missing = 0;
+            for (const ConformShot& c : shots) {
+                QJsonObject row = conformShotJson(l.project, s, c);
+                if (c.verdict == ConformVerdict::NoMatch) {
+                    row["verdict"] = QStringLiteral("not_found");
+                    ++missing;
+                } else {
+                    ++matched;
+                }
+                if (apply && c.verdict == ConformVerdict::Reframed && applyConformFix(l.project, s, c)) {
+                    row["set"] = true;
+                    ++set;
+                }
+                list.append(row);
+            }
+            if (set || added) save(l);
+            QString text = shots.empty() ? QStringLiteral("No shots from media to match")
+                                         : QStringLiteral("%1 shot(s): %2 found in the reference, %3 not found").arg(shots.size()).arg(matched).arg(missing);
+            if (apply) text += QStringLiteral("; %1 Transform(s) set").arg(set);
+            return ok(text, QJsonObject{{"shots", list}, {"set", set}, {"not_found", missing}});
+        });
+
+    add("montage_conform_frame", "Look at a frame against the offline reference",
+        "The sequence's frame at `at` with the offline cut's reference movie frame that belongs there (as Conform Check lays "
+        "it: the reference's first frame at reference_start), as the Program monitor shows them in step: a wipe (the "
+        "reference left of `split`, the sequence right of it) or their difference (black where they agree, brightened "
+        "where they differ). Returned as an image, optionally saved as a PNG.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},
+            "reference":{"type":"string","description":"The reference movie: a media item's name or path, or a file"},
+            "reference_start":{"type":["number","string"],"description":"The sequence time the reference's first frame belongs at (default 0)"},
+            "at":{"type":["number","string"]},
+            "view":{"type":"string","enum":["wipe","difference"],"default":"wipe"},
+            "split":{"type":"number","minimum":0,"maximum":1,"default":0.5,"description":"The wipe's divider, as a fraction of the width"},
+            "width":{"type":"integer","default":640,"description":"Width of the returned image"},
+            "output":{"type":"string","description":"Also save it here (PNG)"}},"required":["project","reference","at"]})json",
+        true, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            Sequence& s = l.seq();
+            ConformView v;
+            v.reference = conformReferenceArg(l.project, a);
+            v.sequence = s.id;
+            if (a.contains("reference_start")) v.referenceStart = timeArg(a.value("reference_start"), s, "reference_start");
+            const QString view = a.value("view").toString("wipe");
+            if (view != "wipe" && view != "difference") throw ArgError{"\"view\" is wipe or difference"};
+            v.mode = view == "wipe" ? ConformViewMode::Wipe : ConformViewMode::Difference;
+            const FrameTime at = timeArg(a.value("at"), s, "at");
+            const int w = std::clamp(a.value("width").toInt(640), 64, 1920);
+            RenderOptions ro;
+            ro.scale = std::min(1.0, double(w) / std::max(1, s.width));
+            ro.displaySpace = "rec709";  // (as the Program monitor shows it)
+            Image img = renderProgramFrame(l.project, s, at, ro);
+            flattenOver(img, 0, 0, 0);
+            const Image ref = conformReferenceFrame(l.project, s, v, at, img.width, img.height);
+            if (v.mode == ConformViewMode::Wipe) conformWipe(img, ref, std::clamp(a.value("split").toDouble(0.5), 0.0, 1.0));
+            else conformDifference(img, ref);
+            QImage q(img.width, img.height, QImage::Format_RGBA8888);
+            toRgba8(img, q.bits(), size_t(q.bytesPerLine()));
+            if (a.contains("output") && !q.save(absolute(str(a, "output")), "PNG")) return fail(QStringLiteral("Cannot write %1").arg(str(a, "output")));
+            QByteArray png;
+            QBuffer buf(&png);
+            buf.open(QIODevice::WriteOnly);
+            q.save(&buf, "PNG");
+            const MediaItem* m = l.project.findMedia(v.reference);
+            const double sec = double(at - v.referenceStart) / std::max(1.0, s.fpsValue());
+            ToolResult r = ok(QStringLiteral("%1 at %2 against %3 at %4 s").arg(view, tc(at, s), QString::fromStdString(m ? m->name : std::string())).arg(sec, 0, 'f', 3),
+                              QJsonObject{{"reference_seconds", sec}, {"in_reference", m && sec >= 0 && sec < m->duration}});
+            r.png = png;
+            return r;
         });
 
     add("montage_reconform", "Change list and re-conform to a new cut",

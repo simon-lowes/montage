@@ -295,6 +295,21 @@ bool runConform(TaskRun& t) {
     return true;
 }
 
+bool runConformTransforms(TaskRun& t) {
+    const Sequence* s = sequenceOf(t);
+    if (!s) return noSequence(t);
+    ConformOptions o;
+    o.referenceStart = FrameTime(t.input.value("referenceStart").toDouble());
+    std::vector<Id> clips;
+    for (const QJsonValue& c : t.input.value("clips").toArray()) clips.push_back(idOf(c));
+    const std::vector<ConformShot> shots = matchTransforms(*t.project, *s, idOf(t.input.value("reference")), clips, o, t.progress, t.cancel, &t.error);
+    if (t.cancelled()) return false;
+    t.result["shots"] = conformShotsToJson(shots);
+    t.result["error"] = QString::fromStdString(t.error);
+    t.error.clear();
+    return true;
+}
+
 // --- Lens calibration from a clip of a checkerboard ---
 //
 // The boards found so far are kept as the frames are read: taken up after a crash, it goes on from the next frame.
@@ -1053,10 +1068,17 @@ QJsonArray conformShotsToJson(const std::vector<ConformShot>& shots) {
     for (const ConformShot& s : shots) {
         QJsonArray keys;
         for (const ConformKey& k : s.keys) keys.append(QJsonArray{double(k.at), k.posX, k.posY, k.scale, k.rotation});
+        QJsonArray takes;
+        for (const ConformTake& tk : s.takes) {
+            QJsonArray tkeys;
+            for (const ConformKey& k : tk.keys) tkeys.append(QJsonArray{double(k.at), k.posX, k.posY, k.scale, k.rotation});
+            takes.append(QJsonObject{{"media", QString::number(tk.media)}, {"sourceIn", tk.sourceIn}, {"score", tk.score},
+                                     {"verified", tk.verified}, {"keys", tkeys}});
+        }
         a.append(QJsonObject{{"clip", QString::number(s.clip)}, {"start", double(s.start)},        {"length", double(s.length)},
                              {"verdict", int(s.verdict)},       {"score", s.score},                {"slip", double(s.slip)},
                              {"media", QString::number(s.media)}, {"sourceIn", s.sourceIn},        {"keys", keys},
-                             {"details", QString::fromStdString(s.details)}});
+                             {"takes", takes},                  {"details", QString::fromStdString(s.details)}});
     }
     return a;
 }
@@ -1074,10 +1096,25 @@ std::vector<ConformShot> conformShotsFromJson(const QJsonValue& v) {
         s.slip = FrameTime(o.value("slip").toDouble());
         s.media = idOf(o.value("media"));
         s.sourceIn = o.value("sourceIn").toDouble();
-        for (const QJsonValue& kv : o.value("keys").toArray()) {
-            const QJsonArray k = kv.toArray();
-            if (k.size() != 5) continue;
-            s.keys.push_back({FrameTime(k.at(0).toDouble()), k.at(1).toDouble(), k.at(2).toDouble(), k.at(3).toDouble(), k.at(4).toDouble()});
+        auto keysOf = [](const QJsonValue& v) {
+            std::vector<ConformKey> keys;
+            for (const QJsonValue& kv : v.toArray()) {
+                const QJsonArray k = kv.toArray();
+                if (k.size() != 5) continue;
+                keys.push_back({FrameTime(k.at(0).toDouble()), k.at(1).toDouble(), k.at(2).toDouble(), k.at(3).toDouble(), k.at(4).toDouble()});
+            }
+            return keys;
+        };
+        s.keys = keysOf(o.value("keys"));
+        for (const QJsonValue& tv : o.value("takes").toArray()) {
+            const QJsonObject to = tv.toObject();
+            ConformTake tk;
+            tk.media = idOf(to.value("media"));
+            tk.sourceIn = to.value("sourceIn").toDouble();
+            tk.score = to.value("score").toDouble();
+            tk.verified = to.value("verified").toBool();
+            tk.keys = keysOf(to.value("keys"));
+            s.takes.push_back(std::move(tk));
         }
         s.details = o.value("details").toString().toStdString();
         out.push_back(std::move(s));
@@ -1099,6 +1136,7 @@ void registerDialogTaskKinds() {
         DialogJobs::registerKind(QStringLiteral("scene-detect"), {runSceneCuts, applySceneCuts, false, nullptr});
         DialogJobs::registerKind(QStringLiteral("auto-mix"), {runMix, applyMixPlan, true, nullptr});
         DialogJobs::registerKind(QStringLiteral("conform-check"), {runConform, nullptr, false, nullptr});
+        DialogJobs::registerKind(QStringLiteral("conform-transforms"), {runConformTransforms, nullptr, false, nullptr});
         DialogJobs::registerKind(QStringLiteral("lens-board"), {runLensBoard, nullptr, false, nullptr});
         DialogJobs::registerKind(QStringLiteral("vfx-pull"), {runVfxPull, applyVfxPull, false, nullptr});
         registerInspectorTaskKinds();
