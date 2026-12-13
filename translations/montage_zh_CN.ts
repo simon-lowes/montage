@@ -13587,10 +13587,6 @@ The certificate must be issued by a certificate authority (not signed by itself)
         <translation type="unfinished">此 Montage 构建缺少 C2PA 库，无法签名</translation>
     </message>
     <message>
-        <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify. Like Premiere&apos;s Content Credentials.</source>
-        <translation type="unfinished">在文件中签名记录制作者、制作工具、生成或修改内容的 AI 模型及源素材内容凭证；可在 contentcredentials.org/verify 校验，类似 Premiere 内容凭证。</translation>
-    </message>
-    <message>
         <source>Sign with Content Credentials (not possible here: exported unsigned)</source>
         <translation type="unfinished">使用内容凭证签名（当前不可用，将无签名导出）</translation>
     </message>
@@ -14075,6 +14071,10 @@ Do you want to replace it?</source>
     <message>
         <source>Every Y′CbCr code worked out from the matrix and range formulas in double precision and rounded,
 rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr formats, 8 to 16 bits)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -18749,32 +18749,12 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Avid 素材交换日志 (*.ale)</translation>
     </message>
     <message>
-        <source>Export Final Cut Pro &amp;7 XML (Premiere, Resolve)…</source>
-        <translation type="unfinished">导出 Final Cut Pro 7 XML（Premiere、Resolve）…(&amp;7)</translation>
-    </message>
-    <message>
-        <source>Export &amp;FCPXML (Final Cut Pro)…</source>
-        <translation type="unfinished">导出 FCPXML（Final Cut Pro）…(&amp;F)</translation>
-    </message>
-    <message>
         <source>Export E&amp;DL (CMX 3600)…</source>
         <translation type="unfinished">导出 EDL（CMX 3600）…(&amp;D)</translation>
     </message>
     <message>
         <source>Export &amp;OpenTimelineIO…</source>
         <translation type="unfinished">导出 OpenTimelineIO…(&amp;O)</translation>
-    </message>
-    <message>
-        <source>Export &amp;AAF (Pro Tools, Fairlight, Media Composer)…</source>
-        <translation type="unfinished">导出 AAF（Pro Tools、Fairlight、Media Composer）…(&amp;A)</translation>
-    </message>
-    <message>
-        <source>Export AAF, Sound Only (Pro Tools, Fairlight)…</source>
-        <translation type="unfinished">导出纯音频 AAF（Pro Tools、Fairlight）…</translation>
-    </message>
-    <message>
-        <source>Export AAF with Media (Media Composer)…</source>
-        <translation type="unfinished">导出含媒体的 AAF（Media Composer）…</translation>
     </message>
     <message>
         <source>Export Film &amp;Lists…</source>
@@ -23273,10 +23253,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">HUI</translation>
     </message>
     <message>
-        <source>The protocol the surface is set to (most offer both; HUI is Pro Tools&apos; mode)</source>
-        <translation type="unfinished">控制台使用的协议（多数支持两种；HUI 为 Pro Tools 使用的模式）</translation>
-    </message>
-    <message>
         <source>Protocol:</source>
         <translation type="unfinished">协议：</translation>
     </message>
@@ -24091,10 +24067,6 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message>
         <source>Import Timeline</source>
         <translation type="unfinished">导入时间轴</translation>
-    </message>
-    <message>
-        <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (Media Composer, Pro Tools) (*.aaf);;Media Composer bin (*.avb);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
-        <translation type="unfinished">时间轴 (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (Media Composer, Pro Tools) (*.aaf);;Media Composer 素材箱 (*.avb);;IMF 合成播放列表 (CPL*.xml ASSETMAP.xml)</translation>
     </message>
     <message>
         <source>Import IMF Package</source>
@@ -25586,6 +25558,34 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>3D Scene</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export Final Cut Pro &amp;7 XML…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export &amp;FCPXML…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export &amp;AAF…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export AAF, Sound Only…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export AAF with Media…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The protocol the surface is set to (most offer both)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

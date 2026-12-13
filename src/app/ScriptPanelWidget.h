@@ -1,5 +1,4 @@
-// Montage — a script's own panel in the app (automation/ScriptPanel.h; Resolve's Workflow Integrations, Premiere's
-// UXP panels): the controls its montage.panel{...} describes, docked like any panel. A button runs the script again
+// Montage — a script's own panel in the app (automation/ScriptPanel.h): the controls its montage.panel{...} describes, docked like any panel. A button runs the script again
 // with what the controls hold (one undo step, "Script: <name>"), and montage.set_panel shows values back on it.
 #pragma once
 

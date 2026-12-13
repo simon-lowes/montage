@@ -1,4 +1,4 @@
-// Montage — the Trims panel (Resolve's MultiMaster Trim Manager): the sequence's trim targets (render/TrimPasses.h),
+// Montage — the Trims panel: the sequence's trim targets (render/TrimPasses.h),
 // the one the Program monitor and reference output show, and the shot at the playhead's trim for it (lift, gamma,
 // gain, saturation, highlight roll-off, mid-tone detail, the shot's peak; a control with keyframes is set at the
 // playhead). Copy puts the shot's trim on the selected clips; Analyse Trims works out a starting trim for every shot

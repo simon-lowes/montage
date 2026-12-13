@@ -1,4 +1,4 @@
-// Montage — a clip's grade as a node graph (Resolve's Color page nodes; Premiere 26.2's colour layers): correctors
+// Montage — a clip's grade as a node graph: correctors
 // joined in series, side by side through a parallel mixer (each branch from the same picture, averaged, or each where
 // its key is), stacked through a layer mixer (each input over the ones before it, with a blend mode, where its key
 // is), and keys passed from one node to another (an outside node: the rest of the picture). A node's effects are the

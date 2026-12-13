@@ -1,5 +1,5 @@
-// Montage — Content Credentials (C2PA, as Premiere 26.2 attaches them): a signed record inside an exported file of how
-// it was made, which anyone can check (contentcredentials.org/verify, Adobe's and others' tools) and which breaks if
+// Montage — Content Credentials (C2PA): a signed record inside an exported file of how
+// it was made, which anyone can check (contentcredentials.org/verify, and other tools) and which breaks if
 // the file is changed. An export records that Montage made it from other media, each AI model that generated or
 // changed what is in it (core/Provenance.h), and the credentials its source files already carried (a camera's
 // signature, a stock library's), as ingredients, so the chain back to the camera is kept. Signed with the editor's own

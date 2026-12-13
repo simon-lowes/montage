@@ -1,4 +1,4 @@
-// Montage — remote rendering (Resolve's Remote Rendering, Media Encoder's watch folders and Deadline's job folders): a
+// Montage — remote rendering: a
 // render farm is a folder every computer can reach (a network share). The app's Render Queue and `montage-cli farm
 // submit` put jobs in it, each the project as it was with the export's settings; `montage-cli node <farm>` on any
 // computer with Montage takes the waiting jobs one at a time and renders them, writing where the job says (through its

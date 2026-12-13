@@ -1,4 +1,4 @@
-// Montage — the Production panel (Premiere's Production panel, Avid's shared project window): the projects of a
+// Montage — the Production panel: the projects of a
 // production folder on a shared drive, who is editing each, opening one to edit or read-only, starting a new one, and
 // bringing sequences from one into the project that is open (core/Production.h).
 #pragma once

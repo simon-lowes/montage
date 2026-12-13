@@ -1,5 +1,4 @@
-// Montage — 360° video: views out of equirectangular footage (GoPro's Reframe, Insta360 Studio's keyframes,
-// Premiere's VR Projection) and the whole sphere as a little planet or a tunnel.
+// Montage — 360° video: views out of equirectangular footage and the whole sphere as a little planet or a tunnel.
 #pragma once
 
 #include <optional>

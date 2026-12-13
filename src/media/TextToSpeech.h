@@ -1,5 +1,4 @@
-// Montage — voiceovers from text (like Resolve's Speech Generator or
-// CapCut's text to speech) with Kokoro-82M (Hexgrad, Apache-2.0) on ONNX
+// Montage — voiceovers from text with Kokoro-82M (Hexgrad, Apache-2.0) on ONNX
 // Runtime: English text becomes phonemes through misaki's dictionaries
 // (core/G2p.h), and the model speaks them in one of ten voices, American
 // or British. Everything runs on this computer.

@@ -1,6 +1,5 @@
 // Montage — placing a clip's picture in the frame: where it lies (its cropped box as drawn), and lining it up with
-// the frame's centre, edges and corners inside a margin (CapCut's and Descript's canvas alignment, Premiere's
-// Align in the Essential Graphics panel).
+// the frame's centre, edges and corners inside a margin.
 #pragma once
 
 #include <array>

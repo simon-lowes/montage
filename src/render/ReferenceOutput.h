@@ -1,6 +1,5 @@
 // Montage — reference output: the program sent to a broadcast monitor through a video interface (SDI or HDMI on a
-// Blackmagic DeckLink card, or NDI or Open Media Transport over the network), as Resolve's video monitoring, Premiere's
-// Mercury Transmit and Media Composer's do: 10-bit 4:2:2, HDR signalled (PQ, HLG and their static metadata), embedded
+// Blackmagic DeckLink card, or NDI or Open Media Transport over the network): 10-bit 4:2:2, HDR signalled (PQ, HLG and their static metadata), embedded
 // audio, timecode, and offsets for a monitor's latency. Each interface is a Backend, its library loaded when it is
 // used (DeckLink's and NDI's; OMT's is built in); a Scheduler feeds one at the device's own pace with the frames
 // playback renders.

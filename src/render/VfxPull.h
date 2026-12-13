@@ -1,5 +1,4 @@
-// Montage — VFX pulls (Resolve's Individual Clips render, Avid's DPX/EXR
-// pulls): each chosen shot's source frames, untouched, at the footage's own
+// Montage — VFX pulls: each chosen shot's source frames, untouched, at the footage's own
 // size and rate, with handles either side, as an image sequence a compositor
 // can work on (OpenEXR half float in scene-linear light, 10-bit DPX, or
 // 16-bit TIFF), numbered so the first frame of the cut is 1001, plus a pull

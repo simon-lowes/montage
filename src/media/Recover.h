@@ -1,5 +1,5 @@
-// Montage — recovering interrupted recordings (as untrunc, Grau Video Repair and Descript's Fix file issue do; no
-// NLE offers it). A camera or recorder that loses power, or whose card is pulled, leaves its last file without the
+// Montage — recovering interrupted recordings (as untrunc and Grau Video
+// Repair do). A camera or recorder that loses power, or whose card is pulled, leaves its last file without the
 // index a player needs:
 //  - an MP4 or MOV without its moov (the sample tables), rebuilt from a good clip from the same camera and settings:
 //    its sample descriptions are kept, the media data is walked sample by sample (H.264 and HEVC by their NAL length

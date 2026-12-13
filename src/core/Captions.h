@@ -39,7 +39,7 @@ struct CaptionStyle {
     bool operator==(const CaptionStyle&) const = default;
 };
 
-// Ready-made caption looks (Descript's and CapCut's caption styles): from the
+// Ready-made caption looks: from the
 // classic boxed subtitle to bold social-video captions with the spoken word
 // popping. A look sets the whole style.
 struct CaptionLook {

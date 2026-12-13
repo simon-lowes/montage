@@ -1,5 +1,4 @@
-// Montage — speech enhancement (like Premiere's Enhance Speech or Descript's
-// Studio Sound): DeepFilterNet3 (Hendrik Schröter et al., MIT or
+// Montage — speech enhancement: DeepFilterNet3 (Hendrik Schröter et al., MIT or
 // Apache-2.0) takes noise and room out of a voice. It runs on ONNX Runtime
 // as one streaming graph (torchDF's export), 10 ms at a time at 48 kHz.
 #pragma once

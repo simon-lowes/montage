@@ -468,7 +468,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
                 return true;
             });
         });
-        // Grade versions (Resolve's local versions): which grade is shown, and new ones.
+        // Grade versions: which grade is shown, and new ones.
         auto* gradeRow = new QWidget(content_);
         auto* gh = new QHBoxLayout(gradeRow);
         gh->setContentsMargins(0, 0, 0, 0);
@@ -638,7 +638,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
             QFormLayout* t = addSection(tr("Transform"), reset);
             addParamRows(t, *info, target(clip.motion.id));
             // Follow: the clip moves with what is under its position in the footage beneath
-            // (a title on a moving car, a blur on a face), like Final Cut's object tracker.
+            // (a title on a moving car, a blur on a face).
             auto* row = new QWidget(content_);
             auto* rh = new QHBoxLayout(row);
             rh->setContentsMargins(0, 0, 0, 0);
@@ -688,7 +688,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
                 });
             });
         }
-        // Animation presets (CapCut's In / Out / Combo): a kind and how long it lasts, for each.
+        // Animation presets: a kind and how long it lasts, for each.
         QFormLayout* an = addSection(tr("Animation"), nullptr, !hasClipAnimation(clip));
         const struct {
             AnimationSlot slot;
@@ -1821,7 +1821,7 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
                 };
                 status->setText(read());
                 refreshers_.push_back([status, read] { status->setText(read()); });
-                // Several objects in one mask (Premiere's and Resolve's): the one being clicked and tracked, others added
+                // Several objects in one mask: the one being clicked and tracked, others added
                 // to the mask or cut out of it.
                 auto* objects = new QWidget(content_);
                 auto* oh = new QHBoxLayout(objects);

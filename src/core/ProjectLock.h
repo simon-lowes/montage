@@ -1,5 +1,4 @@
-// Montage — sharing a project between editors (Avid's bin locking, Premiere's Productions, Resolve's collaboration
-// locks): whoever opens a project to edit it holds its lock, a small file beside it (".<name>.lock") naming them,
+// Montage — sharing a project between editors: whoever opens a project to edit it holds its lock, a small file beside it (".<name>.lock") naming them,
 // their machine and process, when they opened it and when they were last heard from. Anyone else opening it gets it
 // read-only until the lock is let go. A lock whose holder has stopped refreshing it (a crash, a machine switched off)
 // goes stale after a few minutes, or at once when its process is gone from this machine, and can be taken over. Locks

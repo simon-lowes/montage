@@ -1,5 +1,4 @@
-// Montage — people cut out of their background without a green screen (like
-// CapCut's Remove Background or Resolve's Magic Mask on a person), with
+// Montage — people cut out of their background without a green screen, with
 // MODNet (Zhanghan Ke et al., Apache-2.0), a portrait matting model that
 // keeps hair and soft edges. It runs on ONNX Runtime.
 #pragma once

@@ -1,5 +1,5 @@
-// Montage — titles: the "title" generator drawn, and its text styled and animated letter by letter (After Effects'
-// text animators and text on a path, Resolve's character styling in Text+ and its Follower, Motion's text behaviours).
+// Montage — titles: the "title" generator drawn, and its text styled and animated letter by letter (text
+// animators and text on a path).
 //
 // A title's text can carry styled runs (its string "runs", JSON): a stretch of characters in its own font, size, weight,
 // italics, fill, outline, tracking, baseline shift and variable font axes. Text can be set on a path (params path_*: a

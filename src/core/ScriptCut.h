@@ -1,5 +1,4 @@
-// Montage — a cut built from a script (like Resolve's IntelliScript, Premiere's
-// paper edit or Avid's ScriptSync): each line of the script is found in the
+// Montage — a cut built from a script: each line of the script is found in the
 // transcribed takes, the best reading of each goes on the timeline in script
 // order, and the other readings sit on the tracks above as alternates.
 #pragma once

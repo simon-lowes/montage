@@ -260,11 +260,11 @@ std::vector<EffectInfo> buildCatalog() {
                       curve("hue_luma", "Hue vs Luma", StringKind::HueCurve), curve("luma_sat", "Luma vs Saturation", StringKind::LevelCurve),
                       curve("sat_sat", "Saturation vs Saturation", StringKind::LevelCurve)}});
     }
-    // Colour Warper (Resolve's): a hue-by-saturation mesh whose points pull colours to others (core/ColorWarp.h).
+    // Colour Warper: a hue-by-saturation mesh whose points pull colours to others (core/ColorWarp.h).
     c.push_back({"color_warper", "Colour Warper", EffectCategory::VideoFilter, "Color",
                  {pct("mix", "Mix", 0, 100, 100), boolean("preserve_luma", "Preserve Luminance")},
                  {str("mesh", "Hue / Saturation", StringKind::ColorWarp, "")}});
-    // HDR Palette (Resolve's HDR wheels): exposure, colour and saturation by zones of brightness measured in stops from
+    // HDR Palette: exposure, colour and saturation by zones of brightness measured in stops from
     // mid grey, in the sequence's light (SDR or HDR alike); each zone reaches below (the dark three) or above (the bright
     // three) its range with a soft falloff.
     {
@@ -359,7 +359,7 @@ std::vector<EffectInfo> buildCatalog() {
                   num("custom_bx", "Custom Blue x", 0, 1, 0.15, 0.001), num("custom_by", "Custom Blue y", -0.2, 1, 0.06, 0.001)},
                  {}});
     {
-        // Hue Vectors (render/ColorSlice.h; as Resolve's ColorSlice): hue shift, saturation and density by hue vector in a
+        // Hue Vectors (render/ColorSlice.h): hue shift, saturation and density by hue vector in a
         // log encoding, saturation subtractive as film's or additive (brightness kept), highlights protected.
         EffectInfo slice{"color_slice", "Hue Vectors", EffectCategory::VideoFilter, "Color",
                          {num("density", "Density", -1, 1, 0), pct("depth", "Depth", 0, 200, 100), num("saturation", "Saturation", 0, 2, 1),
@@ -407,7 +407,7 @@ std::vector<EffectInfo> buildCatalog() {
                   num("gyro_offset", "Gyro Offset (ms)", -500, 500, 0, 1)},
                  {}});
     for (auto& pi : c.back().params) pi.keyframeable = false;
-    // 3D Camera Tracker (Fusion's Camera Tracker, After Effects' 3D Camera Tracker): the camera that filmed the clip,
+    // 3D Camera Tracker: the camera that filmed the clip,
     // solved from its footage (media/CameraSolve.h) and kept in strings["solve"]; the picture is untouched. Its tracked
     // points show in the viewer, and titles are placed in the scene from the Inspector (render/ClipAnalysis.h).
     // Solving: a zoom's focal length for every frame; its mask and a matte track (its alpha or luma) leave what they
@@ -421,13 +421,13 @@ std::vector<EffectInfo> buildCatalog() {
                   num("matte_track", "Matte Track (0: none)", 0, 99, 0, 1), choice("matte_from", "Matte From", {"Alpha", "Luma"}, 0)},
                  {}});
     for (auto& pi : c.back().params) pi.keyframeable = false;
-    // Rolling Shutter Repair (Premiere's, Final Cut's): the same analysis; each row is moved back to where the
+    // Rolling Shutter Repair: the same analysis; each row is moved back to where the
     // picture was mid-frame, from the camera's speed and how long the sensor takes to read out (a share of a frame).
     c.push_back({"rolling_shutter", "Rolling Shutter Repair", EffectCategory::VideoFilter, "Transform",
                  {pct("readout", "Readout (% of a frame)", 0, 100, 50), choice("framing", "Framing", {"Zoom to Fill", "Show Edges"}, 0)},
                  {}});
     for (auto& pi : c.back().params) pi.keyframeable = false;
-    // Reframe 360° (GoPro's Reframe, Insta360 Studio's keyframes, Premiere's VR Projection): a flat view out of
+    // Reframe 360°: a flat view out of
     // equirectangular 360° footage, aimed and zoomed with keys, or the whole sphere as a little planet or a tunnel.
     // The clip takes the sequence's shape (render/Spherical.h).
     c.push_back({"reframe_360", "Reframe 360°", EffectCategory::VideoFilter, "Transform",
@@ -435,7 +435,7 @@ std::vector<EffectInfo> buildCatalog() {
                   num("roll", "Roll (°)", -180, 180, 0, 0.1), num("fov", "Field of View (°)", 20, 330, 100, 0.1),
                   choice("projection", "Projection", {"Flat", "Little Planet", "Tunnel"}, 0)},
                  {}});
-    // Stereo 3D (Premiere's and Resolve's stereoscopic convergence): in a stereoscopic sequence, a clip's place in
+    // Stereo 3D: in a stereoscopic sequence, a clip's place in
     // depth, by moving its eyes apart (positive into the screen, negative out of it, as a % of the width), and its eyes
     // swapped when stereo footage was shot or packed the other way round (render/Stereo.h).
     c.push_back({"stereo_3d", "Stereo 3D", EffectCategory::VideoFilter, "Transform",
@@ -624,7 +624,7 @@ std::vector<EffectInfo> buildCatalog() {
                  {num("radius", "Radius (px)", 0, 250, 10, 0.5),
                   choice("direction", "Direction", {"Both", "Horizontal", "Vertical"})},
                  {}});
-    // Local Contrast (render/ColorSlice.h; as Resolve's Mid-tone Detail and Texture Pop): local contrast in brightness only,
+    // Local Contrast (render/ColorSlice.h: Mid-tone Detail and Texture Pop): local contrast in brightness only,
     // mid-tone contrast through an edge-preserving filter, fine texture above a noise floor; Detail Scale scales both.
     c.push_back({"texture_pop", "Local Contrast", EffectCategory::VideoFilter, "Color",
                  {pct("midtone_detail", "Mid-tone Contrast", -100, 100, 0), pct("texture_pop", "Fine Texture", 0, 200, 0),
@@ -698,7 +698,7 @@ std::vector<EffectInfo> buildCatalog() {
                   num("gamma", "Gamma", 0.1, 10, 1, 0.01), num("out_black", "Output Black", 0, 1, 0, 0.005),
                   num("out_white", "Output White", 0, 1, 1, 0.005)},
                  {}});
-    // A legaliser (Premiere's Video Limiter, Final Cut's Broadcast Safe): see render/QualityCheck.h broadcastSafe.
+    // A legaliser: see render/QualityCheck.h broadcastSafe.
     c.push_back({"broadcast_safe", "Broadcast Safe", EffectCategory::VideoFilter, "Color",
                  {choice("limits", "Limits", {"EBU R103 (-5 to 105 %)", "Strict (0 to 100 %)"}, 0), pct("knee", "Soft Knee", 0, 20, 5),
                   boolean("highlight", "Highlight Unsafe Areas", false)},
@@ -707,7 +707,7 @@ std::vector<EffectInfo> buildCatalog() {
                  {num("threshold", "Threshold", 0, 1, 0.7, 0.005), num("radius", "Radius (px)", 0, 200, 20, 0.5),
                   num("intensity", "Intensity", 0, 5, 1, 0.01)},
                  {}});
-    // Film's marks in one effect (Resolve's Film Look Creator); the gauge sets the grain's size and the weave.
+    // Film's marks in one effect; the gauge sets the grain's size and the weave.
     c.push_back({"film_look", "Film Look", EffectCategory::VideoFilter, "Stylize",
                  {choice("gauge", "Gauge", {"65mm", "35mm", "16mm", "Super 8"}, 1), pct("halation", "Halation", 0, 100, 30),
                   pct("bloom", "Bloom", 0, 100, 20), pct("grain", "Grain", 0, 100, 30), pct("weave", "Gate Weave", 0, 100, 20),
@@ -756,7 +756,7 @@ std::vector<EffectInfo> buildCatalog() {
     c.push_back({"lens_distortion", "Lens Distortion", EffectCategory::VideoFilter, "Distort",
                  {num("amount", "Barrel / Pincushion", -100, 100, 0, 0.5)},
                  {}});
-    // Lens Correction (Premiere's Lens Distortion presets, Resolve's Lens Correction, Lightroom's profiles): a lens's
+    // Lens Correction: a lens's
     // profile from the lensfun database (strings["profile"], its <lens> as written by core/LensProfile lensXml, with
     // strings["camera"] and ["lens"] naming them, chosen in the Correct Lens dialog) undoes its distortion, colour
     // fringes and vignetting and makes a fisheye rectilinear; render/VideoFx.cpp lensCorrection.
@@ -1420,7 +1420,7 @@ std::vector<EffectInfo> buildCatalog() {
                              num("anim_in_dur", "In Duration (s)", 0.05, 10, 0.5, 0.05),
                              choice("anim_out", "Animate Out", {"None", "Fade", "Slide Up", "Slide Down", "Slide Left", "Slide Right", "Pop", "Typewriter", "Wipe"}, 0),
                              num("anim_out_dur", "Out Duration (s)", 0.05, 10, 0.5, 0.05),
-                             // Text coming on a letter, word or line at a time (CapCut's and Descript's text animations).
+                             // Text coming on a letter, word or line at a time.
                              choice("text_anim", "Text Animation", {"None", "Rise", "Fade", "Pop", "Drop", "Wave", "Scramble"}, 0),
                              choice("text_anim_by", "Animate By", {"Letter", "Word", "Line"}, 0),
                              num("text_anim_dur", "Across (s)", 0.1, 10, 1.0, 0.05),
@@ -1684,7 +1684,7 @@ std::vector<EffectInfo> buildCatalog() {
     c.push_back({"luma_wipe", "Luma Wipe", EffectCategory::VideoTransition, "Wipe",
                  {num("softness", "Softness", 0, 1, 0.1), boolean("invert", "Brights First")}, {}});
     c.push_back({"clock_wipe", "Clock Wipe", EffectCategory::VideoTransition, "Wipe", {num("softness", "Softness", 0, 1, 0.03)}, {}});
-    // Premiere's Shape Dissolve: B grows inside shapes (one, or a grid of them) until it covers A.
+    // Shape Dissolve: B grows inside shapes (one, or a grid of them) until it covers A.
     c.push_back({"shape_wipe", "Shape Wipe", EffectCategory::VideoTransition, "Wipe",
                  {choice("shape", "Shape", {"Circle", "Diamond", "Square", "Star", "Heart", "Cross"}, 0), num("count", "Shapes Across", 1, 20, 1, 1),
                   angle("angle", "Rotation", 0), num("softness", "Softness", 0, 1, 0.05)},

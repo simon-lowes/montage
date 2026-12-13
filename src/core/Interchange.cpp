@@ -58,7 +58,7 @@ struct EdlWriter {
                 << (c.reverse ? -1 : 1) * speed * s.fpsValue() << "    " << tc(src(c, c.start)) << "\n";
         cdl(c);
     }
-    // The clip's ASC CDL, as Resolve and Baselight write and read it.
+    // The clip's ASC CDL, as grading applications write and read it.
     void cdl(const Clip& c) {
         Cdl g;
         if (!clipCdl(c, 0, g)) return;

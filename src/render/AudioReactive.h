@@ -1,8 +1,7 @@
 // Montage — pictures that follow the sound. An Audio Visualiser generator
-// (Descript's audiograms, CapCut's audio visualisers) draws an audio track's
+// draws an audio track's
 // sound at each frame: spectrum bars, mirrored bars, the waveform, or bars
-// round a circle. Animate to Audio (Resolve's Fairlight animator, After
-// Effects' Convert Audio to Keyframes) turns a track's loudness, or one band
+// round a circle. Animate to Audio turns a track's loudness, or one band
 // of it, into keyframes on any number setting of a clip: a logo pulsing with
 // the beat, a light flickering with speech.
 #pragma once

@@ -1,5 +1,4 @@
-// Montage — source audio channels (Premiere's Modify > Audio Channels, Resolve's Clip Attributes > Audio, Final
-// Cut's audio configuration): which of a file's channels a clip plays, and splitting a clip into a clip per channel
+// Montage — source audio channels: which of a file's channels a clip plays, and splitting a clip into a clip per channel
 // (a lav and a boom recorded on one camera, a field recorder's polyphonic WAV, an MXF with a mono stream per channel).
 #pragma once
 

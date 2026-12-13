@@ -1,4 +1,4 @@
-// Montage — grade versions (Resolve's local versions): several named grades
+// Montage — grade versions: several named grades
 // on one clip, to show a client options or try a look without losing the
 // last one. A grade is the clip's colour effects (the effect list's Color
 // group: Color Correct, Curves, Hue Curves, Colour Warper, LUTs...); the

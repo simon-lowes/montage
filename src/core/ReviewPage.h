@@ -1,4 +1,4 @@
-// Montage — review and approval without a service (Frame.io in Premiere, Blackmagic Cloud review in Resolve): a review
+// Montage — review and approval without a service: a review
 // copy of the cut goes out with a single HTML page that plays it in any browser, offline, where each reviewer steps
 // to a frame (or marks a range), draws over the picture (pen, arrow, box, ellipse) and types a note; notes take
 // replies and a status (open, in progress, done). A second copy of the same cut is version 2, and its page compares

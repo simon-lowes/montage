@@ -527,7 +527,7 @@ std::vector<ExportPreset> makePresets(bool everyBuild) {
             v.push_back(broadcast(preset("AVC-Intra 100 (MXF)", "mxf", "10-bit 4:2:2 intra H.264 at 100 Mb/s, four mono 24-bit tracks (as the DPP's AS-11 asks)",
                                          "libx264", "pcm_s24le", 0, "", "avci100", "yuv422p10le"),
                                   4));
-            ExportPreset dnx = broadcast(preset("DNxHR HQ (MXF)", "mxf", "DNxHR HQ in MXF OP1a, each channel a mono track (Avid's layout)", "dnxhd",
+            ExportPreset dnx = broadcast(preset("DNxHR HQ (MXF)", "mxf", "DNxHR HQ in MXF OP1a, each channel a mono track", "dnxhd",
                                                 "pcm_s24le", 0, "", "dnxhr_hq"),
                                          2);
             dnx.settings.width = dnx.settings.height = 0;  // DNxHR takes any size
@@ -837,8 +837,8 @@ void addChapters(AVFormatContext* oc, const Sequence& seq, FrameTime in, FrameTi
 
 // ---- Smart rendering --------------------------------------------------------------------------------------------
 // Frames that are one untouched clip of footage already in the export's intra-frame codec (ProRes, DNxHR) are
-// copied from the source file instead of being decoded and encoded again, as Premiere's and Final Cut's smart
-// rendering do: faster, and exactly the original pictures. ProRes 4444 and 4444 XQ at 12 bits too (the export
+// copied from the source file instead of being decoded and encoded again (smart
+// rendering): faster, and exactly the original pictures. ProRes 4444 and 4444 XQ at 12 bits too (the export
 // Montage's own encoder codes): any 4444 or 4444 XQ source of the same flavour is 12-bit pictures, whoever coded it.
 
 bool isIntraCodec(const std::string& encoder) { return encoder == "prores_ks" || encoder == "dnxhd"; }

@@ -504,7 +504,7 @@ std::unique_ptr<HidDevice> openHid(const std::string& path, std::function<void(c
     HANDLE h = CreateFileW(wide(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                            FILE_FLAG_OVERLAPPED, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
-        if (error) *error = "Cannot open the device (another program, such as DaVinci Resolve, may hold it)";
+        if (error) *error = "Cannot open the device (another program may hold it)";
         return nullptr;
     }
     PHIDP_PREPARSED_DATA pp = nullptr;

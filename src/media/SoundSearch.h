@@ -1,5 +1,5 @@
-// Montage — searching sound by what it is ("applause", "a door slamming", "rain on a window", "a crowd cheering"),
-// as Premiere's and Resolve's sound-effect search and Final Cut's audio analysis do. Ten-second windows of each
+// Montage — searching sound by what it is ("applause", "a door slamming", "rain on a window", "a crowd cheering").
+// Ten-second windows of each
 // recording and the words of a query are embedded in one space by CLAP (LAION, Apache-2.0; Xenova's ONNX export),
 // so the windows nearest a query are the ones it describes. Runs on this computer; the model is downloaded on first
 // use and each recording is indexed once, the index kept with the project.

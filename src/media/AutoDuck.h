@@ -1,5 +1,4 @@
-// Montage — ducking music under dialogue (Premiere's Auto Ducking, Resolve's
-// ducking). Wherever someone speaks on the dialogue tracks, the music clips'
+// Montage — ducking music under dialogue. Wherever someone speaks on the dialogue tracks, the music clips'
 // volume dips, fading down just before the speech and back up after it.
 // The result is ordinary volume keyframes, so the line on each clip can be
 // adjusted by hand afterwards.

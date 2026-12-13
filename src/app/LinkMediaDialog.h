@@ -1,4 +1,4 @@
-// Montage — Link Media (Premiere's Link Media, Resolve's Relink Clips, Final Cut's Relink Files): the media whose
+// Montage — Link Media: the media whose
 // files are gone, listed with where they were. Locate one file and the rest are looked for beside it, or search a
 // folder for all of them; each relink is one undo step. Shown when a project opens with media offline, and from
 // File › Link Media. It closes by itself once everything is found.

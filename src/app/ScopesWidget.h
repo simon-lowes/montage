@@ -1,5 +1,5 @@
 // Montage — video scopes for the program monitor: luma waveform, RGB parade,
-// vectorscope and histogram, one at a time or all four together (Resolve's quad view),
+// vectorscope and histogram, one at a time or all four together,
 // and a CIE chromaticity scope (1931 xy or 1976 u'v') with the Rec.709, P3 and Rec.2020
 // gamuts drawn on it, analysed at a throttled rate on a downsampled frame.
 #pragma once

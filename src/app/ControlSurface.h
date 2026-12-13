@@ -1,5 +1,4 @@
-// Montage — hardware control surfaces (Premiere's and Resolve's Mackie Control support, Pro Tools' HUI and Logic's MCU
-// modes): a surface speaking the Mackie Control protocol (control/MackieControl.h) or HUI (control/Hui.h) works the
+// Montage — hardware control surfaces: a surface speaking the Mackie Control protocol (control/MackieControl.h) or HUI (control/Hui.h) works the
 // mixer and transport. Its eight strips are eight audio tracks (banked across the rest): the motor faders set and
 // follow each track's volume, automation included (a touched fader writes in Touch and Latch as the mixer's own fader
 // does), the V-Pots pan, the buttons mute, solo and select, and Read, Write, Touch, Latch (and a HUI's Off) set the

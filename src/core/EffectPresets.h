@@ -1,4 +1,4 @@
-// Montage — effect presets (Premiere's effect presets, Resolve's PowerGrades): a clip's effects saved under a name,
+// Montage — effect presets: a clip's effects saved under a name,
 // to put on other clips and in other projects. Keyframes keep their place in the clip.
 #pragma once
 

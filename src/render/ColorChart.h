@@ -1,4 +1,4 @@
-// Montage — colour-chart calibration (Resolve's Color Match from a chart, the camera-matching step of a grade): an
+// Montage — colour-chart calibration (the camera-matching step of a grade): an
 // X-Rite ColorChecker Classic in a shot is found (or its patches outlined by hand), its 24 patches measured, and a
 // colour matrix fitted that brings them as close as it can to the chart's published values, so every shot of a
 // scene starts from the same neutral, matched colour. The fit is made in linear light (a 2.4 gamma) as a 3 x 3

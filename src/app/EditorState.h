@@ -176,7 +176,7 @@ public:
     std::vector<Id> importPsd(const QString& path, PsdImport mode, QString* error = nullptr);
     // A layered SVG or PDF as a sequence of its layers, its text as titles (media/VectorLayers.h); one undo step.
     std::vector<Id> importVectorLayers(const QString& path, QString* error = nullptr);
-    // Watch folders (Premiere's watch folder import, for cards being offloaded or renders landing): media files that
+    // Watch folders (for cards being offloaded or renders landing): media files that
     // arrive in them (subfolders too) are imported into a bin named for the folder once they have settled (not written
     // to for a second); what is there when a folder is added comes in too. Saved with the project; each change one undo
     // step, each import one too.
@@ -196,7 +196,7 @@ public:
     // A subclip opens its media with In and Out around its range.
     void setSourceMedia(Id id);
     FrameTime sourceIn() const { return sourceIn_; }
-    // Premiere's "insert and overwrite sequences as nests or individual clips": a sequence edited from the Source monitor
+    // Sequences inserted and overwritten as their own clips: a sequence edited from the Source monitor
     // or dropped on the timeline comes in as its own clips (edit::placeSequenceClips) rather than one nested clip.
     bool sequencesAsClips() const { return sequencesAsClips_; }
     void setSequencesAsClips(bool on);
@@ -206,13 +206,13 @@ public:
     // Three-point edits from the source monitor into the timeline at the
     // playhead (or the sequence In point), on the targeted tracks.
     bool insertFromSource(bool overwriteMode);
-    // Source edits beyond insert and overwrite (Resolve's Cut and Edit pages, Final Cut's): the Source monitor's In to
+    // Source edits beyond insert and overwrite: the Source monitor's In to
     // Out appended at the end of the sequence, placed on top (the first free tracks above the targets at the
     // playhead), in place of the clip under the playhead with the difference rippled (Ripple Overwrite), or inserted
     // at the edit nearest the playhead (Smart Insert). Each one undo step.
     enum class SourceEdit { Insert, Overwrite, Append, PlaceOnTop, RippleOverwrite, SmartInsert };
     bool sourceEdit(SourceEdit mode);
-    // Resolve's Video Only and Audio Only: source edits (and sequences edited as their clips) bring only the picture
+    // Video Only and Audio Only: source edits (and sequences edited as their clips) bring only the picture
     // or only the sound. Both on is the usual; setting one alone turns the other off.
     bool sourceVideo() const { return sourceVideo_; }
     bool sourceAudio() const { return sourceAudio_; }
@@ -279,10 +279,10 @@ public:
     // painting asks often. Nested sequences and generators are never offline.
     bool isMediaOffline(Id media) const;
     void recheckOffline() { offlineChecked_.clear(); }  // after files moved or were relinked
-    // Media files changed on disk (a still re-saved, a graphic re-rendered) are reloaded by themselves, as Premiere
-    // and Resolve do: their cached frames, thumbnails and sound are dropped and their details re-read.
+    // Media files changed on disk (a still re-saved, a graphic re-rendered) are reloaded by themselves:
+    // their cached frames, thumbnails and sound are dropped and their details re-read.
     void reloadChangedMedia(const QStringList& paths);
-    // Growing media (Avid's and Premiere's growing files, Resolve's editing while recording): a file that is still
+    // Growing media: a file that is still
     // being written (a recorder, a capture card, a render still going) is followed while it grows: its length,
     // pictures and sound are read again every growingRefreshMs (0: only once it stops), off the window's thread and
     // without waiting for it to go quiet, and it is reloaded in full (thumbnails too) once it has stopped growing. A

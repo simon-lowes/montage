@@ -2178,8 +2178,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_offload", "Offload a camera card",
-        "Copy a camera card (or any folder) to one or more destinations as <destination>/<card name>, as Resolve's Clone "
-        "tool and Silverstack do: each file read once and written to all of them while hashed (XXH64), each copy read back "
+        "Copy a camera card (or any folder) to one or more destinations as <destination>/<card name>: each file read once and written to all of them while hashed (XXH64), each copy read back "
         "and compared (`verify`), and an ASC MHL generation written into each copy (`mhl`). A file already at a destination "
         "is kept when identical (an interrupted offload resumes), reported when not. A card with an ASC MHL history is "
         "checked against it and the history carried over. With `project`, the first copy's media is imported into a bin "
@@ -2370,7 +2369,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_production", "List or make a production",
-        "A production is a folder of a team's projects on a shared drive (Premiere's Productions, Avid's shared projects): "
+        "A production is a folder of a team's projects on a shared drive: "
         "lists its projects with who is editing each (a project being edited cannot be changed by these tools), or makes "
         "the folder a production with `create`.",
         R"json({"type":"object","properties":{"folder":{"type":"string"},"create":{"type":"boolean","default":false},
@@ -2620,7 +2619,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_merge_clips", "Merge picture and separate sound",
-        "Dual-system sound (Premiere's Merge Clips, Resolve's Auto Sync Audio): join a camera clip's picture with a "
+        "Dual-system sound: join a camera clip's picture with a "
         "field recorder's sound files into one merged clip in the bin, lined up by `sync`: auto (timecode when both are "
         "stamped and overlap, else by matching the camera's own sound), timecode, waveform or starts (both start "
         "together). The recorder's sound is trimmed to the picture; the camera's sound is kept, muted, unless "
@@ -2676,8 +2675,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_sync_dailies", "Sync dailies",
-        "Merge every camera clip with the field recorder file that belongs to it, in one go (Resolve's Auto Sync Audio "
-        "on a bin): pairs found by timecode overlap, else by matching each camera's own sound against the sound files. "
+        "Merge every camera clip with the field recorder file that belongs to it, in one go: pairs found by timecode overlap, else by matching each camera's own sound against the sound files. "
         "`media` limits it to those items (paths or names; default: every video and sound file in the project). The "
         "camera's sound is kept, muted, unless keep_camera_audio is false. place appends the merged clips to the sequence "
         "in order (a synced dailies reel).",
@@ -3011,7 +3009,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_strip_silence", "Strip silence",
-        "Cut audio clips to their sound (Pro Tools' Strip Silence): where every channel stays under threshold_db for at "
+        "Cut audio clips to their sound: where every channel stays under threshold_db for at "
         "least min_silence seconds is removed, the rest kept with pad_before and pad_after seconds either side, leaving "
         "gaps (montage_delete_gaps closes them). With linked (the default) the clips' linked video is cut the same way. "
         "Clips at another speed than 100 % are left. One undo step.",
@@ -3055,7 +3053,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_delete_gaps", "Delete gaps",
-        "Close every stretch of the timeline where no track has anything (Resolve's Delete Gaps), so nothing slips out of "
+        "Close every stretch of the timeline where no track has anything, so nothing slips out of "
         "sync: what follows moves up with its captions, markers and track automation. With leading, the empty start too. "
         "Gaps that a locked track's clips would have to cross stay.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"leading":{"type":"boolean","default":false}},"required":["project"]})json",
@@ -3070,7 +3068,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_fill_room_tone", "Fill a gap with room tone",
-        "Fill a gap in a dialogue track with room tone (iZotope RX's Ambience Match): the background of a clip (`source`, "
+        "Fill a gap in a dialogue track with room tone: the background of a clip (`source`, "
         "else the one before the gap, else after it) is learned from its quietest moments and new sound with the same "
         "spectrum, width and level is written as a WAV in a Room Tone folder beside the project and placed in the gap "
         "around `at` on `track` (or from `at` to `to`).",
@@ -3118,7 +3116,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_extend_clip", "Extend a clip past its end",
-        "Carry a video clip on past the end of its media (a local counterpart to Premiere's Generative Extend): its last "
+        "Carry a video clip on past the end of its media: its last "
         "frame is held while the camera's motion over the shot's final second (pan, drift, push) carries on and settles, "
         "scaled so the frame stays filled, and the linked sound gets the room's own tone (a WAV in a Room Tone folder "
         "beside the project). By `seconds` (default 1), or `to` a timecode. With `ripple` (default true) what follows "
@@ -3327,8 +3325,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_sync", "Find and fix clips out of sync",
-        "Linked clips playing the same media as their picture but out of step with it (Premiere's red out-of-sync "
-        "numbers, Avid's sync breaks), each with how many frames late (negative: early). `action` move puts a clip back "
+        "Linked clips playing the same media as their picture but out of step with it, each with how many frames late (negative: early). `action` move puts a clip back "
         "in sync by moving it, slip by slipping its source where it is (refused past the media's ends); with `clip` "
         "only that clip, else every one listed.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -3468,7 +3465,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_grade_version", "Grade versions",
-        "Several named grades on one picture clip (Resolve's local versions): `action` list, add (a copy of the current "
+        "Several named grades on one picture clip: `action` list, add (a copy of the current "
         "grade, or none with `empty`; named `name`), switch (to `index`, from 0), remove (`index`) or rename (`index`, "
         "`name`). A grade is the clip's colour effects (Color Correct, Curves, Hue Curves, Colour Warper, LUTs...); "
         "switching swaps them and leaves its other effects alone.",
@@ -3506,7 +3503,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_grade_nodes", "Colour nodes",
-        "A picture clip's grade as a node graph (Resolve's Color page nodes): correctors in series, side by side through "
+        "A picture clip's grade as a node graph: correctors in series, side by side through "
         "a parallel mixer (each branch from the same picture, blended by their keys or averaged) or a layer mixer (each "
         "input over those before it with its blend mode, where its key is), and keys passed between nodes (an outside "
         "node grades the rest of the picture). `action`: list; convert (the clip's colour effects, one node each, in "
@@ -3948,7 +3945,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_animate_clip", "Animate a clip",
-        "Give a picture clip (video, still, title, shape) an animation preset, as CapCut's In / Out / Combo: in plays "
+        "Give a picture clip (video, still, title, shape) an animation preset (in, out or combo): in plays "
         "over its first seconds, out over its last, combo repeats all through. Drawn on top of the clip's own transform, "
         "so it survives moves and trims. In and out: fade, slide_left (in from the right, out to the left), slide_right, "
         "slide_up, slide_down, zoom_in, zoom_out, pop, spin, drop, rise. Combo: wiggle, pulse, shake, float, swing, "
@@ -3986,7 +3983,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_speed_ramp", "Speed ramp a clip",
-        "Give a clip a speed ramp preset (CapCut's speed curves): its Time Remapping curve shaped and eased so it plays "
+        "Give a clip a speed ramp preset: its Time Remapping curve shaped and eased so it plays "
         "the same footage in the same length, paced differently; linked sound follows. Presets: montage (quick, slow, "
         "quick, slow, quick), hero (speeds up, lingers on the middle, speeds away), bullet (fast, almost stopped through "
         "the middle, fast), jump_cut (a burst of speed in the middle), flash_in, flash_out, slow_in (eases into slow "
@@ -4049,7 +4046,7 @@ void McpServer::Impl::addTools() {
         "track above the top one in use). template picks a ready-made, animated design (a lower third takes two lines: "
         "name, newline, role; credits roll up the frame, a crawl runs along the bottom); the text replaces its sample text. "
         "motion makes any title roll or crawl, starting and ending off screen. The 3d template is extruded text turned in "
-        "space and lit (Final Cut's 3D titles), `depth` deep, spinning in with `spin_in`. runs style stretches of the text "
+        "space and lit, `depth` deep, spinning in with `spin_in`. runs style stretches of the text "
         "(from and len count UTF-16 characters, newlines included): font, size, bold, italic, color and outline_color as "
         "[r, g, b] in 0..1, outline width, tracking, baseline shift (pixels up) and a variable font's axes ({\"wght\": 650}). "
         "path sets the text along a circle (radius), a wave, SVG path data from the title's position, one of the title "
@@ -5960,7 +5957,7 @@ void McpServer::Impl::addTools() {
 
     add("montage_add_transition", "Add a transition",
         "Add a transition at a clip's start or end (cross_dissolve by default, centred on the cut). With `clips` "
-        "instead (Premiere's Apply Default Transitions to Selection), one at both ends of every clip listed: each edit "
+        "instead, one at both ends of every clip listed: each edit "
         "point once, a fade where a clip meets a gap; `type` on picture clips and `audio_type` (crossfade) on sound. "
         "`type` may be an OpenFX transition plug-in (\"ofx:<id>\", montage_list_effects kind transition).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
@@ -6230,7 +6227,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_color_group", "Colour groups",
-        "Grade shots together, as Resolve's groups do: a colour group's pre-clip grade runs on each member before the "
+        "Grade shots together: a colour group's pre-clip grade runs on each member before the "
         "clip's own effects (to match the shots) and its post-clip grade after them (the group's look). `action`: list "
         "(the groups, their members and grades), create (a group of `clips`, named `name`), add (`clips` join `group`), "
         "remove (`clips` leave their groups), rename (`group` to `name`), delete (`group`; its clips keep their own "
@@ -6429,7 +6426,7 @@ void McpServer::Impl::addTools() {
         "Film-mix tools (lanes named volume, trim, pan, mute, x, y, z, send:<bus>, send-trim:<bus> or "
         "insert:<index>:<type>:<param>): trim sets trim points (dB added on top of the volume lane, as the trim modes "
         "write them) and coalesce folds every trim into the volume lanes; write_to writes a value to the start, the end, "
-        "In to Out, all, or the next point (Pro Tools' Write To); glide ramps from the lane's value at from to value at "
+        "In to Out, all, or the next point; glide ramps from the lane's value at from to value at "
         "to (or over duration); preview punches values over from..to (to the end without to); capture snapshots every "
         "control of tracks and buses (all without tracks) at a time and pastes it at paste_at (to each lane's next "
         "point) or over paste_at..paste_to; copy copies from..to of tracks onto to_tracks at a time, replacing or "
@@ -7280,7 +7277,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_takes", "Take lanes, comps and track versions on an audio track",
-        "Takes on lanes (Pro Tools' loop record, playlists and comping): an audio track keeps takes as lanes under it and "
+        "Takes on lanes (loop record, playlists and comping): an audio track keeps takes as lanes under it and "
         "plays a comp of them, its own clips cut from the lanes with short equal-power crossfades at the joins. list gives "
         "the lanes (and the track's audition takes), the comp's clips with the lane each comes from, and the versions. "
         "record takes a loop recording from a file (from preroll seconds on, a pass for each In to Out) as lanes at In, the "
@@ -7456,7 +7453,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_audition", "Audition takes on a clip",
-        "Auditions (Final Cut's auditions, Resolve's take selector): alternative takes held by a clip and tried in its "
+        "Auditions: alternative takes held by a clip and tried in its "
         "place, keeping its position, length, effects and keyframes (linked sound follows). add puts media files in as "
         "takes (from in seconds); pick chooses a take by number (1 = first) or \"next\"/\"previous\"; finalize keeps "
         "the pick and drops the rest. Without these, lists the clip's takes.",
@@ -7923,8 +7920,8 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_export_markers", "Export markers",
-        "The sequence's markers as a marker list: csv (Premiere's columns: name, description, in, out, duration, type, colour), "
-        "avid (Media Composer locators) or edl (a marker EDL DaVinci Resolve imports). Written to `path` when given.",
+        "The sequence's markers as a marker list: csv (columns: name, description, in, out, duration, type, colour), "
+        "avid (Media Composer locators) or edl (a marker EDL). Written to `path` when given.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"format":{"type":"string","enum":["csv","avid","edl"],"default":"csv"},
             "path":{"type":"string"}},"required":["project"]})json",
         true, [](const QJsonObject& a) {
@@ -8802,7 +8799,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_paper_edit", "Assemble a paper edit",
-        "Build a new sequence from lines of the media's transcripts, in the order given, as Premiere's Paper Edit does: "
+        "Build a new sequence from lines of the media's transcripts, in the order given (a paper edit): "
         "each line is a quote (the words as said, found in that media's transcript; `after` seconds to skip an earlier "
         "saying) or a from/to range in seconds, laid out back to back with picture and sound and `handle` seconds of air.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -8882,7 +8879,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_make_shorts", "Make shorts from long footage",
-        "Cut a podcast, interview or talk into short clips ready to post (CapCut's long video to shorts). Sentence-aligned "
+        "Cut a podcast, interview or talk into short clips ready to post. Sentence-aligned "
         "windows of the transcripts between `min_seconds` and `max_seconds` are scored on how the first sentence hooks a "
         "viewer (a question, \"you\", a number, \"the secret\"...), how lively the stretch is, how much it is about "
         "`topic`, and how cleanly it starts and ends, with fillers and silence counting against it; the best `count` that "
@@ -9076,7 +9073,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_compare_sequences", "Compare two versions of a cut",
-        "What changed from one sequence to another (Resolve's timeline comparison): clips added, removed, trimmed (in "
+        "What changed from one sequence to another: clips added, removed, trimmed (in "
         "and out points, in source frames), moved (to another track, or changed places) and changed (speed, effects, "
         "picture, sound, a title's text). Clips that only slid along with the edits around them are not changes. "
         "add_markers puts a coloured marker on the newer sequence for each change.",
@@ -9281,8 +9278,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_reconform", "Change list and re-conform to a new cut",
-        "The picture of a new version of a cut matched frame by frame to the old one (Avid's Change List tool, the "
-        "Conformalizer): the stretches it keeps (in their old order, or moved, and how far they slid), its new material "
+        "The picture of a new version of a cut matched frame by frame to the old one (a change list): the stretches it keeps (in their old order, or moved, and how far they slid), its new material "
         "(inserted shots, extended shots) and what it took out (deleted shots, trimmed ones). `path` writes the list as a "
         "change EDL (.edl: CMX 3600 with the old cut as reel OLDCUT, new material as NEWCUT) or a CSV. With `source` (a "
         "sequence cut to the old version: a mix, a grade, effects and titles) it also makes a new sequence of it rebuilt to "
@@ -9753,7 +9749,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_set_roles", "Set audio roles",
-        "Audio roles, as in Final Cut: tag audio clips Dialogue, Music, Effects or a role of your own (a video clip's "
+        "Audio roles: tag audio clips Dialogue, Music, Effects or a role of your own (a video clip's "
         "linked sound takes it), mute or unmute a role across the sequence, or detect the roles of untagged clips by "
         "listening. Roles drive stems by role (montage_export stems roles) and are kept by montage_auto_mix.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -9865,8 +9861,7 @@ void McpServer::Impl::addTools() {
 
     add("montage_spectral_repair", "Spectral repair",
         "Take a sound out of an audio clip where it shares the moment with the dialogue but not its frequencies (a phone, a "
-        "squeak, a whistle, a siren, a hum that comes and goes), as Audition's spectral healing and iZotope RX's Spectral "
-        "Repair do: each region, a box of time and frequency, is healed (each frequency brought down to the level heard "
+        "squeak, a whistle, a siren, a hum that comes and goes): each region, a box of time and frequency, is healed (each frequency brought down to the level heard "
         "just before and after) or turned down by gain_db, and everything outside it is left as it was. Times are timeline "
         "seconds; regions are kept on the clip in source time. Leave out low_hz and high_hz to use the band that stands out "
         "most in that stretch (reported back); find_only reports the bands without changing anything. clear removes the "
@@ -11484,7 +11479,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_graphics", "Graphics templates",
-        "Editable graphics (Premiere's motion graphics templates, Final Cut's published parameters): a sequence of titles, "
+        "Editable graphics: a sequence of titles, "
         "shapes and images publishes some of its clips' settings as fields (publish: clip, param such as text, color, size, "
         "bold, align, and effect for one of the clip's effects, or picture: true to swap the clip's image), and every clip "
         "that plays that sequence sets them for itself (set: clip, values by field id; reset: ids). fields lists a "
@@ -11752,8 +11747,7 @@ void McpServer::Impl::addTools() {
         "Speak text in a voice cloned from a few seconds of someone speaking (Chatterbox Multilingual, on this computer; "
         "5 to 10 clean seconds is best), in any of 23 languages (ar da de el en es fi fr he hi it ja ko ms nl no pl pt ru "
         "sv sw tr zh), and place it on an audio track: text at a time, a caption track spoken cue by cue, or text in place "
-        "of what is said from replace.start to replace.end (fitted to that time and put over it on the track, as Descript's "
-        "Overdub does; the voice heard there is cloned unless one is given). The voice is voice_clip (a clip id, what it "
+        "of what is said from replace.start to replace.end (fitted to that time and put over it on the track; the voice heard there is cloned unless one is given). The voice is voice_clip (a clip id, what it "
         "plays), voice_media (a file or the project's media, voice_from to voice_to seconds), or the clip heard at the "
         "time. Needs consent: true, confirming you have the speaker's consent (or it is your own voice). Each WAV (in the "
         "Voiceover folder) and its media note that it is generated, and from whose voice; its media gets the keyword AI voice.",
@@ -11804,7 +11798,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_convert_voice", "Convert a voice",
-        "Say a clip's speech again in another person's voice (speech to speech, as Resolve's Voice Convert: Chatterbox, on "
+        "Say a clip's speech again in another person's voice (speech to speech: Chatterbox, on "
         "this computer), its words, timing and delivery kept, for ADR read by someone else or a temp line made to sound "
         "like the actor. clip is an audio clip; its sound (with handles seconds either side, default 1) is converted and "
         "added to it as a take, picked, so the original stays one take away. The voice is voice_clip (a clip id, what it "
@@ -12200,7 +12194,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_storyboard", "Storyboard a bin",
-        "The storyboard (Premiere's Freeform view, Avid's Frame view): a bin's media as thumbnails placed freely on a board, "
+        "The storyboard: a bin's media as thumbnails placed freely on a board, "
         "positions in thumbnail cells (x across, y down), read in rows top to bottom and left to right. board lists a bin's "
         "media with their spots (those not placed yet are laid out after the rest) and that reading order; move puts media "
         "at spots; arrange lays a bin's media (or those named) in a grid `columns` wide in their current order; assemble puts "
@@ -12365,8 +12359,8 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_interpret_media", "Interpret footage",
-        "Change how video files (or stills) are read, for every clip made from them, as Premiere's Interpret Footage, "
-        "Resolve's Clip Attributes and Final Cut's Conform Speed do: frame_rate conforms the footage (each of its frames "
+        "Change how video files (or stills) are read, for every clip made from them (interpret footage): "
+        "frame_rate conforms the footage (each of its frames "
         "shown for 1/frame_rate of a second, so 120 fps footage at 24 plays five times slower as smooth slow motion, and "
         "its sound with it, at the new speed or with keep_pitch time-stretched); pixel_aspect replaces the file's (2 for "
         "a 2x anamorphic lens, 1.33, 1.5, 1.8, 0.9 for DV NTSC, 1 for square); alpha reads its transparency as straight, "
@@ -13156,7 +13150,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_match_chart", "Match a colour chart",
-        "Colour-chart calibration (Resolve's Color Match): finds an X-Rite ColorChecker Classic (24 patches) in a clip's "
+        "Colour-chart calibration: finds an X-Rite ColorChecker Classic (24 patches) in a clip's "
         "picture at `at` (or its middle frame), upright, upside down or on its side, or uses `corners` (the patch area's "
         "four corners in fractions of the frame, the chart's top left first, by Dark Skin, then clockwise), measures its "
         "patches and puts a Chart Match first in the clip's effects (a colour matrix in linear light) that brings them to "
@@ -13221,7 +13215,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_correct_lens", "Correct a lens",
-        "Lens-profile correction (Premiere's and Resolve's lens correction, Lightroom's profiles): puts a Lens Correction "
+        "Lens-profile correction: puts a Lens Correction "
         "first in a video clip's effects from lensfun's profile of the lens it was shot with, undoing its distortion, "
         "colour fringes (lateral chromatic aberration) and vignetting and, for a fisheye (GoPro, DJI...), making the "
         "picture rectilinear, scaled to fill the frame. `camera` defaults to the one the clip's media names (its Camera "
@@ -13473,7 +13467,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_object_mask", "Pick objects for a mask",
-        "AI object masks (Premiere's Object Mask, Resolve's Magic Mask, Final Cut's Magnetic Mask), with several objects in "
+        "AI object masks, with several objects in "
         "one mask: limits a clip's video effect (`effect`, its id) to objects picked by clicks. `object` is the object's "
         "index (0, the first, by default), \"new\" for another object joining the mask or \"new_cut\" for one cut out of "
         "it (once the mask has a first). `points` are clicks on the frame at `at` (fractions of the clip's frame, [x, y, label]: label 1 the object, 0 not the object, 2 and 3 a "
@@ -13807,7 +13801,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_export_review", "Export for review",
-        "Send the cut out for notes without a review service (Frame.io's role): renders an H.264 review copy "
+        "Send the cut out for notes without a review service: renders an H.264 review copy "
         "(\"<name> - Review.mp4\", at most `max_height` lines, default 1080; timecode burned in unless `timecode` is "
         "false; an optional `watermark` text; captions burned in) into `folder` with \"<name> - Review.html\", a "
         "self-contained page that plays it in any browser, offline, where reviewers step to a frame or mark a range, "
@@ -15389,7 +15383,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_ograf", "OGraf graphics",
-        "OGraf graphics (the EBU's open HTML graphics format, as Resolve plays them: a folder with a *.ograf.json manifest "
+        "OGraf graphics (the EBU's open HTML graphics format: a folder with a *.ograf.json manifest "
         "and a JavaScript module) as clips. info reads a graphic: its name, whether it can go to any time, and the fields "
         "of its data with their defaults. add puts one on a video track at `at` for `duration` (default 5 s), its data the "
         "defaults with `data` over them; it plays in at its start, steps on every `advance` seconds when it has steps, and "
@@ -15552,8 +15546,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_animate_to_audio", "Animate to audio",
-        "Make a clip's setting follow the sound (Resolve's Fairlight animator, After Effects' Convert Audio to "
-        "Keyframes): keys through the clip on `param` of the effect `effect` (an effect id; omitted = the clip's "
+        "Make a clip's setting follow the sound (audio to keyframes): keys through the clip on `param` of the effect `effect` (an effect id; omitted = the clip's "
         "Transform: scale, opacity, rotation, pos_x, pos_y...) from `low` when the audio track `track` (1-based, 0 = "
         "all) is silent to `high` at its loudest under the clip, by its level in a `band` (all, low, mid, high), "
         "thinned to the keys needed. For an audiogram add the generator audio_viz with montage_add_effect instead.",
@@ -15861,7 +15854,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_audio_channels", "Audio channels",
-        "Which of a file's audio channels a clip plays (Premiere's Modify > Audio Channels), for a lav and a boom on one "
+        "Which of a file's audio channels a clip plays, for a lav and a boom on one "
         "camera, a field recorder's polyphonic WAV or an MXF with a stream per channel. `action`: list (the clip's "
         "source channels, with the recorder's names, and those it plays), set (`channels`, 1-based; one plays in the "
         "centre, two as left and right), mix (back to the stereo mix), split (a mono clip per channel on the tracks "
@@ -16030,7 +16023,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_reframe_360", "Reframe 360° video",
-        "Work with 360° (equirectangular) footage, as GoPro's Reframe and Insta360 Studio do. With `clip`: aim its "
+        "Work with 360° (equirectangular) footage. With `clip`: aim its "
         "Reframe 360° view (added if missing): `yaw` (degrees right), `pitch` (degrees up), `roll`, `fov` (degrees "
         "across; flat up to 170, little planet and tunnel up to 330) and `projection` (flat, little_planet, tunnel); "
         "with `at` (a sequence frame inside the clip) the angles become smooth keys there, so several calls make a "
@@ -16091,7 +16084,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_ambisonics", "Ambisonic audio",
-        "Ambisonic (spatial) sound, as Premiere's VR audio, Fairlight and YouTube's spatial audio take it: AmbiX (ACN, SN3D) "
+        "Ambisonic (spatial) sound: AmbiX (ACN, SN3D) "
         "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to fifth (36 channels), found from a file's "
         "spatial audio metadata or marked here with `media` and `ambisonic` (to `order`, default the highest its channels "
         "hold; `format` \"fuma\" for Furse-Malham channels, to third order, or \"n3d\" for N3D ones, read as AmbiX; "
@@ -16190,7 +16183,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_pan_follow", "Pan to follow the picture",
-        "Panning that follows what makes a sound, as Resolve's IntelliTrack panning: a point of the picture is tracked "
+        "Panning that follows what makes a sound: a point of the picture is tracked "
         "through the shot both ways from timeline frame `at` (default: the middle of the clip) and written into the "
         "audio track's automation over the span tracked: its pan in stereo sequences (and for tracks going to a bus), its "
         "surround position in surround and ambisonic ones (a 360° sequence's picture is the whole circle round the "
@@ -16253,7 +16246,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_stereo", "Stereoscopic 3D",
-        "Stereoscopic 3D editing, as Premiere's and Resolve's stereo workflows: with `sequence_3d` make the active "
+        "Stereoscopic 3D editing: with `sequence_3d` make the active "
         "sequence stereoscopic (each eye rendered, stereo footage giving each its own picture) or flat, and with "
         "`vr180` mark a 360° sequence as VR180 (the front half of the sphere); with `media` and `layout` say how a "
         "file packs its eyes (file, none, sbs, sbs_half, tb, tb_half, or mv for MV-HEVC spatial video's two views) and `swap_eyes` if they are the other way round; "
@@ -16801,7 +16794,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_export_timeline", "Export the timeline",
-        "Write the active sequence as an EDL, OpenTimelineIO, Final Cut Pro 7 XML (Premiere, Resolve), FCPXML (Final Cut "
+        "Write the active sequence as an EDL, OpenTimelineIO, Final Cut Pro 7 XML, FCPXML (Final Cut "
         "Pro) or AAF (Pro Tools, Fairlight, Media Composer: the audio tracks linked to mono WAVs written to a \"<name> "
         "Media\" folder beside it, with crossfades, fades, clip gain and pan with their keys, and each track's volume and pan "
         "with its automation, or with bake_automation the track's volume played into its clips' gain; the video tracks "

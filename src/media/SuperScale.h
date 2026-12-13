@@ -1,4 +1,4 @@
-// Montage — Super Scale (like Resolve's Super Scale or Topaz): footage and
+// Montage — Super Scale: footage and
 // stills enlarged up to four times with Real-ESRGAN (realesr-general-x4v3,
 // Xintao Wang et al., BSD-3-Clause), which redraws edges and texture instead
 // of blurring them as plain scaling does. It runs on ONNX Runtime, in tiles.

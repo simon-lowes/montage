@@ -1,5 +1,4 @@
-// Montage — takes on lanes (Pro Tools' loop record and playlist comping, Logic's take folders, Nuendo's and Cubase's
-// lanes): each pass of a loop recording kept as a lane under its audio track, a comp built by giving ranges of the
+// Montage — takes on lanes (loop record and playlist comping): each pass of a loop recording kept as a lane under its audio track, a comp built by giving ranges of the
 // lanes to the track, and whole other versions of a track's edit kept and switched in one step.
 //
 // The comp is the track's own clips, cut from the lanes' media at the lanes' places, so it plays, fades, exports and
@@ -46,7 +45,7 @@ struct TakeCandidate {
 // `why` gets a line about the choice.
 int suggestTake(const std::vector<TakeCandidate>& takes, const std::string& line, std::string* why = nullptr);
 
-// What a track's lanes show: its take lanes, then each of its clips' other audition takes (Final Cut's auditions,
+// What a track's lanes show: its take lanes, then each of its clips' other audition takes (auditions,
 // ADR takes) at the clip's place.
 struct LaneView {
     Id lane = 0;    // a take lane, or 0

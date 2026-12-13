@@ -1,5 +1,5 @@
 // Montage — sound that keeps its pitch when a clip is sped up, slowed down or
-// ramped (Premiere's Maintain Audio Pitch, Final Cut's Preserve Pitch), by
+// ramped, by
 // WSOLA (Verhelst and Roelands' waveform-similarity overlap-add): short
 // overlapping grains taken from where the clip's time map says, each nudged to
 // the offset where it best continues the grain before it, so the waveform

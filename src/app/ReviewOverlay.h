@@ -1,4 +1,4 @@
-// Montage — reviewers' drawings over the Program monitor (Resolve's and Frame.io's annotations): a marker's drawing
+// Montage — reviewers' drawings over the Program monitor: a marker's drawing
 // (core/ReviewPage.h, from a review page's notes) over the picture while the playhead is on its frame, or anywhere in
 // its range for a marker with a length. Playback › Show Review Drawings turns them off.
 #pragma once

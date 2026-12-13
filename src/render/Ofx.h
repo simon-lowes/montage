@@ -1,5 +1,4 @@
-// Montage — OpenFX video plugins (as DaVinci Resolve, Vegas, Nuke, Fusion, Natron and, since 2026, Kdenlive and
-// Shotcut host them): Neat Video, Boris FX Sapphire and Continuum, RE:Vision, Dehancer, FilmConvert and the rest of the
+// Montage — OpenFX video plugins (the open plugin standard many hosts share): Neat Video, Boris FX Sapphire and Continuum, RE:Vision, Dehancer, FilmConvert and the rest of the
 // cross-vendor catalogue run as clip effects.
 //
 // Plugins are found in the standard folders (OFX_PLUGIN_PATH first) as *.ofx.bundle folders, and each new or changed

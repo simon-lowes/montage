@@ -1,5 +1,4 @@
-// Montage — 2:3 pulldown removed (Resolve's Remove 3:2 Pulldown, Premiere's Remove Pulldown, Media Composer's film
-// projects): video made from 23.976 or 24 frame pictures by spreading each four over five frames (fields A A, B B B,
+// Montage — 2:3 pulldown removed: video made from 23.976 or 24 frame pictures by spreading each four over five frames (fields A A, B B B,
 // C C, D D D, so the frames are A A, B B, B C, C D, D D) woven back into those four, field for field, so they play as
 // they were shot with no combed or repeated frames.
 // The cadence is read from the fields themselves (detectPulldown), stretch by stretch: each frame's own two fields and

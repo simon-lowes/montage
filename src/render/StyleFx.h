@@ -1,5 +1,4 @@
-// Montage — distort and stylize effects, as Premiere, Resolve and the creator
-// apps have them: Wave Warp, Twirl, Spherize, Ripple, Turbulent Displace and
+// Montage — distort and stylize effects: Wave Warp, Twirl, Spherize, Ripple, Turbulent Displace and
 // Motion Tile; Find Edges, Emboss, Halftone, Duotone, VHS, Tilt-Shift Blur and
 // Camera Shake. Each works in place on a premultiplied frame; `t` is the
 // clip-relative frame (what animates moves with it, so a frame always renders

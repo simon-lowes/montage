@@ -1,4 +1,4 @@
-// Montage — Film Look (like Resolve's Film Look Creator): the marks film
+// Montage — Film Look: the marks film
 // leaves on a picture, in one effect. Halation (the red-orange glow film's
 // base reflects round bright lights), bloom, grain that is strongest in the
 // mid-tones, gate weave (the slow wander of film in the gate), softness,

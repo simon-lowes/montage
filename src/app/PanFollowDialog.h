@@ -1,4 +1,4 @@
-// Montage — Clip > Pan to Follow (Resolve's IntelliTrack panning): click what a sound comes from in the picture, and
+// Montage — Clip > Pan to Follow: click what a sound comes from in the picture, and
 // the point is tracked through the shot both ways and written into the audio track's pan automation (its surround
 // position in surround and ambisonic sequences), so the sound moves across the stage with what makes it.
 #pragma once

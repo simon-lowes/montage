@@ -1,5 +1,4 @@
-// Montage — File › Capture: recording a live feed (media/Capture.h) while editing, as Resolve's Media page capture
-// and Media Composer's Capture tool do. The feed is a network stream (SRT, RIST, UDP, RTMP... by its URL) or a capture
+// Montage — File › Capture: recording a live feed (media/Capture.h) while editing. The feed is a network stream (SRT, RIST, UDP, RTMP... by its URL) or a capture
 // device (a camera or capture card and a sound card, as FFmpeg names them), recorded to ProRes or DNxHR with its
 // timecode into a folder. A second into the recording the file is imported into the "Captures" bin, where it grows
 // as it records (EditorState's growing media), so it can be cut in at once. The dialog stays open beside the editor.

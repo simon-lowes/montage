@@ -1,4 +1,4 @@
-// Montage — Motion Deblur (like Resolve 21's AI Motion Deblur): the smear a moving camera or subject leaves in a frame
+// Montage — Motion Deblur: the smear a moving camera or subject leaves in a frame
 // taken out by NAFNet (Liangyu Chen et al., "Simple Baselines for Image Restoration", MIT; its GoPro model, trained on
 // the GoPro dataset of Seungjun Nah et al., CC BY 4.0), as OpenCV's model zoo publishes it in ONNX (MIT). It runs on ONNX
 // Runtime in overlapping tiles. It is slow (seconds a frame at preview sizes, more at full size), so long stretches are

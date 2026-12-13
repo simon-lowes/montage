@@ -1,4 +1,4 @@
-// Montage — colour groups (Resolve's groups, Premiere's and Final Cut's adjustment-by-group workarounds): shots that
+// Montage — colour groups: shots that
 // belong together (a scene, a camera, an interview) are graded as one. Each group has a pre-clip grade that runs on
 // every member before the clip's own effects, to bring the shots to a common start, and a post-clip grade after
 // them, for the group's look; each clip keeps its own grade in between. Groups belong to a sequence.

@@ -27,7 +27,7 @@ void offsetLine(Param& p, FrameTime t, double delta, double lo, double hi);
 // within [0, last], with value v. Returns its new time, or -1 if no key is at `from`.
 FrameTime moveKey(Param& p, FrameTime from, FrameTime to, double v, FrameTime last);
 
-// Easing (After Effects' Easy Ease): the key's value arrives (`in`) and/or
+// Easing: the key's value arrives (`in`) and/or
 // leaves (`out`) slowly, with flat Bezier handles a third of the way to the
 // neighbouring key. A straight segment it touches keeps its straight start.
 // False if no key is at t.
@@ -64,7 +64,7 @@ void shiftKeys(Param& p, const std::vector<FrameTime>& keys, FrameTime delta);
 // apart and do not reach the keys that stay or leave [0, last]: false, and nothing changed, when they would.
 bool scaleKeys(Param& p, const std::vector<FrameTime>& keys, double pivot, double factor, FrameTime last);
 
-// Copying and pasting keyframes (After Effects, Premiere, Resolve): the keys
+// Copying and pasting keyframes: the keys
 // of each parameter, timed from the earliest key copied, pasted at a clip
 // frame into the same parameter of the same clip or another one (an effect's
 // parameters go to that effect if the clip has it, else to its first effect

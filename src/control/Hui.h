@@ -1,4 +1,4 @@
-// Montage — the HUI protocol (Mackie's Human User Interface, as Pro Tools speaks it to hardware), which many surfaces
+// Montage — the HUI protocol (Mackie's Human User Interface), which many surfaces
 // offer as their other mode besides Mackie Control: the Mackie HUI itself, Behringer X-Touch, iCON Platform M+,
 // PreSonus FaderPort, Avid and SSL surfaces in HUI mode. Eight strips (a touch-sensitive motor fader, a V-Pot with an
 // LED ring, Select, Mute, Solo and Rec buttons, a four-character display and a stereo meter), a 2x40 display, an

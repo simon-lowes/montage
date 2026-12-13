@@ -1,4 +1,4 @@
-// Montage — Auto B-Roll (like Descript's and CapCut's AI B-roll): cutaways
+// Montage — Auto B-Roll: cutaways
 // chosen by what is being said. The cut's dialogue is split into sentences
 // (from the transcripts); each sentence is compared with what the footage
 // shows (CLIP: its text embedding against the visual index), and over the

@@ -1,5 +1,4 @@
-// Montage — clip animations (CapCut's In, Out and Combo animations, Premiere
-// 26's drag-on clip animations): a preset entrance, exit or repeating motion
+// Montage — clip animations (in, out and combo): a preset entrance, exit or repeating motion
 // on any picture clip, drawn on top of the clip's own transform and
 // keyframes, so it keeps working when the clip is moved, trimmed or resized.
 // In plays over the clip's first seconds, Out over its last, Combo all through.

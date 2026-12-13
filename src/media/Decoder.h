@@ -244,7 +244,7 @@ PeaksPtr computePeaks(const AudioBuffer& buf, int samplesPerBucket = 256);
 // Rotates an RGBA16 frame clockwise by 90/180/270 degrees.
 Frame16 rotateFrame(const Frame16& f, int degrees);
 
-// Deinterlacing (as Premiere and Resolve do automatically): a frame flagged as
+// Deinterlacing: a frame flagged as
 // interlaced keeps its first field, and each line of the other field is
 // rebuilt from the lines either side only where it combs (lies outside them),
 // so still detail stays sharp and motion loses its teeth. Works on planar and

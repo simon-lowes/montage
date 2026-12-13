@@ -1710,7 +1710,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                     else
                         applyDustSpots(*e, lt, src, hp ? &prev : nullptr, hn ? &next : nullptr, motion[0], motion[1], ps, at);
             }
-            // Noise reduction, on the source frames with the frames either side (Resolve's temporal NR).
+            // Noise reduction, on the source frames with the frames either side.
             if (const Effect* nr = denoiseEffect(seq, c)) {
                 std::vector<Image> around;
                 std::vector<int> offsets;

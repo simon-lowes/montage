@@ -1,4 +1,4 @@
-// Montage — Python scripts (Resolve's and Avid's Python scripting), next to Lua's (automation/ScriptHost.h): run by
+// Montage — Python scripts, next to Lua's (automation/ScriptHost.h): run by
 // the Python 3 the computer has ($MONTAGE_PYTHON, else python3 or python on the PATH; 3.8 or later), so the user's
 // own packages are there, as a child process that asks Montage for each tool. The same tools and the same `montage`
 // module as Lua's table: `montage.add_title(text="Hello", at=2)` (keywords or a dict) calls montage_add_title,

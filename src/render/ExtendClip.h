@@ -1,4 +1,4 @@
-// Montage — Extend Clip (a local counterpart to Premiere's Generative Extend): a shot that ends too soon carries on
+// Montage — Extend Clip: a shot that ends too soon carries on
 // past its last frame. The last frame is held while the camera's motion over the shot's final second (a pan, a
 // drift, a slow push) carries on and settles, so the picture does not stop dead; the sound under it is the room's
 // own tone (render/RoomTone.h), added by the caller as it needs a file.

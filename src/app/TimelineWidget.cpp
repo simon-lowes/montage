@@ -736,7 +736,7 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint& pos) const {
         FrameTime a, b;
         if (!edit::transitionRange(*t, tr, a, b)) continue;
         int xa = xForFrame(a), xb = xForFrame(b);
-        // Its edges drag its length (Premiere 26): a dissolve's either side, a fade's side away from the cut.
+        // Its edges drag its length: a dissolve's either side, a fade's side away from the cut.
         if (pos.y() >= row->y + row->h / 2 && xb - xa >= 8) {
             const bool left = tr.clipA != 0, right = tr.clipB != 0;  // a fade-out's cut is its end, a fade-in's its start
             if (left && std::abs(pos.x() - xa) <= 3) {
@@ -1066,7 +1066,7 @@ void TimelineWidget::paintClip(QPainter& p, const Row& row, const Clip& c, const
     }
     paintLane(p, c, row.ref.kind, r);
     if (isThroughEdit(c.id)) {
-        // A through edit (the picture or sound runs straight on): a small arrowhead into the cut, as Premiere marks it.
+        // A through edit (the picture or sound runs straight on): a small arrowhead into the cut.
         const int x = r.right() - 1, y = r.top() + kNameStrip + 2;
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(255, 255, 255, 210));
@@ -1115,7 +1115,7 @@ void TimelineWidget::paintClip(QPainter& p, const Row& row, const Clip& c, const
         }
     }
     if (const double off = syncOffsetOf(c.id); off != 0) {
-        // Out of sync: the frames it is off by in a red box at the head of the name, as Premiere and Avid mark it.
+        // Out of sync: the frames it is off by in a red box at the head of the name.
         const double a = std::fabs(off);
         const QString text = QStringLiteral("%1%2").arg(off > 0 ? "+" : "-").arg(a, 0, 'f', std::fabs(a - std::round(a)) < 0.05 ? 0 : 1);
         const int w = p.fontMetrics().horizontalAdvance(text) + 6;

@@ -1,4 +1,4 @@
-// Montage — the stacked timeline (Premiere's stacked timelines, Resolve's stacked timeline tabs): a second sequence,
+// Montage — the stacked timeline: a second sequence,
 // picked from a list, shown read-only so parts of it can go into the active one. Click clips to select them (Shift or
 // Ctrl adds), click the ruler to move its own playhead, I and O mark a range (X clears it); drag the selection, or the
 // marked range from an empty part of the tracks, onto the timeline (Ctrl inserts). Swap makes it the active sequence and

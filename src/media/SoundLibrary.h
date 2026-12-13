@@ -1,5 +1,4 @@
-// Montage — a library of sound effects kept outside any project (Soundminer, BaseHead, Soundly and Resolve's Fairlight
-// Sound Library do this): folders of thousands of files, indexed once into a SQLite file in Montage's data folder and
+// Montage — a library of sound effects kept outside any project: folders of thousands of files, indexed once into a SQLite file in Montage's data folder and
 // rescanned as they change. Each sound is found by its name, its Universal Category System category (core/Ucs.h,
 // from a UCS file name's CatID), the description its file carries (Broadcast Wave's bext, iXML's USER and ASWG
 // fields, RIFF INFO, ID3 and other tags) and, once the CLAP model has listened to it (media/SoundSearch.h), by what

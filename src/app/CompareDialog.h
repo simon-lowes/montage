@@ -1,4 +1,4 @@
-// Montage — Sequence › Compare with Sequence (Resolve 21.1's timeline comparison, Avid's Change List tool): what changed
+// Montage — Sequence › Compare with Sequence: what changed
 // between another version of the cut and this one. The Clips tab lists clips added, removed, trimmed, moved and changed,
 // in time order; double-click a row to go to it; Add as Markers puts a coloured marker on this sequence for each change.
 // The Change List tab follows the picture frame by frame: the stretches of the old cut kept (in place or moved), the

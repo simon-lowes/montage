@@ -1,4 +1,4 @@
-// Montage — parameter expressions (After Effects' expressions, Fusion's expressions, Motion's behaviours): a short Lua
+// Montage — parameter expressions: a short Lua
 // formula on any number setting of a clip that gives its value at each frame from the keyed one (`value`), the time,
 // other clips' settings and the sound. Param::expr holds it; Param::at runs it (render/Expressions.cpp). Each render
 // thread has its own sandboxed Lua state (no files, programs or clocks; noise and random numbers seeded by the setting),

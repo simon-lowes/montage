@@ -1,5 +1,5 @@
 // Montage — numbered image sequences (VFX plates and renders, animation, time-lapse): shot_1001.exr to shot_1048.exr
-// as one clip, as Premiere, Resolve and Avid bring them in. A sequence's media path is FFmpeg's pattern for its
+// as one clip. A sequence's media path is FFmpeg's pattern for its
 // files with its frame rate and first number after a separator no file name holds, so everything that opens media
 // by path (decoders, thumbnails, the frame cache) opens it like a movie: "dir/shot_%04d.exr\x1e" "24,1:1001-1048"
 // (no "/" after the separator, so path functions see one file name).

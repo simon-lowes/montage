@@ -13638,10 +13638,6 @@ The certificate must be issued by a certificate authority (not signed by itself)
         <translation type="unfinished">Cette construction de Montage ne peut pas signer (pas de bibliothèque C2PA)</translation>
     </message>
     <message>
-        <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify. Like Premiere&apos;s Content Credentials.</source>
-        <translation type="unfinished">Un enregistrement signé dans le fichier de qui l&apos;a fait, avec quoi, et chaque modèle d&apos;IA qui l&apos;a généré ou modifié, avec les pouvoirs que ses sources portaient; vérifié à contentcredentials.org/verify. Comme les pouvoirs de contenu de Premiere.</translation>
-    </message>
-    <message>
         <source>Sign with Content Credentials (not possible here: exported unsigned)</source>
         <translation type="unfinished">Signer avec les pouvoirs de contenu (pas possible ici : exporté non signé)</translation>
     </message>
@@ -14123,6 +14119,10 @@ Do you want to replace it?</source>
     <message>
         <source>Every Y′CbCr code worked out from the matrix and range formulas in double precision and rounded,
 rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr formats, 8 to 16 bits)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -18832,32 +18832,12 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Échange de registres Avid (*.ale)</translation>
     </message>
     <message>
-        <source>Export Final Cut Pro &amp;7 XML (Premiere, Resolve)…</source>
-        <translation type="unfinished">&amp;Exporter le format Cut Pro 7 XML (Premier, Résoudre)…</translation>
-    </message>
-    <message>
-        <source>Export &amp;FCPXML (Final Cut Pro)…</source>
-        <translation type="unfinished">&amp;Exporter FCPXML (Final Cut Pro)…</translation>
-    </message>
-    <message>
         <source>Export E&amp;DL (CMX 3600)…</source>
         <translation type="unfinished">&amp;Exporter EDL (CMX 3600)…</translation>
     </message>
     <message>
         <source>Export &amp;OpenTimelineIO…</source>
         <translation type="unfinished">&amp;Exporter OpenTimelineIO…</translation>
-    </message>
-    <message>
-        <source>Export &amp;AAF (Pro Tools, Fairlight, Media Composer)…</source>
-        <translation type="unfinished">&amp;Exporter AAF (Pro Tools, Fairlight, Media Compositeur)…</translation>
-    </message>
-    <message>
-        <source>Export AAF, Sound Only (Pro Tools, Fairlight)…</source>
-        <translation type="unfinished">Exporter AAF, Son seulement (Pro Tools, Fairlight)…</translation>
-    </message>
-    <message>
-        <source>Export AAF with Media (Media Composer)…</source>
-        <translation type="unfinished">Exporter AAF avec les médias (compositeur média)…</translation>
     </message>
     <message>
         <source>Export Film &amp;Lists…</source>
@@ -23406,10 +23386,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">HUI</translation>
     </message>
     <message>
-        <source>The protocol the surface is set to (most offer both; HUI is Pro Tools&apos; mode)</source>
-        <translation type="unfinished">Le protocole de la surface est réglé (la plupart offrent les deux; HUI est le mode Pro Tools)</translation>
-    </message>
-    <message>
         <source>Protocol:</source>
         <translation type="unfinished">Protocole:</translation>
     </message>
@@ -24232,10 +24208,6 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message>
         <source>Import Timeline</source>
         <translation type="unfinished">Importer la date limite</translation>
-    </message>
-    <message>
-        <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (Media Composer, Pro Tools) (*.aaf);;Media Composer bin (*.avb);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Import IMF Package</source>
@@ -25743,6 +25715,34 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>3D Scene</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export Final Cut Pro &amp;7 XML…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export &amp;FCPXML…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export &amp;AAF…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export AAF, Sound Only…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export AAF with Media…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The protocol the surface is set to (most offer both)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

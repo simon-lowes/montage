@@ -433,7 +433,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(sourcePanel_, &MonitorPanel::activated, this, [this] { active_ = Monitor::Source; });
     connect(programPanel_, &MonitorPanel::activated, this, [this] { active_ = Monitor::Program; });
 
-    // The selection's length (Resolve 21's duration readout): how long the selected clips run, first start to last end.
+    // The selection's length: how long the selected clips run, first start to last end.
     selectionInfo_ = new QLabel(this);
     selectionInfo_->setObjectName(QStringLiteral("selectionInfo"));
     selectionInfo_->setStyleSheet(QString("color: %1; padding-right: 8px;").arg(theme::kText.name()));
@@ -835,7 +835,7 @@ void MainWindow::buildPanels() {
         state_->setSourceOut(out);
         source_->seek(at);
     });
-    // The colour page's stills and clips (Resolve's Gallery and thumbnail timeline).
+    // The colour page's stills and clips.
     gallery_ = new GalleryPanel(state_, this);
     galleryDock_ = makeDock(tr("Gallery"), "gallery", gallery_);
     clipStrip_ = new ClipStripPanel(state_, this);
@@ -858,7 +858,7 @@ void MainWindow::buildPanels() {
     connect(gallery_, &GalleryPanel::dividerRequested, this, [this](double at) {
         if (programPanel_) programPanel_->viewer()->setSplit(at);
     });
-    // Trim passes (Resolve's Trim Manager): the target the Program monitor and reference output show.
+    // Trim passes: the target the Program monitor and reference output show.
     trims_ = new TrimPanel(state_, this);
     trimsDock_ = makeDock(tr("Trims"), "trims", trims_);
     connect(trims_, &TrimPanel::shownChanged, this, [this](const QString& target) {
@@ -1236,7 +1236,7 @@ QString MainWindow::workspaceTitle(const QString& name) {
 void MainWindow::layOutBuiltIn(const QString& name) {
     const int h = height();
     if (name == "Colour") {
-        // A large Program monitor between the scopes and the Inspector (Premiere's Color workspace).
+        // A large Program monitor between the scopes and the Inspector.
         // The gallery beside them, the clips under the timeline.
         arrangeDocks({{scopesDock_}, {programDock_}}, {{galleryDock_, binDock_, effectsDock_, indexDock_}}, {{nodesDock_}, {inspectorDock_, trimsDock_, keyframesDock_}},
                      {{clipsDock_}});
@@ -1248,7 +1248,7 @@ void MainWindow::layOutBuiltIn(const QString& name) {
         resizeDocks({nodesDock_}, {h / 3}, Qt::Vertical);
         resizeDocks({clipsDock_}, {150}, Qt::Vertical);
     } else if (name == "Audio") {
-        // The mixer where the Source monitor was, wide meters (Premiere's Audio workspace, Resolve's Fairlight page).
+        // The mixer where the Source monitor was, wide meters.
         arrangeDocks({{mixerDock_, adrDock_, samplerDock_, monitoringDock_, sourceDock_}, {programDock_}}, {{binDock_, soundLibraryDock_, effectsDock_, cueSheetDock_}}, {{meterDock_}});
         resizeDocks({mixerDock_, programDock_}, {900, 640}, Qt::Horizontal);
         resizeDocks({mixerDock_}, {h / 2 + 40}, Qt::Vertical);
@@ -1269,7 +1269,7 @@ void MainWindow::layOutBuiltIn(const QString& name) {
         resizeDocks({captionsDock_, programDock_}, {640, 900}, Qt::Horizontal);
         resizeDocks({captionsDock_}, {h / 2 + 40}, Qt::Vertical);
     } else if (name == "Logging") {
-        // A wide bin to log and search in, the Source monitor to mark in (Premiere's Assembly, Resolve's Media page).
+        // A wide bin to log and search in, the Source monitor to mark in.
         arrangeDocks({{sourceDock_, inspectorDock_}, {programDock_}}, {{binDock_, shotsDock_, peopleDock_, transcriptDock_, indexDock_, assistantDock_}}, {});
         resizeDocks({binDock_}, {760}, Qt::Horizontal);
         resizeDocks({sourceDock_, programDock_}, {560, 280}, Qt::Horizontal);
@@ -1629,15 +1629,15 @@ void MainWindow::buildMenus() {
         const QString path = QFileDialog::getSaveFileName(this, tr("Export FDL"), QString(), tr("ASC Framing Decision Lists (*.fdl)"));
         if (!path.isEmpty()) exportFdl(path.endsWith(QLatin1String(".fdl"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".fdl"));
     })->setObjectName(QStringLiteral("exportFdl"));
-    add(file, QT_TR_NOOP("Export Final Cut Pro &7 XML (Premiere, Resolve)…"), QKeySequence(), [this] { exportInterchange(Interchange::Fcp7Xml); });
-    add(file, QT_TR_NOOP("Export &FCPXML (Final Cut Pro)…"), QKeySequence(), [this] { exportInterchange(Interchange::FcpXml); });
+    add(file, QT_TR_NOOP("Export Final Cut Pro &7 XML…"), QKeySequence(), [this] { exportInterchange(Interchange::Fcp7Xml); });
+    add(file, QT_TR_NOOP("Export &FCPXML…"), QKeySequence(), [this] { exportInterchange(Interchange::FcpXml); });
     add(file, QT_TR_NOOP("Export E&DL (CMX 3600)…"), QKeySequence(), [this] { exportInterchange(Interchange::Edl); });
     add(file, QT_TR_NOOP("Export &OpenTimelineIO…"), QKeySequence(), [this] { exportInterchange(Interchange::Otio); });
-    add(file, QT_TR_NOOP("Export &AAF (Pro Tools, Fairlight, Media Composer)…"), QKeySequence(), [this] { exportAafDialog(); })
+    add(file, QT_TR_NOOP("Export &AAF…"), QKeySequence(), [this] { exportAafDialog(); })
         ->setObjectName(QStringLiteral("exportAaf"));
-    add(file, QT_TR_NOOP("Export AAF, Sound Only (Pro Tools, Fairlight)…"), QKeySequence(), [this] { exportAafDialog(false); })
+    add(file, QT_TR_NOOP("Export AAF, Sound Only…"), QKeySequence(), [this] { exportAafDialog(false); })
         ->setObjectName(QStringLiteral("exportAafSound"));
-    add(file, QT_TR_NOOP("Export AAF with Media (Media Composer)…"), QKeySequence(), [this] { exportAafWithMediaDialog(); })
+    add(file, QT_TR_NOOP("Export AAF with Media…"), QKeySequence(), [this] { exportAafWithMediaDialog(); })
         ->setObjectName(QStringLiteral("exportAafAvid"));
     add(file, QT_TR_NOOP("Export Film &Lists…"), QKeySequence(), [this] {
         // Cut, optical, dupe and pull lists, and (from an earlier version picked here) the change list.
@@ -2204,7 +2204,7 @@ void MainWindow::buildMenus() {
         {edit::Layout::FullFrame, QT_TR_NOOP("Full Frame (Reset)"), "layoutFullFrame"}};
     for (const auto& [layout, name, object] : layouts)
         add(layoutM, name, QKeySequence(), [this, layout = layout] { arrangeLayout(layout); })->setObjectName(QLatin1String(object));
-    // Audio roles (Final Cut's roles): what a clip is, for muting a role and stems by role.
+    // Audio roles: what a clip is, for muting a role and stems by role.
     roleMenu_ = menuIn(clipM, QT_TR_NOOP("Audio Role"));
     roleMenu_->setObjectName(QStringLiteral("audioRoleMenu"));
     add(roleMenu_, QT_TR_NOOP("Dialogue"), QKeySequence("Ctrl+Alt+1"), [this] { setSelectedRole(QStringLiteral("Dialogue")); })
@@ -2334,7 +2334,7 @@ void MainWindow::buildMenus() {
     add(clipM, QT_TR_NOOP("Smart Insert"), QKeySequence(), [this] { state_->sourceEdit(EditorState::SourceEdit::SmartInsert); })
         ->setObjectName(QStringLiteral("smartInsert"));
     {
-        // Resolve's Video Only and Audio Only (the Speed Editor's keys): source edits bring one or the other.
+        // Video Only and Audio Only (the Speed Editor's keys): source edits bring one or the other.
         QAction* video = add(clipM, QT_TR_NOOP("Edit Video Only"), QKeySequence(), [this](bool on) { state_->setSourceKinds(true, !on); });
         QAction* audio = add(clipM, QT_TR_NOOP("Edit Audio Only"), QKeySequence(), [this](bool on) { state_->setSourceKinds(!on, true); });
         video->setObjectName(QStringLiteral("editVideoOnly"));
@@ -2352,7 +2352,7 @@ void MainWindow::buildMenus() {
         });
     }
     {
-        // Premiere's "insert and overwrite sequences as nests or individual clips".
+        // Inserting and overwriting sequences as nests or as their own clips.
         state_->setSequencesAsClips(prefs::toggle(QStringLiteral("editing/sequencesAsClips")));
         QAction* a = add(clipM, QT_TR_NOOP("Insert Sequences as Clips"), QKeySequence(), [this](bool on) {
             if (!mayChange(this, QStringLiteral("editing/sequencesAsClips"))) {
@@ -3318,7 +3318,7 @@ void MainWindow::buildMenus() {
     agentLinkAction_->setCheckable(true);
     agentLinkAction_->setToolTip(tr("Claude and other MCP clients edit the project open here, each change one undo step"));
     add(toolsM, QT_TR_NOOP("Agent Link…"), QKeySequence(), [this] { agentLinkDialog(); })->setObjectName(QStringLiteral("agentLinkDialog"));
-    // Scripts: those in the scripts folder, any other file, the console (Resolve's Workspace › Scripts).
+    // Scripts: those in the scripts folder, any other file, the console.
     QMenu* scriptsM = menuIn(toolsM, QT_TR_NOOP("&Scripts"));
     scriptsM->setObjectName(QStringLiteral("scriptsMenu"));
     connect(scriptsM, &QMenu::aboutToShow, this, [this, scriptsM] {
@@ -4210,7 +4210,7 @@ void MainWindow::copySelection(bool cut) {
     const Sequence* s = state_->sequence();
     if (!s) return;
     if (state_->selectedClips().empty()) {
-        // A selected gap (Resolve 21.1): its length is kept to paste as empty space; cutting closes it.
+        // A selected gap: its length is kept to paste as empty space; cutting closes it.
         if (const auto& gap = timeline_->selectedGap(); gap && gap->to > gap->from) {
             gapClipboard_ = gap->to - gap->from;
             gapTrack_ = gap->track;
@@ -4339,7 +4339,7 @@ void MainWindow::addTransitionsToSelection(std::optional<TrackKind> only) {
 void MainWindow::addDefaultTransition(bool audio) {
     const Sequence* s = state_->sequence();
     if (!s) return;
-    // Several clips of the kind selected: every edit point of each (Premiere and Final Cut do the same).
+    // Several clips of the kind selected: every edit point of each.
     int selected = 0;
     for (Id id : state_->selectedClips())
         if (const auto loc = edit::locate(*s, id); loc && loc->track.kind == (audio ? TrackKind::Audio : TrackKind::Video)) ++selected;
@@ -4788,7 +4788,7 @@ void MainWindow::nudge(int frames) {
 void MainWindow::matchFrame() {
     const Sequence* s = state_->sequence();
     if (!s) return;
-    // Through nested sequences and multicam clips to the file underneath (Resolve 21's Match Frame).
+    // Through nested sequences and multicam clips to the file underneath.
     if (const auto match = edit::matchSource(state_->project(), *s, state_->playhead())) {
         openInSource(match->media);
         source_->seek(FrameTime(std::floor(match->frame + 1e-6)));
@@ -9920,7 +9920,7 @@ QDialog* MainWindow::controlSurfaceDialog() {
     protocol->addItem(tr("Mackie Control"), QStringLiteral("mackie"));
     protocol->addItem(tr("HUI"), QStringLiteral("hui"));
     protocol->setCurrentIndex(surface_->protocol() == SurfaceProtocol::Hui ? 1 : 0);
-    protocol->setToolTip(tr("The protocol the surface is set to (most offer both; HUI is Pro Tools' mode)"));
+    protocol->setToolTip(tr("The protocol the surface is set to (most offer both)"));
     form->addRow(tr("Protocol:"), protocol);
     auto* input = new QComboBox(dlg);
     input->setObjectName(QStringLiteral("surfaceInput"));
@@ -11809,7 +11809,7 @@ void MainWindow::importTimeline() {
     QString path = QFileDialog::getOpenFileName(this, tr("Import Timeline"), st.value("lastImportTimelineDir").toString(),
                                                 tr("Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;"
                                                    "FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;"
-                                                   "AAF (Media Composer, Pro Tools) (*.aaf);;Media Composer bin (*.avb);;"
+                                                   "AAF (*.aaf);;Media Composer bin (*.avb);;"
                                                    "IMF composition (CPL*.xml ASSETMAP.xml)"));
     if (path.isEmpty()) return;
     importTimelineFrom(path);

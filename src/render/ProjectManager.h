@@ -1,4 +1,4 @@
-// Montage — Project Manager (Premiere's Project Manager, Resolve's Media Management): a copy of the project in a new
+// Montage — Project Manager: a copy of the project in a new
 // folder with the media it uses, for archiving or handing on. Collect copies each used file whole; Consolidate
 // transcodes only the part of each video the sequences use, plus handles, and points the clips at the new files.
 // Media nothing uses is left out, and sequences can be limited to some.

@@ -1,4 +1,4 @@
-// Montage — the storyboard bin (Premiere's Freeform view, Avid's Frame view): a bin's media arranged freely on a
+// Montage — the storyboard bin: a bin's media arranged freely on a
 // board (MediaItem::board, in thumbnail cells), read in rows, top to bottom and left to right, and assembled into a
 // sequence in that order.
 #pragma once

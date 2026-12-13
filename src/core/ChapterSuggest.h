@@ -1,4 +1,4 @@
-// Montage — Suggest Chapters (Descript's chapters, YouTube's automatic chapters): where the talk in a cut moves on to
+// Montage — Suggest Chapters: where the talk in a cut moves on to
 // something new, found from what is said (TextTiling: the words of the sentences either side of each break compared,
 // and the breaks where they share least taken), each chapter titled with what it talks about more than the rest do.
 #pragma once

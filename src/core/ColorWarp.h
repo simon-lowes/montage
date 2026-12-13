@@ -1,4 +1,4 @@
-// Montage — Colour Warper (Resolve's): a mesh laid over hue and saturation,
+// Montage — Colour Warper: a mesh laid over hue and saturation,
 // twelve spokes (every 30°, from red) by four rings (saturation 25, 50, 75 and
 // 100 %) round a fixed centre. Dragging a point pulls the colours there, and
 // those near it in proportion, to another hue and saturation; each point can

@@ -633,7 +633,7 @@ void MediaBinWidget::interpretFootageDialog(const std::vector<Id>& media) {
 
 void MediaBinWidget::importInto(const QStringList& files, const QString& bin) {
     QStringList errors, rest;
-    // Layered Photoshop files: merged, as a still per layer, or as a sequence of their layers (as Premiere asks).
+    // Layered Photoshop files: merged, as a still per layer, or as a sequence of their layers.
     QStringList psds;
     for (const QString& f : files) (isPsdFile(f.toStdString()) ? psds : rest) << f;
     if (!psds.isEmpty()) {
@@ -1285,7 +1285,7 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
     auto ids = selectedMedia();
     QMenu menu(this);
     if (view == board_) {
-        // The storyboard: put in the sequence in reading order (Premiere's Automate to Sequence from Freeform view).
+        // The storyboard: put in the sequence in reading order.
         const QString what = ids.empty() ? tr("All") : tr("Selected");
         menu.addAction(tr("Assemble %1 at Playhead").arg(what), this, [this] { assembleStoryboard(false); })
             ->setObjectName(QStringLiteral("assembleBoard"));
@@ -1669,7 +1669,7 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
             }
         }
     }
-    // Audio Channels (Premiere's Modify > Audio Channels): how new clips of files with several channels take them.
+    // Audio Channels: how new clips of files with several channels take them.
     std::vector<Id> multichannel;
     for (Id id : files)
         if (const MediaItem* m = state_->project().findMedia(id); m && sourceChannelCount(*m) > 1) multichannel.push_back(id);
@@ -1833,7 +1833,7 @@ void MediaBinWidget::createSuperScaleCopies(const std::vector<Id>& ids, int fact
 }
 
 std::optional<ProxyOptions> MediaBinWidget::proxyOptionsDialog() {
-    // Final Cut's and Resolve's proxy settings: format, size, sound and where they go; remembered.
+    // Proxy settings: format, size, sound and where they go; remembered.
     QDialog dlg(this);
     dlg.setObjectName(QStringLiteral("proxyOptions"));
     dlg.setWindowTitle(tr("Create Proxy Media"));

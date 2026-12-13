@@ -3,7 +3,7 @@
 // hand, a click can be rebuilt from the sound on both sides of it, and a
 // pitch shift needs no latency.
 //
-// De-click (like iZotope RX's De-click or Audition's DeClicker): clicks and
+// De-click: clicks and
 // crackle are found where the sound departs from what a linear predictor
 // expects, looking both forwards and backwards in time, so a click is pinned
 // to the samples it hit. Those samples are then rebuilt by least-squares

@@ -103,7 +103,7 @@ public:
     std::shared_ptr<output::Scheduler> reviewOutput() const { return review_; }
 
     bool isPlaying() const { return speed_ != 0; }
-    // Global Mute (as in Premiere): playback and scrubbing are silent; clips, tracks and exports are untouched.
+    // Global Mute: playback and scrubbing are silent; clips, tracks and exports are untouched.
     void setGlobalMute(bool on);
     bool globalMute() const { return globalMute_; }
     // How an ambisonic sequence is heard (playing and scrubbing): binaurally for headphones, or as stereo for speakers.

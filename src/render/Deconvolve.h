@@ -1,4 +1,4 @@
-// Montage — Focus Repair (like Resolve 21's UltraSharpen, for a shot slightly
+// Montage — Focus Repair (for a shot slightly
 // out of focus or softened by a lens): Richardson–Lucy deconvolution of the
 // picture's brightness with a Gaussian blur of the given size, so detail the
 // blur spread out is gathered back rather than edges merely exaggerated as

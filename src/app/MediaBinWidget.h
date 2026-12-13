@@ -129,11 +129,11 @@ public:
     // and searched by Find What's Said; an item with no Description gets its longest shot's. One undo step. Returns
     // how many items were described.
     int describeShots(const std::vector<Id>& ids);
-    // Hover scrub (Premiere's, Final Cut's skimming): moving the pointer across a video's thumbnail in the icon view
+    // Hover scrub: moving the pointer across a video's thumbnail in the icon view
     // shows its frames, left to right. On unless turned off (the bin's context menu); remembered.
     void setHoverScrub(bool on);
     bool hoverScrub() const { return hoverScrub_; }
-    // Replace Footage (Premiere's): the item takes another file, its clips keeping their edits; one undo step.
+    // Replace Footage: the item takes another file, its clips keeping their edits; one undo step.
     bool replaceFootage(Id id, const QString& path, QString* why = nullptr);
     // Dual-system sound (media/DualSystem.h). Merge Clips: a camera clip and recorder files joined into one clip,
     // lined up by `syncBy` (0 timecode or else sound, 1 timecode, 2 sound, 3 their starts), the camera's own sound
@@ -145,7 +145,7 @@ public:
     // How new clips of the media take their channels (MediaItem::audioChannelMode: "", "mono", "pairs"); media with
     // a single channel keep the mix. One undo step; false if nothing changed.
     bool setAudioChannelMode(const std::vector<Id>& media, const std::string& mode);
-    // Marks pictures as 360° footage ("equirect") or flat (""), as Premiere's Modify > VR Properties; one undo step.
+    // Marks pictures as 360° footage ("equirect") or flat (""); one undo step.
     // Marks media as ambisonic sound (to `order`, or the highest its channels hold when lower) or channels for speakers
     // (0); false if nothing changed.
     bool setMediaAmbisonic(const std::vector<Id>& media, int order);
@@ -162,7 +162,7 @@ public:
                           const std::map<Id, std::string>* pulldowns = nullptr);
     // The Interpret Footage dialog for `media`, applied when accepted.
     void interpretFootageDialog(const std::vector<Id>& media);
-    // The Board view (core/Storyboard.h; Premiere's Freeform view): the shown media put in a grid in storyboard order,
+    // The Board view (core/Storyboard.h): the shown media put in a grid in storyboard order,
     // one undo step; and the selection (or everything shown) assembled into the open sequence at the playhead on the
     // targeted tracks in storyboard order, inserted or over what is there, one undo step (the clips made).
     bool arrangeBoard();

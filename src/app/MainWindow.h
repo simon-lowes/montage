@@ -436,7 +436,7 @@ public:
     LinkMediaDialog* showLinkMedia();
     // File › Project Manager: copies the project and its media (render/ProjectManager.h), with progress.
     bool runProjectManager(const ConsolidateOptions& o);
-    // Trim mode (Avid's and Premiere's keyboard trimming): the edit point nearest the playhead on the target video
+    // Trim mode: the edit point nearest the playhead on the target video
     // track is selected and trimmed a frame (or five) at a time on its outgoing side, its incoming side, or both (a roll).
     struct TrimEdit {
         TrackRef track;
@@ -455,7 +455,7 @@ public:
     // Trim mode ends or a clip is clicked; this brings back the one before (again, the one before that came back from:
     // it goes back and forth between the last two). False when none is left whose clips are still there.
     bool reselectLastEditPoints();
-    // Dynamic trimming (Avid's dynamic trim, Resolve's dynamic trim mode, Premiere's JKL in Trim mode): with an edit
+    // Dynamic trimming: with an edit
     // selected, L plays its side forward through the edit and J back (again for faster, the other way at 1x), the
     // edit following live; K stops and keeps the trim as one undo step (Esc puts it back). The shuttle's clock is a
     // timer while it runs; advanceTrimShuttle moves it by hand.
@@ -466,7 +466,7 @@ public:
     FrameTime trimShuttleFrames() const { return trimShuttle_ ? trimShuttle_->applied : 0; }
     int trimShuttleSpeed() const { return trimShuttle_ ? trimShuttle_->speed : 0; }
     void setManualTrimShuttle(bool on) { trimShuttleManual_ = on; }  // no timer: only advanceTrimShuttle moves it
-    // Auditions (Final Cut's auditions, Resolve's take selector): the bin's selected media (else the Source monitor's,
+    // Auditions: the bin's selected media (else the Source monitor's,
     // from its In) added as takes of the selected clip (else the video clip under the playhead); then the next or
     // previous take tried in its place, or the pick kept. Each one undo step.
     int addTakesFromBin();  // how many takes were added
@@ -480,7 +480,7 @@ public:
     // or empty with a message), and a preset's effects added to the selected clips of its kind (how many clips).
     QString saveEffectsAsPreset(const QString& name);
     int applyEffectPreset(const QString& file);
-    // Close Up (Resolve's Cut page): a punched-in copy (zoom times) of the video clip under the playhead, over In to
+    // Close Up: a punched-in copy (zoom times) of the video clip under the playhead, over In to
     // Out or the whole clip, on the track above, framed on the face found in it (else the middle). Its id, or 0.
     Id closeUp(double zoom = 1.5);
     // Audio roles: the selected clips' (and their linked audio's) role, "" for none; listening for the roles of the
@@ -539,13 +539,13 @@ public:
     int renderInToOut();
     void deleteRenderFiles();
     void refreshRenderBar(bool wait = false);
-    // Background render (Final Cut's): after a few quiet seconds, the stretches with effects, titles or transitions
+    // Background render: after a few quiet seconds, the stretches with effects, titles or transitions
     // are rendered into the render cache off the UI thread; editing or playing stops it until the next quiet spell.
     void setBackgroundRender(bool on);
     bool backgroundRender() const { return backgroundRender_; }
     void setBackgroundRenderDelay(int ms);
     bool backgroundRendering() const { return backgroundBusy_; }
-    // Workspaces (Premiere's workspaces, Resolve's pages): the panels laid out for a task. Built in: Editing, Colour,
+    // Workspaces: the panels laid out for a task. Built in: Editing, Colour,
     // Audio, Effects, Captions and Logging (Alt+Shift+1 to 6, Window › Workspaces, or the bar in the status bar). A
     // layout of one's own is saved under a name and comes back as it was saved; the current workspace is remembered.
     static const QStringList& builtInWorkspaces();
@@ -558,7 +558,7 @@ public:
     bool applyWorkspace(const QString& name);
     bool saveWorkspace(const QString& name);    // false for an empty name, a built-in's or one with a slash
     bool deleteWorkspace(const QString& name);  // saved ones only
-    // Video output (Premiere's Mercury Transmit, Resolve's Video Clean Feed): the Program picture alone, full screen
+    // Video output: the Program picture alone, full screen
     // on screen `screen` (QGuiApplication::screens(), -1 = the window's own), following playback; Esc closes it.
     CleanFeedWindow* showCleanFeed(int screen = -1);
     void hideCleanFeed();
@@ -624,7 +624,7 @@ private:
     void copySelection(bool cut);
     void paste(bool insertMode);
     void deleteSelection(bool ripple);
-    // Clear Solo (Resolve 21.1): clears every solo, remembering them; with none soloed, restores them.
+    // Clear Solo: clears every solo, remembering them; with none soloed, restores them.
     void clearOrRestoreSolo();
     // A speed ramp preset (edit::speedRampPresets, or "none") on the selected clips, one undo step.
     void speedRamp(const std::string& preset, const QString& name);
@@ -659,7 +659,7 @@ private:
     void syncByAudio();
     enum class Interchange { Edl, Otio, Fcp7Xml, FcpXml };
     void exportInterchange(Interchange format);
-    // The audio tracks as AAF with mono WAVs beside it (for Pro Tools, Fairlight), in the background with progress.
+    // The audio tracks as AAF with mono WAVs beside it, in the background with progress.
     void exportAafDialog(bool picture = true);
     // The cut's media as Media Composer keeps its own (OP-Atom in "Avid MediaFiles/MXF") with an AAF linked to it.
     void exportAafWithMediaDialog();
@@ -706,7 +706,7 @@ private:
     PlaybackController* program_;
     PlaybackController* source_;
     TimelineWidget* timeline_ = nullptr;
-    // Open sequences as tabs above the timeline (Premiere's and Resolve's timeline tabs).
+    // Open sequences as tabs above the timeline.
     QTabBar* sequenceTabs_ = nullptr;
     std::optional<TrimEdit> trimEdit_;
     std::vector<TrimEdit> trimHistory_;  // edit points selected before, the latest last
@@ -895,7 +895,7 @@ private:
     QLabel* statusInfo_ = nullptr;
     Monitor active_ = Monitor::Program;
     std::vector<edit::ClipboardItem> clipboard_;
-    // A copied gap (Resolve 21.1): its length and track, pasted as empty space when it was copied last.
+    // A copied gap: its length and track, pasted as empty space when it was copied last.
     FrameTime gapClipboard_ = 0;
     TrackRef gapTrack_;
     bool gapCopiedLast_ = false;

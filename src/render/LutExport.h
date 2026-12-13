@@ -1,4 +1,4 @@
-// Montage — Generate LUT (Resolve's Generate 3D LUT, Premiere's Export .cube): a clip's colour grade baked into a
+// Montage — Generate LUT: a clip's colour grade baked into a
 // .cube file for on-set monitors, cameras and other applications. Only effects that change each colour the same way
 // wherever it is in the picture can be held by a LUT; spatial effects and masked ones are left out and named.
 #pragma once

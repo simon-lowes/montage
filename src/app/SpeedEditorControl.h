@@ -1,4 +1,4 @@
-// Montage — the Blackmagic Speed Editor and DaVinci Resolve Editor Keyboard (control/SpeedEditor.h) as Resolve uses
+// Montage — the Blackmagic Speed Editor and DaVinci Resolve Editor Keyboard (control/SpeedEditor.h) as their maker's software uses
 // them, over USB or Bluetooth: found when plugged in or paired (looked for every few seconds), authenticated and kept
 // so, then
 //

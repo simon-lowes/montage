@@ -1,5 +1,4 @@
-// Montage — proxy media (Premiere's and Resolve's proxy workflows, Final Cut's proxy media, Avid's dual-resolution
-// media): lighter copies of camera files to edit with, made here in a choice of formats and sizes, with or without
+// Montage — proxy media: lighter copies of camera files to edit with, made here in a choice of formats and sizes, with or without
 // sound, HDR kept where the format can carry it; or the camera's own proxies attached by name. While editing, a file
 // that is offline plays from its proxy (its picture, and its sound when the proxy carries sound), so a cut goes on
 // with the proxies alone, as on a laptop away from the camera originals; a delivery shows it offline instead.

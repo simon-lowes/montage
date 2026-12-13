@@ -1,5 +1,4 @@
-// Montage — delivering a cut in several shapes at once (Premiere's Auto Reframe with Media Encoder, CapCut's and
-// Descript's multi-format export): 16:9 for YouTube, 9:16 for Shorts, Reels and TikTok, 4:5 for feeds and 1:1, each
+// Montage — delivering a cut in several shapes at once: 16:9 for YouTube, 9:16 for Shorts, Reels and TikTok, 4:5 for feeds and 1:1, each
 // a copy of the sequence reframed to follow each shot's subject (render/ClipAnalysis.h), its captions raised clear of
 // the platforms' buttons when the frame is tall, rendered with the same settings: captions burned in if asked, and
 // the sound brought to a loudness target.

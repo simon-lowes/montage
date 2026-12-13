@@ -1,4 +1,4 @@
-// Montage — OGraf graphics (the EBU's open HTML graphics format, as Resolve 21 plays them): a graphic is a folder with
+// Montage — OGraf graphics (the EBU's open HTML graphics format): a graphic is a folder with
 // a manifest (*.ograf.json: its name, its main JavaScript module, the data it takes as a JSON schema, whether it can
 // be moved to any time) and the module, whose default export is a custom element that loads its data and plays,
 // updates and stops. Montage renders them in a headless Chrome, Chromium or Edge that is already installed (or the one
