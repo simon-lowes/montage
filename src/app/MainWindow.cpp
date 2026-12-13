@@ -93,6 +93,7 @@
 #include <QStatusBar>
 #include <QTableWidget>
 #include <QSet>
+#include <QTreeView>
 #include <QTreeWidget>
 #include <QChildEvent>
 #include <QTabBar>
@@ -188,6 +189,7 @@ extern "C" {
 #include "render/AutoTrims.h"
 #include "render/TrimPasses.h"
 #include "ClipStripPanel.h"
+#include "MediaBinModel.h"
 #include "MediaBinWidget.h"
 #include "DialogJobs.h"
 #include "EncodeFoldersDialog.h"
@@ -952,6 +954,15 @@ void MainWindow::buildPanels() {
         };
         hooks.trimBy = [this](FrameTime frames) { return trimSelectedEdit(frames); };
         hooks.trimming = [this] { return trimEdit_.has_value(); };
+        hooks.shuttleTrim = [this](double speed) { return shuttleTrimAt(speed); };
+        hooks.sortBin = [this](const QString& field) {
+            const int column = MediaBinModel::columnOf(field.toStdString());
+            auto* list = bin_->findChild<QTreeView*>(QStringLiteral("mediaList"));
+            if (column < 0 || !list) return false;
+            list->sortByColumn(column, Qt::AscendingOrder);
+            binDock_->raise();
+            return true;
+        };
         hooks.switchAngle = [this](int key, bool cut) { return multicam_->currentClip() != 0 && multicam_->switchKey(key, cut); };
         hooks.bank = [this] { return multicam_->bank(); };
         hooks.setBank = [this](int bank) { return multicam_->setBank(bank); };
@@ -5033,6 +5044,32 @@ bool MainWindow::extendEdit() {
 
 bool MainWindow::shuttleTrim(int direction) {
     if (!trimEdit_ || !state_->sequence() || direction == 0) return false;
+    if (!startTrimShuttle()) return false;
+    // Again the same way: faster (up to 8x); the other way: 1x that way.
+    double& v = trimShuttle_->speed;
+    v = (v > 0) == (direction > 0) && v != 0 ? std::clamp(v * 2, -8.0, 8.0) : double(direction);
+    trimShuttleLast_ = QDateTime::currentMSecsSinceEpoch();
+    if (!trimShuttleManual_) trimShuttleTimer_->start();
+    statusBar()->showMessage(tr("Dynamic trim at %1x: K keeps it, Esc puts it back").arg(v), 4000);
+    return true;
+}
+
+bool MainWindow::shuttleTrimAt(double speed) {
+    if (!trimEdit_ || !state_->sequence()) return false;
+    if (speed == 0) return stopTrimShuttle(true);
+    if (!startTrimShuttle()) return false;
+    // (what played at the speed before counted up to now)
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!trimShuttleManual_ && trimShuttle_->speed != 0) advanceTrimShuttle(double(now - trimShuttleLast_) / 1000.0);
+    if (!trimShuttle_) return false;
+    trimShuttle_->speed = speed;
+    trimShuttleLast_ = now;
+    if (!trimShuttleManual_) trimShuttleTimer_->start();
+    statusBar()->showMessage(tr("Dynamic trim at %1x: the shuttle's middle keeps it").arg(speed), 4000);
+    return true;
+}
+
+bool MainWindow::startTrimShuttle() {
     if (!trimShuttle_) {
         if (state_->inGesture()) return false;
         activeController()->shuttle(0);
@@ -5048,12 +5085,6 @@ bool MainWindow::shuttleTrim(int direction) {
             });
         }
     }
-    // Again the same way: faster (up to 8x); the other way: 1x that way.
-    int& v = trimShuttle_->speed;
-    v = (v > 0) == (direction > 0) && v != 0 ? std::clamp(v * 2, -8, 8) : direction;
-    trimShuttleLast_ = QDateTime::currentMSecsSinceEpoch();
-    if (!trimShuttleManual_) trimShuttleTimer_->start();
-    statusBar()->showMessage(tr("Dynamic trim at %1x: K keeps it, Esc puts it back").arg(v), 4000);
     return true;
 }
 

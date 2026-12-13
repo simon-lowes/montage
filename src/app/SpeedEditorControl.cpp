@@ -2,6 +2,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QKeyEvent>
 #include <QTimer>
 #include <QWidget>
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include "PlaybackController.h"
 #include "core/EditOps.h"
 #include "core/Effects.h"
+#include "core/History.h"
 
 namespace montage {
 
@@ -78,6 +80,13 @@ const Binding kBindings[] = {
     {Key::Replace, "Clip/Replace with Source Clip", ""},
     {Key::FitToFill, "Clip/Fit to Fill", ""},
     {Key::TrimEditor, "speed:roll", ""},
+    {Key::Timecode, "speed:timecode", ""},
+    {Key::DoubleZero, "speed:double_zero", ""},
+    {Key::DurationEnter, "speed:enter", ""},
+    {Key::FrameTimecode, "speed:frames_timecode", ""},
+    {Key::Camera, "speed:sort_camera", ""},
+    {Key::DateTime, "speed:sort_date", ""},
+    {Key::ClipName, "speed:sort_name", ""},
 };
 
 const Binding* bindingOf(Key k) {
@@ -116,6 +125,13 @@ const std::pair<const char*, const char*> kBuiltIns[] = {
     {"speed:cam8", "Multicam angle 8"},
     {"speed:cam9", "Multicam angle 9"},
     {"speed:live_overwrite", "Live overwrite (angles cut when stopped too)"},
+    {"speed:timecode", "Timecode entry (type it, then DUR ENTER)"},
+    {"speed:double_zero", "Timecode entry: 00"},
+    {"speed:enter", "Go to the timecode typed (or trim by it)"},
+    {"speed:frames_timecode", "Readouts in timecode or feet and frames"},
+    {"speed:sort_camera", "Media bin in order of camera"},
+    {"speed:sort_date", "Media bin in order of date recorded"},
+    {"speed:sort_name", "Media bin in order of name"},
 };
 }  // namespace
 
@@ -251,6 +267,7 @@ void SpeedEditorControl::detach() {
     deferred_ = Key::None;
     stopShuttle();
     endTarget();
+    endEntry(false);
     holding_ = liveHeld_ = Key::None;
     device_.reset();
     ++generation_;
@@ -445,6 +462,34 @@ void SpeedEditorControl::runBuiltIn(const QString& id, Key k) {
         }
         return;
     }
+    if (name == QLatin1String("timecode")) {
+        if (entering_) endEntry(false);  // (pressed again: put away)
+        else startEntry();
+        return;
+    }
+    if (name == QLatin1String("double_zero")) {
+        if (!entering_) startEntry();
+        typeEntry(QStringLiteral("00"));
+        return;
+    }
+    if (name == QLatin1String("enter")) {
+        if (entering_) endEntry(true);
+        return;
+    }
+    if (name == QLatin1String("frames_timecode")) {
+        const bool feet = counterDisplay() == Counter::Timecode;
+        if (QAction* a = window_->findChild<QAction*>(feet ? QStringLiteral("counterFeet") : QStringLiteral("counterTimecode"))) a->trigger();
+        else setCounterDisplay(feet ? Counter::Feet : Counter::Timecode);
+        state_->message(feet ? tr("Readouts in feet and frames") : tr("Readouts in timecode"), 3000);
+        return;
+    }
+    if (name.startsWith(QLatin1String("sort_"))) {
+        const QString field = name == QLatin1String("sort_camera") ? QStringLiteral("camera")
+                              : name == QLatin1String("sort_date") ? QStringLiteral("created")
+                                                                   : QStringLiteral("name");
+        if (!hooks_.sortBin || !hooks_.sortBin(field)) state_->message(tr("The media bin cannot be put in that order"), 3000);
+        return;
+    }
     if (name.startsWith(QLatin1String("cam"))) {
         const int angle = name.mid(3).toInt() - 1;
         if (hooks_.switchAngle && !hooks_.switchAngle(angle, liveOverwrite_)) state_->message(tr("No angle on that key at the playhead"), 3000);
@@ -481,6 +526,8 @@ void SpeedEditorControl::runBuiltIn(const QString& id, Key k) {
         rollClip_ = 0;
         if (const Clip* under = edit::clipAt(*s, {TrackKind::Video, state_->targetVideoTrack()}, state_->playhead())) rollClip_ = under->id;
         if (hooks_.selectEdit) hooks_.selectEdit(name == QLatin1String("roll") ? 0 : name == QLatin1String("trim_out") ? 1 : 2);
+        stopShuttle();
+        wheelModeKnown_ = false;  // (in SHTL the wheel's middle is where it is now: it trims from standing)
         return;
     }
     if (name == QLatin1String("slip_source") || name == QLatin1String("slip_dest") || name == QLatin1String("slide")) {
@@ -534,6 +581,13 @@ void SpeedEditorControl::jog(speed::JogMode mode, int32_t value) {
     if (jogMode_ == Key::Shuttle && !wheelTurns()) {
         if (!absolute) return;  // (the mode is still changing)
         const double v = shuttleSpeed(value);
+        // In Trim mode the shuttle trims the edit as it plays, at its speed; back to the middle keeps the trim.
+        if (hooks_.trimming && hooks_.trimming() && hooks_.shuttleTrim) {
+            if (v == trimShuttleSent_) return;
+            trimShuttleSent_ = v;
+            hooks_.shuttleTrim(v);
+            return;
+        }
         if (v == shuttleSent_) return;
         PlaybackController* c = shuttleSent_ != 0 && shuttled_ ? shuttled_.data() : hooks_.controller ? hooks_.controller() : nullptr;
         shuttleSent_ = v;
@@ -655,7 +709,8 @@ void SpeedEditorControl::endTarget() {
 }
 
 bool SpeedEditorControl::wheelTurns() const {
-    return target_ != Target::None || (hooks_.trimming && hooks_.trimming());
+    // (in SHTL a trim takes the shuttle's speed rather than the wheel's turns, where the window can trim so)
+    return target_ != Target::None || (hooks_.trimming && hooks_.trimming() && !(jogMode_ == Key::Shuttle && hooks_.shuttleTrim));
 }
 
 void SpeedEditorControl::syncWheelMode() {
@@ -670,6 +725,8 @@ void SpeedEditorControl::syncWheelMode() {
 }
 
 void SpeedEditorControl::stopShuttle() {
+    if (trimShuttleSent_ != 0 && hooks_.shuttleTrim) hooks_.shuttleTrim(0);
+    trimShuttleSent_ = 0;
     if (shuttleSent_ != 0)
         if (PlaybackController* c = shuttled_ ? shuttled_.data() : hooks_.controller ? hooks_.controller() : nullptr) c->setSpeed(0);
     shuttleSent_ = 0;
@@ -738,6 +795,99 @@ bool SpeedEditorControl::setEditTransition(const std::string& type) {
     });
     refreshLeds();
     return ok;
+}
+
+// ---- Timecode entry
+
+bool SpeedEditorControl::readTimecodeEntry(const QString& entry, Rational fps, FrameTime& frames, bool& relative) {
+    QString digits = entry.trimmed();
+    relative = digits.startsWith('+') || digits.startsWith('-');
+    const bool back = digits.startsWith('-');
+    if (relative) digits = digits.mid(1);
+    if (digits.isEmpty() || digits.size() > 8 || std::any_of(digits.begin(), digits.end(), [](QChar c) { return !c.isDigit(); })) return false;
+    // Filled from the right: frames, then seconds, minutes and hours, two digits each.
+    digits = digits.rightJustified(8, '0');
+    const QString text = digits.mid(0, 2) + ':' + digits.mid(2, 2) + ':' + digits.mid(4, 2) + (isDropFrameRate(fps) ? ';' : ':') + digits.mid(6, 2);
+    FrameTime t = 0;
+    if (!parseTimecode(text.toStdString(), fps, t)) return false;
+    frames = back ? -t : t;
+    return true;
+}
+
+void SpeedEditorControl::startEntry() {
+    if (entering_) return;
+    entering_ = true;
+    entry_.clear();
+    qApp->installEventFilter(this);  // (the digits come from the keyboard's own keys)
+    showEntry();
+}
+
+void SpeedEditorControl::typeEntry(const QString& text) {
+    for (const QChar c : text) {
+        if ((c == '+' || c == '-') && entry_.isEmpty()) entry_ += c;
+        else if (c.isDigit() && entry_.size() < 9) entry_ += c;
+    }
+    showEntry();
+}
+
+void SpeedEditorControl::showEntry() {
+    const Sequence* s = state_->sequence();
+    FrameTime t = 0;
+    bool relative = false;
+    const Rational fps = s ? s->fps : Rational{30, 1};
+    const QString shown = readTimecodeEntry(entry_.isEmpty() ? QStringLiteral("0") : entry_, fps, t, relative)
+                              ? (relative ? QString(entry_.front()) : QString()) + QString::fromStdString(formatTimecode(std::llabs(t), fps))
+                              : entry_;
+    state_->message(relative ? tr("Move by %1 (DUR ENTER)").arg(shown) : tr("Go to %1 (DUR ENTER)").arg(shown), 10000);
+}
+
+void SpeedEditorControl::endEntry(bool go) {
+    if (!entering_) return;
+    entering_ = false;
+    qApp->removeEventFilter(this);
+    const QString typed = std::exchange(entry_, QString());
+    if (!go) {
+        if (device_) state_->message(tr("Timecode entry put away"), 2000);
+        return;
+    }
+    const Sequence* s = state_->sequence();
+    FrameTime t = 0;
+    bool relative = false;
+    if (!s || !readTimecodeEntry(typed, s->fps, t, relative)) {
+        if (!typed.isEmpty()) state_->message(tr("Not a timecode: %1").arg(typed), 3000);
+        return;
+    }
+    // In Trim mode a length trims the edit by it.
+    if (relative && hooks_.trimming && hooks_.trimming() && hooks_.trimBy) {
+        if (hooks_.trimBy(t)) state_->message(tr("Trimmed %1 frame(s)").arg(t), 3000);
+        return;
+    }
+    PlaybackController* c = hooks_.controller ? hooks_.controller() : nullptr;
+    if (!c) return;
+    stopShuttle();
+    const FrameTime to = std::max<FrameTime>(0, relative ? c->position() + t : t);
+    c->pause();
+    c->seek(to);
+    state_->message(tr("At %1").arg(QString::fromStdString(formatTimecode(to, s->fps))), 3000);
+}
+
+bool SpeedEditorControl::eventFilter(QObject* watched, QEvent* event) {
+    if (!entering_ || (event->type() != QEvent::KeyPress && event->type() != QEvent::ShortcutOverride)) return QObject::eventFilter(watched, event);
+    auto* k = static_cast<QKeyEvent*>(event);
+    const int key = k->key();
+    const bool digit = key >= Qt::Key_0 && key <= Qt::Key_9;
+    const bool ours = digit || key == Qt::Key_Plus || key == Qt::Key_Minus || key == Qt::Key_Backspace || key == Qt::Key_Return ||
+                      key == Qt::Key_Enter || key == Qt::Key_Escape;
+    if (!ours || (k->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) return QObject::eventFilter(watched, event);
+    // The keys are the entry's while it is under way (a digit's shortcut, a multicam angle's, does not run).
+    event->accept();
+    if (event->type() == QEvent::ShortcutOverride) return true;
+    if (digit) typeEntry(QString(QChar('0' + (key - Qt::Key_0))));
+    else if (key == Qt::Key_Plus) typeEntry(QStringLiteral("+"));
+    else if (key == Qt::Key_Minus) typeEntry(QStringLiteral("-"));
+    else if (key == Qt::Key_Backspace) entry_.chop(1), showEntry();
+    else endEntry(key != Qt::Key_Escape);
+    return true;
 }
 
 // ---- Lights

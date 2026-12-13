@@ -460,11 +460,15 @@ public:
     // edit following live; K stops and keeps the trim as one undo step (Esc puts it back). The shuttle's clock is a
     // timer while it runs; advanceTrimShuttle moves it by hand.
     bool shuttleTrim(int direction);
+    // The same at a given speed (a shuttle ring's: frames a frame, either way; 0 stops and keeps the trim).
+    bool shuttleTrimAt(double speed);
+    bool startTrimShuttle();  // its gesture begun, if not yet (false while another gesture runs)
     bool stopTrimShuttle(bool keep = true);
     void advanceTrimShuttle(double seconds);
     bool trimShuttling() const { return trimShuttle_.has_value(); }
     FrameTime trimShuttleFrames() const { return trimShuttle_ ? trimShuttle_->applied : 0; }
-    int trimShuttleSpeed() const { return trimShuttle_ ? trimShuttle_->speed : 0; }
+    int trimShuttleSpeed() const { return trimShuttle_ ? int(std::lround(trimShuttle_->speed)) : 0; }
+    double trimShuttleRate() const { return trimShuttle_ ? trimShuttle_->speed : 0; }
     void setManualTrimShuttle(bool on) { trimShuttleManual_ = on; }  // no timer: only advanceTrimShuttle moves it
     // Auditions: the bin's selected media (else the Source monitor's,
     // from its In) added as takes of the selected clip (else the video clip under the playhead); then the next or
@@ -717,7 +721,7 @@ private:
     void selectTrimEdit(const TrimEdit& e);  // trimEdit_ set, the one it replaces remembered
     void rememberTrimEdit(const TrimEdit& e);
     struct TrimShuttle {
-        int speed = 0;        // frames per frame of playback, signed
+        double speed = 0;     // frames per frame of playback, signed
         double played = 0;    // frames played since it started
         FrameTime applied = 0;  // the trim shown (stops at the media's end)
     };

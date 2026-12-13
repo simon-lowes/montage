@@ -72,6 +72,9 @@
 #include <QRandomGenerator>
 #include <QUdpSocket>
 #include <QTreeView>
+#include <QHeaderView>
+#include <QTextBlock>
+#include <QTextCursor>
 #include <QTreeWidget>
 #include <QScreen>
 #include <QJsonObject>
@@ -11987,6 +11990,210 @@ private slots:
         QCOMPARE(state()->history().undoCount(), undos);
         win_->endTrimMode();
         win_->setManualTrimShuttle(false);
+    }
+
+    void timelineSortAndEditKeyboard() {
+        using speed::Key;
+        state()->newProject();
+        // Three takes logged with source timecode, reel, scene and take, each cut in with its sound, out of order and
+        // with gaps between them; a clip after them.
+        QVERIFY(state()->edit("Takes", [&](Project& p, Sequence& s) {
+            struct Take {
+                const char* name;
+                double timecode;
+                const char *tape, *take;
+            };
+            const Take takes[] = {{"Shot 10", 300, "A", "12"}, {"Shot 2", 100, "C", "3"}, {"Shot 1", 200, "B", "1"}};
+            const FrameTime at[] = {0, 30, 50}, length[] = {20, 10, 15};
+            for (int i = 0; i < 3; ++i) {
+                MediaItem m;
+                m.id = p.newId();
+                m.kind = MediaKind::Video;
+                m.name = takes[i].name;
+                m.path = (dir_.path() + "/offline-take" + QString::number(i) + ".mov").toStdString();
+                m.hasVideo = m.hasAudio = true;
+                m.duration = 60;
+                m.width = 64, m.height = 36, m.fps = s.fps;
+                m.timecode = takes[i].timecode;
+                m.metadata["tape"] = takes[i].tape;
+                m.metadata["scene"] = "4";
+                m.metadata["take"] = takes[i].take;
+                p.media.push_back(m);
+                if (!edit::placeMedia(p, s, m.id, at[i], 0, double(length[i]), V1, {TrackKind::Audio, 0}, false).ok) return false;
+            }
+            Clip tail = makeGeneratorClip(p, "color", 10);
+            tail.name = "Tail";
+            tail.start = 80;
+            return edit::overwrite(p, s, V1, tail).ok;
+        }));
+        auto order = [&] {
+            QStringList out;
+            for (const Clip& c : state()->sequence()->videoTracks[0].clips) out << QString::fromStdString(c.name) + "@" + QString::number(c.start);
+            return out.join(", ");
+        };
+        auto soundOf = [&](const char* name) {
+            const Clip* v = clipNamed(*state()->sequence(), name);
+            for (const Clip& a : state()->sequence()->audioTracks[0].clips)
+                if (a.mediaId == v->mediaId) return a.start;
+            return FrameTime(-1);
+        };
+        QCOMPARE(order(), QString("Shot 10@0, Shot 2@30, Shot 1@50, Tail@80"));
+        std::vector<Id> three;
+        for (size_t i = 0; i < 3; ++i) three.push_back(state()->sequence()->videoTracks[0].clips[i].id);
+
+        // Sort by name: the three selected back to back from where the first was, numbers read as numbers, their sound
+        // with them, the tail moved up by the gaps closed; one undo step.
+        state()->setSelection(three, false);
+        const size_t undos = state()->history().undoCount();
+        win_->findChild<QAction*>("sortByName")->trigger();
+        QCOMPARE(order(), QString("Shot 1@0, Shot 2@15, Shot 10@25, Tail@60"));
+        QCOMPARE(soundOf("Shot 1"), FrameTime(0));
+        QCOMPARE(soundOf("Shot 10"), FrameTime(25));
+        QCOMPARE(state()->history().undoCount(), undos + 1);
+        QCOMPARE(state()->selectedClips().size(), size_t(3));
+        state()->undo();
+        QCOMPARE(order(), QString("Shot 10@0, Shot 2@30, Shot 1@50, Tail@80"));
+        QCOMPARE(soundOf("Shot 1"), FrameTime(50));
+        state()->redo();
+        // By source timecode, by reel (then timecode), by scene and take, and by name the other way.
+        state()->setSelection(three, false);
+        win_->findChild<QAction*>("sortByTimecode")->trigger();
+        QCOMPARE(order(), QString("Shot 2@0, Shot 1@10, Shot 10@25, Tail@60"));
+        win_->findChild<QAction*>("sortByReel")->trigger();
+        QCOMPARE(order(), QString("Shot 10@0, Shot 1@20, Shot 2@35, Tail@60"));
+        win_->findChild<QAction*>("sortByTake")->trigger();
+        QCOMPARE(order(), QString("Shot 1@0, Shot 2@15, Shot 10@25, Tail@60"));
+        win_->findChild<QAction*>("sortByNameDescending")->trigger();
+        QCOMPARE(order(), QString("Shot 10@0, Shot 2@20, Shot 1@30, Tail@60"));
+        // Nothing selected: the whole target track, the gap before the tail closed.
+        state()->setSelection({}, false);
+        QVERIFY(win_->sortClips(edit::SortKey::Name));
+        QCOMPARE(order(), QString("Shot 1@0, Shot 2@15, Shot 10@25, Tail@45"));
+
+        // The Editor Keyboard plugged in.
+        SpeedEditorControl* se = win_->speedEditor();
+        se->setEnabled(false);  // (no looking for real devices)
+        auto written = std::make_shared<std::vector<std::vector<uint8_t>>>();
+        HidDeviceInfo info;
+        info.vendor = speed::kVendor;
+        info.product = speed::kEditorKeyboard;
+        QString err;
+        QVERIFY2(se->attach(std::unique_ptr<HidDevice>(new FakeSpeedEditor(written)), info, &err), qPrintable(err));
+        auto keys = [](std::initializer_list<Key> held) {
+            std::vector<uint8_t> r(13, 0);
+            r[0] = 4;
+            size_t i = 0;
+            for (Key k : held) {
+                r[1 + i * 2] = uint8_t(k);
+                r[2 + i * 2] = uint8_t(uint16_t(k) >> 8);
+                ++i;
+            }
+            return r;
+        };
+        auto press = [&](Key k) {
+            se->feed(keys({k}));
+            se->feed(keys({}));
+        };
+        auto wheel = [&](speed::JogMode mode, int32_t v) {
+            se->feed({3, uint8_t(mode), uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24), 0});
+        };
+        const double rate = state()->sequence()->fpsValue();
+
+        // The keypad's digits fill a timecode from the right; "+" or "-" first makes it a move.
+        FrameTime t = 0;
+        bool relative = true;
+        QVERIFY(SpeedEditorControl::readTimecodeEntry("1012", {25, 1}, t, relative));
+        QCOMPARE(t, FrameTime(262));
+        QVERIFY(!relative);
+        QVERIFY(SpeedEditorControl::readTimecodeEntry("+100", {25, 1}, t, relative));
+        QCOMPARE(t, FrameTime(25));
+        QVERIFY(relative);
+        QVERIFY(SpeedEditorControl::readTimecodeEntry("-5", {25, 1}, t, relative));
+        QCOMPARE(t, FrameTime(-5));
+        QVERIFY(SpeedEditorControl::readTimecodeEntry("1000", {30000, 1001}, t, relative));
+        QCOMPARE(t, FrameTime(300));
+        QVERIFY(!SpeedEditorControl::readTimecodeEntry("12a", {25, 1}, t, relative));
+        QVERIFY(!SpeedEditorControl::readTimecodeEntry("123456789", {25, 1}, t, relative));
+        // TIME CODE, then the keys typed as a key sequence, then DUR ENTER: the playhead at that timecode.
+        state()->setPlayhead(0);
+        press(Key::Timecode);
+        QVERIFY(se->enteringTimecode());
+        QTest::keyClicks(win_.get(), "1");
+        press(Key::DoubleZero);
+        QCOMPARE(se->timecodeEntry(), QString("100"));
+        QTest::keyClick(win_.get(), Qt::Key_Backspace);
+        QTest::keyClick(win_.get(), Qt::Key_Backspace);
+        QTest::keyClicks(win_.get(), "12");
+        QCOMPARE(se->timecodeEntry(), QString("112"));
+        press(Key::DurationEnter);
+        QVERIFY(!se->enteringTimecode());
+        const FrameTime there = FrameTime(std::llround(rate)) + 12;
+        QTRY_COMPARE(state()->playhead(), there);
+        // A move: "+5", then Enter on the keyboard.
+        press(Key::Timecode);
+        QTest::keyClicks(win_.get(), "+5");
+        QTest::keyClick(win_.get(), Qt::Key_Return);
+        QTRY_COMPARE(state()->playhead(), there + 5);
+        // Esc puts the entry away, going nowhere; the digits are the keyboard's own again.
+        press(Key::Timecode);
+        QTest::keyClicks(win_.get(), "3");
+        QTest::keyClick(win_.get(), Qt::Key_Escape);
+        QVERIFY(!se->enteringTimecode());
+        press(Key::DurationEnter);
+        QCOMPARE(state()->playhead(), there + 5);
+
+        // F/TC: the readouts in feet and frames, and back.
+        setCounterDisplay(Counter::Timecode);
+        press(Key::FrameTimecode);
+        QCOMPARE(counterDisplay(), Counter::Feet);
+        press(Key::FrameTimecode);
+        QCOMPARE(counterDisplay(), Counter::Timecode);
+        // CAM, DATE TIME and CLIP NAME put the media bin in that order.
+        auto* list = win_->findChild<QTreeView*>("mediaList");
+        QVERIFY(list);
+        press(Key::Camera);
+        QCOMPARE(list->header()->sortIndicatorSection(), MediaBinModel::columnOf("camera"));
+        press(Key::DateTime);
+        QCOMPARE(list->header()->sortIndicatorSection(), MediaBinModel::columnOf("created"));
+        press(Key::ClipName);
+        QCOMPARE(list->header()->sortIndicatorSection(), MediaBinModel::columnOf("name"));
+
+        // SHTL in Trim mode trims the edit as it plays, at the shuttle's speed (moved by hand here); back to the middle
+        // keeps it, in one undo step.
+        win_->setManualTrimShuttle(true);
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        press(Key::Shuttle);
+        state()->setPlayhead(24);
+        program->seek(24);
+        press(Key::Roll);  // the edit at 25, both sides
+        QVERIFY(win_->trimEdit());
+        QCOMPARE(win_->trimEdit()->side, 0);
+        const size_t before = state()->history().undoCount();
+        wheel(speed::JogMode::AbsoluteDeadZero, 1800);  // 2x
+        QVERIFY(win_->trimShuttling());
+        QCOMPARE(win_->trimShuttleRate(), 2.0);
+        QVERIFY(!program->isPlaying());
+        win_->advanceTrimShuttle(5 / rate);
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(35));
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 10")->start, FrameTime(35));
+        wheel(speed::JogMode::AbsoluteDeadZero, 600);  // slower: a half
+        QCOMPARE(win_->trimShuttleRate(), 0.5);
+        win_->advanceTrimShuttle(4 / rate);
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(37));
+        wheel(speed::JogMode::AbsoluteDeadZero, -1100);  // back the other way at 1x
+        QCOMPARE(win_->trimShuttleRate(), -1.0);
+        win_->advanceTrimShuttle(3 / rate);
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(34));
+        wheel(speed::JogMode::AbsoluteDeadZero, 0);  // the middle: kept
+        QVERIFY(!win_->trimShuttling());
+        QCOMPARE(state()->history().undoCount(), before + 1);
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(34));
+        state()->undo();
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(25));
+        press(Key::Escape);
+        win_->setManualTrimShuttle(false);
+        se->detach();
+        state()->newProject();
     }
 
     void importImageSequences() {
