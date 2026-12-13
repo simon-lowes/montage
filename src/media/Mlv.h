@@ -5,10 +5,17 @@
 // mosaic (VIDF), uncompressed (10, 12 or 14 bits packed) or lossless (LJ92: lossless JPEG, ITU T.81 process 14, decoded
 // here), the sound's format and its PCM (WAVI, AUDF), and the camera, lens, exposure, white balance and date (IDNT,
 // LENS, EXPO, WBAL, RTCI). A recording split across chunks (.MLV, .M00 to .M99, with the main file's GUID) is read as
-// one. Frames are developed as ProRes RAW's are (media/ProResRaw.h: black and white levels, white balance as shot or
+// one; frames compressed further after recording (LZMA, decoded here, and delta frames: each the difference from
+// the frame before) are read too. Recordings in dual ISO (Magic Lantern's alternate pairs of rows at two ISOs, found
+// from the rows' brightness) are merged into one picture with the range of both: the higher ISO's rows in the shadows
+// and mid-tones, the lower's in the highlights, each row's other ISO interpolated from its neighbours of the same
+// colour. The focus pixels of cameras with phase-detect pixels on the sensor are filled from their neighbours, from a
+// map of them (the .fpm text format: "x y" a line, in the sensor's whole raw buffer, named for the camera's model ID
+// and that buffer's size, such as 80000331_1808x1190.fpm) beside the file or in the maps folder of Montage's data.
+// Frames are developed as ProRes RAW's are (media/ProResRaw.h: black and white levels, white balance as shot or
 // chosen, a bilinear demosaic, the camera's matrix) into ACEScct, so the whole range of the sensor is kept; at half size
 // for playback. The blocks are indexed once per file (shared by every reader of it while unchanged).
-// Not here: dual ISO and focus pixel removal, LZMA or delta-compressed frames (MLV App's own), the MJPEG/H.264 classes.
+// Not here: the MJPEG/H.264 classes, dual ISO in alternate frames, focus pixel maps worked out for a camera without one.
 #pragma once
 
 #include <cstddef>
@@ -35,6 +42,18 @@ struct MlvInfo {
     int frames = 0;  // from the first frame recorded to the last (one missing is shown as the one before)
     double pixelAspect = 1;  // from the binning and skipping (3 in the 1x3 anamorphic modes)
     bool lossless = false;
+    bool lzma = false, delta = false;  // compressed further after recording: LZMA; each frame the difference from the one before
+    // Dual ISO: as recorded (DISO: -1 not said, 0 off, 1 alternate rows; the second ISO), and whether its frames are
+    // merged (found from the first frame's rows, unless the file says it is off).
+    int dualIsoMode = -1, secondIso = 0;
+    bool dualIso = false;
+    int dualIsoRows = -1;     // which of each four rows are the brighter pair (0: rows 0 and 1)
+    double dualIsoRatio = 1;  // their gain over the darker (as found in the first frame)
+    // The focus pixels filled (from the map found for the camera and its raw buffer's size; empty and 0 for none).
+    std::string focusPixelMap;
+    int focusPixels = 0;
+    uint32_t cameraModel = 0;  // (IDNT: Canon's model ID)
+    int rawWidth = 0, rawHeight = 0;  // the sensor's whole raw buffer, which the frame is cut from
     // As shot.
     std::string camera, lens, created;  // created: ISO 8601, from the camera's clock
     int iso = 0, kelvin = 0;
@@ -59,7 +78,8 @@ public:
     // Reads the file's blocks (and its chunks'); false with the reason if it is not MLV or holds no RAW frames.
     bool open(const std::string& path, std::string* error = nullptr);
     const MlvInfo& info() const;
-    // Frame n's mosaic as 16-bit samples (the sensor's values scaled to 16 bits), width x height, rows top to bottom.
+    // Frame n's mosaic as 16-bit samples (the sensor's values scaled to 16 bits), width x height, rows top to bottom
+    // (decompressed, its focus pixels filled and a dual ISO frame merged).
     bool readMosaic(int n, std::vector<uint16_t>& out, std::string* error = nullptr);
     // Frame n developed (ACEScct AP1, 16-bit RGB, mlvPictureSize's; half size with settings.half), into `rgb` with
     // `stride` samples a row, or into `out`.
@@ -72,15 +92,35 @@ public:
 private:
     bool readBlock(int chunk, int64_t offset, int64_t size, std::string* error);
     bool loadMosaic(int n, std::string* error);
+    bool decodeFrame(int n, std::vector<uint16_t>& out, std::string* error);
     std::shared_ptr<const MlvIndex> index_;
+    MlvInfo info_;  // (the index's, with what the first frame showed)
     std::unique_ptr<QFile> file_;  // the chunk read last
     int fileChunk_ = -1;
     std::vector<uint8_t> buffer_;
     std::vector<uint16_t> mosaic_;
+    std::vector<uint8_t> unpacked_;     // (an LZMA frame decompressed)
+    std::vector<uint16_t> deltaFrame_;  // (delta frames: the last frame decoded, before its focus pixels or dual ISO, and its number)
+    int deltaAt_ = -1;
     std::vector<int32_t> sound_;
 };
 
 bool readMlvInfo(const std::string& path, MlvInfo& out, std::string* error = nullptr);
+// Dual ISO found in a mosaic (16-bit samples, `black` and `white` scaled to match): which of each four rows are the
+// brighter pair (0: rows 0 and 1 of every four; -1 not dual ISO) and their gain over the others.
+int detectDualIso(const uint16_t* mosaic, int width, int height, double black, double white, double& ratio);
+// A dual ISO mosaic merged in place (as found by detectDualIso), at the darker rows' exposure: the result keeps their
+// white level and black, with the brighter rows' precision in the shadows.
+void mergeDualIso(uint16_t* mosaic, int width, int height, double black, double white, int brightRows, double ratio);
+// A focus pixel map's pixels (an .fpm file: an optional "#FPM <camera ID in hex>" line, then "x y" a line); false if
+// it cannot be read or is for another camera (`cameraModel` not 0).
+bool readFocusPixelMap(const std::string& path, uint32_t cameraModel, std::vector<std::pair<int, int>>& out);
+// Focus pixels filled in a mosaic (their positions less the frame's place in the raw buffer, `left` and `top`): each
+// from the mean of its neighbours of the same colour (along its row only in dual ISO, whose rows above and below are
+// another ISO's) that are not focus pixels themselves.
+void fillFocusPixels(uint16_t* mosaic, int width, int height, const std::vector<std::pair<int, int>>& pixels, int left, int top,
+                     bool rowsOnly);
+
 // The developed picture's size (the mosaic from its first red site, in whole 2x2 cells; halved, with `half`).
 void mlvPictureSize(const MlvInfo& info, bool half, int& width, int& height);
 

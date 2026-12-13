@@ -4281,15 +4281,27 @@ private slots:
             int wbMode = -1, wbKelvin = 0;  // (-1: no WBAL)
             bool anamorphic = false;  // RAWC: 1x3 binning
             uint64_t guid = 0xC0FFEE;  // the recording's
+            std::function<uint16_t(int, int, int)> sample;  // the site's value (14 bits) in a frame, if not site()'s
+            // A frame's data as stored, from its mosaic (if not packed or lossless JPEG as the camera stores it).
+            std::function<std::string(int, const std::vector<uint16_t>&)> frameData;
+            std::string compressedSound;  // one block of LZMA-compressed sound in place of the tone (the audio class says so)
+            int panX = 0, panY = 0;       // the frame's place in the raw buffer (VIDF)
+            int rawWidth = 0, rawHeight = 0;  // that buffer's size (0: the frame's)
+            int diso = -1;                // DISO's dual ISO mode (-1: no DISO block)
         };
         auto write = [&](const std::string& path, const Spec& sp) {
             std::vector<Le> files(size_t(sp.chunks));
             const int videoClass = sp.videoClass ? sp.videoClass : (sp.lossless ? 0x21 : 0x01);
-            for (int c = 0; c < sp.chunks; ++c) fileHeader(files[size_t(c)], videoClass, c, sp.chunks, sp.frames, 23976, 1000, sp.guid);
+            for (int c = 0; c < sp.chunks; ++c) {
+                fileHeader(files[size_t(c)], videoClass, c, sp.chunks, sp.frames, 23976, 1000, sp.guid);
+                if (!sp.compressedSound.empty()) files[size_t(c)].b[34] = char(0x81);  // (the audio class: PCM, LZMA)
+            }
             Le& first = files[0];
             Le rawi;
             rawi.u16(sp.rawiWidth ? sp.rawiWidth : W), rawi.u16(H);
-            rawi.u32(1), rawi.u32(0), rawi.u32(H), rawi.u32(W), rawi.u32(uint32_t(W * sp.bpp / 8)), rawi.u32(uint32_t(W * H * sp.bpp / 8));
+            const int rw = sp.rawWidth ? sp.rawWidth : W, rh = sp.rawHeight ? sp.rawHeight : H;
+            rawi.u32(1), rawi.u32(0), rawi.u32(uint32_t(rh)), rawi.u32(uint32_t(rw)), rawi.u32(uint32_t(rw * sp.bpp / 8)),
+                rawi.u32(uint32_t(rw * rh * sp.bpp / 8));
             const int scale = 1 << (14 - std::min(sp.bpp, 14));
             rawi.u32(uint32_t(sp.bpp)), rawi.u32(uint32_t(black / scale)), rawi.u32(uint32_t(white / scale));
             for (int i = 0; i < 4; ++i) rawi.u32(0);
@@ -4323,7 +4335,12 @@ private slots:
                 rawc.u16(5796), rawc.u16(3870), rawc.u16(100), rawc.u16(0), rawc.u8(3), rawc.u8(0), rawc.u8(1), rawc.u8(0), rawc.u16(0), rawc.u16(0);
                 block(first, "RAWC", rawc.b);
             }
-            if (sp.audio) {
+            if (sp.diso >= 0) {
+                Le diso;
+                diso.u32(uint32_t(sp.diso)), diso.u32(1600);
+                block(first, "DISO", diso.b);
+            }
+            if (sp.audio || !sp.compressedSound.empty()) {
                 Le wavi;
                 wavi.u16(1), wavi.u16(2), wavi.u32(48000), wavi.u32(48000 * 4), wavi.u16(4), wavi.u16(16);
                 block(first, "WAVI", wavi.b);
@@ -4334,11 +4351,11 @@ private slots:
                 std::vector<uint16_t> mosaic(size_t(W) * H);
                 const int down = 14 - sp.bpp;
                 for (int y = 0; y < H; ++y)
-                    for (int x = 0; x < W; ++x) mosaic[size_t(y) * W + size_t(x)] = uint16_t(site(x, y, f) >> std::max(0, down));
-                const std::string data = sp.lossless ? lj92(mosaic, W / 2, H, 2, sp.bpp, sp.predictor) : pack(mosaic, sp.bpp);
+                    for (int x = 0; x < W; ++x) mosaic[size_t(y) * W + size_t(x)] = uint16_t((sp.sample ? sp.sample(x, y, f) : site(x, y, f)) >> std::max(0, down));
+                const std::string data = sp.frameData ? sp.frameData(f, mosaic) : sp.lossless ? lj92(mosaic, W / 2, H, 2, sp.bpp, sp.predictor) : pack(mosaic, sp.bpp);
                 if (!(sp.skipFrame3 && f == 3)) {
                     Le vidf;
-                    vidf.u32(uint32_t(sp.firstNumber + f)), vidf.u16(0), vidf.u16(0), vidf.u16(0), vidf.u16(0), vidf.u32(8);
+                    vidf.u32(uint32_t(sp.firstNumber + f)), vidf.u16(0), vidf.u16(0), vidf.u16(sp.panX), vidf.u16(sp.panY), vidf.u32(8);
                     vidf.str("", 8);  // (frameSpace: padding before the frame, as the camera aligns it)
                     block(out, "VIDF", vidf.b + data, uint64_t(f) * 41708);
                 }
@@ -4353,6 +4370,11 @@ private slots:
                     }
                     block(out, "AUDF", audf.b, uint64_t(f) * 41708);
                 }
+            }
+            if (!sp.compressedSound.empty()) {
+                Le audf;
+                audf.u32(0), audf.u32(0);
+                block(files.back(), "AUDF", audf.b + sp.compressedSound);
             }
             for (int c = 0; c < sp.chunks; ++c) {
                 char ext[16];
@@ -4566,6 +4588,202 @@ private slots:
             int jw, jh, jc, jb;
             QVERIFY(!decodeLosslessJpeg(reinterpret_cast<const uint8_t*>(jpeg.data()), jpeg.size(), out, jw, jh, jc, jb, &err));
             QVERIFY(err.find("Huffman") != std::string::npos);
+        }
+        // Compressed after recording: LZMA (frames and sound as an independent encoder wrote them, in tests/data/mlv),
+        // delta frames, and both. Each frame the same mosaic as the file uncompressed, in order and seeking back.
+        {
+            auto pattern = [](int x, int y, int f) { return uint16_t(2048 + ((x / 4) * 53 + (y / 4) * 29 + f * 97) % 8000); };
+            QFile fixture(QStringLiteral(MONTAGE_TEST_DATA_DIR "/mlv/compressed-frames.bin"));
+            QVERIFY(fixture.open(QIODevice::ReadOnly));
+            const QByteArray all = fixture.readAll();
+            std::vector<std::string> stored;
+            for (qsizetype at = 0; at + 4 <= all.size();) {
+                const uint32_t n = uint32_t(uint8_t(all[at])) | uint32_t(uint8_t(all[at + 1])) << 8 | uint32_t(uint8_t(all[at + 2])) << 16 |
+                                   uint32_t(uint8_t(all[at + 3])) << 24;
+                stored.push_back(all.mid(at + 4, qsizetype(n)).toStdString());
+                at += 4 + qsizetype(n);
+            }
+            QCOMPARE(stored.size(), size_t(7));
+            Spec plain;
+            plain.frames = 3, plain.audio = false, plain.sample = pattern;
+            const std::string plainPath = path("pattern.mlv");
+            write(plainPath, plain);
+            MlvReader ref;
+            QVERIFY2(ref.open(plainPath, &err), err.c_str());
+            std::vector<std::vector<uint16_t>> want(3);
+            for (int f = 0; f < 3; ++f) QVERIFY(ref.readMosaic(f, want[size_t(f)], &err));
+            Spec lz = plain, lzDelta = plain, delta = plain;
+            lz.videoClass = 0x81;
+            lz.frameData = [&](int f, const std::vector<uint16_t>&) { return stored[size_t(f)]; };
+            lz.compressedSound = stored[6];
+            lzDelta.videoClass = 0xC1;
+            lzDelta.frameData = [&](int f, const std::vector<uint16_t>&) { return stored[size_t(3 + f)]; };
+            // (each sample less the one before it, plus half the range, wrapped round to 14 bits)
+            std::vector<uint16_t> before(size_t(W) * H, 0);
+            delta.videoClass = 0x41;
+            delta.frameData = [&](int, const std::vector<uint16_t>& m) {
+                std::vector<uint16_t> d(m.size());
+                for (size_t i = 0; i < m.size(); ++i) d[i] = uint16_t((8192 + m[i] - before[i]) & 0x3FFF);
+                before = m;
+                return pack(d, 14);
+            };
+            for (const auto& [name, sp] : {std::pair{"lzma.mlv", lz}, std::pair{"lzma-delta.mlv", lzDelta}, std::pair{"delta.mlv", delta}}) {
+                const std::string p = path(name);
+                write(p, sp);
+                MlvReader r;
+                QVERIFY2(r.open(p, &err), err.c_str());
+                QCOMPARE(r.info().lzma, (sp.videoClass & 0x80) != 0);
+                QCOMPARE(r.info().delta, (sp.videoClass & 0x40) != 0);
+                for (int f : {0, 1, 2, 2, 0, 2, 1}) {
+                    std::vector<uint16_t> got;
+                    QVERIFY2(r.readMosaic(f, got, &err), err.c_str());
+                    QVERIFY2(got == want[size_t(f)], qPrintable(QString("%1 frame %2").arg(name).arg(f)));
+                }
+                MediaItem probed;
+                QVERIFY2(probeMedia(p, probed, &err), err.c_str());
+                QCOMPARE(probed.width, W);
+                // (its metadata says how it was compressed)
+                const bool l = (sp.videoClass & 0x80) != 0, d = (sp.videoClass & 0x40) != 0;
+                QCOMPARE(probed.metadata["compression"], std::string(l && d ? "LZMA, delta" : l ? "LZMA" : "delta"));
+            }
+            // The sound decompressed: the sawtooth on the left, its inverse on the right.
+            MlvReader r;
+            QVERIFY2(r.open(path("lzma.mlv"), &err), err.c_str());
+            QVERIFY(r.info().hasAudio && r.info().soundFrames == 2000);
+            std::vector<int32_t> sound;
+            QVERIFY2(r.readSound(0, [&](const int32_t* s, size_t n) { return sound.insert(sound.end(), s, s + n * 2), true; }, &err), err.c_str());
+            QCOMPARE(sound.size(), size_t(4000));
+            bool sawtooth = true;
+            for (int i = 0; i < 2000; ++i) {
+                const int v = ((i * 37) % 2000 - 1000) * 8;
+                sawtooth = sawtooth && sound[size_t(i) * 2] == int32_t(uint32_t(uint16_t(v)) << 16) && sound[size_t(i) * 2 + 1] == int32_t(uint32_t(uint16_t(-v)) << 16);
+            }
+            QVERIFY(sawtooth);
+            // Damaged LZMA data is refused, not read past.
+            Spec cut = lz;
+            cut.frameData = [&](int f, const std::vector<uint16_t>&) { return stored[size_t(f)].substr(0, stored[size_t(f)].size() / 2); };
+            write(path("lzma-cut.mlv"), cut);
+            MlvReader c;
+            std::vector<uint16_t> got;
+            QVERIFY(c.open(path("lzma-cut.mlv"), &err) && !c.readMosaic(1, got, &err));
+            QVERIFY2(err.find("LZMA") != std::string::npos, err.c_str());
+        }
+
+        // Focus pixels: a camera's map (beside the file, in the raw buffer's coordinates, the frame cut from it 16
+        // pixels across and 8 down) and the pixels it lists filled from their neighbours of the same colour: on a
+        // smooth picture, back to within 0.5 % of its range, where they were 8000 codes out (a pixel beside another
+        // listed one, or at the edge, has fewer neighbours to take). Pixels the map does not list are
+        // as they were; a map naming another camera is not used.
+        {
+            auto smooth = [](int x, int y) { return 2048 + 20 * x + 30 * y; };
+            const std::vector<std::pair<int, int>> listed{{20, 10}, {41, 17}, {41, 19}, {60, 30}, {61, 30}, {95, 47}, {0, 0}};
+            Spec sp;
+            sp.frames = 2, sp.audio = false, sp.panX = 16, sp.panY = 8, sp.rawWidth = 160, sp.rawHeight = 80;
+            sp.sample = [&](int x, int y, int) {
+                for (const auto& [lx, ly] : listed)
+                    if (lx == x && ly == y) return uint16_t(smooth(x, y) > 6000 ? 0 : 14000);
+                return uint16_t(smooth(x, y));
+            };
+            const std::string p = path("focus.mlv"), map = path("80000285_160x80.fpm");
+            write(p, sp);
+            auto writeMap = [&](const std::string& header) {
+                std::ofstream out(map, std::ios::binary);
+                out << header;
+                for (const auto& [x, y] : listed) out << (x + 16) << ' ' << (y + 8) << '\n';
+                out << "3 3\n";  // (outside the frame)
+            };
+            writeMap("");
+            MlvReader r;
+            QVERIFY2(r.open(p, &err), err.c_str());
+            QCOMPARE(r.info().focusPixels, int(listed.size()) + 1);
+            MediaItem probed;
+            QVERIFY(probeMedia(p, probed, &err));
+            QCOMPARE(probed.metadata["focus_pixel_map"], std::string("80000285_160x80.fpm"));  // (named in its metadata)
+            std::vector<uint16_t> got;
+            QVERIFY(r.readMosaic(1, got, &err));
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const bool isListed = std::find(listed.begin(), listed.end(), std::pair{x, y}) != listed.end();
+                    const int v = got[size_t(y) * W + size_t(x)] >> 2;
+                    if (isListed) QVERIFY2(std::abs(v - smooth(x, y)) <= 64, qPrintable(QString("%1,%2: %3 not %4").arg(x).arg(y).arg(v).arg(smooth(x, y))));
+                    else QVERIFY2(v == smooth(x, y), qPrintable(QString("%1,%2").arg(x).arg(y)));
+                }
+            writeMap("#FPM 80000331 a map for another camera\n");
+            QVERIFY(r.open(p, &err));
+            QCOMPARE(r.info().focusPixels, 0);
+            QVERIFY(r.readMosaic(1, got, &err) && (got[size_t(10) * W + 20] >> 2) == 14000);
+            QVERIFY(probeMedia(p, probed = {}, &err) && !probed.metadata.count("focus_pixel_map"));
+            writeMap("#FPM 80000285\n");
+            QVERIFY(r.open(p, &err));
+            QCOMPARE(r.info().focusPixels, int(listed.size()) + 1);
+            std::remove(map.c_str());
+        }
+
+        // Dual ISO: rows 0 and 1 of every four at four times the gain (ISO 400 and 100), with read noise (4 codes at
+        // both ISOs). Merged into one picture: the gain found (to 3 %), the shadows' noise down by two stops (log2 of
+        // the ratio of the ISOs, within half a stop) and so the range two stops longer, the highlights where the
+        // brighter rows clip kept from the darker (to 1 % on average), and the white still the darker's. A file
+        // whose DISO block says dual ISO is off is left as it is, as is an ordinary picture.
+        {
+            const double span = white - black;
+            auto scene = [&](int x) { return x < 48 ? 0.001 : 0.02 + 0.98 * (x - 48) / 47.0; };
+            // (deterministic noise: a hash of the position, through Box-Muller)
+            auto noise = [](int x, int y, int f) {
+                auto u = [](uint32_t h) {
+                    h ^= h >> 16, h *= 0x7feb352du, h ^= h >> 15, h *= 0x846ca68bu, h ^= h >> 16;
+                    return (double(h) + 0.5) / 4294967296.0;
+                };
+                const uint32_t k = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(f) * 83492791u;
+                return 4.0 * std::sqrt(-2 * std::log(u(k))) * std::cos(2 * M_PI * u(k + 0x9e3779b9u));
+            };
+            auto raw = [&](int x, int y, int f) {
+                const double gain = (y & 3) < 2 ? 4 : 1;
+                return uint16_t(std::clamp(std::lround(black + gain * scene(x) * span + noise(x, y, f)), 0L, long(white)));
+            };
+            Spec sp;
+            sp.frames = 1, sp.audio = false, sp.diso = 1;
+            sp.sample = raw;
+            const std::string p = path("dualiso.mlv");
+            write(p, sp);
+            MlvReader r;
+            QVERIFY2(r.open(p, &err), err.c_str());
+            QVERIFY(r.info().dualIso && r.info().dualIsoRows == 0);
+            QVERIFY2(std::fabs(r.info().dualIsoRatio / 4 - 1) < 0.03, qPrintable(QString::number(r.info().dualIsoRatio)));
+            MediaItem probed;
+            QVERIFY(probeMedia(p, probed, &err) && probed.metadata.count("dual_iso"));  // (said in its metadata)
+            std::vector<uint16_t> merged;
+            QVERIFY(r.readMosaic(0, merged, &err));
+            // Shadows (the dark half): the noise of the merged picture and of the darker rows alone.
+            double mergedSq = 0, darkSq = 0;
+            long mergedN = 0, darkN = 0;
+            for (int y = 2; y < H - 2; ++y)
+                for (int x = 4; x < 44; ++x) {
+                    const double truth = scene(x) * span;
+                    const double e = merged[size_t(y) * W + size_t(x)] / 4.0 - black - truth;
+                    mergedSq += e * e, ++mergedN;
+                    if ((y & 3) >= 2) {
+                        const double d = raw(x, y, 0) - black - truth;
+                        darkSq += d * d, ++darkN;
+                    }
+                }
+            const double gainedStops = std::log2(std::sqrt(darkSq / darkN) / std::sqrt(mergedSq / mergedN));
+            qInfo("Dual ISO (ISO 400 and 100): shadow noise %.2f codes merged, %.2f the darker rows alone: %.2f stops more range",
+                  std::sqrt(mergedSq / mergedN), std::sqrt(darkSq / darkN), gainedStops);
+            QVERIFY2(std::fabs(gainedStops - 2) <= 0.5, qPrintable(QString::number(gainedStops)));
+            // Highlights: each column's mean (over its rows) as the scene, from where the brighter rows clip to white.
+            for (int x = 48; x < W; ++x) {
+                const double truth = scene(x) * span;
+                double sum = 0;
+                for (int y = 0; y < H; ++y) sum += merged[size_t(y) * W + size_t(x)] / 4.0 - black;
+                QVERIFY2(std::fabs(sum / H - truth) <= 0.01 * truth + 1, qPrintable(QString("column %1: %2 not %3").arg(x).arg(sum / H).arg(truth)));
+            }
+            // Off by the file's word, or not dual ISO at all: as stored.
+            sp.diso = 0;
+            write(path("dualiso-off.mlv"), sp);
+            QVERIFY(r.open(path("dualiso-off.mlv"), &err) && !r.info().dualIso);
+            QVERIFY(probeMedia(path("dualiso-off.mlv"), probed = {}, &err) && !probed.metadata.count("dual_iso"));
+            QVERIFY(r.readMosaic(0, merged, &err) && merged[0] == uint16_t(raw(0, 0, 0) << 2));
+            QVERIFY(reader.open(raw14, &err) && !reader.info().dualIso);
         }
         // Not read: another video class (H.264), and not MLV at all.
         {

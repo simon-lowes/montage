@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -12,6 +13,7 @@
 #include <mutex>
 
 #include "Image.h"
+#include "Lzma.h"
 
 namespace montage {
 
@@ -338,16 +340,41 @@ struct MlvIndex {
         int chunk = 0;
         int64_t offset = 0;  // the data's, in its chunk
         int64_t size = 0;
+        int panX = 0, panY = 0;  // (a frame's place in the raw buffer, as VIDF records it)
+        int64_t unpacked = 0;    // (an LZMA block's size decompressed)
     };
     MlvInfo info;
+    std::vector<std::pair<int, int>> focusPixels;  // (in the raw buffer)
     std::vector<std::string> chunks;
     std::vector<Block> frames;  // by frame number less the first's (size 0: missing)
     std::vector<Block> sound;   // in order
+    std::string mapStamp;       // (the focus pixel maps looked for, as they were: a map added or changed is read again)
 };
 
 namespace {
 
 constexpr int kMaxSide = 16384;
+
+// Where a recording's focus pixel map may be, in order: beside it, else in Montage's maps folder; named for the
+// camera's model ID and its raw buffer's size.
+std::vector<std::string> focusMapPaths(const std::string& path, const MlvInfo& info) {
+    if (!info.cameraModel || info.rawWidth <= 0 || info.rawHeight <= 0) return {};
+    char name[64];
+    std::snprintf(name, sizeof name, "%x_%dx%d.fpm", unsigned(info.cameraModel), info.rawWidth, info.rawHeight);
+    std::vector<std::string> out{(QFileInfo(QString::fromStdString(path)).absolutePath() + "/" + name).toStdString()};
+    for (const QString& d : QStandardPaths::standardLocations(QStandardPaths::AppDataLocation))
+        out.push_back((d + "/focus-pixel-maps/" + name).toStdString());
+    return out;
+}
+
+std::string filesStamp(const std::vector<std::string>& files) {
+    std::string stamp;
+    for (const std::string& f : files) {
+        const QFileInfo fi(QString::fromStdString(f));
+        stamp += fi.exists() ? std::to_string(fi.size()) + ":" + std::to_string(fi.lastModified().toMSecsSinceEpoch()) + ";" : "-;";
+    }
+    return stamp;
+}
 
 // The white of WBAL's presets (mlv.h's WB_ modes), as mlv_dump takes them; 0 for daylight (D65).
 int presetKelvin(int mode, int kelvin) {
@@ -376,6 +403,7 @@ std::shared_ptr<const MlvIndex> indexMlv(const std::string& path, std::string* e
     int wbMode = -1, wbKelvin = 0;
     uint32_t gain[3] = {0, 0, 0};
     uint64_t guid = 0;
+    bool soundLzma = false;
     struct Numbered {
         uint32_t n;
         MlvIndex::Block block;
@@ -400,8 +428,11 @@ std::shared_ptr<const MlvIndex> indexMlv(const std::string& path, std::string* e
             info.fpsNum = int(u32(head + 44));
             info.fpsDen = int(u32(head + 48));
             info.lossless = (videoClass & 0x20) != 0;
+            info.lzma = (videoClass & 0x80) != 0;
+            info.delta = (videoClass & 0x40) != 0;
+            soundLzma = (u16(head + 34) & 0x80) != 0;
             if ((videoClass & 0x0F) != 0x01) return fail(path + " holds no RAW video (its frames are JPEG, H.264 or YUV)");
-            if (videoClass & 0xC0) return fail(path + " is compressed with LZMA or delta frames (MLV App's own), which this does not read");
+            if (info.delta && info.lossless) return fail(path + " has delta frames of lossless JPEG, which no tool writes");
         } else if (u64(head + 16) != guid) {
             break;  // (another recording's chunk of the same name)
         }
@@ -419,15 +450,28 @@ std::shared_ptr<const MlvIndex> indexMlv(const std::string& path, std::string* e
             auto is = [&](const char* t) { return std::memcmp(b, t, 4) == 0; };
             if (is("VIDF") && want >= 32) {
                 const uint32_t space = u32(b + 28);
-                if (32 + int64_t(space) < int64_t(blockSize)) frames.push_back({u32(b + 16), {c, at + 32 + space, int64_t(blockSize) - 32 - space}});
+                if (32 + int64_t(space) < int64_t(blockSize))
+                    frames.push_back({u32(b + 16), {c, at + 32 + space, int64_t(blockSize) - 32 - space, u16(b + 24), u16(b + 26), 0}});
             } else if (is("AUDF") && want >= 24) {
                 const uint32_t space = u32(b + 20);
-                if (24 + int64_t(space) < int64_t(blockSize)) sound.push_back({u32(b + 16), {c, at + 24 + space, int64_t(blockSize) - 24 - space}});
+                if (24 + int64_t(space) < int64_t(blockSize)) {
+                    MlvIndex::Block a{c, at + 24 + space, int64_t(blockSize) - 24 - space, 0, 0, 0};
+                    uint8_t n[4];
+                    // (compressed: its size decompressed first)
+                    if (soundLzma) {
+                        const bool read = a.size >= 9 && f.seek(a.offset) && f.read(reinterpret_cast<char*>(n), 4) == 4;
+                        a.unpacked = read && u32(n) <= (64u << 20) ? u32(n) : 0;
+                        if (a.unpacked == 0) a.size = 0;
+                    }
+                    if (a.size > 0) sound.push_back({u32(b + 16), a});
+                }
             } else if (is("RAWI") && want >= 180) {
                 rawi = true;
                 info.width = u16(b + 16);
                 info.height = u16(b + 18);
                 const uint8_t* r = b + 20;  // raw_info
+                info.rawHeight = i32(r + 8);
+                info.rawWidth = i32(r + 12);
                 info.bitsPerPixel = i32(r + 24);
                 info.black = i32(r + 28);
                 info.white = i32(r + 32);
@@ -447,6 +491,10 @@ std::shared_ptr<const MlvIndex> indexMlv(const std::string& path, std::string* e
                 info.bitsPerSample = u16(b + 30);
             } else if (is("IDNT") && want >= 84) {
                 info.camera = text(b + 16, 32);
+                info.cameraModel = u32(b + 48);
+            } else if (is("DISO") && want >= 24) {
+                info.dualIsoMode = int(u32(b + 16));
+                info.secondIso = int(u32(b + 20));
             } else if (is("LENS") && want >= 96) {
                 info.focalLength = u16(b + 16);
                 info.aperture = u16(b + 20) / 100.0;
@@ -497,11 +545,20 @@ std::shared_ptr<const MlvIndex> indexMlv(const std::string& path, std::string* e
         const int64_t bytesPerFrame = int64_t(info.channels) * (info.bitsPerSample / 8);
         for (const Numbered& a : sound) {
             index->sound.push_back(a.block);
-            info.soundFrames += a.block.size / bytesPerFrame;
+            info.soundFrames += (soundLzma ? a.block.unpacked : a.block.size) / bytesPerFrame;
         }
     }
     info.hasAudio = info.soundFrames > 0;
     info.kelvin = presetKelvin(wbMode, wbKelvin);
+    // The camera's focus pixel map: beside the file, else in Montage's maps folder.
+    const std::vector<std::string> maps = focusMapPaths(path, info);
+    index->mapStamp = filesStamp(maps);
+    for (const std::string& map : maps)
+        if (QFile::exists(QString::fromStdString(map)) && readFocusPixelMap(map, info.cameraModel, index->focusPixels)) {
+            info.focusPixelMap = map;
+            info.focusPixels = int(index->focusPixels.size());
+            break;
+        }
     // Levels as fractions of 16 bits (the samples are scaled to 16 bits).
     const double scale = double(1 << (16 - info.bitsPerPixel)) / 65535.0;
     info.color.black = info.black * scale;
@@ -532,8 +589,8 @@ std::shared_ptr<const MlvIndex> indexMlv(const std::string& path, std::string* e
     return index;
 }
 
-// The indexes of files read, while each is unchanged (its and its chunks' sizes and times), so the decoders,
-// thumbnails and analyses opening the same recording read its blocks once.
+// The indexes of files read, while each is unchanged (its and its chunks' sizes and times, and its focus pixel
+// map's), so the decoders, thumbnails and analyses opening the same recording read its blocks once.
 std::shared_ptr<const MlvIndex> sharedIndex(const std::string& path, std::string* error) {
     static std::mutex mutex;
     static std::map<std::string, std::pair<std::string, std::shared_ptr<const MlvIndex>>> cache;
@@ -546,7 +603,8 @@ std::shared_ptr<const MlvIndex> sharedIndex(const std::string& path, std::string
     {
         std::lock_guard<std::mutex> lock(mutex);
         const auto it = cache.find(path);
-        if (it != cache.end() && it->second.first == stamp) return it->second.second;
+        if (it != cache.end() && it->second.first == stamp && it->second.second->mapStamp == filesStamp(focusMapPaths(path, it->second.second->info)))
+            return it->second.second;
     }
     auto index = indexMlv(path, error);
     if (!index) return index;
@@ -565,13 +623,30 @@ bool MlvReader::open(const std::string& path, std::string* error) {
     index_.reset();
     file_.reset();
     fileChunk_ = -1;
+    deltaAt_ = -1;
     index_ = sharedIndex(path, error);
-    return bool(index_);
+    if (!index_) return false;
+    info_ = index_->info;
+    // Dual ISO: found from the first frame (unless the file says it is off), so every frame is merged alike.
+    if (info_.dualIsoMode != 0) {
+        std::vector<uint16_t> first;
+        if (decodeFrame(0, first, nullptr)) {
+            if (info_.delta)
+                for (uint16_t& v : first) v = uint16_t(v + 0x8000);  // (the first frame's difference is from nothing)
+            const int shift = 16 - info_.bitsPerPixel;
+            double ratio = 1;
+            const int rows = detectDualIso(first.data(), info_.width, info_.height, double(info_.black << shift),
+                                           double(info_.white << shift), ratio);
+            if (rows >= 0) info_.dualIso = true, info_.dualIsoRows = rows, info_.dualIsoRatio = ratio;
+        }
+        deltaAt_ = -1;
+    }
+    return true;
 }
 
 const MlvInfo& MlvReader::info() const {
     static const MlvInfo none;
-    return index_ ? index_->info : none;
+    return index_ ? info_ : none;
 }
 
 bool MlvReader::readBlock(int chunk, int64_t offset, int64_t size, std::string* error) {
@@ -592,39 +667,47 @@ bool MlvReader::readBlock(int chunk, int64_t offset, int64_t size, std::string* 
     return true;
 }
 
-bool MlvReader::loadMosaic(int n, std::string* error) {
-    if (!index_) return false;
-    const std::vector<MlvIndex::Block>& frames = index_->frames;
-    n = std::clamp(n, 0, int(frames.size()) - 1);
-    while (n > 0 && frames[size_t(n)].size <= 0) --n;  // (a frame missing: the one before; the first is there)
-    const MlvIndex::Block& fr = frames[size_t(n)];
+bool MlvReader::decodeFrame(int n, std::vector<uint16_t>& out, std::string* error) {
+    const MlvIndex::Block& fr = index_->frames[size_t(n)];
     if (!readBlock(fr.chunk, fr.offset, fr.size, error)) return false;
     const MlvInfo& info = index_->info;
     const int w = info.width, h = info.height;
     const size_t count = size_t(w) * size_t(h);
     const int shift = 16 - info.bitsPerPixel;
+    const uint8_t* src = buffer_.data();
+    size_t srcSize = buffer_.size();
+    if (info.lzma) {
+        // (its size decompressed, the LZMA properties, then the data)
+        const size_t limit = count * 2 + 4096;
+        if (srcSize < 9 || u32(src) > limit) {
+            if (error) *error = "The frame's LZMA data is damaged";
+            return false;
+        }
+        if (!lzmaDecode(src + 4, src + 9, srcSize - 9, unpacked_, u32(src), error)) return false;
+        src = unpacked_.data();
+        srcSize = unpacked_.size();
+    }
     if (info.lossless) {
         int jw = 0, jh = 0, jc = 0, jbits = 0;
-        if (!decodeLosslessJpeg(buffer_.data(), buffer_.size(), mosaic_, jw, jh, jc, jbits, error, count)) return false;
-        mosaic_.resize(count);  // (any padding the encoder added after the picture dropped)
+        if (!decodeLosslessJpeg(src, srcSize, out, jw, jh, jc, jbits, error, count)) return false;
+        out.resize(count);  // (any padding the encoder added after the picture dropped)
         // (the samples in raster order, whatever the components; scaled to 16 bits)
         if (shift > 0)
             parallelRows(h, [&](int y0, int y1) {
                 for (size_t i = size_t(y0) * size_t(w), e = size_t(y1) * size_t(w); i < e; ++i)
-                    mosaic_[i] = uint16_t(std::min<uint32_t>(65535, uint32_t(mosaic_[i]) << shift));
+                    out[i] = uint16_t(std::min<uint32_t>(65535, uint32_t(out[i]) << shift));
             });
         return true;
     }
     // Uncompressed: samples of bitsPerPixel bits, most significant first, in little-endian 16-bit words.
     const int bpp = info.bitsPerPixel;
     const size_t needBytes = (count * size_t(bpp) + 7) / 8;
-    if (buffer_.size() < needBytes) {
+    if (srcSize < needBytes) {
         if (error) *error = "The frame is cut short";
         return false;
     }
-    mosaic_.resize(count);
-    const uint8_t* src = buffer_.data();
-    const size_t words = buffer_.size() / 2;
+    out.resize(count);
+    const size_t words = srcSize / 2;
     const uint32_t mask = (1u << bpp) - 1;
     parallelRows(h, [&](int y0, int y1) {
         // (each row from its first sample's bit)
@@ -633,7 +716,7 @@ bool MlvReader::loadMosaic(int n, std::string* error) {
         int have = 0;
         uint64_t acc = 0;
         int skip = int(bit % 16);
-        uint16_t* out = mosaic_.data() + size_t(y0) * size_t(w);
+        uint16_t* o = out.data() + size_t(y0) * size_t(w);
         const size_t n = size_t(y1 - y0) * size_t(w);
         for (size_t i = 0; i < n; ++i) {
             while (have < bpp + skip) {
@@ -645,9 +728,49 @@ bool MlvReader::loadMosaic(int n, std::string* error) {
             have -= skip;
             skip = 0;
             have -= bpp;
-            out[i] = uint16_t(((acc >> have) & mask) << shift);
+            o[i] = uint16_t(((acc >> have) & mask) << shift);
         }
     });
+    return true;
+}
+
+bool MlvReader::loadMosaic(int n, std::string* error) {
+    if (!index_) return false;
+    const std::vector<MlvIndex::Block>& frames = index_->frames;
+    n = std::clamp(n, 0, int(frames.size()) - 1);
+    while (n > 0 && frames[size_t(n)].size <= 0) --n;  // (a frame missing: the one before; the first is there)
+    const MlvInfo& info = info_;
+    if (info.delta) {
+        // Each frame the difference from the one before (offset by half the range, wrapping round), from the first:
+        // on from the last decoded, else again from the start. (In 16 bits the wrap and the offset come out as
+        // 16-bit arithmetic and 0x8000, whatever the bit depth.)
+        if (deltaAt_ > n || deltaAt_ < 0) {
+            deltaAt_ = -1;
+            deltaFrame_.assign(size_t(info.width) * size_t(info.height), 0);
+        }
+        for (int k = deltaAt_ + 1; k <= n; ++k) {
+            if (frames[size_t(k)].size <= 0) continue;
+            if (!decodeFrame(k, mosaic_, error)) {
+                deltaAt_ = -1;
+                return false;
+            }
+            for (size_t i = 0; i < mosaic_.size(); ++i) deltaFrame_[i] = uint16_t(mosaic_[i] + deltaFrame_[i] + 0x8000);
+            deltaAt_ = k;
+        }
+        mosaic_ = deltaFrame_;
+    } else if (!decodeFrame(n, mosaic_, error)) {
+        return false;
+    }
+    if (!index_->focusPixels.empty()) {
+        // (the frame's place in the raw buffer: its left edge to 8 pixels, its top to whole rows of the pattern)
+        const MlvIndex::Block& fr = frames[size_t(n)];
+        fillFocusPixels(mosaic_.data(), info.width, info.height, index_->focusPixels, (fr.panX + 7) & ~7, fr.panY & ~1, info.dualIso);
+    }
+    if (info.dualIso) {
+        const int shift = 16 - info.bitsPerPixel;
+        mergeDualIso(mosaic_.data(), info.width, info.height, double(info.black << shift), double(info.white << shift), info.dualIsoRows,
+                     info.dualIsoRatio);
+    }
     return true;
 }
 
@@ -679,6 +802,117 @@ void developedMosaic(const MlvInfo& info, int& sx, int& sy, int& w, int& h) {
     h = (info.height - sy) & ~1;
 }
 }  // namespace
+
+int detectDualIso(const uint16_t* mosaic, int width, int height, double black, double white, double& ratio) {
+    ratio = 1;
+    if (!mosaic || width < 8 || height < 16) return -1;
+    // Each row against the rows of its colour two above and below (in dual ISO, the other ISO's): the four rows of
+    // each four in turn, over the values clear of the black and the white in both.
+    const double span = white - black;
+    double num[4] = {}, den[4] = {};
+    long count[4] = {};
+    for (int y = 2; y + 2 < height; ++y) {
+        const uint16_t *row = mosaic + size_t(y) * size_t(width), *up = row - 2 * size_t(width), *down = row + 2 * size_t(width);
+        for (int x = 0; x < width; ++x) {
+            const double v = row[x] - black, n = 0.5 * ((up[x] - black) + (down[x] - black));
+            if (std::max({double(row[x]), double(up[x]), double(down[x])}) - black > 0.9 * span || std::min(v, n) < 0.01 * span) continue;
+            num[y & 3] += v, den[y & 3] += n, ++count[y & 3];
+        }
+    }
+    double r[4];
+    for (int p = 0; p < 4; ++p) {
+        if (count[p] < 64 || den[p] <= 0) return -1;
+        r[p] = num[p] / den[p];
+    }
+    // A pair of rows brighter than the other pair by the same factor (at least half a stop).
+    for (int q = 0; q < 4; ++q) {
+        const double bright = 0.5 * (r[q] + r[(q + 1) & 3]), dark = 0.5 * (r[(q + 2) & 3] + r[(q + 3) & 3]);
+        if (std::min(r[q], r[(q + 1) & 3]) >= 1.4 && std::max(r[(q + 2) & 3], r[(q + 3) & 3]) <= 1 / 1.4 &&
+            std::fabs(std::log(bright * dark)) < 0.4) {
+            ratio = std::sqrt(bright / dark);
+            return q;
+        }
+    }
+    return -1;
+}
+
+void mergeDualIso(uint16_t* mosaic, int width, int height, double black, double white, int brightRows, double ratio) {
+    if (!mosaic || width < 1 || height < 3 || brightRows < 0 || !(ratio > 1)) return;
+    const double span = white - black;
+    const std::vector<uint16_t> src(mosaic, mosaic + size_t(width) * size_t(height));
+    parallelRows(height, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            const bool bright = ((y - brightRows) & 3) < 2;
+            // (the other ISO's rows of this colour: two above and two below, or the one there at the edges)
+            const int ya = y >= 2 ? y - 2 : y + 2, yb = y + 2 < height ? y + 2 : ya;
+            const uint16_t *own = &src[size_t(y) * size_t(width)], *a = &src[size_t(ya) * size_t(width)], *b = &src[size_t(yb) * size_t(width)];
+            uint16_t* out = mosaic + size_t(y) * size_t(width);
+            for (int x = 0; x < width; ++x) {
+                const double v = own[x] - black, other = 0.5 * ((a[x] - black) + (b[x] - black));
+                // The brighter rows' value (at the darker's exposure) and the darker's, one of them interpolated.
+                const double hiRaw = bright ? v : std::max(a[x], b[x]) - black;
+                const double hi = (bright ? v : other) / ratio, lo = bright ? other : v;
+                // The brighter rows wholly below 70 % of their white, the darker's from 90 % (where those clip).
+                const double w = std::clamp((0.9 * span - hiRaw) / (0.2 * span), 0.0, 1.0);
+                out[x] = uint16_t(std::clamp(std::lround(black + w * hi + (1 - w) * lo), 0L, 65535L));
+            }
+        }
+    });
+}
+
+bool readFocusPixelMap(const std::string& path, uint32_t cameraModel, std::vector<std::pair<int, int>>& out) {
+    out.clear();
+    QFile f(QString::fromStdString(path));
+    if (!f.open(QIODevice::ReadOnly) || f.size() > (64 << 20)) return false;
+    bool first = true;
+    while (!f.atEnd()) {
+        const QByteArray line = f.readLine().trimmed();
+        if (first && line.startsWith("#FPM")) {
+            // (a header naming the camera: a map for another is not this one's)
+            bool ok = false;
+            const uint32_t id = line.mid(4).trimmed().split(' ').value(0).toUInt(&ok, 16);
+            if (ok && id != 0 && cameraModel != 0 && id != cameraModel) return false;
+        }
+        first = false;
+        if (line.isEmpty() || line.startsWith('#')) continue;
+        const QList<QByteArray> parts = line.simplified().split(' ');
+        bool okX = false, okY = false;
+        const int x = parts.value(0).toInt(&okX), y = parts.value(1).toInt(&okY);
+        if (okX && okY && x >= 0 && y >= 0 && x < 65536 && y < 65536) out.push_back({x, y});
+    }
+    return !out.empty();
+}
+
+void fillFocusPixels(uint16_t* mosaic, int width, int height, const std::vector<std::pair<int, int>>& pixels, int left, int top,
+                     bool rowsOnly) {
+    if (!mosaic || width < 1 || height < 1) return;
+    std::vector<uint8_t> marked(size_t(width) * size_t(height), 0);
+    std::vector<std::pair<int, int>> here;
+    for (const auto& [px, py] : pixels) {
+        const int x = px - left, y = py - top;
+        if (x >= 0 && y >= 0 && x < width && y < height) marked[size_t(y) * size_t(width) + size_t(x)] = 1, here.push_back({x, y});
+    }
+    // (from the picture as it was: a filled pixel is not used for its neighbour's)
+    const std::vector<uint16_t> src(mosaic, mosaic + size_t(width) * size_t(height));
+    static const int along[][2] = {{-2, 0}, {2, 0}}, around[][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}},
+                     diagonal[][2] = {{-2, -2}, {2, -2}, {-2, 2}, {2, 2}}, further[][2] = {{-4, 0}, {4, 0}};
+    for (const auto& [x, y] : here) {
+        long sum = 0;
+        int n = 0;
+        auto add = [&](const int (*d)[2], int count) {
+            for (int i = 0; i < count; ++i) {
+                const int nx = x + d[i][0], ny = y + d[i][1];
+                if (nx < 0 || ny < 0 || nx >= width || ny >= height || marked[size_t(ny) * size_t(width) + size_t(nx)]) continue;
+                sum += src[size_t(ny) * size_t(width) + size_t(nx)], ++n;
+            }
+        };
+        if (rowsOnly) add(along, 2);
+        else add(around, 4);
+        if (n == 0 && !rowsOnly) add(diagonal, 4);
+        if (n == 0) add(further, 2);
+        if (n > 0) mosaic[size_t(y) * size_t(width) + size_t(x)] = uint16_t((sum + n / 2) / n);
+    }
+}
 
 void mlvPictureSize(const MlvInfo& info, bool half, int& width, int& height) {
     int sx, sy, w, h;
@@ -716,16 +950,23 @@ bool MlvReader::readSound(int64_t from, const std::function<bool(const int32_t*,
     const int64_t perFrame = int64_t(info.channels) * bytes;
     int64_t at = 0;  // the sample frame each block starts at
     for (const MlvIndex::Block& a : index_->sound) {
-        const int64_t frames = a.size / perFrame;
+        const bool lzma = a.unpacked > 0;
+        const int64_t frames = (lzma ? a.unpacked : a.size) / perFrame;
         if (at + frames <= from) {
             at += frames;
             continue;
         }
-        if (!readBlock(a.chunk, a.offset, frames * perFrame, error)) return false;
+        if (!readBlock(a.chunk, a.offset, lzma ? a.size : frames * perFrame, error)) return false;
+        const uint8_t* data = buffer_.data();
+        if (lzma) {
+            // (compressed: its size, the LZMA properties, then the data)
+            if (!lzmaDecode(data + 4, data + 9, buffer_.size() - 9, unpacked_, size_t(a.unpacked), error)) return false;
+            data = unpacked_.data();
+        }
         const int64_t skip = std::max<int64_t>(0, from - at);
         const size_t n = size_t((frames - skip) * info.channels);
         sound_.resize(n);
-        const uint8_t* p = buffer_.data() + skip * perFrame;
+        const uint8_t* p = data + skip * perFrame;
         if (bytes == 2)
             for (size_t i = 0; i < n; ++i, p += 2) sound_[i] = int32_t(uint32_t(u16(p)) << 16);
         else

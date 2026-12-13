@@ -649,6 +649,10 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         if (!mi.camera.empty() && !m.metadata.count("camera")) m.metadata["camera"] = mi.camera;
         if (!mi.lens.empty() && !m.metadata.count("lens")) m.metadata["lens"] = mi.lens;
         if (mi.iso > 0 && !m.metadata.count("iso")) m.metadata["iso"] = std::to_string(mi.iso);
+        // (what was done to the frames: dual ISO merged, compression undone, focus pixels filled from which map)
+        if (mi.dualIso) m.metadata["dual_iso"] = mi.secondIso > 0 ? std::to_string(mi.iso) + "/" + std::to_string(mi.secondIso) : "yes";
+        if (mi.lzma || mi.delta) m.metadata["compression"] = mi.lzma && mi.delta ? "LZMA, delta" : mi.lzma ? "LZMA" : "delta";
+        if (!mi.focusPixelMap.empty()) m.metadata["focus_pixel_map"] = mi.focusPixelMap.substr(mi.focusPixelMap.find_last_of("/\\") + 1);
         out = m;
         return true;
     }
