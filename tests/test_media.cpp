@@ -17756,6 +17756,33 @@ private slots:
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
         QVERIFY(loadProject(project.toStdString(), q));
         QVERIFY(q.active()->trackGroups.empty() && q.active()->audioTracks[0].group == 0);
+        // A group of a track folder: A2 and A3 in the folder Mics, the group made of the folder, A3's own mute switch
+        // off; the listing says so, and A3 keeps its own switch when the group's mute changes.
+        QVERIFY(edit::setTrackFolder(*q.active(), {{TrackKind::Audio, 1}, {TrackKind::Audio, 2}}, "Mics").ok);
+        QVERIFY(saveProject(q, project.toStdString()));
+        QVERIFY(call("montage_track", {{"project", project}, {"folder", "A/Nobody"}, {"group", "Mics"}}).value("isError").toBool());
+        r = call("montage_track", {{"project", project}, {"folder", "A/Mics"}, {"group", "Mics"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        r = call("montage_track", {{"project", project}, {"track", "A3"}, {"track_switches", QJsonObject{{"mute", false}}}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        r = call("montage_track", {{"project", project}, {"track", "A2"}, {"switches", QJsonObject{{"mute", false}, {"lock", false}}}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        r = call("montage_track", {{"project", project}});
+        const QJsonObject listed = r.value("structuredContent").toObject();
+        const QJsonObject mics = listed.value("groups").toArray().at(0).toObject();
+        QCOMPARE(mics.value("folders").toArray(), QJsonArray{"A/Mics"});
+        QVERIFY(!mics.value("mute").toBool() && !mics.value("lock").toBool() && mics.value("solo").toBool() && mics.value("show").toBool());
+        QVERIFY(loadProject(project.toStdString(), q));
+        QCOMPARE(q.active()->trackGroups.size(), size_t(1));
+        QCOMPARE(groupMembers(*q.active(), q.active()->trackGroups[0].id), (std::vector<TrackRef>{{TrackKind::Audio, 1}, {TrackKind::Audio, 2}}));
+        QVERIFY(q.active()->audioTracks[2].group == 0);
+        QCOMPARE(q.active()->audioTracks[2].groupSwitches, (std::map<std::string, bool>{{"mute", false}}));
+        QVERIFY(call("montage_track", {{"project", project}, {"track", "A3"}, {"track_switches", QJsonObject{{"loud", true}}}}).value("isError").toBool());
+        // Taken out of the group by folder.
+        r = call("montage_track", {{"project", project}, {"folder", "A/Mics"}, {"group", ""}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QVERIFY(loadProject(project.toStdString(), q));
+        QVERIFY(q.active()->trackGroups[0].folders.empty());
     }
 
     void takesOnLanes() {

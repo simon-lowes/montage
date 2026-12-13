@@ -2082,7 +2082,7 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
             QRect info(8, r.y + r.h - 16, kHeaderW - 16, 14);
             QString detail = video ? tr("Video") : (t->volumeDb != 0 ? tr("%1 dB").arg(t->volumeDb, 0, 'f', 1) : tr("Audio"));
             // Its group, dimmed while the group (or every group) is suspended.
-            if (const TrackGroup* g = findTrackGroup(*s, t->group)) {
+            if (const TrackGroup* g = findTrackGroup(*s, trackGroupOf(*s, *t))) {
                 const bool off = g->suspended || s->groupsSuspended;
                 detail += QStringLiteral(" · ") + QString::fromStdString(g->name) + (off ? tr(" (suspended)") : QString());
             }
@@ -2127,6 +2127,35 @@ void TimelineWidget::folderMenu(QMenu& menu, TrackKind kind, const std::string& 
             return edit::renameFolder(sq, kind, folder, to.trimmed().toStdString());
         });
     });
+    // The folder as a whole in a track group: every track in it acts with the group's other tracks.
+    {
+        QMenu* groups = menu.addMenu(tr("Group"));
+        groups->setObjectName(QStringLiteral("folderGroupMenu"));
+        const std::string key = groupFolderKey(kind, folder);
+        Id current = 0;
+        for (const TrackGroup& g : s->trackGroups)
+            if (std::find(g.folders.begin(), g.folders.end(), key) != g.folders.end()) current = g.id;
+        groups->addAction(tr("New Group of Folder..."), this, [this, kind, folder, name] {
+            bool ok = false;
+            const QString group = QInputDialog::getText(this, tr("New Track Group"), tr("Group name:"), QLineEdit::Normal, name, &ok);
+            if (ok && !group.trimmed().isEmpty())
+                state_->apply(tr("New Track Group"), [kind, folder, group](Project& p, Sequence& sq) {
+                    return edit::createTrackGroup(p, sq, group.trimmed().toStdString(), {}, {{kind, folder}});
+                });
+        });
+        for (const TrackGroup& g : s->trackGroups) {
+            if (g.id == current) continue;
+            const Id id = g.id;
+            groups->addAction(tr("Add Folder to %1").arg(QString::fromStdString(g.name)), this, [this, id, kind, folder] {
+                state_->apply(tr("Add Folder to Group"), [id, kind, folder](Project&, Sequence& sq) { return edit::setGroupFolder(sq, id, kind, folder, true); });
+            });
+        }
+        if (const TrackGroup* g = findTrackGroup(*s, current))
+            groups->addAction(tr("Remove Folder from %1").arg(QString::fromStdString(g->name)), this, [this, current, kind, folder] {
+                state_->apply(tr("Remove Folder from Group"),
+                              [current, kind, folder](Project&, Sequence& sq) { return edit::setGroupFolder(sq, current, kind, folder, false); });
+            });
+    }
     menu.addAction(tr("Remove Folder (Keep Tracks)"), this, [this, kind, folder] {
         state_->apply(tr("Remove Folder"), [kind, folder](Project&, Sequence& sq) {
             std::vector<TrackRef> refs;
@@ -2198,11 +2227,8 @@ void TimelineWidget::handleHeaderClick(const Hit& hit) {
             else state_->setTargetAudioTrack(ref.index);
             break;
         case HeaderButton::Lock:
-            state_->edit(tr("Lock Track"), [ref](Project&, Sequence& s) {
-                Track* t = trackAt(s, ref);
-                t->locked = !t->locked;
-                return true;
-            });
+            // (With its group's tracks, through the group's lock switch.)
+            state_->edit(tr("Lock Track"), [ref](Project&, Sequence& s) { return edit::setTrackLocked(s, ref, !trackAt(s, ref)->locked).ok; });
             break;
         case HeaderButton::Visible:
         case HeaderButton::Mute:
@@ -3045,7 +3071,7 @@ void TimelineWidget::contextMenuEvent(QContextMenuEvent* e) {
             QMenu* groups = menu.addMenu(tr("Group"));
             groups->setObjectName(QStringLiteral("trackGroupMenu"));
             const Sequence* s = state_->sequence();
-            const Id current = trackAt(*s, ref)->group;
+            const Id current = trackGroupOf(*s, *trackAt(*s, ref));
             groups->addAction(tr("New Group..."), this, [this, ref] {
                 bool ok = false;
                 const QString name = QInputDialog::getText(this, tr("New Track Group"), tr("Group name:"), QLineEdit::Normal,
@@ -3074,6 +3100,31 @@ void TimelineWidget::contextMenuEvent(QContextMenuEvent* e) {
                     state_->apply(on ? tr("Suspend Track Group") : tr("Resume Track Group"),
                                   [current, on](Project&, Sequence& sq) { return edit::suspendTrackGroup(sq, current, on); });
                 });
+                // The group's switches as this track has them: ticked where it acts with the others. Setting one as the
+                // group has it follows the group again; otherwise the track keeps its own when the group's changes.
+                QMenu* own = groups->addMenu(tr("This Track's Switches"));
+                own->setObjectName(QStringLiteral("trackGroupSwitchMenu"));
+                const Track& t = *trackAt(*s, ref);
+                const std::pair<GroupSwitch, QString> names[] = {
+                    {GroupSwitch::Editing, tr("Selection and Editing")}, {GroupSwitch::Mute, tr("Mute")},
+                    {GroupSwitch::Solo, tr("Solo")},                     {GroupSwitch::Lock, tr("Lock")},
+                    {GroupSwitch::Show, tr("Show")},                     {GroupSwitch::Volume, tr("Volume")},
+                    {GroupSwitch::Pan, tr("Pan")},                       {GroupSwitch::Automation, tr("Automation")},
+                    {GroupSwitch::Record, tr("Record Arming")},          {GroupSwitch::Comp, tr("Comping")},
+                };
+                for (const auto& [sw, label] : names) {
+                    const bool mine = t.groupSwitches.count(groupSwitchName(sw)) > 0;
+                    QAction* a = own->addAction(mine ? tr("%1 (its own)").arg(label) : label);
+                    a->setObjectName(QStringLiteral("trackGroupSwitch_") + QString::fromLatin1(groupSwitchName(sw)));
+                    a->setCheckable(true);
+                    a->setChecked(groupSwitchOn(*g, t, sw));
+                    const bool group = groupSwitchOn(*g, sw);
+                    connect(a, &QAction::toggled, this, [this, ref, sw, group](bool on) {
+                        state_->apply(tr("Track's Group Switch"), [ref, sw, on, group](Project&, Sequence& sq) {
+                            return edit::setTrackGroupSwitch(sq, ref, sw, on == group ? std::nullopt : std::optional<bool>(on));
+                        });
+                    });
+                }
             }
             groups->addSeparator();
             groups->addAction(tr("Track Groups..."), this, [this] { emit trackGroupsRequested(); });

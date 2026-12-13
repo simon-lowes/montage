@@ -778,6 +778,9 @@ struct Track {
     Id group = 0;
     std::string color;
     bool colorClips = false;
+    // Its own setting of its group's switches, by name ("editing", "mute", "solo", "lock", "show", "volume", "pan",
+    // "automation", "record", "comp"), kept when the group's changes; a switch not named follows the group.
+    std::map<std::string, bool> groupSwitches;
     bool operator==(const Track&) const = default;
 };
 
@@ -811,7 +814,15 @@ struct TrackGroup {
     bool automation = true;  // automation modes and the lanes written in a pass
     bool record = true;      // record arming: recording onto one records onto all
     bool comp = true;        // comping, auditions, ratings and Best Take
+    // Projects saved before these were switches of their own took solo and a picture track's output with mute, and
+    // left locking alone; they open so.
+    bool solo = true;        // solo
+    bool lock = true;        // locking
+    bool show = true;        // a picture track's output, shown or not
     bool suspended = false;
+    // Whole track folders in the group ("V/name" or "A/name", as Sequence::collapsedFolders): every track in one is in
+    // the group, those put in the folder later too, unless the track is in a group of its own (Track::group).
+    std::vector<std::string> folders;
     bool operator==(const TrackGroup&) const = default;
 };
 

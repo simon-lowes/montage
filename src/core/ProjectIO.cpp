@@ -652,6 +652,11 @@ QJsonObject trackToJson(const Track& t) {
     if (t.group) o["group"] = double(t.group);
     if (!t.color.empty()) o["color"] = qs(t.color);
     if (t.colorClips) o["colorClips"] = true;
+    if (!t.groupSwitches.empty()) {
+        QJsonObject sw;
+        for (const auto& [name, on] : t.groupSwitches) sw[qs(name)] = on;
+        o["groupSwitches"] = sw;
+    }
     if (!t.sampler.empty()) {
         QJsonArray pads, passes;
         for (const SamplerSlot& sl : t.sampler.pads) {
@@ -767,6 +772,11 @@ Track trackFromJson(const QJsonObject& o, TrackKind kind) {
     t.group = Id(i64(o.value("group")));
     t.color = normalizeTrackColor(ss(o.value("color")));
     t.colorClips = o.value("colorClips").toBool(false);
+    {
+        const QJsonObject sw = o.value("groupSwitches").toObject();
+        for (auto it = sw.begin(); it != sw.end(); ++it)
+            if (it.value().isBool() && isGroupSwitchName(it.key().toStdString())) t.groupSwitches[it.key().toStdString()] = it.value().toBool();
+    }
     {
         const QJsonObject so = o.value("sampler").toObject();
         t.sampler.clipPerHit = so.value("clipPerHit").toBool(false);
@@ -1046,7 +1056,16 @@ QJsonObject sequenceToJson(const Sequence& s) {
             if (g.automation != fresh.automation) go["automation"] = g.automation;
             if (g.record != fresh.record) go["record"] = g.record;
             if (g.comp != fresh.comp) go["comp"] = g.comp;
+            // (solo and show as they differ from mute, and lock when on: a group saved before they were its own reads so)
+            if (g.solo != g.mute) go["solo"] = g.solo;
+            if (g.show != g.mute) go["show"] = g.show;
+            if (g.lock) go["lock"] = true;
             if (g.suspended) go["suspended"] = true;
+            if (!g.folders.empty()) {
+                QJsonArray folders;
+                for (const std::string& f : g.folders) folders.append(qs(f));
+                go["folders"] = folders;
+            }
             groups.append(go);
         }
         o["trackGroups"] = groups;
@@ -1140,7 +1159,16 @@ Sequence sequenceFromJson(const QJsonObject& o) {
         g.automation = go.value("automation").toBool(true);
         g.record = go.value("record").toBool(true);
         g.comp = go.value("comp").toBool(true);
+        g.solo = go.value("solo").toBool(g.mute);
+        g.show = go.value("show").toBool(g.mute);
+        g.lock = go.value("lock").toBool(false);
         g.suspended = go.value("suspended").toBool(false);
+        for (const auto& f : go.value("folders").toArray()) {
+            const std::string key = ss(f);
+            if (key.size() > 2 && (key.rfind("V/", 0) == 0 || key.rfind("A/", 0) == 0) &&
+                std::find(g.folders.begin(), g.folders.end(), key) == g.folders.end())
+                g.folders.push_back(key);
+        }
         if (g.id) s.trackGroups.push_back(std::move(g));
     }
     s.groupsSuspended = o.value("groupsSuspended").toBool(false);

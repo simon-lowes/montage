@@ -3286,6 +3286,7 @@ Result setTrackFolder(Sequence& s, const std::vector<TrackRef>& tracks, const st
     };
     std::erase_if(s.collapsedFolders, gone);
     std::erase_if(s.folderGains, [&](const auto& kv) { return gone(kv.first); });
+    for (TrackGroup& g : s.trackGroups) std::erase_if(g.folders, gone);  // (and their place in track groups)
     return {};
 }
 
@@ -3368,6 +3369,10 @@ Result renameFolder(Sequence& s, TrackKind kind, const std::string& from, const 
     setFolderCollapsed(s, kind, to, collapsed);
     setFolderGain(s, kind, from, 0);
     setFolderGain(s, kind, to, gain);
+    // (a track group holding the folder holds it by its new name)
+    for (TrackGroup& g : s.trackGroups)
+        for (std::string& key : g.folders)
+            if (key == folderKey(kind, from)) key = folderKey(kind, to);
     return {};
 }
 

@@ -290,7 +290,13 @@ QJsonObject trackJson(const Project& p, const Sequence& s, const Track& t, int d
     if (depth == 0 && !t.color.empty()) o["color"] = otioTrackColor(t.color);
     if (depth == 0) {
         QJsonObject own;
-        if (const TrackGroup* g = findTrackGroup(s, t.group)) own["group"] = QString::fromStdString(g->name);
+        // (a group holding the track's folder named on the track: OpenTimelineIO carries no folders)
+        if (const TrackGroup* g = findTrackGroup(s, trackGroupOf(s, t))) {
+            own["group"] = QString::fromStdString(g->name);
+            QJsonObject sw;
+            for (const auto& [name, on] : t.groupSwitches) sw[QString::fromStdString(name)] = on;
+            if (!sw.isEmpty()) own["group_switches"] = sw;
+        }
         if (t.colorClips) own["color_clips"] = true;
         if (!own.isEmpty()) o["metadata"] = QJsonObject{{"montage", own}};
     }
@@ -355,7 +361,7 @@ std::string exportOtio(const Project& p, const Sequence& sequence) {
         for (const TrackGroup& g : s.trackGroups)
             groups.append(QJsonObject{{"name", QString::fromStdString(g.name)}, {"editing", g.editing}, {"mute", g.mute}, {"volume", g.volume},
                                       {"pan", g.pan}, {"automation", g.automation}, {"record", g.record}, {"comp", g.comp},
-                                      {"suspended", g.suspended}});
+                                      {"solo", g.solo}, {"lock", g.lock}, {"show", g.show}, {"suspended", g.suspended}});
         own["track_groups"] = groups;
     }
     QJsonObject root{{"OTIO_SCHEMA", "Timeline.1"},

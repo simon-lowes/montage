@@ -17286,6 +17286,144 @@ private slots:
         QVERIFY(s.trackGroups.empty() && s.audioTracks[1].group == 0);
     }
 
+    // A track group holds whole track folders, and a track keeps its own setting of a group switch.
+    void trackGroupsHoldFoldersAndPerTrackSwitches() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        const TrackRef v1{TrackKind::Video, 0}, a1{TrackKind::Audio, 0}, a2{TrackKind::Audio, 1}, a3{TrackKind::Audio, 2};
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Audio;
+        m.name = "mic.wav";
+        m.path = "/nonexistent/mic.wav";
+        m.duration = 10.0;
+        m.hasAudio = true;
+        p.media.push_back(m);
+        for (int k = 0; k < 3; ++k) {
+            Clip c = makeClip(p, p.media.back(), TrackKind::Audio, s);
+            c.start = 30;
+            c.duration = 240;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Audio, k}, c).ok);
+        }
+        // A1 and A2 in the folder Dialogue; a group of the folder and V1.
+        QVERIFY(edit::setTrackFolder(s, {a1, a2}, "Dialogue").ok);
+        QVERIFY(!edit::createTrackGroup(p, s, "None", {}, {{TrackKind::Audio, "Nothing"}}).ok);  // (no such folder)
+        const edit::Result made = edit::createTrackGroup(p, s, "Scene", {v1}, {{TrackKind::Audio, "Dialogue"}});
+        QVERIFY2(made.ok, made.error.c_str());
+        const Id group = made.created.front();
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        QVERIFY(trackAt(s, a1)->group == 0 && trackGroupOf(s, *trackAt(s, a1)) == group);
+        // The group acts on every track in the folder: a cut on A1 cuts A2 (and not A3, outside it).
+        QVERIFY(edit::razorTogether(p, s, {a1}, 120).ok);
+        QCOMPARE(trackAt(s, a2)->clips.size(), size_t(2));
+        QCOMPARE(trackAt(s, a3)->clips.size(), size_t(1));
+        // A track put in the folder later is in the group too; taken out, it is not.
+        QVERIFY(edit::setTrackFolder(s, {a3}, "Dialogue").ok);
+        QCOMPARE(groupTracks(s, a1, GroupSwitch::Mute), (std::vector<TrackRef>{a1, v1, a2, a3}));
+        QVERIFY(edit::setTrackMuted(s, a1, true).ok);
+        QVERIFY(trackAt(s, a2)->muted && trackAt(s, a3)->muted && trackAt(s, v1)->muted);
+        QVERIFY(edit::setTrackMuted(s, a1, false).ok);
+        QVERIFY(edit::setTrackFolder(s, {a3}, "").ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        // A track in a group of its own stays there though its folder is in another.
+        const edit::Result other = edit::createTrackGroup(p, s, "Other", {a2});
+        QVERIFY(other.ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1}));
+        QVERIFY(edit::setTrackGroup(s, {a2}, 0).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        // Lock, solo and show are switches of their own.
+        QVERIFY(edit::setTrackLocked(s, a2, true).ok);
+        QVERIFY(trackAt(s, a1)->locked && trackAt(s, v1)->locked && !trackAt(s, a3)->locked);
+        QVERIFY(edit::setTrackLocked(s, a1, false).ok);
+        QVERIFY(!trackAt(s, a2)->locked && !trackAt(s, v1)->locked);
+        TrackGroup sw = *findTrackGroup(s, group);
+        sw.solo = false;
+        sw.show = false;
+        QVERIFY(edit::setTrackGroupSwitches(s, group, sw).ok);
+        QCOMPARE(findTrackGroup(s, group)->folders, std::vector<std::string>{"A/Dialogue"});  // (kept)
+        QVERIFY(edit::setTrackSoloed(s, a1, true).ok);
+        QVERIFY(!trackAt(s, a2)->solo);
+        QVERIFY(edit::setTrackSoloed(s, a1, false).ok);
+        QVERIFY(edit::setTrackMuted(s, a1, true).ok);  // (mute on: A2 too; show off: not V1's picture)
+        QVERIFY(trackAt(s, a2)->muted && !trackAt(s, v1)->muted);
+        QVERIFY(edit::setTrackMuted(s, a1, false).ok);
+        // A track whose switch differs from the group keeps it when the group's switch changes.
+        QVERIFY(edit::setTrackGroupSwitch(s, a2, GroupSwitch::Mute, false).ok);
+        QVERIFY(!edit::setTrackGroupSwitch(s, a2, GroupSwitch::Mute, false).ok);  // (no change)
+        QVERIFY(edit::setTrackMuted(s, a1, true).ok);
+        QVERIFY(!trackAt(s, a2)->muted);
+        QVERIFY(edit::setTrackMuted(s, a1, false).ok);
+        QVERIFY(edit::setTrackMuted(s, a2, true).ok);  // (its own mute reaches no one)
+        QVERIFY(!trackAt(s, a1)->muted);
+        QVERIFY(edit::setTrackMuted(s, a2, false).ok);
+        sw = *findTrackGroup(s, group);
+        sw.mute = false;
+        QVERIFY(edit::setTrackGroupSwitches(s, group, sw).ok);
+        sw.mute = true;
+        QVERIFY(edit::setTrackGroupSwitches(s, group, sw).ok);
+        QCOMPARE(trackAt(s, a2)->groupSwitches.at("mute"), false);
+        QVERIFY(edit::setTrackMuted(s, a1, true).ok);
+        QVERIFY(!trackAt(s, a2)->muted);
+        QVERIFY(edit::setTrackMuted(s, a1, false).ok);
+        // On while the group's is off, it acts with the other tracks that have it on.
+        sw.editing = false;
+        QVERIFY(edit::setTrackGroupSwitches(s, group, sw).ok);
+        QVERIFY(edit::setTrackGroupSwitch(s, a1, GroupSwitch::Editing, true).ok);
+        QCOMPARE(groupTracks(s, a1, GroupSwitch::Editing), std::vector<TrackRef>{a1});
+        QVERIFY(edit::setTrackGroupSwitch(s, v1, GroupSwitch::Editing, true).ok);
+        QCOMPARE(groupTracks(s, a1, GroupSwitch::Editing), (std::vector<TrackRef>{a1, v1}));
+        QCOMPARE(groupTracks(s, a2, GroupSwitch::Editing), std::vector<TrackRef>{a2});
+        // Following the group again.
+        QVERIFY(edit::setTrackGroupSwitch(s, v1, GroupSwitch::Editing, std::nullopt).ok);
+        QVERIFY(trackAt(s, v1)->groupSwitches.empty());
+        // Saved and opened again: the folders and the tracks' own switches are kept.
+        {
+            Project again;
+            std::string err;
+            QVERIFY2(projectFromJson(projectToJson(p), again, &err), err.c_str());
+            const Sequence& t = *again.active();
+            QVERIFY(t.trackGroups == s.trackGroups);
+            QCOMPARE(groupMembers(t, group), (std::vector<TrackRef>{v1, a1, a2}));
+            QCOMPARE(trackAt(t, a2)->groupSwitches, (std::map<std::string, bool>{{"mute", false}}));
+            QCOMPARE(trackAt(t, a1)->groupSwitches, (std::map<std::string, bool>{{"editing", true}}));
+        }
+        // A folder renamed stays in the group; one moved to another group leaves this one; the group removed, its
+        // tracks' own switches go with it.
+        QVERIFY(edit::renameFolder(s, TrackKind::Audio, "Dialogue", "Lines").ok);
+        QCOMPARE(findTrackGroup(s, group)->folders, std::vector<std::string>{"A/Lines"});
+        QVERIFY(edit::setGroupFolder(s, other.created.front(), TrackKind::Audio, "Lines", true).ok);
+        QVERIFY(findTrackGroup(s, group)->folders.empty());
+        QCOMPARE(groupMembers(s, other.created.front()), (std::vector<TrackRef>{a1, a2}));
+        QVERIFY(edit::removeTrackGroup(s, other.created.front()).ok);
+        QVERIFY(trackAt(s, a1)->groupSwitches.empty() && trackAt(s, a2)->groupSwitches.empty());
+        QCOMPARE(groupMembers(s, group), std::vector<TrackRef>{v1});
+
+        // A project saved before opens with the same groups: solo and a picture's output as its mute switch, lock
+        // off, no folders, and saved again with none of the new keys.
+        Project old;
+        QVERIFY(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/track-groups-before-13-dec.montage", old));
+        const Sequence& o = *old.active();
+        QCOMPARE(o.trackGroups.size(), size_t(2));
+        const TrackGroup& dialogue = o.trackGroups[0];
+        QVERIFY(!dialogue.mute && !dialogue.solo && !dialogue.show && !dialogue.lock && !dialogue.volume && dialogue.editing);
+        QVERIFY(dialogue.folders.empty());
+        const TrackGroup& music = o.trackGroups[1];
+        QVERIFY(music.mute && music.solo && music.show && !music.lock && !music.comp && music.suspended);
+        QCOMPARE(groupMembers(o, dialogue.id), (std::vector<TrackRef>{v1, a1}));  // (A2 shares A1's folder only)
+        QCOMPARE(groupMembers(o, music.id), std::vector<TrackRef>{a3});
+        Project oldEdited = old;
+        QVERIFY(!edit::setTrackMuted(*oldEdited.active(), a1, false).ok);
+        QVERIFY(edit::setTrackMuted(*oldEdited.active(), a1, true).ok);
+        QVERIFY(!trackAt(*oldEdited.active(), v1)->muted);
+        QVERIFY(edit::setTrackLocked(*oldEdited.active(), a1, true).ok);
+        QVERIFY(!trackAt(*oldEdited.active(), v1)->locked);
+        const QString written = QString::fromStdString(projectToJson(old));
+        for (const char* key : {"\"solo\"", "\"lock\"", "\"show\"", "\"folders\"", "\"groupSwitches\""}) QVERIFY2(!written.contains(QLatin1String(key)), key);
+        Project reread;
+        QVERIFY(projectFromJson(projectToJson(old), reread));
+        QVERIFY(reread.active()->trackGroups == o.trackGroups);
+    }
+
     void groupCompingAcrossTracks() {
         // A loop recording of three passes onto three grouped tracks (a boom and two radio mics): 6 s from 1 s at 30 fps.
         Project p = makeDefaultProject();

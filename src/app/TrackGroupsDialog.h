@@ -22,9 +22,10 @@ public:
     TrackGroupsDialog(EditorState* state, QWidget* parent = nullptr);
 
     QListWidget* groups() const { return groups_; }
+    // The tracks, then the track folders (a folder ticked is in the group whole).
     QListWidget* tracks() const { return tracks_; }
-    // A switch's box by its object name: groupEditing, groupMute, groupVolume, groupPan, groupAutomation, groupRecord,
-    // groupComp, groupSuspended.
+    // A switch's box by its object name: groupEditing, groupMute, groupSolo, groupLock, groupShow, groupVolume, groupPan,
+    // groupAutomation, groupRecord, groupComp, groupSuspended.
     QCheckBox* switchBox(const QString& name) const;
     QComboBox* colorBox() const { return color_; }
     QCheckBox* colorClipsBox() const { return colorClips_; }

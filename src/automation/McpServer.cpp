@@ -7184,20 +7184,27 @@ void McpServer::Impl::addTools() {
     add("montage_track", "A track's group and colour",
         "Track groups and colours. A group holds tracks edited, mixed and comped together; its switches say what a "
         "change on one of them does to the others: editing (selecting, cutting, trimming, moving, deleting and fading "
-        "clips over the same time), mute (mute and solo), volume and pan (moves by the same amount, keeping offsets), "
+        "clips over the same time), mute (a sound track's), solo, lock, show (a picture track's output), volume and pan "
+        "(moves by the same amount, keeping offsets), "
         "automation (modes, and lanes written in a pass), record (recording onto one records onto all) and comp (passes "
         "recorded together share a pass id and take number; comping, ratings, auditions and Best Take act on the "
         "group: see montage_takes). group puts the track (or tracks) in a group by name, made if new (\"\" takes "
-        "them out); switches sets the group's switches and suspended; suspend_all suspends (or resumes) every group. "
+        "them out), or with folder a whole track folder (every track in it, those put in it later too; group \"\" "
+        "takes the folder out); switches sets the group's switches and suspended; track_switches sets the track's own "
+        "setting of switches (true or false, kept when the group's change; null follows the group again); suspend_all "
+        "suspends (or resumes) every group. "
         "color is the track's label colour (#rrggbb, \"\" none), drawn on its header and, with color_clips, its clips; "
         "it is saved and carried in OpenTimelineIO. Without changes, lists the tracks and groups.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
             "track":{"type":"string","description":"V1, V2... or A1, A2..."},
             "tracks":{"type":"array","items":{"type":"string"},"description":"Several tracks at once (instead of track)"},
-            "group":{"type":"string","description":"The group to put the track(s) in (made if new); \"\" takes them out"},
+            "group":{"type":"string","description":"The group to put the track(s) or folder in (made if new); \"\" takes them out"},
+            "folder":{"type":"string","description":"A track folder to put in `group` whole, as \"V/name\" or \"A/name\""},
             "switches":{"type":"object","description":"For the track's group (or `group`'s)","properties":{
-                "editing":{"type":"boolean"},"mute":{"type":"boolean"},"volume":{"type":"boolean"},"pan":{"type":"boolean"},
+                "editing":{"type":"boolean"},"mute":{"type":"boolean"},"solo":{"type":"boolean"},"lock":{"type":"boolean"},
+                "show":{"type":"boolean"},"volume":{"type":"boolean"},"pan":{"type":"boolean"},
                 "automation":{"type":"boolean"},"record":{"type":"boolean"},"comp":{"type":"boolean"},"suspended":{"type":"boolean"}}},
+            "track_switches":{"type":"object","description":"The track(s)' own setting of group switches by name (as switches): true or false, or null to follow the group"},
             "delete_group":{"type":"string","description":"A group to delete (its tracks stay)"},
             "color":{"type":"string","description":"#rrggbb, or \"\" for none"},
             "color_clips":{"type":"boolean","description":"Draw the colour on the track's clips that have no label of their own"},
@@ -7215,14 +7222,35 @@ void McpServer::Impl::addTools() {
                 return r.ok;
             };
             bool changed = false;
-            const bool wantsTracks = a.contains("group") || a.contains("color") || a.contains("color_clips");
+            const bool wantsTracks = (a.contains("group") && !a.contains("folder")) || a.contains("color") || a.contains("color_clips") ||
+                                     a.contains("track_switches");
             if (wantsTracks && tracks.empty()) return fail(QStringLiteral("Name the track (track or tracks)"));
             if (a.contains("delete_group")) {
                 const TrackGroup* g = findTrackGroup(s, str(a, "delete_group").toStdString());
                 if (!g) return fail(QStringLiteral("No group called %1").arg(str(a, "delete_group")));
                 changed |= apply(edit::removeTrackGroup(s, g->id));
             }
-            if (a.contains("group")) {
+            if (a.contains("folder")) {
+                // A whole folder into the group (made if new), or out of the one that holds it.
+                const QString f = str(a, "folder").trimmed();
+                if (!(f.startsWith(QLatin1String("V/")) || f.startsWith(QLatin1String("A/"))) || f.size() < 3)
+                    return fail(QStringLiteral("folder is \"V/name\" or \"A/name\""));
+                const TrackKind kind = f.startsWith('V') ? TrackKind::Video : TrackKind::Audio;
+                const std::string folder = f.mid(2).toStdString(), name = str(a, "group").trimmed().toStdString();
+                if (edit::folderTracks(s, kind, folder).empty()) return fail(QStringLiteral("No track folder %1").arg(f));
+                if (name.empty()) {
+                    for (const TrackGroup& g : s.trackGroups)
+                        if (std::find(g.folders.begin(), g.folders.end(), f.toStdString()) != g.folders.end()) {
+                            changed |= apply(edit::setGroupFolder(s, g.id, kind, folder, false));
+                            break;
+                        }
+                } else if (const TrackGroup* g = findTrackGroup(s, name)) {
+                    changed |= apply(edit::setGroupFolder(s, g->id, kind, folder, true));
+                } else {
+                    changed |= apply(edit::createTrackGroup(l.project, s, name, {}, {{kind, folder}}));
+                }
+            }
+            if (a.contains("group") && !a.contains("folder")) {
                 const std::string name = str(a, "group").trimmed().toStdString();
                 if (name.empty()) changed |= apply(edit::setTrackGroup(s, tracks, 0));
                 else if (const TrackGroup* g = findTrackGroup(s, name)) changed |= apply(edit::setTrackGroup(s, tracks, g->id));
@@ -7230,7 +7258,7 @@ void McpServer::Impl::addTools() {
             }
             if (a.contains("switches")) {
                 const TrackGroup* g = a.contains("group") && !str(a, "group").trimmed().isEmpty() ? findTrackGroup(s, str(a, "group").trimmed().toStdString())
-                                      : !tracks.empty()                                            ? findTrackGroup(s, trackAt(s, tracks.front())->group)
+                                      : !tracks.empty()                                            ? findTrackGroup(s, trackGroupOf(s, *trackAt(s, tracks.front())))
                                                                                                    : nullptr;
                 if (!g) return fail(QStringLiteral("switches need a grouped track or a group"));
                 TrackGroup next = *g;
@@ -7239,7 +7267,19 @@ void McpServer::Impl::addTools() {
                 next.volume = sw.value("volume").toBool(next.volume), next.pan = sw.value("pan").toBool(next.pan);
                 next.automation = sw.value("automation").toBool(next.automation), next.record = sw.value("record").toBool(next.record);
                 next.comp = sw.value("comp").toBool(next.comp), next.suspended = sw.value("suspended").toBool(next.suspended);
+                next.solo = sw.value("solo").toBool(next.solo), next.lock = sw.value("lock").toBool(next.lock);
+                next.show = sw.value("show").toBool(next.show);
                 changed |= apply(edit::setTrackGroupSwitches(s, g->id, next));
+            }
+            if (a.contains("track_switches")) {
+                const QJsonObject sw = a.value("track_switches").toObject();
+                for (auto it = sw.begin(); it != sw.end(); ++it) {
+                    GroupSwitch which;
+                    if (!groupSwitchFromName(it.key().toStdString(), which)) return fail(QStringLiteral("No group switch called %1").arg(it.key()));
+                    if (!it.value().isBool() && !it.value().isNull()) return fail(QStringLiteral("track_switches take true, false or null"));
+                    for (TrackRef r : tracks)
+                        changed |= apply(edit::setTrackGroupSwitch(s, r, which, it.value().isNull() ? std::nullopt : std::optional<bool>(it.value().toBool())));
+                }
             }
             if (a.contains("color")) changed |= apply(edit::setTrackColor(s, tracks, str(a, "color").trimmed().toStdString()));
             if (a.contains("color_clips")) changed |= apply(edit::setTrackColorClips(s, tracks, a.value("color_clips").toBool()));
@@ -7255,9 +7295,14 @@ void McpServer::Impl::addTools() {
                 const QString ref = (r.kind == TrackKind::Video ? QStringLiteral("V") : QStringLiteral("A")) + QString::number(r.index + 1);
                 QJsonObject o{{"track", ref}, {"name", QString::fromStdString(t.name)}};
                 QString line = ref + QStringLiteral(" ") + QString::fromStdString(t.name);
-                if (const TrackGroup* g = findTrackGroup(s, t.group)) {
+                if (const TrackGroup* g = findTrackGroup(s, trackGroupOf(s, t))) {
                     o["group"] = QString::fromStdString(g->name);
                     line += QStringLiteral(", group ") + QString::fromStdString(g->name);
+                    if (!t.group) o["group_by_folder"] = true;
+                    // (its own setting of the group's switches, where it has one)
+                    QJsonObject own;
+                    for (const auto& [name, on] : t.groupSwitches) own[QString::fromStdString(name)] = on;
+                    if (!own.isEmpty()) o["track_switches"] = own;
                 }
                 if (!t.color.empty()) {
                     o["color"] = QString::fromStdString(t.color);
@@ -7271,7 +7316,10 @@ void McpServer::Impl::addTools() {
                 QJsonArray members;
                 for (TrackRef r : groupMembers(s, g.id))
                     members.append((r.kind == TrackKind::Video ? QStringLiteral("V") : QStringLiteral("A")) + QString::number(r.index + 1));
-                groups.append(QJsonObject{{"name", QString::fromStdString(g.name)}, {"tracks", members}, {"editing", g.editing}, {"mute", g.mute},
+                QJsonArray folders;
+                for (const std::string& f : g.folders) folders.append(QString::fromStdString(f));
+                groups.append(QJsonObject{{"name", QString::fromStdString(g.name)}, {"tracks", members}, {"folders", folders}, {"editing", g.editing},
+                                          {"mute", g.mute}, {"solo", g.solo}, {"lock", g.lock}, {"show", g.show},
                                           {"volume", g.volume}, {"pan", g.pan}, {"automation", g.automation}, {"record", g.record},
                                           {"comp", g.comp}, {"suspended", g.suspended}});
                 lines << QStringLiteral("Group %1%2: %3 track(s)").arg(QString::fromStdString(g.name), g.suspended ? QStringLiteral(" (suspended)") : QString()).arg(members.size());
@@ -7351,7 +7399,7 @@ void McpServer::Impl::addTools() {
                     versions.append(QJsonObject{{"index", int(k) + 1}, {"name", QString::fromStdString(t.versions[k].name)}, {"shown", int(k) == t.version}});
                 text += QStringLiteral("%1 comp clip(s); %2 version(s)").arg(comp.size()).arg(std::max<qsizetype>(1, versions.size()));
                 QJsonObject out{{"lanes", lanes}, {"comp", comp}, {"versions", versions}, {"lanes_shown", t.lanesShown}};
-                if (const TrackGroup* g = findTrackGroup(s, t.group)) out["group"] = QString::fromStdString(g->name);
+                if (const TrackGroup* g = findTrackGroup(s, trackGroupOf(s, t))) out["group"] = QString::fromStdString(g->name);
                 return ok(text, out);
             };
             if (action == "list") return listing();

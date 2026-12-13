@@ -18486,6 +18486,29 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(!state()->sequence()->trackGroups[0].pan);
         dlg->switchBox("groupPan")->click();
         QVERIFY(state()->sequence()->trackGroups[0].pan);
+        // Solo, lock and show are switches of their own beside mute.
+        for (const char* name : {"groupMute", "groupSolo", "groupLock", "groupShow"}) QVERIFY(dlg->switchBox(name)->isChecked());
+        dlg->switchBox("groupLock")->click();
+        QVERIFY(!state()->sequence()->trackGroups[0].lock && state()->sequence()->trackGroups[0].mute);
+        dlg->switchBox("groupLock")->click();
+        QVERIFY(state()->sequence()->trackGroups[0].lock);
+        // A track folder is listed with the tracks; ticked, the group holds it whole, and unticked lets it go.
+        QVERIFY(state()->apply("Folder", [](Project&, Sequence& s) { return edit::setTrackFolder(s, {{TrackKind::Audio, 2}}, "Room"); }));
+        auto folderRow = [&] {
+            for (int i = 0; i < dlg->tracks()->count(); ++i)
+                if (dlg->tracks()->item(i)->data(Qt::UserRole + 1).toString() == QLatin1String("A/Room")) return i;
+            return -1;
+        };
+        QTRY_VERIFY(folderRow() >= 0);
+        dlg->tracks()->item(folderRow())->setCheckState(Qt::Checked);
+        QCOMPARE(state()->sequence()->trackGroups[0].folders, std::vector<std::string>{"A/Room"});
+        dlg->tracks()->item(folderRow())->setCheckState(Qt::Unchecked);
+        QVERIFY(state()->sequence()->trackGroups[0].folders.empty());
+        state()->undo();
+        QCOMPARE(state()->sequence()->trackGroups[0].folders, std::vector<std::string>{"A/Room"});
+        state()->undo();
+        state()->undo();
+        QVERIFY(state()->sequence()->trackGroups[0].folders.empty() && track(2).folder.empty());
         // A2's colour chosen from the keyboard, and its clips drawn in it.
         dlg->tracks()->setCurrentRow(rowOf(1));
         QComboBox* color = dlg->colorBox();
