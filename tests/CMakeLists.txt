@@ -283,6 +283,15 @@ if(TARGET test_app)
   target_compile_definitions(test_app PRIVATE MONTAGE_TEST_PROBE="$<TARGET_FILE:montage_test_probe>")
 endif()
 
+# A stand-in for gphoto2 (tests/tools/gphoto2_standin.cpp), which the tethered capture tests run as Montage runs the
+# real one: a separate program, never linked into Montage.
+add_executable(montage_test_gphoto2 tools/gphoto2_standin.cpp)
+set_target_properties(montage_test_gphoto2 PROPERTIES AUTOMOC OFF)
+if(TARGET test_app)
+  add_dependencies(test_app montage_test_gphoto2)
+  target_compile_definitions(test_app PRIVATE MONTAGE_TEST_GPHOTO2="$<TARGET_FILE:montage_test_gphoto2>")
+endif()
+
 # The three largest test programs are each one source of 30,000 to 57,000 lines, and compiling one with full debug
 # information takes up to 6.4 GB (test_media, December 2026). Built at once, with the other jobs Ninja runs beside them,
 # they used up the 16 GB of a CI runner, which then lost contact mid-build. Their debug information is line tables only

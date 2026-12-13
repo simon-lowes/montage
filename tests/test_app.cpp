@@ -136,6 +136,7 @@
 #include "OffloadDialog.h"
 #include "RepairMediaDialog.h"
 #include "CaptureDialog.h"
+#include "TetherDialog.h"
 #include "Multiviewer.h"
 #include "media/Capture.h"
 #include "render/VideoPacking.h"
@@ -10907,6 +10908,166 @@ private slots:
         win_->findChild<QAction*>("fullScreenProgram")->trigger();
         QVERIFY(!win_->cleanFeed()->isVisible());
         state()->setPlayhead(0);
+    }
+
+    void tetheredCapture() {
+        // File › Tethered Capture through a stand-in for gphoto2 (tests/tools/gphoto2_standin.cpp, run as Montage runs
+        // the real one): a pretend camera whose shots are JPEGs waiting in a folder, each with Exif written here.
+        QTemporaryDir dir;
+        const QString card = dir.filePath(QStringLiteral("card")), shots = dir.filePath(QStringLiteral("shots"));
+        QVERIFY(QDir().mkpath(card));
+        // A small JPEG of one colour with an Exif block: the camera, the lens, the ISO, 1/125 s at f/5.6, 50 mm, and
+        // the second it was taken.
+        auto jpeg = [](QColor colour, int iso, int second) {
+            QImage img(64, 48, QImage::Format_RGB32);
+            img.fill(colour);
+            QByteArray plain;
+            QBuffer buf(&plain);
+            buf.open(QIODevice::WriteOnly);
+            img.save(&buf, "JPEG", 90);
+            QByteArray tiff("II*\0\x08\0\0\0", 8), data;
+            struct Entry {
+                uint16_t tag, type;
+                uint32_t count;
+                QByteArray value;  // (its bytes; four or fewer go in the entry)
+            };
+            auto le = [](uint32_t v, int n) {
+                QByteArray b;
+                for (int k = 0; k < n; ++k) b.append(char(v >> (8 * k)));
+                return b;
+            };
+            auto ascii = [](const char* t) { return QByteArray(t, int(std::strlen(t)) + 1); };
+            auto rational = [&](uint32_t num, uint32_t den) { return le(num, 4) + le(den, 4); };
+            const QByteArray taken = QStringLiteral("2026:12:13 10:04:%1").arg(second, 2, 10, QLatin1Char('0')).toLatin1();
+            const std::vector<Entry> ifd0 = {{0x010F, 2, 10, ascii("TestMaker")}, {0x0110, 2, 20, ascii("Test Camera Mark II")}, {0x8769, 4, 1, {}}};
+            const std::vector<Entry> exif = {{0x829A, 5, 1, rational(1, 125)}, {0x829D, 5, 1, rational(56, 10)}, {0x8827, 3, 1, le(uint32_t(iso), 2)},
+                                             {0x9003, 2, 20, taken + QByteArray(1, '\0')}, {0x920A, 5, 1, rational(50, 1)},
+                                             {0xA434, 2, 13, ascii("RF 50mm F1.8")}};
+            // Two directories one after the other, each followed by the values too long to fit in it.
+            auto directory = [&](const std::vector<Entry>& entries, uint32_t at, uint32_t exifAt) {
+                QByteArray d = le(uint32_t(entries.size()), 2), extra;
+                const uint32_t after = at + 2 + uint32_t(entries.size()) * 12 + 4;
+                for (const Entry& e : entries) {
+                    d += le(e.tag, 2) + le(e.type, 2) + le(e.count, 4);
+                    QByteArray v = e.tag == 0x8769 ? le(exifAt, 4) : e.value;
+                    if (v.size() <= 4) d += v + QByteArray(4 - v.size(), '\0');
+                    else {
+                        d += le(after + uint32_t(extra.size()), 4);
+                        extra += v;
+                    }
+                }
+                return d + le(0, 4) + extra;
+            };
+            const QByteArray first = directory(ifd0, 8, 0);
+            const uint32_t exifAt = 8 + uint32_t(first.size());
+            tiff += directory(ifd0, 8, exifAt) + directory(exif, exifAt, 0);
+            QByteArray app1("\xFF\xE1", 2);
+            app1 += char((tiff.size() + 8) >> 8);
+            app1 += char((tiff.size() + 8) & 0xFF);
+            app1 += QByteArray("Exif\0\0", 6) + tiff;
+            return plain.left(2) + app1 + plain.mid(2);
+        };
+        const std::vector<std::pair<QColor, int>> takes = {{Qt::red, 100}, {Qt::green, 200}, {Qt::blue, 400}, {Qt::yellow, 800}};
+        for (size_t i = 0; i < takes.size(); ++i) {
+            QFile f(card + QStringLiteral("/IMG_%1.JPG").arg(i + 1, 4, 10, QLatin1Char('0')));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(jpeg(takes[i].first, takes[i].second, int(i) + 1));
+        }
+        {
+            QFile f(dir.filePath(QStringLiteral("preview.jpg")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(jpeg(Qt::magenta, 100, 0));
+        }
+        // What the file says of a shot, read straight from it.
+        std::string created;
+        const auto meta = readStillMetadata((card + QStringLiteral("/IMG_0003.JPG")).toStdString(), &created);
+        QCOMPARE(QString::fromStdString(meta.at("camera")), QStringLiteral("TestMaker Test Camera Mark II"));
+        QCOMPARE(QString::fromStdString(meta.at("iso")), QStringLiteral("400"));
+        QCOMPARE(QString::fromStdString(meta.at("shutter")), QStringLiteral("1/125"));
+        QCOMPARE(QString::fromStdString(meta.at("aperture")), QStringLiteral("f/5.6"));
+        QCOMPARE(QString::fromStdString(meta.at("focal_length")), QStringLiteral("50 mm"));
+        QCOMPARE(QString::fromStdString(meta.at("lens")), QStringLiteral("RF 50mm F1.8"));
+        QCOMPARE(QString::fromStdString(created), QStringLiteral("2026-12-13T10:04:03"));
+
+        qputenv("MONTAGE_TEST_GPHOTO2_CARD", card.toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_PREVIEW", dir.filePath(QStringLiteral("preview.jpg")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_PRESSES", "1");  // the photographer presses the camera's own button once
+        qunsetenv("MONTAGE_TEST_GPHOTO2_UNPLUG");
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        dlg->setFolder(shots);
+        dlg->setBin(QStringLiteral("Shoot"));
+        // The camera found.
+        QVERIFY2(dlg->detect(), qPrintable(dlg->statusText()));
+        auto* camera = dlg->findChild<QComboBox*>("tetherCamera");
+        QCOMPARE(camera->currentText(), QStringLiteral("Test Camera Mark II (usb:001,007)"));
+        // Tethered: the press on the camera, then two shots taken from here, land in the bin in order with their Exif.
+        const size_t before = state()->project().media.size();
+        QSignalSpy ended(dlg, &TetherDialog::sessionEnded);
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), 1, 10000);
+        dlg->capture();
+        QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), 2, 10000);
+        dlg->capture();
+        QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), 3, 10000);
+        QCOMPARE(state()->project().media.size(), before + 3);
+        for (int i = 0; i < 3; ++i) {
+            const MediaItem* m = state()->project().findMedia(dlg->imported()[size_t(i)]);
+            QVERIFY(m);
+            QCOMPARE(QString::fromStdString(m->name), QStringLiteral("IMG_%1.JPG").arg(i + 1, 4, 10, QLatin1Char('0')));
+            QCOMPARE(QString::fromStdString(m->bin), QStringLiteral("Shoot"));
+            QCOMPARE(QFileInfo(QString::fromStdString(m->path)).absolutePath(), QFileInfo(shots).absoluteFilePath());
+            QCOMPARE(QString::fromStdString(m->metadata.at("iso")), QString::number(takes[size_t(i)].second));
+            QCOMPARE(QString::fromStdString(m->metadata.at("camera")), QStringLiteral("TestMaker Test Camera Mark II"));
+            QCOMPARE(QString::fromStdString(m->created), QStringLiteral("2026-12-13T10:04:%1").arg(i + 1, 2, 10, QLatin1Char('0')));
+            QVERIFY(m->kind == MediaKind::Image && m->width == 64);
+        }
+        // Each one undo step.
+        state()->undo();
+        QCOMPARE(state()->project().media.size(), before + 2);
+        state()->redo();
+        QCOMPARE(state()->project().media.size(), before + 3);
+        // Live view: the camera's live picture shown, then the tethered wait again.
+        dlg->setLiveView(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!dlg->liveFrame().isNull(), 10000);
+        const QImage live = dlg->liveFrame();
+        QCOMPARE(live.size(), QSize(64, 48));
+        QVERIFY(qRed(live.pixel(32, 24)) > 200 && qBlue(live.pixel(32, 24)) > 200 && qGreen(live.pixel(32, 24)) < 60);
+        dlg->setLiveView(false);
+        QTRY_VERIFY(dlg->liveFrame().isNull());
+        // Stopped here: no error, the shots kept.
+        dlg->stop();
+        QVERIFY(!dlg->running());
+        QTRY_COMPARE(ended.size(), 1);
+        QCOMPARE(ended.at(0).at(0).toString(), QString());
+
+        // The camera unplugged mid-session (after its fourth shot): reported, the session over, the shots kept.
+        qputenv("MONTAGE_TEST_GPHOTO2_UNPLUG", "4");
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        dlg->capture();
+        QTRY_COMPARE_WITH_TIMEOUT(ended.size(), 2, 10000);
+        const QString why = ended.at(1).at(0).toString();
+        QVERIFY2(why.contains(QStringLiteral("camera was lost")) && why.contains(QStringLiteral("Could not find the requested device")), qPrintable(why));
+        QVERIFY(!dlg->running());
+        QCOMPARE(dlg->statusText(), why);
+        QTRY_COMPARE(dlg->shots(), 1);  // (counted afresh each session)
+        QCOMPARE(state()->project().media.size(), before + 4);
+        QCOMPARE(QString::fromStdString(state()->project().findMedia(dlg->imported().back())->name), QStringLiteral("IMG_0004.JPG"));
+        dlg->capture();  // (nothing: no session)
+        QVERIFY(!dlg->running());
+        // Started with the camera gone: it ends at once, saying so.
+        QVERIFY(dlg->start());
+        QTRY_COMPARE_WITH_TIMEOUT(ended.size(), 3, 10000);
+        QVERIFY(ended.at(2).at(0).toString().contains(QStringLiteral("camera was lost")));
+        QVERIFY(!dlg->detect());
+        QCOMPARE(state()->project().media.size(), before + 4);
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_PREVIEW", "MONTAGE_TEST_GPHOTO2_PRESSES",
+                              "MONTAGE_TEST_GPHOTO2_UNPLUG"})
+            qunsetenv(v);
+        dlg->close();
     }
 
     void probeCalibrationUi() {

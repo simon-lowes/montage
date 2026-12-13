@@ -164,6 +164,7 @@ extern "C" {
 #include "PreferencesDialog.h"
 #include "core/Preferences.h"
 #include "CaptureDialog.h"
+#include "TetherDialog.h"
 #include "Multiviewer.h"
 #include "media/Capture.h"
 #include "DeckControl.h"
@@ -294,6 +295,11 @@ extern "C" {
 namespace montage {
 
 namespace {
+// File › Tethered Capture's dialog, made the first time it is wanted.
+TetherDialog* tetherDialogOf(QWidget* window, EditorState* state) {
+    auto* d = window->findChild<TetherDialog*>(QStringLiteral("tetherDialog"), Qt::FindDirectChildrenOnly);
+    return d ? d : new TetherDialog(state, window);
+}
 // Whether a menu or dialog of the window may change a setting that it applies at once: not one that a facility's file
 // locks or the environment overrides (said in the status bar). What is in effect then is the setting's, prefs::get.
 bool mayChange(QMainWindow* window, const QString& key) {
@@ -1573,6 +1579,12 @@ void MainWindow::buildMenus() {
         d->raise();
         d->activateWindow();
     })->setObjectName(QStringLiteral("capture"));
+    add(file, QT_TR_NOOP("&Tethered Capture…"), QKeySequence(), [this] {
+        TetherDialog* d = tetherDialogOf(this, state_);
+        d->show();
+        d->raise();
+        d->activateWindow();
+    })->setObjectName(QStringLiteral("tetheredCapture"));
     // While File > Capture packages its feed live: an ad break (the dialog's length) or a chapter from the next
     // picture, from a key, OSC's /montage/command/file/... or a control surface's F5 and F6.
     for (const bool cue : {true, false})
@@ -3067,6 +3079,11 @@ void MainWindow::buildMenus() {
     if (liveLink_)
         liveLink_->addAppTool(DeckController::toolJson(), [this](const QJsonObject& args, QJsonObject& structured, bool& isError) {
             return deckControl_->runTool(args, structured, isError);
+        });
+    // Stills from a camera on USB (File › Tethered Capture).
+    if (liveLink_)
+        liveLink_->addAppTool(TetherDialog::toolJson(), [this](const QJsonObject& args, QJsonObject& structured, bool& isError) {
+            return tetherDialogOf(this, state_)->runTool(args, structured, isError);
         });
     // Live feeds recorded (File › Capture), ST 2110 streams among them.
     if (liveLink_)

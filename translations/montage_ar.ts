@@ -26517,6 +26517,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>&amp;Tethered Capture…</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -37224,6 +37228,162 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Delete the template “%1”?</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::TetherDialog</name>
+    <message>
+        <source>Tethered Capture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>gphoto2, installed separately: it talks to the camera</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Program:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The first camera found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Detect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Camera:</source>
+        <translation type="unfinished">الكاميرا:</translation>
+    </message>
+    <message>
+        <source>Choose…</source>
+        <translation type="unfinished">اختر…</translation>
+    </message>
+    <message>
+        <source>Folder for the shots</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save to:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tethered</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bin:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The camera&apos;s live picture, where it gives one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No live view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation type="unfinished">ابدأ</translation>
+    </message>
+    <message>
+        <source>Take Shot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Take a shot with the camera (its own shutter button works too)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No camera found: is it on, plugged in, and not mounted as a drive?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n camera(s) found</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Tethered: shots taken on the camera or here land in the bin &quot;%1&quot;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shot %1 could not be read: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tethered Shot %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shot %1 could not be added to the project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shot %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Stopped after %n shot(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Tethered capture ended: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">توقف</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n shot(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No tethered session is running (see &quot;start&quot;)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shot asked for</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live view on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live view off</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unknown action &quot;%1&quot;</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
