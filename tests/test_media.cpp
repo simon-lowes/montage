@@ -669,9 +669,10 @@ std::vector<float> decodeAudioStream(const std::string& path, int n, std::string
 }
 
 // A recording as a camera or recorder might make one, by FFmpeg's encoders and muxer: a textured picture that moves
-// and a tone that glides, `frames` frames at 25 fps (320 x 180) with 48 kHz stereo; `seed` changes both.
+// and a tone that glides, `frames` frames at 25 fps (320 x 180) with 48 kHz stereo; `seed` changes both. With
+// `timecode` ("hh:mm:ss:ff"), starting at that timecode.
 bool writeRecording(const std::string& file, const char* format, const char* vcodec, const char* acodec, int frames, int seed,
-                    std::string* why, bool stream = false) {
+                    std::string* why, bool stream = false, const char* timecode = nullptr) {
     AVFormatContext* oc = nullptr;
     if (avformat_alloc_output_context2(&oc, nullptr, format, file.c_str()) < 0) return *why = "no muxer", false;
     struct Enc {
@@ -697,8 +698,9 @@ bool writeRecording(const std::string& file, const char* format, const char* vco
         v.c->height = 180;
         v.c->time_base = {1, 25};
         v.c->framerate = {25, 1};
-        v.c->pix_fmt = vname == "prores_ks" ? AV_PIX_FMT_YUV422P10LE : vname == "mpeg2video" ? AV_PIX_FMT_YUV422P : AV_PIX_FMT_YUV420P;
-        if (vname != "prores_ks") v.c->gop_size = 12, v.c->max_b_frames = 2;
+        v.c->pix_fmt = vname == "prores_ks" ? AV_PIX_FMT_YUV422P10LE : vname == "mpeg2video" || vname == "dnxhd" ? AV_PIX_FMT_YUV422P : AV_PIX_FMT_YUV420P;
+        if (vname != "prores_ks" && vname != "dnxhd") v.c->gop_size = 12, v.c->max_b_frames = 2;
+        if (vname == "dnxhd") av_opt_set(v.c->priv_data, "profile", "dnxhr_lb", 0);  // (any picture size)
         if (vname == "mpeg2video") v.c->bit_rate = 3000000;
         if (vname == "libx264" || vname == "libx265") av_opt_set(v.c->priv_data, "preset", "ultrafast", 0);
         if (vname == "libx265") av_opt_set(v.c->priv_data, "x265-params", "log-level=none", 0);
@@ -719,6 +721,7 @@ bool writeRecording(const std::string& file, const char* format, const char* vco
     }
     if (ok && avio_open(&oc->pb, file.c_str(), AVIO_FLAG_WRITE) < 0) *why = "cannot write", ok = false;
     if (ok && stream) oc->pb->seekable = 0;  // as a recorder writes it: nothing goes back to finish the header
+    if (ok && timecode) av_dict_set(&oc->metadata, "timecode", timecode, 0);
     if (ok && avformat_write_header(oc, nullptr) < 0) *why = "no header", ok = false;
     AVPacket* pkt = av_packet_alloc();
     auto encode = [&](Enc& e, AVFrame* f) {
@@ -16926,6 +16929,194 @@ private slots:
         // The gain recovers over the release after the burst: well down soon after, nearly back 5 releases later.
         QVERIFY(std::fabs(out[size_t(25000 + delay) * 2]) < 0.9f * std::fabs(in[size_t(25000) * 2]) + 1e-6f || std::fabs(in[size_t(25000) * 2]) < 0.01f);
         for (int i = 45000; i < 45100; ++i) QVERIFY(std::fabs(out[size_t(i + delay) * 2] - in[size_t(i) * 2]) < 0.002f);
+    }
+
+    void recoverMoreRecordingKinds() {
+        auto cutCopy = [](const std::string& from, const std::string& to, int64_t bytes) {
+            QFile in(QString::fromStdString(from)), out(QString::fromStdString(to));
+            return in.open(QIODevice::ReadOnly) && out.open(QIODevice::WriteOnly) && out.write(in.read(bytes)) == bytes;
+        };
+        auto timecodeOf = [](const QString& file) {
+            AVFormatContext* fmt = nullptr;
+            if (avformat_open_input(&fmt, file.toUtf8().constData(), nullptr, nullptr) < 0) return QString();
+            avformat_find_stream_info(fmt, nullptr);
+            const AVDictionaryEntry* e = av_dict_get(fmt->metadata, "timecode", nullptr, 0);
+            for (unsigned i = 0; !e && i < fmt->nb_streams; ++i) e = av_dict_get(fmt->streams[i]->metadata, "timecode", nullptr, 0);
+            const QString tc = e ? QString::fromUtf8(e->value) : QString();
+            avformat_close_input(&fmt);
+            return tc;
+        };
+        // MXF recordings in other codecs cut short as a recorder leaves them, each repaired to play every whole frame
+        // that was written, the same pictures, with the timecode it started at: DNxHR and ProRes (each frame complete in
+        // itself) and H.264 long GOP.
+        for (const char* codec : {"dnxhd", "prores_ks", "libx264"}) {
+            const std::string name = codec, whole = path((name + "_whole.mxf").c_str()), cut = path((name + "_cut.mxf").c_str());
+            std::string why;
+            QVERIFY2(writeRecording(whole, "mxf", codec, "pcm_s16le", 100, 5, &why, true, "10:00:00:00"), why.c_str());
+            QVERIFY(cutCopy(whole, cut, QFileInfo(QString::fromStdString(whole)).size() * 7 / 10));
+            const RepairCheck check = checkRecording(QString::fromStdString(cut));
+            QVERIFY2(check.kind == RepairKind::Mxf && !check.needsReference, codec);
+            const QString fixed = repairedPath(QString::fromStdString(cut));
+            RepairReport report;
+            QString err;
+            QVERIFY2(repairRecording(QString::fromStdString(cut), QString(), fixed, &report, &err), qPrintable(QString::fromStdString(name) + ": " + err));
+            QVERIFY2(checkRecording(fixed).kind == RepairKind::None && checkRecording(fixed).opens, codec);
+            const std::vector<QByteArray> before = pictureHashes(whole), after = pictureHashes(fixed.toStdString());
+            QCOMPARE(int(before.size()), 100);
+            QVERIFY2(after.size() >= 60 && after.size() < before.size(), qPrintable(QString("%1: %2").arg(codec).arg(after.size())));
+            // Every picture written whole plays, each the one written, in the order shown.
+            QCOMPARE(int(after.size()), report.videoFrames);
+            for (size_t i = 0, j = 0; i < after.size(); ++i, ++j) {
+                while (j < before.size() && before[j] != after[i]) ++j;
+                QVERIFY2(j < before.size(), qPrintable(QString("%1: picture %2 is not one written, or not in order").arg(codec).arg(i)));
+            }
+            QCOMPARE(timecodeOf(QString::fromStdString(whole)), QString("10:00:00:00"));
+            QCOMPARE(timecodeOf(fixed), QString("10:00:00:00"));
+            if (name != "libx264") {
+                for (size_t i = 0; i < after.size(); ++i) QVERIFY2(after[i] == before[i], qPrintable(QString("%1 frame %2").arg(codec).arg(i)));
+                continue;
+            }
+            // H.264: the index marks each picture as the muxer does (IDR with its SPS, P, B both ways), with the key
+            // frame each counts from and where it is stored, and says where each is shown, so the pictures come out of
+            // the decoder in their order (the whole file's own index leaves that out).
+            QFile wf(QString::fromStdString(whole)), ff(fixed);
+            QVERIFY(wf.open(QIODevice::ReadOnly) && ff.open(QIODevice::ReadOnly));
+            const auto wholeIndex = mxfIndexEntries(wf.readAll()), fixedIndex = mxfIndexEntries(ff.readAll());
+            QCOMPARE(int(fixedIndex.size()), report.videoFrames);
+            int both = 0;
+            for (const auto& [unit, entry] : fixedIndex) {
+                const auto& [t1, k1, f1, o1] = wholeIndex.at(unit);
+                const auto& [t2, k2, f2, o2] = entry;
+                (void)t1;
+                QVERIFY2(k1 == k2 && f1 == f2 && o1 == o2,
+                         qPrintable(QString("unit %1: %2 %3 %4, not %5 %6 %7").arg(unit).arg(k2).arg(f2, 0, 16).arg(o2).arg(k1).arg(f1, 0, 16).arg(o1)));
+                both += f2 == 0x33;
+                QVERIFY(unit + t2 >= 0 && unit + t2 < report.videoFrames);
+            }
+            QVERIFY(both > 20);
+            std::vector<int64_t> shown;
+            AVFormatContext* fmt = nullptr;
+            QVERIFY(avformat_open_input(&fmt, fixed.toUtf8().constData(), nullptr, nullptr) >= 0);
+            avformat_find_stream_info(fmt, nullptr);
+            const int vs = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+            const AVCodec* dec = avcodec_find_decoder(fmt->streams[vs]->codecpar->codec_id);
+            AVCodecContext* ctx = avcodec_alloc_context3(dec);
+            avcodec_parameters_to_context(ctx, fmt->streams[vs]->codecpar);
+            QVERIFY(avcodec_open2(ctx, dec, nullptr) >= 0);
+            AVPacket* pkt = av_packet_alloc();
+            AVFrame* fr = av_frame_alloc();
+            auto drain = [&] {
+                while (avcodec_receive_frame(ctx, fr) == 0) shown.push_back(fr->best_effort_timestamp), av_frame_unref(fr);
+            };
+            while (av_read_frame(fmt, pkt) >= 0) {
+                if (pkt->stream_index == vs && avcodec_send_packet(ctx, pkt) >= 0) drain();
+                av_packet_unref(pkt);
+            }
+            avcodec_send_packet(ctx, nullptr);
+            drain();
+            av_frame_free(&fr);
+            av_packet_free(&pkt);
+            avcodec_free_context(&ctx);
+            avformat_close_input(&fmt);
+            QCOMPARE(int(shown.size()), report.videoFrames);
+            for (size_t i = 1; i < shown.size(); ++i) QVERIFY2(shown[i] > shown[i - 1], qPrintable(QString("picture %1 shown at %2 after %3").arg(i).arg(shown[i]).arg(shown[i - 1])));
+            // Cut inside its header, nothing can be saved, and the repair says so.
+            const std::string stub = path("libx264_stub.mxf");
+            QVERIFY(cutCopy(whole, stub, 2048));
+            QVERIFY(!repairRecording(QString::fromStdString(stub), QString(), repairedPath(QString::fromStdString(stub)), &report, &err));
+            QCOMPARE(err, QString("The MXF file has no whole frames"));
+        }
+
+        // A QuickTime movie with a timecode track whose index was never written, rebuilt from a reference clip with
+        // one: the timecode track comes back, starting at the damaged file's own timecode (not the reference's).
+        {
+            const std::string whole = path("tc_whole.mov"), ref = path("tc_ref.mov"), cut = path("tc_cut.mov");
+            std::string why;
+            QVERIFY2(writeRecording(whole, "mov", "libx264", "aac", 100, 7, &why, false, "01:02:03:04"), why.c_str());
+            QVERIFY2(writeRecording(ref, "mov", "libx264", "aac", 50, 8, &why, false, "05:00:00:00"), why.c_str());
+            QVERIFY(checkRecording(QString::fromStdString(whole)).opens);  // (its timecode track has no codec, and need not)
+            QVERIFY(cutCopy(whole, cut, QFileInfo(QString::fromStdString(whole)).size() * 8 / 10));
+            const QString fixed = repairedPath(QString::fromStdString(cut));
+            RepairReport report;
+            QString err;
+            QVERIFY2(repairRecording(QString::fromStdString(cut), QString::fromStdString(ref), fixed, &report, &err), qPrintable(err));
+            const RepairCheck fixedCheck = checkRecording(fixed);
+            QVERIFY2(fixedCheck.kind == RepairKind::None && fixedCheck.opens, qPrintable(fixedCheck.problem));
+            QCOMPARE(timecodeOf(fixed), QString("01:02:03:04"));
+            QVERIFY(std::abs(report.timecode - (3723 + 4 / 25.0)) < 1e-9);
+            const std::vector<QByteArray> before = pictureHashes(whole), after = pictureHashes(fixed.toStdString());
+            QVERIFY2(after.size() >= 60, qPrintable(QString::number(after.size())));
+            QCOMPARE(int(after.size()), report.videoFrames);
+            // Each picture is one of the original's, in its place but for the last few (the pictures shown between them
+            // were cut off), as the rebuild without a timecode track gives.
+            const std::set<QByteArray> known(before.begin(), before.end());
+            for (size_t i = 0; i < after.size(); ++i) {
+                QVERIFY2(known.count(after[i]), qPrintable(QString("picture %1 is not one of the original's").arg(i)));
+                if (i + 3 < after.size()) QVERIFY2(after[i] == before[i], qPrintable(QString("picture %1 moved").arg(i)));
+            }
+            // Without a timecode track in the reference, none is made.
+            const std::string plain = path("tc_plain_ref.mov");
+            QVERIFY2(writeRecording(plain, "mov", "libx264", "aac", 50, 8, &why), why.c_str());
+            const QString fixed2 = QString::fromStdString(path("tc_plain_fixed.mov"));
+            QVERIFY2(repairRecording(QString::fromStdString(cut), QString::fromStdString(plain), fixed2, &report, &err), qPrintable(err));
+            QVERIFY(timecodeOf(fixed2).isEmpty());
+        }
+
+        // IMF sound: the whole recording one clip-wrapped KLV. Stopped before it was closed (its length still zero) and
+        // closed but cut short (its length running past the end), each repaired to the whole samples written.
+        {
+            std::vector<float> tone(96000 * 2);
+            for (size_t i = 0; i < 96000; ++i)
+                for (size_t c = 0; c < 2; ++c) tone[2 * i + c] = float(0.3 * std::sin(double(i) * 0.03 * double(c + 1)));
+            const std::string open = path("imf_sound_open.mxf"), whole = path("imf_sound_whole.mxf"), cut = path("imf_sound_cut.mxf");
+            {
+                dcp::ImfSoundWriter w;
+                std::string e;
+                QVERIFY2(w.open(whole, dcp::newUuid(), 2, "en", "Tone", "1", &e), e.c_str());
+                QVERIFY2(w.write(tone.data(), 96000, &e), e.c_str());
+                QVERIFY2(w.close(&e), e.c_str());
+            }
+            QVERIFY(cutCopy(whole, cut, QFileInfo(QString::fromStdString(whole)).size() * 7 / 10));
+            // As a recorder leaves it when stopped before closing: the header written, every sample, its KLV's length
+            // still the zero written at the start, and no footer.
+            {
+                QFile f(QString::fromStdString(whole));
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                QByteArray bytes = f.readAll();
+                const QByteArray essence = QByteArray::fromHex("060e2b34010201010d010301");
+                qsizetype at = -1;
+                for (qsizetype from = 0; (from = bytes.indexOf(essence, from)) >= 0; ++from)
+                    if (uint8_t(bytes[from + 12]) == 0x16) {
+                        at = from;
+                        break;
+                    }
+                QVERIFY(at > 0);
+                QCOMPARE(uint8_t(bytes[at + 16]), uint8_t(0x87));  // (a 7-byte length)
+                uint64_t length = 0;
+                for (int i = 0; i < 7; ++i) length = length << 8 | uint8_t(bytes[at + 17 + i]), bytes[at + 17 + i] = 0;
+                QCOMPARE(length, uint64_t(96000 * 2 * 3));  // (24-bit stereo)
+                bytes.truncate(at + 24 + qsizetype(length));
+                QFile o(QString::fromStdString(open));
+                QVERIFY(o.open(QIODevice::WriteOnly) && o.write(bytes) == bytes.size());
+            }
+            const std::vector<float> wholeSound = decodeAudioStream(whole, 0);
+            QCOMPARE(int64_t(wholeSound.size()), int64_t(96000 * 2));
+            for (const std::string& file : {open, cut}) {
+                QCOMPARE(checkRecording(QString::fromStdString(file)).kind, RepairKind::Mxf);
+                const QString fixed = repairedPath(QString::fromStdString(file));
+                RepairReport report;
+                QString err;
+                QVERIFY2(repairRecording(QString::fromStdString(file), QString(), fixed, &report, &err), qPrintable(err));
+                QVERIFY(checkRecording(fixed).kind == RepairKind::None && checkRecording(fixed).opens);
+                QCOMPARE(report.videoFrames, 0);
+                if (file == open) QCOMPARE(report.audioSamples, int64_t(96000));
+                QVERIFY2(report.audioSamples > 40000, qPrintable(QString::number(report.audioSamples)));
+                QVERIFY(std::abs(report.seconds - double(report.audioSamples) / 48000) < 1e-9);
+                const std::vector<float> sound = decodeAudioStream(fixed.toStdString(), 0);
+                QCOMPARE(int64_t(sound.size()), report.audioSamples * 2);
+                QVERIFY(std::equal(sound.begin(), sound.end(), wholeSound.begin()));
+            }
+        }
     }
 
     void recoverInterruptedRecordings() {

@@ -14,6 +14,7 @@
 #include <tuple>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -158,6 +159,11 @@ struct RefTrack {
     std::set<int> aacHeads;  // each AAC frame's first byte >> 1 (its first element and tag)
     std::vector<int64_t> chunkSizes;  // PCM chunk sizes in bytes, most common first
     int64_t maxChunk = 0;
+    // a timecode track: its ID, its first chunk, and its sample entry's frames a second and per tick
+    uint32_t trackId = 0;
+    int64_t firstChunk = -1;
+    int frameRate = 0;
+    uint32_t frameDuration = 0;
 };
 
 struct Reference {
@@ -169,6 +175,8 @@ struct Reference {
     int64_t maxOther = 0;
     std::map<std::pair<int, int>, int> transitions;  // chunk kind followed by chunk kind, counted
     int dropped = 0;  // picture and sound tracks after the first of each, which are not rebuilt
+    std::optional<RefTrack> timecode;  // its timecode track, when it has one
+    int64_t mdatBody = -1;             // where its media data starts
 };
 
 enum Kind { KVideo = 0, KAudio = 1, KOther = 2, KGap = 3, KStart = 4, KResync = 5 };
@@ -840,6 +848,17 @@ bool readReference(const u8* d, int64_t n, Reference& ref, QString* error) {
         std::vector<std::pair<uint32_t, uint32_t>> runs;  // first chunk (from 1), samples per chunk
         for (uint32_t i = 0, e = entries(stsc); i < e && stsc->body + 20 + 12 * int64_t(i) <= stsc->end; ++i)
             runs.push_back({be32(d + stsc->body + 8 + 12 * i), be32(d + stsc->body + 12 + 12 * i)});
+        // A timecode track (QuickTime's tmcd): its one sample, the starting frame number, is rebuilt where the
+        // damaged file has its own.
+        if (handler == fcc("tmcd") && !ref.timecode && stsd->end - stsd->body >= 8 + 34 && be32(d + stsd->body + 12) == fcc("tmcd")) {
+            RefTrack timing = t;
+            if (const Box* tkhd = child(tc, fcc("tkhd")); tkhd && tkhd->end - tkhd->body >= 24)
+                timing.trackId = be32(d + tkhd->body + (d[tkhd->body] == 1 ? 20 : 12));
+            timing.firstChunk = offsets.empty() ? -1 : offsets.front();
+            timing.frameDuration = be32(d + stsd->body + 8 + 28);
+            timing.frameRate = d[stsd->body + 8 + 32];
+            if (timing.trackId && timing.frameRate > 0) ref.timecode = timing;
+        }
         const bool keep = (t.video && t.codec != Codec::Other && ref.video < 0) ||
                           (sound && t.codec != Codec::Other && ref.audio < 0);
         if ((t.video || sound) && !keep && t.codec != Codec::Other) ++ref.dropped;
@@ -901,6 +920,7 @@ bool readReference(const u8* d, int64_t n, Reference& ref, QString* error) {
                                    : QObject::tr("Montage cannot rebuild %1 media yet (H.264, HEVC, ProRes, AAC and PCM)").arg(unknown.join(", "));
         return false;
     }
+    if (const Box* mdat = child(top, fcc("mdat"))) ref.mdatBody = mdat->body;
     // The order of chunks in the file, and what lies between them.
     std::sort(layout.begin(), layout.end(), [](const ChunkAt& a, const ChunkAt& b) { return a.offset < b.offset; });
     std::vector<int64_t> gaps;
@@ -960,6 +980,7 @@ struct TrackOut {
     uint64_t mediaDuration = 0;  // in the track's timescale
     int64_t mediaTime = -1;      // the edit's start; -1 = no edit list
     uint64_t presented = 0;      // the edit's length, in the track's timescale
+    QByteArray tref;             // a track reference box to give it
 };
 
 QByteArray tableStbl(const RefTrack& t, const std::vector<Item>& items, int kind, int64_t shift,
@@ -1053,6 +1074,7 @@ QByteArray rebuildTrak(const TrackOut& o, uint32_t movieTimescale, uint64_t when
     for (const Box& b : tc) {
         if (b.type == fcc("tkhd")) {
             out += withDuration(withTimes(raw(b), when), fcc("tkhd"), movieDuration);
+            if (!o.tref.isEmpty()) out += o.tref;
             if (o.mediaTime >= 0) {
                 QByteArray e;
                 put32(e, 1);
@@ -1087,16 +1109,23 @@ QByteArray rebuildTrak(const TrackOut& o, uint32_t movieTimescale, uint64_t when
     return box(fcc("trak"), out);
 }
 
-// The presentation order of the pictures (decode order in, rank out); empty when the decoder does not give it.
-std::vector<int> presentationRanks(const RefTrack& v, const u8* d, const std::vector<Item>& items,
-                                   const std::function<bool(double)>& progress, bool* cancelled) {
+// The presentation order of pictures given in decode order (each a range of `d`, Annex B or as the extradata says),
+// as each one's rank; empty when the decoder does not give it.
+struct CodedPicture {
+    int64_t offset = 0, size = 0;
+    bool key = false;
+};
+std::vector<int> decodeOrderRanks(AVCodecID id, const QByteArray& extradata, const u8* d, const std::vector<CodedPicture>& pictures,
+                                  const std::function<bool(double)>& progress, bool* cancelled) {
     std::vector<int> ranks;
-    const AVCodec* codec = avcodec_find_decoder(v.codec == Codec::Hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
+    const AVCodec* codec = avcodec_find_decoder(id);
     if (!codec) return ranks;
     AVCodecContext* ctx = avcodec_alloc_context3(codec);
-    ctx->extradata = static_cast<uint8_t*>(av_mallocz(size_t(v.extradata.size()) + AV_INPUT_BUFFER_PADDING_SIZE));
-    std::memcpy(ctx->extradata, v.extradata.constData(), size_t(v.extradata.size()));
-    ctx->extradata_size = int(v.extradata.size());
+    if (!extradata.isEmpty()) {
+        ctx->extradata = static_cast<uint8_t*>(av_mallocz(size_t(extradata.size()) + AV_INPUT_BUFFER_PADDING_SIZE));
+        std::memcpy(ctx->extradata, extradata.constData(), size_t(extradata.size()));
+        ctx->extradata_size = int(extradata.size());
+    }
     ctx->skip_loop_filter = AVDISCARD_ALL;
     ctx->skip_idct = AVDISCARD_ALL;
     ctx->log_level_offset = AV_LOG_DEBUG;
@@ -1104,9 +1133,6 @@ std::vector<int> presentationRanks(const RefTrack& v, const u8* d, const std::ve
     AVPacket* pkt = av_packet_alloc();
     AVFrame* frame = av_frame_alloc();
     std::vector<int64_t> order;
-    std::vector<const Item*> pictures;
-    for (const Item& it : items)
-        if (it.kind == KVideo) pictures.push_back(&it);
     if (avcodec_open2(ctx, codec, nullptr) >= 0) {
         auto drain = [&] {
             while (avcodec_receive_frame(ctx, frame) == 0) {
@@ -1119,10 +1145,10 @@ std::vector<int> presentationRanks(const RefTrack& v, const u8* d, const std::ve
                 *cancelled = true;
                 break;
             }
-            if (av_new_packet(pkt, int(pictures[i]->size)) < 0) break;
-            std::memcpy(pkt->data, d + pictures[i]->offset, size_t(pictures[i]->size));
+            if (av_new_packet(pkt, int(pictures[i].size)) < 0) break;
+            std::memcpy(pkt->data, d + pictures[i].offset, size_t(pictures[i].size));
             pkt->pts = pkt->dts = int64_t(i);
-            if (pictures[i]->key) pkt->flags |= AV_PKT_FLAG_KEY;
+            if (pictures[i].key) pkt->flags |= AV_PKT_FLAG_KEY;
             const int r = avcodec_send_packet(ctx, pkt);
             av_packet_unref(pkt);
             if (r < 0 && r != AVERROR(EAGAIN) && r != AVERROR_INVALIDDATA) break;
@@ -1141,6 +1167,15 @@ std::vector<int> presentationRanks(const RefTrack& v, const u8* d, const std::ve
         ranks[size_t(order[k])] = int(k);
     }
     return ranks;
+}
+
+// The presentation order of a movie's pictures (decode order in, rank out); empty when the decoder does not give it.
+std::vector<int> presentationRanks(const RefTrack& v, const u8* d, const std::vector<Item>& items,
+                                   const std::function<bool(double)>& progress, bool* cancelled) {
+    std::vector<CodedPicture> pictures;
+    for (const Item& it : items)
+        if (it.kind == KVideo) pictures.push_back({it.offset, int64_t(it.size), bool(it.key)});
+    return decodeOrderRanks(v.codec == Codec::Hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264, v.extradata, d, pictures, progress, cancelled);
 }
 
 class Mapped {
@@ -1255,8 +1290,25 @@ bool repairMovie(const QString& damaged, const QString& reference, const QString
         for (size_t i = 0; i < ranks.size(); ++i) delay = std::max<int64_t>(delay, int64_t(i) - ranks[i]);
     }
 
+    // Its start timecode: the damaged file's own timecode sample where the reference keeps its one first in the media
+    // data (as FFmpeg and cameras that write it up front do), else the camera's sidecar.
+    const RefTrack* tc = ref.timecode && v && v->delta ? &*ref.timecode : nullptr;
+    int64_t tcFrame = -1, tcAt = -1;  // the frame number, and where its sample is (-1: added after the media data)
+    if (tc && tc->firstChunk == ref.mdatBody && !items.empty() && items.front().kind == KOther && items.front().offset == begin &&
+        items.front().size == 4) {
+        tcFrame = be32(d + begin);
+        tcAt = begin;
+    }
+    if (v && v->delta) report.timecode = tcFrame >= 0 && tc ? double(tcFrame) / tc->frameRate : sidecarTimecode(damaged, double(v->timescale) / v->delta);
+    if (tc && tcFrame < 0 && report.timecode >= 0) tcFrame = std::llround(report.timecode * tc->frameRate);
+
     // The new file: the boxes before the media data, the media data as far as it is whole, and the new index.
-    const int64_t dataLen = lastEnd - begin;
+    const QByteArray tcSample = tcFrame >= 0 && tcAt < 0 ? [&] {
+        QByteArray b;
+        put32(b, uint32_t(tcFrame));
+        return b;
+    }() : QByteArray();
+    const int64_t dataLen = lastEnd - begin + tcSample.size();
     QByteArray head;
     bool haveFtyp = false;
     for (const Box& b : before) {
@@ -1301,6 +1353,34 @@ bool repairMovie(const QString& damaged, const QString& reference, const QString
         if (t.timescale) movieDuration = std::max(movieDuration, o.presented * ref.movieTimescale / t.timescale);
         outs.push_back(std::move(o));
     }
+    // The timecode track, its one sample lasting as long as the pictures, which name it.
+    if (tcFrame >= 0)
+        for (TrackOut& o : outs)
+            if (o.ref == v && tc->timescale) {
+                const uint64_t length = o.presented * tc->timescale / v->timescale;
+                QByteArray stbl = tc->stsd, t;
+                put32(t, 1), put32(t, 1), put32(t, uint32_t(std::min<uint64_t>(length, 0xffffffffu)));
+                stbl += fullBox(fcc("stts"), 0, t);
+                QByteArray c;
+                put32(c, 1), put32(c, 1), put32(c, 1), put32(c, 1);
+                stbl += fullBox(fcc("stsc"), 0, c);
+                QByteArray z;
+                put32(z, 4), put32(z, 1);
+                stbl += fullBox(fcc("stsz"), 0, z);
+                const int64_t at = tcAt >= 0 ? tcAt + shift : head.size() + (lastEnd - begin);
+                QByteArray co;
+                put32(co, 1);
+                if (at > 0xffffffffLL)
+                    put64(co, uint64_t(at)), stbl += fullBox(fcc("co64"), 0, co);
+                else
+                    put32(co, uint32_t(at)), stbl += fullBox(fcc("stco"), 0, co);
+                TrackOut t2{tc, box(fcc("stbl"), stbl), length, -1, length, {}};
+                QByteArray ids;
+                put32(ids, tc->trackId);
+                o.tref = box(fcc("tref"), box(fcc("tmcd"), ids));
+                outs.push_back(std::move(t2));
+                break;
+            }
     // Made when the damaged file's recording started (its last change, less its length), not when the reference was;
     // the reference's user data (its date, place and the like) is left out.
     const qint64 changed = QFileInfo(damaged).lastModified().toSecsSinceEpoch();
@@ -1312,17 +1392,16 @@ bool repairMovie(const QString& damaged, const QString& reference, const QString
     QSaveFile out(output);
     if (!out.open(QIODevice::WriteOnly)) return *error = QObject::tr("%1 cannot be written").arg(output), false;
     if (out.write(head) != head.size() || !writeRange(out, d, begin, lastEnd, progress, 0.9, 0.99) ||
-        out.write(moov) != moov.size()) {
+        out.write(tcSample) != tcSample.size() || out.write(moov) != moov.size()) {
         out.cancelWriting();
         return *error = progress && !progress(0.99) ? QObject::tr("Cancelled") : QObject::tr("%1 cannot be written").arg(output), false;
     }
     if (!out.commit()) return *error = QObject::tr("%1 cannot be written").arg(output), false;
 
     report.kind = RepairKind::Movie;
-    report.bytesUsed = dataLen;
+    report.bytesUsed = lastEnd - begin;
     report.bytesLeft = end - lastEnd;
     report.seconds = double(movieDuration) / ref.movieTimescale;
-    if (v && v->delta) report.timecode = sidecarTimecode(damaged, double(v->timescale) / v->delta);
     if (resynced)
         report.notes << QObject::tr("%1 damaged bytes in the middle were skipped").arg(skipped);
     if (a && !report.audioSamples) report.notes << QObject::tr("No sound was found, only pictures");
@@ -1540,6 +1619,11 @@ struct MxfLayout {
     int64_t indexed = 0;        // content packages the file's own index segments cover
     uint32_t cbrBytes = 0;      // a constant edit unit size from an index segment
     int rateNum = 0, rateDen = 1;
+    // Clip-wrapped sound (the whole recording one KLV, as IMF and OP-Atom keep it), cut short: where the KLV's BER
+    // length is and how many bytes it has, and the whole samples there are.
+    int64_t clipLength = -1, clipValue = -1;
+    int clipLengthBytes = 0;
+    int64_t clipUnits = 0;
     std::vector<std::pair<int64_t, int64_t>> durations;  // header metadata Duration fields: where, and what rate
     std::vector<std::pair<int, int>> durationRates;
 };
@@ -1588,9 +1672,44 @@ bool readMxf(const u8* d, int64_t n, MxfLayout& m, QString* error) {
         int64_t start, duration, end;
     };
     std::vector<Segment> segments;  // the file's own VBR index segments
+    int blockAlign = 0;             // a sound descriptor's bytes per sample (all channels)
+    // Whether the header partition names a clip-wrapped sound container (BWF or AES3, SMPTE 382: byte 14 is 2).
+    auto clipSound = [&] {
+        if (m.parts.empty() || m.parts.front().pack.size() < 17 + 88) return false;
+        Klv pk;
+        const u8* pack = reinterpret_cast<const u8*>(m.parts.front().pack.constData());
+        if (!klvAt(pack, m.parts.front().pack.size(), 0, pk) || pk.end - pk.value < 88) return false;
+        const u8* v = pack + pk.value;
+        const int64_t count = be32(v + 80), size = be32(v + 84);
+        for (int64_t i = 0; size == 16 && i < count && pk.value + 88 + 16 * (i + 1) <= pk.end; ++i) {
+            const u8* ul = v + 88 + 16 * i;
+            if (be32(ul) == 0x060e2b34 && be32(ul + 8) == 0x0d010301 && ul[12] == 0x02 && (ul[13] == 0x06 || ul[13] == 0x03) && ul[14] == 0x02)
+                return true;
+        }
+        return false;
+    };
     Klv k;
-    while (klvAt(d, n, p, k)) {
+    while (true) {
+        if (!klvAt(d, n, p, k)) {
+            // The one KLV of clip-wrapped sound running past the end (its length given before the recording was).
+            if (p + 17 <= n && isEssence(d + p) && clipSound()) {
+                const int bytes = d[p + 16] & 0x80 ? d[p + 16] & 0x7f : 0;
+                if (bytes > 0 && bytes <= 8 && p + 17 + bytes <= n) {
+                    m.clipLength = p + 17, m.clipLengthBytes = bytes, m.clipValue = p + 17 + bytes;
+                    MxfPartition& part = m.parts.back();
+                    if (part.essence < 0) part.essence = p, m.bodySid = m.bodySid ? m.bodySid : part.bodySid;
+                }
+            }
+            break;
+        }
         const u8* key = d + p;
+        if (isEssence(key) && k.end == k.value && clipSound() && k.value < n) {
+            // Its length still the zero written when it was opened.
+            m.clipLength = p + 17, m.clipLengthBytes = d[p + 16] & 0x80 ? d[p + 16] & 0x7f : 0, m.clipValue = k.value;
+            MxfPartition& part = m.parts.back();
+            if (part.essence < 0) part.essence = p, m.bodySid = m.bodySid ? m.bodySid : part.bodySid;
+            break;
+        }
         if (isPartition(key)) {
             MxfPartition part;
             part.at = p;
@@ -1636,6 +1755,7 @@ bool readMxf(const u8* d, int64_t n, MxfLayout& m, QString* error) {
                 if (tag == 0x3001 && len == 8) sn = int(be32(d + at)), sd = int(be32(d + at + 4));
                 if (tag == 0x0202 && len == 8) here.push_back(at);
                 if (tag == 0x3002 && len == 8) container = at;
+                if (tag == 0x3d0a && len == 2) blockAlign = int(be16(d + at));
                 if (tag == 0x1001 && len >= 8)
                     for (int64_t i = 0, c = be32(d + at); i < c && at + 8 + 16 * (i + 1) <= at + len; ++i)
                         comps.push_back(QByteArray(reinterpret_cast<const char*>(d + at + 8 + 16 * i), 16));
@@ -1679,15 +1799,34 @@ bool readMxf(const u8* d, int64_t n, MxfLayout& m, QString* error) {
         p = k.end;
     }
     if (m.parts.empty()) return *error = QObject::tr("This is not an MXF file"), false;
+    if (m.clipValue >= 0) {
+        // Clip-wrapped sound: as many whole samples as were written, indexed by their constant size.
+        if (blockAlign <= 0) return *error = QObject::tr("The MXF file's sound is wrapped as one clip, and its sample size is not given"), false;
+        if (m.clipLengthBytes < 1) return *error = QObject::tr("The MXF file's sound clip has no room for its length"), false;
+        m.clipUnits = (n - m.clipValue) / blockAlign;
+        const int64_t bytes = m.clipUnits * blockAlign;
+        if (m.clipLengthBytes < 8 && uint64_t(bytes) >> (8 * m.clipLengthBytes))
+            return *error = QObject::tr("The MXF file's sound clip is longer than its length field can say"), false;
+        if (m.clipUnits <= 0) return *error = QObject::tr("The MXF file has no whole frames"), false;
+        m.cut = m.clipValue + bytes;
+        m.cbrBytes = uint32_t(blockAlign);
+        m.units = {m.clipValue};
+        m.unitPart = {int(m.parts.size()) - 1};
+        m.picture = {-1};
+        m.pictureLen = {0};
+        m.indexed = 0;
+    }
     // The last content package counts when it has as many elements as the first, or the file has its footer.
     if (!m.units.empty() && perUnit && inUnit >= perUnit) wholeEnds.push_back(unitEnd);
     if (!m.units.empty() && !perUnit && m.footer >= 0) wholeEnds.push_back(unitEnd);
-    m.units.resize(wholeEnds.size());
-    m.unitPart.resize(wholeEnds.size());
-    m.picture.resize(wholeEnds.size());
-    m.pictureLen.resize(wholeEnds.size());
-    if (m.units.empty()) return *error = QObject::tr("The MXF file has no whole frames"), false;
-    m.cut = wholeEnds.back();
+    if (m.clipValue < 0) {
+        m.units.resize(wholeEnds.size());
+        m.unitPart.resize(wholeEnds.size());
+        m.picture.resize(wholeEnds.size());
+        m.pictureLen.resize(wholeEnds.size());
+        if (m.units.empty()) return *error = QObject::tr("The MXF file has no whole frames"), false;
+        m.cut = wholeEnds.back();
+    }
     // The packages the file's own index segments cover, from the first on without a gap, in what is kept.
     std::sort(segments.begin(), segments.end(), [](const Segment& a, const Segment& b) { return a.start < b.start; });
     for (const Segment& sg : segments)
@@ -1723,8 +1862,8 @@ struct UnitIndex {
     int8_t temporal = 0, keyOffset = 0;
     u8 flags = 0x80;
 };
-// An H.264 slice's type from its header (first_mb_in_slice, then slice_type, both Exp-Golomb), as 1 intra or 2
-// predicted (-1: cannot tell).
+// An H.264 slice's type from its header (first_mb_in_slice, then slice_type, both Exp-Golomb), as 1 intra, 2 predicted
+// forward or 3 both ways (-1: cannot tell).
 int avcSliceType(const u8* v, int64_t len) {
     int64_t bit = 0;
     auto read = [&]() -> int64_t {
@@ -1742,20 +1881,21 @@ int avcSliceType(const u8* v, int64_t len) {
     if (read() < 0) return -1;
     const int64_t type = read();
     if (type < 0 || type > 9) return -1;
-    return type % 5 == 2 || type % 5 == 4 ? 1 : 2;  // (I and SI)
+    return type % 5 == 2 || type % 5 == 4 ? 1 : type % 5 == 1 ? 3 : 2;  // (I and SI; B; P and SP)
 }
 
-std::vector<UnitIndex> indexUnits(const u8* d, const MxfLayout& m) {
+std::vector<UnitIndex> indexUnits(const u8* d, const MxfLayout& m, const std::function<bool(double)>& progress, bool* cancelled) {
     const size_t n = m.units.size();
     std::vector<UnitIndex> out(n);
     std::vector<int> tref(n, -1);
     std::vector<bool> intra(n, true), sequence(n, false);
-    bool coded = false, closedGop = false, anyMpeg2 = false;  // (closedGop: until a P picture, after which it no longer matters)
+    bool coded = false, closedGop = false, anyMpeg2 = false, anyAvcB = false;  // (closedGop: until a P picture, after which it no longer matters)
     for (size_t i = 0; i < n; ++i) {
         const int64_t p = m.picture[i], len = std::min<int64_t>(m.pictureLen[i], 8192);
         if (p < 0) continue;
         const u8* v = d + p;
         bool mpeg2 = false, avc = false, closed = false, entry = false;  // entry: an SPS or a recovery point before the slice
+        bool sps = false, idr = false;
         int type = 1;
         for (int64_t q = 0; q + 8 <= len; ++q) {
             if (v[q] || v[q + 1] || v[q + 2] != 1) continue;
@@ -1773,18 +1913,24 @@ std::vector<UnitIndex> indexUnits(const u8* d, const MxfLayout& m) {
                 // (an I picture that is not IDR, as open GOPs have, is a random access point where the encoder marks
                 // it one: with its SPS or a recovery point; other I pictures can be followed by pictures that look
                 // past them)
-                type = (code & 31) == 5 || (entry && avcSliceType(v + q + 4, len - q - 4) == 1) ? 1 : 2;
+                const int slice = avcSliceType(v + q + 4, len - q - 4);
+                idr = (code & 31) == 5;
+                type = idr || (entry && slice == 1) ? 1 : slice == 3 ? 3 : 2;
                 break;
             }
             if (!mpeg2 && (code & 0x80) == 0 && (code & 31) == 9) avc = true;
             if (!mpeg2 && (code & 0x80) == 0 && ((code & 31) == 7 || ((code & 31) == 6 && v[q + 4] == 6))) avc = true, entry = true;
+            if (!mpeg2 && (code & 0x80) == 0 && (code & 31) == 7) sps = true;
         }
         if (!mpeg2 && !avc) continue;  // intra: every package a random access point
         coded = true;
         anyMpeg2 = anyMpeg2 || mpeg2;
         intra[i] = type == 1;
         if (avc) {
-            out[i].flags = type == 1 ? 0x80 : 0x22;
+            // As FFmpeg's MXF muxer marks them: a sequence header (an SPS, 0x40), an IDR picture (0x04); a P picture
+            // predicted forward and referenced (0x26), a B picture both ways and not (0x33).
+            out[i].flags = type == 1 ? u8(0x80 | (sps ? 0x40 : 0) | (idr ? 0x04 : 0)) : type == 3 ? 0x33 : 0x26;
+            anyAvcB = anyAvcB || type == 3;
         } else {
             // I: a sequence header (0x40), random access when its GOP is closed; P forward; B both ways, or only
             // backward in a closed GOP.
@@ -1794,6 +1940,14 @@ std::vector<UnitIndex> indexUnits(const u8* d, const MxfLayout& m) {
         }
     }
     if (!coded) return out;
+    // H.264 with B pictures: the display order from the decoder, the entry at a display slot naming where that picture
+    // is stored (as for MPEG-2 below).
+    if (anyAvcB && std::all_of(m.picture.begin(), m.picture.end(), [](int64_t p) { return p >= 0; })) {
+        std::vector<CodedPicture> pictures;
+        for (size_t i = 0; i < n; ++i) pictures.push_back({m.picture[i], m.pictureLen[i], intra[i]});
+        const std::vector<int> ranks = decodeOrderRanks(AV_CODEC_ID_H264, {}, d, pictures, progress, cancelled);
+        for (size_t j = 0; j < ranks.size(); ++j) out[size_t(ranks[j])].temporal = int8_t(std::clamp<int64_t>(int64_t(j) - ranks[j], -128, 127));
+    }
     // MPEG-2 reordering: the entry at a display slot names where that picture is stored (each GOP's pictures by their
     // temporal reference, once: a GOP can be the whole file).
     for (size_t key = 0; anyMpeg2 && key < n;) {
@@ -1848,7 +2002,8 @@ bool repairMxf(const QString& damaged, const QString& output, RepairReport& repo
     Klv hk;
     if (!klvAt(reinterpret_cast<const u8*>(header.pack.constData()), header.pack.size(), 0, hk) || hk.end - hk.value < 88)
         return *error = QObject::tr("The MXF header cannot be read"), false;
-    const int64_t units = int64_t(m.units.size());
+    const bool clip = m.clipValue >= 0;
+    const int64_t units = clip ? m.clipUnits : int64_t(m.units.size());
     std::vector<const MxfPartition*> kept;
     for (const MxfPartition& p : m.parts)
         if (p.at < m.cut && p.kind != 4) kept.push_back(&p);
@@ -1883,7 +2038,9 @@ bool repairMxf(const QString& damaged, const QString& output, RepairReport& repo
     if (m.cbrBytes) {
         segment(0, units, {});
     } else {
-        const std::vector<UnitIndex> flags = indexUnits(d, m);
+        bool cancelled = false;
+        const std::vector<UnitIndex> flags = indexUnits(d, m, [&](double) { return !progress || progress(0); }, &cancelled);
+        if (cancelled) return *error = QObject::tr("Cancelled"), false;
         for (int64_t s = m.indexed; s < units; s += 4096) {
             QByteArray entries;
             for (int64_t i = s; i < std::min<int64_t>(units, s + 4096); ++i) {
@@ -1933,6 +2090,12 @@ bool repairMxf(const QString& damaged, const QString& output, RepairReport& repo
         patches.push_back({pk.value + 24, at8});
     }
     patches.push_back({header.at + 14, QByteArray(1, char(0x04))});
+    if (clip) {
+        // The sound clip's length: the whole samples there are.
+        QByteArray len;
+        for (int i = m.clipLengthBytes - 1; i >= 0; --i) put8(len, unsigned(uint64_t(m.cut - m.clipValue) >> (8 * i) & 0xff));
+        patches.push_back({m.clipLength, len});
+    }
     for (size_t i = 0; i < m.durations.size(); ++i) {
         const auto [num, den] = m.durationRates[i];
         const int64_t dur = int64_t(std::floor(double(units) * double(num) * m.rateDen / (double(den) * m.rateNum) + 1e-6));
@@ -1960,7 +2123,10 @@ bool repairMxf(const QString& damaged, const QString& output, RepairReport& repo
     }
     if (!out.commit()) return *error = QObject::tr("%1 cannot be written").arg(output), false;
     report.kind = RepairKind::Mxf;
-    report.videoFrames = int(units);
+    if (clip)
+        report.audioSamples = units;
+    else
+        report.videoFrames = int(units);
     report.seconds = double(units) * m.rateDen / m.rateNum;
     report.bytesUsed = m.cut - m.units.front();
     report.bytesLeft = f.size() - m.cut;
@@ -1971,11 +2137,16 @@ bool opensWithStreams(const QString& path) {
     AVFormatContext* fmt = nullptr;
     const QByteArray p = path.toUtf8();
     if (avformat_open_input(&fmt, p.constData(), nullptr, nullptr) < 0) return false;
-    bool ok = avformat_find_stream_info(fmt, nullptr) >= 0 && fmt->nb_streams > 0;
-    for (unsigned i = 0; ok && i < fmt->nb_streams; ++i)
-        ok = fmt->streams[i]->codecpar->codec_id != AV_CODEC_ID_NONE;
+    bool ok = avformat_find_stream_info(fmt, nullptr) >= 0 && fmt->nb_streams > 0, media = false;
+    // (A data track, such as a timecode track, has no codec to find.)
+    for (unsigned i = 0; ok && i < fmt->nb_streams; ++i) {
+        const AVCodecParameters* c = fmt->streams[i]->codecpar;
+        if (c->codec_type == AVMEDIA_TYPE_DATA) continue;
+        ok = c->codec_id != AV_CODEC_ID_NONE;
+        media = true;
+    }
     avformat_close_input(&fmt);
-    return ok;
+    return ok && media;
 }
 
 }  // namespace
