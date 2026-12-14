@@ -241,7 +241,13 @@ public:
         return true;
     }
     void closeView() {
-        if (player_) player_->pause();
+        // The player goes with the view: a closed two-up holds no files open and plays nothing.
+        if (player_) {
+            player_->pause();
+            player_->deleteLater();
+            player_ = nullptr;
+            play_->setText(tr("Play"));
+        }
         line_ = -1;
         hide();
     }
