@@ -31664,7 +31664,7 @@ colorspaces:
             return true;
         })())");
         QVERIFY2(tab.until("__montageWhip.stage === 'sending'", 30), (tab.js("__montageWhip.stage + ': ' + document.getElementById('state').textContent").toString().toStdString() + tab.log().right(1500).toStdString()).c_str());
-        QVERIFY2(tab.until("__test.firstSentAt > 0", 10), "no picture sent");
+        QVERIFY2(tab.until("__test.firstSentAt > 0", 10), ("no picture sent: " + tab.whipVideoStats()).c_str());
         // A second sender while the first is connected: 409.
         QVERIFY(ask("POST", "/whip", "Bearer " + QByteArray::fromStdString(token), "v=0\r\n").startsWith("HTTP/1.1 409"));
         {
@@ -32670,7 +32670,7 @@ colorspaces:
         QElapsedTimer t;
         t.start();
         while (pictures < 30 && t.elapsed() < 15000) QThread::msleep(50);
-        QVERIFY2(pictures >= 30, std::to_string(pictures).c_str());
+        QVERIFY2(pictures >= 30, (std::to_string(pictures) + " pictures: " + tab.whipVideoStats()).c_str());
         const QString before = tab.js(camera).toString();
         const QString session = tab.js("__montageWhip.session").toString();
         QVERIFY(!before.isEmpty() && !session.isEmpty());
