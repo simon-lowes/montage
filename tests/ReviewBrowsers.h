@@ -557,7 +557,8 @@ public:
             "   if (s.type === 'media-source' && s.kind === 'video') out.push('source: ' + s.frames + ' pictures at ' + s.width + 'x' + s.height);"
             "   if (s.type === 'outbound-rtp' && s.kind === 'video')"
             "     out.push((r.get(s.codecId) || {}).mimeType + ' by ' + s.encoderImplementation + ': ' + s.framesEncoded + ' encoded, '"
-            "              + s.framesSent + ' sent, held back by ' + s.qualityLimitationReason);"
+            "              + s.framesSent + ' sent at ' + Math.round((s.targetBitrate || 0) / 1000) + ' kb/s, held back by '"
+            "              + s.qualityLimitationReason);"
             " });"
             " return __montageWhip.stage + '; ' + (out.join('; ') || 'no video sender'); })()")).toString();
         return stats.toStdString() + "\n" + log().right(1500).toStdString();
