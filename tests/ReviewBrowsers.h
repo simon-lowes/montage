@@ -509,6 +509,12 @@ public:
         options.offline = false;
         options.extraArgs = QStringList{"--ignore-certificate-errors", "--autoplay-policy=no-user-gesture-required",
                                         "--disable-features=WebRtcHideLocalIpsWithMdns"} + more;
+#ifdef __APPLE__
+        // (pictures a page sends are encoded in software, as on the other runners: on a Mac runner, which has no
+        // graphics processor, the system's encoder gave out one picture in six, 19 of 127 in 15 s, whatever rate it
+        // was allowed)
+        options.extraArgs << QStringLiteral("--disable-accelerated-video-encode");
+#endif
         browser_ = std::make_unique<HeadlessBrowser>();
         if (browser_->start(exe(), 800, 600, sandbox, why, options)) return true;
         if (!sandbox) return false;
