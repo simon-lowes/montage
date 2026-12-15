@@ -130,7 +130,15 @@ if(MONTAGE_BUILD_APP)
   # A function that hangs is stopped by Qt's watchdog after its default 300 s, which names it in the log before ctest's
   # own limit would stop the whole run without saying where (aHungFunctionIsNamed). (The longest function took 62 s
   # here in November 2026, a minute of wall-clock time by design; the longest that works the processor, 36 s.)
-  set_tests_properties(test_app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1;MONTAGE_RECOVERY_DIR=${CMAKE_CURRENT_BINARY_DIR}/recovery-test" TIMEOUT 900)  # (414 s on a macOS runner in November 2026)
+  # Run in two parts, each its own process with its own limit (test_app.cpp's main): as one, test_app came to 914 s
+  # on a Windows runner in December 2026, past this limit; each half comes to about half.
+  set_tests_properties(test_app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1;MONTAGE_RECOVERY_DIR=${CMAKE_CURRENT_BINARY_DIR}/recovery-test;MONTAGE_TEST_PART=first" TIMEOUT 900)  # (414 s on a macOS runner in November 2026)
+  if(WIN32)
+    add_test(NAME test_app_second COMMAND test_app -o test_app_second-ctest.txt,txt -o -,txt)
+  else()
+    add_test(NAME test_app_second COMMAND test_app)
+  endif()
+  set_tests_properties(test_app_second PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1;MONTAGE_RECOVERY_DIR=${CMAKE_CURRENT_BINARY_DIR}/recovery-test-second;MONTAGE_TEST_PART=second" TIMEOUT 900)
   add_dependencies(test_app montage_test_plugins montage_test_sidechain montage_test_ofx montage-plugin-probe montage-pluginhost montage-cli)
   target_compile_definitions(test_app PRIVATE
     MONTAGE_CLI="$<TARGET_FILE:montage-cli>"

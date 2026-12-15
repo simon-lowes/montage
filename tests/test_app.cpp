@@ -4,6 +4,7 @@
 #include <QPointingDevice>
 #include <complex>
 #include <limits>
+#include <cstdio>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QPointer>
@@ -32340,7 +32341,10 @@ print("added " + ui["name"])
         const auto dropAt = [&](FrameTime f, Qt::KeyboardModifiers mods) {
             std::unique_ptr<QMimeData> mime(stacked->dragData());
             QVERIFY(mime);
-            const QPoint pos = pointFor(f, V1);
+            // (the pixel nearest the frame, as a drop rounds to the nearest frame: at 1.1 pixels a frame, the pixel
+            // pointFor gives for frame 100 is nearer 99)
+            QPoint pos = pointFor(f, V1);
+            pos.setX(176 + int(std::lround(double(f) * ppf_)) - timeline()->horizontalScrollBar()->value());
             QDragEnterEvent enter(pos, Qt::CopyAction, mime.get(), Qt::LeftButton, mods);
             QApplication::sendEvent(viewport(), &enter);
             QVERIFY(enter.isAccepted());
@@ -37069,8 +37073,45 @@ print("added " + ui["name"])
     }
 };
 
+// Run by ctest in two parts (tests/CMakeLists.txt), each its own process with its own time limit: with
+// MONTAGE_TEST_PART=first, the first half of the test functions in the order they are written; with
+// MONTAGE_TEST_PART=second, the rest, in their order. Without it every test runs, as before.
+#define main montageTestAppMain
 QTEST_MAIN(TestApp)
+#undef main
 #include "test_app.moc"
+
+int main(int argc, char* argv[]) {
+    const QByteArray part = qgetenv("MONTAGE_TEST_PART");
+    if (part.isEmpty()) return montageTestAppMain(argc, argv);
+    if (part != "first" && part != "second") {
+        std::fprintf(stderr, "MONTAGE_TEST_PART is first or second, not %s\n", part.constData());
+        return 2;
+    }
+    // (the test functions as Qt Test finds them: private slots without arguments returning nothing, in the order they are written)
+    std::vector<QByteArray> names;
+    const QMetaObject& meta = TestApp::staticMetaObject;
+    for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+        const QMetaMethod m = meta.method(i);
+        const QByteArray name = m.name();
+        if (m.methodType() != QMetaMethod::Slot || m.access() != QMetaMethod::Private || m.parameterCount() != 0 ||
+            m.returnType() != QMetaType::Void)
+            continue;
+        if (name == "initTestCase" || name == "cleanupTestCase" || name == "init" || name == "cleanup" || name.endsWith("_data")) continue;
+        names.push_back(name);
+    }
+    // (a run naming its own test functions, as the helper processes the tests start do, runs just those)
+    for (int a = 1; a < argc; ++a)
+        for (const QByteArray& name : names)
+            if (QByteArray(argv[a]).split(':').value(0) == name) return montageTestAppMain(argc, argv);
+    const size_t half = names.size() / 2;
+    if (part == "first") names.resize(half);
+    else names.erase(names.begin(), names.begin() + std::ptrdiff_t(half));
+    std::vector<char*> args(argv, argv + argc);
+    for (QByteArray& name : names) args.push_back(name.data());
+    args.push_back(nullptr);
+    return montageTestAppMain(int(args.size()) - 1, args.data());
+}
 
 // (AI models run on the processor in tests, so results do not depend on the machine's GPU: media/Inference.h.)
 [[maybe_unused]] static const bool kCpuInference = (qputenv("MONTAGE_INFERENCE", "cpu"), true);
