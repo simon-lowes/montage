@@ -73,6 +73,10 @@ std::string processPriority(int64_t pid);
 using namespace montage;
 using namespace montage::plugins;
 
+#ifdef __APPLE__
+const char* registerTestAuDucker();  // (tests/plugins/test_au_ducker.cpp)
+#endif
+
 namespace {
 
 const QString kClapDir = QStringLiteral(MONTAGE_TEST_CLAP_DIR);
@@ -3731,6 +3735,154 @@ private slots:
         QVERIFY(own);
         QVERIFY(restartPlugin(invert.id));
         QVERIFY(std::fabs(render(a) - 0.8f) < 1e-5f);
+    }
+
+    // Phase 24 #13: with a host for each instance, two instances of one plug-in fail apart: one hangs and later the
+    // other crashes, and each is bypassed alone while the other (until its own failure) and a third play on, for the
+    // CLAP, VST3 and LV2 test plug-ins alike.
+    void instancesHangAndCrashApart_data() {
+        QTest::addColumn<QString>("plugin");
+        QTest::newRow("CLAP") << "gain";
+#ifdef MONTAGE_WITH_VST3
+        QTest::newRow("VST3") << "vst3";
+#endif
+#ifdef MONTAGE_TEST_LV2_BUNDLE
+        QTest::newRow("LV2") << "lv2";
+#endif
+    }
+    void instancesHangAndCrashApart() {
+        QFETCH(QString, plugin);
+        const auto d = testPlugin(plugin);
+        QVERIFY(d.has_value());
+        const int missed = 6;
+        Hosting hostingMode(Isolation::PerInstance, [&](HostingSettings& s) {
+            s.autoRestarts = 0;
+            s.missedBlocks = missed;
+        });
+        std::string err;
+        std::unique_ptr<Instance> hangs, crashes, steady;
+        {
+            Fault f("hang:process:4");
+            hangs = instantiate(*d, &err);
+        }
+        {
+            Fault f("crash:process:30");
+            crashes = instantiate(*d, &err);
+        }
+        steady = instantiate(*d, &err);
+        QVERIFY2(hangs && crashes && steady, err.c_str());
+        std::vector<Instance*> all{hangs.get(), crashes.get(), steady.get()};
+        for (Instance* inst : all) QVERIFY(inst->activate(48000, 128));
+        // Three hosts, one an instance.
+        QVERIFY(hostProcessOf(hangs.get()) > 0 && hostProcessOf(crashes.get()) > 0 && hostProcessOf(steady.get()) > 0);
+        QVERIFY(hostProcessOf(hangs.get()) != hostProcessOf(crashes.get()) && hostProcessOf(crashes.get()) != hostProcessOf(steady.get()) &&
+                hostProcessOf(hangs.get()) != hostProcessOf(steady.get()));
+        std::vector<GainSetting> half;
+        for (Instance* inst : all) {
+            half.push_back(halfGain(plugin, *inst));
+            inst->setParameter(half.back().id, half.back().value);
+        }
+        RenderModeScope playing(true);
+        std::vector<float> l(128), r(128);
+        float* ch[2] = {l.data(), r.data()};
+        // (the LV2 gain's output is late by its 16 samples; the input is steady, so the last sample is the gain)
+        auto block = [&](Instance& inst) {
+            std::fill(l.begin(), l.end(), 0.5f);
+            std::fill(r.begin(), r.end(), 0.5f);
+            inst.process(ch, 2, 128);
+            return l[127];
+        };
+        int hungAt = -1, crashedAt = -1;
+        for (int b = 0; b < 200 && (hungAt < 0 || crashedAt < 0); ++b) {
+            block(*hangs);
+            if (hungAt < 0 && bypassed(hangs.get())) hungAt = b;
+            const float c = block(*crashes);
+            if (crashedAt < 0 && bypassed(crashes.get())) crashedAt = b;
+            // Until it crashes, the second plays its gain whatever the first does; the third plays it throughout.
+            if (crashedAt < 0) QVERIFY2(std::fabs(c - float(0.5 * half[1].gain)) < 1e-5f, qPrintable(QString("block %1: %2").arg(b).arg(c)));
+            const float s = block(*steady);
+            QVERIFY2(std::fabs(s - float(0.5 * half[2].gain)) < 1e-5f, qPrintable(QString("block %1: %2").arg(b).arg(s)));
+            QVERIFY(!bypassed(steady.get()));
+        }
+        // The hang is bypassed once it has been late the set blocks in a row; the crash at the block it happened in,
+        // which comes later.
+        QVERIFY2(hungAt >= 4 && hungAt <= 4 + missed + 2, qPrintable(QString::number(hungAt)));
+        // (an LV2 host runs the plug-in once more of its own, for its latency)
+        QVERIFY2(crashedAt >= 28 && crashedAt <= 32, qPrintable(QString::number(crashedAt)));
+        QVERIFY(hungAt < crashedAt);
+        // Both bypassed pass their input; the third still plays.
+        QCOMPARE(block(*hangs), 0.5f);
+        QCOMPARE(block(*crashes), 0.5f);
+        QVERIFY(std::fabs(block(*steady) - float(0.5 * half[2].gain)) < 1e-5f);
+        // Two failures of the plug-in, one each.
+        QVERIFY(eventually([&] { return failureOf(d->id).has_value() && failureOf(d->id)->count == 2; }));
+        QVERIFY(failureOf(d->id)->bypassedNow == 2);
+    }
+
+    // Phase 24 #13: a key reaches a plug-in of every format Montage hosts (CLAP, VST3 and LV2; Audio Units on macOS,
+    // in Montage's process) and turns its output down as the key moves: silence first, then steady keys and a ramp,
+    // sample for sample against out = in × (1 − min(1, |key|)).
+    void sidechainKeyReachesEveryFormat_data() { hostingRows(); }
+    void sidechainKeyReachesEveryFormat() {
+        QFETCH(bool, isolated);
+        Hosting hostingMode(isolated ? Isolation::PerInstance : Isolation::InProcess);
+        struct Tried {
+            QString name;
+            std::optional<Descriptor> d;
+            int latency = 0;
+            bool enable = false;  // (a VST3 key bus is heard once turned on, as a host does when a key is chosen)
+        };
+        std::vector<Tried> formats;
+        Registry& reg = Registry::instance();
+        isolate(reg, path("cache-sidechain-every.json"), {clapDir("sidechain")});
+        reg.scan();
+        formats.push_back({"CLAP", reg.find("clap:org.montage.test.ducker")});
+#ifdef MONTAGE_WITH_VST3
+        formats.push_back({"VST3", testPlugin("vst3"), 0, true});
+#endif
+#ifdef MONTAGE_TEST_LV2_BUNDLE
+        formats.push_back({"LV2", testPlugin("lv2"), 16});
+#endif
+#ifdef __APPLE__
+        if (!isolated) {
+            // (registered in this process only, so it is tried here and not in a host)
+            const char* registered = registerTestAuDucker();
+            QVERIFY(registered);
+            Descriptor au;
+            au.format = Format::AudioUnit;
+            au.pluginId = registered;
+            au.id = "au:" + au.pluginId;
+            au.name = "Montage: Test AU Ducker";
+            formats.push_back({"AU", au});
+        }
+#endif
+        for (const Tried& t : formats) {
+            QVERIFY2(t.d.has_value(), qPrintable(t.name));
+            std::string err;
+            auto inst = instantiate(*t.d, &err);
+            QVERIFY2(inst, qPrintable(t.name + ": " + QString::fromStdString(err)));
+            QVERIFY(inst->activate(48000, 512));
+            QVERIFY2(inst->hasSidechain(), qPrintable(t.name));
+            if (isolated) QVERIFY(hostProcessOf(inst.get()) > 0);
+            if (t.enable) inst->enableSidechain(true);
+            // Block 0: no key. Blocks 1 and 2: steady keys of 0.25 and -0.75. Block 3: a ramp from 0 to 1.2.
+            const int n = 512;
+            std::vector<float> key(size_t(4 * n));
+            for (int i = 0; i < 4 * n; ++i) key[size_t(i)] = i < n ? 0.0f : i < 2 * n ? 0.25f : i < 3 * n ? -0.75f : 1.2f * float(i - 3 * n) / n;
+            for (int b = 0; b < 4; ++b) {
+                std::vector<float> l(size_t(n), 0.8f), r(size_t(n), 0.8f);
+                float* ch[2] = {l.data(), r.data()};
+                const float* k[2] = {key.data() + size_t(b) * n, key.data() + size_t(b) * n};
+                inst->setSidechain(b == 0 ? nullptr : k, b == 0 ? 0 : 2);
+                inst->process(ch, 2, n);
+                for (int i = b == 0 ? t.latency : 0; i < n; ++i) {
+                    const float want = 0.8f * (1.0f - std::fmin(1.0f, std::fabs(key[size_t(b * n + i)])));
+                    if (std::fabs(l[size_t(i)] - want) > 1e-5f || std::fabs(r[size_t(i)] - want) > 1e-5f)
+                        QFAIL(qPrintable(QString("%1: block %2, sample %3: %4, not %5").arg(t.name).arg(b).arg(i).arg(l[size_t(i)]).arg(want)));
+                }
+            }
+            qInfo("%s%s: the key heard sample for sample", qPrintable(t.name), isolated ? " (in its own host)" : "");
+        }
     }
 
     void mcpReportsAndSetsPluginHosting() {
