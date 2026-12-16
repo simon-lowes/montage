@@ -40994,9 +40994,15 @@ private slots:
         QVERIFY(js("r.live").toBool());
         QVERIFY2(js("r.parts").toInt() > 0, qPrintable(js("JSON.stringify(r)").toString()));
         QThread::msleep(2000);
-        // (a player held up by a loaded machine falls behind and catches up again: read until it has, for some seconds)
+        // (a player held up by a loaded machine falls behind and catches up again: read until it has, for some seconds;
+        // one left far behind, 15 s once on a Mac runner, more than it can catch up at its 1.5 times speed, is sent to
+        // the live edge, as a viewer's Live button does, and read again there)
         int hlsDelay = js(delay).toInt();
-        for (int n = 0; n < 4 && !(hlsDelay > 0 && hlsDelay < 6000); ++n) hlsDelay = js(delay).toInt();
+        for (int n = 0; n < 4 && !(hlsDelay > 0 && hlsDelay < 6000); ++n) {
+            if (hlsDelay >= 6000)
+                js("(() => { const p = h.liveSyncPosition; if (p) document.querySelector('video').currentTime = p; return true; })()");
+            hlsDelay = js(delay).toInt();
+        }
         qInfo("LL-HLS delay %d ms", hlsDelay);
         // (the aim is under 3 s, as printed; the bound is generous for loaded CI machines, a Mac runner's LL-HLS 3.3 s)
         QVERIFY2(hlsDelay > 0 && hlsDelay < 6000, qPrintable(QString::number(hlsDelay)));
