@@ -285,6 +285,9 @@ jobs:
               case $t in
                 test_render) part=rest ;;
                 test_render_review) bin=test_render part=review ;;
+                # (test_app too: its first half, then the rest as test_app_second)
+                test_app) part=first ;;
+                test_app_second) bin=test_app part=second ;;
               esac
               # (what failed under ctest itself, which a second run can miss)
               { grep -A3 '^FAIL!' "build/tests/$t-ctest.txt" | tr -d '\r' | awk '/^FAIL!/ { if (m) print m; m = $0; next } /^[ \t]/ { m = m " " $0 } END { if (m) print m }' |
