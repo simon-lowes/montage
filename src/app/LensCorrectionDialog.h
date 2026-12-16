@@ -1,4 +1,4 @@
-// Montage — Clip › Correct Lens… (Premiere's and Resolve's lens correction, Lightroom's profiles): the camera and lens
+// Montage — Clip › Correct Lens…: the camera and lens
 // a clip was shot with, from lensfun's profiles (the camera suggested by the clip's Camera Model, a fixed lens with
 // it), the focal length and aperture; Apply puts a Lens Correction first on the clip (or on every clip of its media).
 // The Inspector's Choose Lens… opens it for a Lens Correction already there.

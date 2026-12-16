@@ -20,6 +20,8 @@
 #include "core/Ambisonics.h"
 #include "core/Cea708.h"
 #include "core/FilmCount.h"
+#include "media/DpxHeader.h"
+#include "core/History.h"
 #include "SpatialAudio.h"
 #include "core/Expression.h"
 #include "core/Interpretation.h"
@@ -62,6 +64,7 @@ extern "C" {
 #include "render/ColorSpace.h"
 #include "render/HdrStill.h"
 #include "media/GainMap.h"
+#include "render/Fdl.h"
 
 namespace montage {
 
@@ -646,6 +649,10 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         if (!mi.camera.empty() && !m.metadata.count("camera")) m.metadata["camera"] = mi.camera;
         if (!mi.lens.empty() && !m.metadata.count("lens")) m.metadata["lens"] = mi.lens;
         if (mi.iso > 0 && !m.metadata.count("iso")) m.metadata["iso"] = std::to_string(mi.iso);
+        // (what was done to the frames: dual ISO merged, compression undone, focus pixels filled from which map)
+        if (mi.dualIso) m.metadata["dual_iso"] = mi.secondIso > 0 ? std::to_string(mi.iso) + "/" + std::to_string(mi.secondIso) : "yes";
+        if (mi.lzma || mi.delta) m.metadata["compression"] = mi.lzma && mi.delta ? "LZMA, delta" : mi.lzma ? "LZMA" : "delta";
+        if (!mi.focusPixelMap.empty()) m.metadata["focus_pixel_map"] = mi.focusPixelMap.substr(mi.focusPixelMap.find_last_of("/\\") + 1);
         out = m;
         return true;
     }
@@ -1107,7 +1114,26 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
             if (!h.format.empty() && !m.metadata.count("film_format")) m.metadata["film_format"] = h.format;
             if (!h.slate.empty() && !m.metadata.count("slate")) m.metadata["slate"] = h.slate;
         }
+        // A DPX's own header: its television timecode (counted at the sequence's rate), what wrote it and for which
+        // project, and its colour space where the writer named one Montage knows (Montage's DPX export does).
+        if (DpxHeader d; ext == "dpx" && readDpxHeader(first, d)) {
+            FrameTime t = 0;
+            if (m.timecode < 0 && !d.timecode.empty() && m.fps.valid() && parseTimecode(d.timecode, m.fps, t))
+                m.timecode = double(t) * m.fps.den / m.fps.num;
+            auto keep = [&](const char* key, const std::string& v) {
+                if (!v.empty() && !m.metadata.count(key)) m.metadata[key] = v;
+            };
+            keep("device", d.inputDevice.empty() ? d.creator : d.inputDevice);
+            keep("software", d.creator);
+            keep("project", d.project);
+            keep("copyright", d.copyright);
+            if (findColorSpace(d.description)) m.colorSpace = d.description;
+        }
     }
+    // A framing decision list the camera file carries (in its metadata or its sidecar XML), attached as an FDL file
+    // chosen for it would be.
+    if (ImageSequence seq; m.kind == MediaKind::Video && m.fdl.empty() && !parseImageSequencePath(path, seq))
+        if (const std::string fdl = embeddedFdl(uninterpretedPath(path)); !fdl.empty()) attachEmbeddedFdl(m, fdl);
     // A field recorder's WAV: its timecode stamp, scene, take, notes and channel names.
     if (fmt->iformat && std::strstr(fmt->iformat->name, "wav")) {
         FieldRecording rec;

@@ -41,7 +41,7 @@ bool lensCorrectionPlan(const Effect& e, FrameTime t, int width, int height, Len
 void cornerPin(const Effect& e, FrameTime t, Image& img);
 void letterbox(const Effect& e, FrameTime t, Image& img);
 void posterize(const Effect& e, FrameTime t, Image& img);
-// Magnify (Premiere 26.3's magnifying lens): a circle or square of the picture shown enlarged in place, with a soft
+// Magnify: a circle or square of the picture shown enlarged in place, with a soft
 // edge, a border and an opacity.
 void magnify(const Effect& e, FrameTime t, Image& img, double pixelScale);
 // Channel Blur: red, green, blue and alpha blurred by their own amounts, in both or one direction.

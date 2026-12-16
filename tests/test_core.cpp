@@ -1403,6 +1403,45 @@ private slots:
             c0.markers.clear();
             c0.sourceIn = 0;
         }
+        // Shot changes found inside a clip's footage as the caption check runs (kept with the project as the footage's
+        // stored analysis, in seconds of the file) count where the clip shows them, with no marker made for them.
+        {
+            Fixture fx;
+            const double f = fx.s().fps.toDouble();
+            const Id c = fx.put(V1, 0, 100, 30);  // source frames 30 to 130
+            QCOMPARE(footageWantingShotChanges(fx.p, fx.s()), std::vector<Id>{fx.media});
+            QVERIFY(captionShotChanges(fx.s(), &fx.p).empty());
+            // Cuts at source frames 70 and 110, and one past the clip's end.
+            QVERIFY(storeShotChanges(fx.p, fx.media, "/nonexistent/clip.mov", {500 / f, 70 / f, 110 / f}, ""));
+            QVERIFY(captionShotChanges(fx.s()).empty());
+            QCOMPARE(captionShotChanges(fx.s(), &fx.p), (std::vector<FrameTime>{40, 80}));
+            QVERIFY(edit::clipById(fx.s(), c)->markers.empty());
+            // Looked at once: not wanted again, and not stored over.
+            QVERIFY(footageWantingShotChanges(fx.p, fx.s()).empty());
+            QVERIFY(!storeShotChanges(fx.p, fx.media, "/nonexistent/clip.mov", {1.0}, ""));
+            QCOMPARE(fx.p.findMedia(fx.media)->analysis->cuts.size(), size_t(3));
+            // They stay on their moment of the footage when the clip is slipped.
+            edit::clipById(fx.s(), c)->sourceIn = 40;
+            QCOMPARE(captionShotChanges(fx.s(), &fx.p), (std::vector<FrameTime>{30, 70}));
+            // A caption starting just after one is reported, and fixed onto it.
+            std::vector<Caption> caps = {{34, 60, "Starts just after it"}};
+            QVERIFY(checkCaptions(caps, fx.s().fps, {}, captionShotChanges(fx.s(), &fx.p))[0] & kCaptionNearShotChange);
+            QCOMPARE(fixCaptionTiming(caps, fx.s().fps, {}, captionShotChanges(fx.s(), &fx.p)), 1);
+            QCOMPARE(caps[0].start, FrameTime(30));
+            // Another file in the item's place now is looked at afresh; footage that could not be read is not looked at again.
+            QVERIFY(!storeShotChanges(fx.p, fx.media, "/elsewhere/clip.mov", {}, ""));
+            Fixture bad;
+            bad.put(V1, 0, 50, 0);
+            QVERIFY(storeShotChanges(bad.p, bad.media, "/nonexistent/clip.mov", {}, "Its pictures could not be read"));
+            QVERIFY(footageWantingShotChanges(bad.p, bad.s()).empty());
+            QVERIFY(bad.p.findMedia(bad.media)->analysis->failed.count("cuts"));
+            QVERIFY(captionShotChanges(bad.s(), &bad.p).empty());
+            // Clips on a track that is not shown, and disabled ones, are not looked at.
+            Fixture hidden;
+            const Id h = hidden.put(V1, 0, 50, 0);
+            edit::clipById(hidden.s(), h)->enabled = false;
+            QVERIFY(footageWantingShotChanges(hidden.p, hidden.s()).empty());
+        }
         // A shot change marked on a picture goes on its linked sound too, at the sound's own source time for that
         // frame and once only; a clip that is not linked, or not playing at that frame, gets none; and the sequence
         // counts the shot change once.
@@ -1522,7 +1561,8 @@ private slots:
             t.captions = caps;
             Sequence seq;
             seq.fps = fps;
-            QCOMPARE(exportCaptions(t, seq, "ebu-tt-d"), doc);
+            // (with the metadata a sequence gives: what wrote it, and the picture's shape)
+            QCOMPARE(exportCaptions(t, seq, "ebu-tt-d"), captionsToEbuTtD(caps, fps, "de", style, ebuTtDMetadataFor(seq)));
             // The EBU's schema passes it, where MONTAGE_TEST_EBUTTD_SCHEMA names it (and xmllint is at hand).
             const QString schema = qEnvironmentVariable("MONTAGE_TEST_EBUTTD_SCHEMA");
             if (schema.isEmpty()) continue;
@@ -1536,6 +1576,107 @@ private slots:
             QVERIFY2(lint.waitForFinished(120000), "xmllint did not finish");
             QVERIFY2(lint.exitCode() == 0, lint.readAll().constData());
         }
+
+        // Its optional metadata: the originating system, the picture's aspect ratio and AFD, and bar data (top and
+        // bottom bars, or left and right ones), written in the schema's order and read back as set.
+        const std::vector<Caption> two = {{10, 50, "First"}, {60, 100, "Second"}};
+        EbuTtDMetadata letterbox;
+        letterbox.originatingSystem = "Montage 9.9 & co";
+        letterbox.aspectRatio = "16:9";
+        letterbox.activeFormat = "0100";
+        letterbox.topBarEnd = 131, letterbox.bottomBarStart = 948;
+        EbuTtDMetadata pillarbox = letterbox;
+        pillarbox.aspectRatio = "4:3";
+        pillarbox.topBarEnd = pillarbox.bottomBarStart = -1;
+        pillarbox.leftBarEnd = 239, pillarbox.rightBarStart = 1680;
+        for (const EbuTtDMetadata& set : {letterbox, pillarbox, EbuTtDMetadata{}}) {
+            const std::string doc = captionsToEbuTtD(two, Rational{25, 1}, "en", {}, set);
+            EbuTtDMetadata back;
+            QCOMPARE(readEbuTtDMetadata(doc, back), !(set == EbuTtDMetadata{}));
+            QCOMPARE(back, set);
+            std::vector<Caption> read;
+            QVERIFY(parseTtml(doc, Rational{25, 1}, read));
+            QCOMPARE(read, two);
+            const size_t conforms = doc.find("conformsToStandard"), system = doc.find("documentOriginatingSystem"),
+                         ratio = doc.find("documentTargetAspectRatio"), afd = doc.find("documentTargetActiveFormatDescriptor"),
+                         bars = doc.find("documentIntendedTargetBarData");
+            if (!set.originatingSystem.empty()) QVERIFY(conforms < system && system < ratio && ratio < afd && afd < bars && bars != std::string::npos);
+            if (set.topBarEnd >= 0)
+                QVERIFY(doc.find("position=\"topBottom\" lineNumberEndOfTopBar=\"131\" lineNumberStartOfBottomBar=\"948\"") != std::string::npos);
+            if (set.leftBarEnd >= 0)
+                QVERIFY(doc.find("position=\"leftRight\" pixelNumberEndOfLeftBar=\"239\" pixelNumberStartOfRightBar=\"1680\"") != std::string::npos);
+            const QString schema = qEnvironmentVariable("MONTAGE_TEST_EBUTTD_SCHEMA");
+            if (schema.isEmpty()) continue;
+            QTemporaryFile file(QDir::temp().filePath("ebuttd-XXXXXX.xml"));
+            QVERIFY(file.open());
+            file.write(doc.data(), qint64(doc.size()));
+            file.close();
+            QProcess lint;
+            lint.setProcessChannelMode(QProcess::MergedChannels);
+            lint.start("xmllint", {"--noout", "--nonet", "--schema", schema, file.fileName()});
+            QVERIFY2(lint.waitForFinished(120000), "xmllint did not finish");
+            QVERIFY2(lint.exitCode() == 0, lint.readAll().constData());
+        }
+        // Exported by name, it says Montage made it and the sequence's aspect ratio, unless other metadata is given.
+        CaptionTrack t;
+        t.captions = two;
+        Sequence seq;
+        seq.fps = Rational{25, 1};
+        seq.width = 3840, seq.height = 1600;
+        EbuTtDMetadata made;
+        QVERIFY(readEbuTtDMetadata(exportCaptions(t, seq, "ebu-tt-d"), made));
+        QCOMPARE(made.originatingSystem, std::string("Montage ") + MONTAGE_VERSION);
+        QCOMPARE(made.aspectRatio, std::string("12:5"));
+        QVERIFY(readEbuTtDMetadata(exportCaptions(t, seq, "ebu-tt-d", &letterbox), made));
+        QCOMPARE(made, letterbox);
+    }
+
+    void imsc13() {
+        // IMSC 1.3 text: the profile signalled as TTML2 has it (IMSC 1.3's designator, and 1.1's beside it), the picture's
+        // aspect ratio, and the captions read back as written at each rate.
+        for (const Rational fps : {Rational{24000, 1001}, Rational{25, 1}, Rational{60, 1}}) {
+            std::vector<Caption> caps = {{10, 50, "First line\nsecond line"}, {60, 100, "On top & <left>"}, {120, 3600 * 30, "Long"}};
+            caps[1].vertical = kCaptionTop, caps[1].align = kCaptionLeft;
+            caps[2].italic = true;
+            caps[2].colour = "#ffff00";
+            CaptionStyle style;
+            style.boxOpacity = 0.5;
+            const std::string doc = captionsToImsc13(caps, fps, "fr", style, 1920, 1080);
+            QVERIFY(doc.find("ttp:contentProfiles=\"http://www.w3.org/ns/ttml/profile/imsc1.1/text "
+                             "http://www.w3.org/ns/ttml/profile/imsc1.3/text\"") != std::string::npos);
+            QVERIFY(doc.find("ttp:displayAspectRatio=\"16 9\"") != std::string::npos);
+            QVERIFY(doc.find("ttp:profile=") == std::string::npos);  // (TTML2's signalling only)
+            std::vector<Caption> back;
+            std::string err;
+            QVERIFY2(parseTtml(doc, fps, back, &err), err.c_str());
+            QCOMPARE(back, caps);
+            CaptionTrack t;
+            t.language = "fr";
+            t.style = style;
+            t.captions = caps;
+            Sequence seq;
+            seq.fps = fps;
+            seq.width = 1920, seq.height = 1080;
+            QCOMPARE(exportCaptions(t, seq, "imsc-1.3"), doc);
+            QVERIFY(captionFormatKnown("imsc-1.3"));
+            // TTML2's schema passes it, where MONTAGE_TEST_TTML_SCHEMA names it (and xmllint is at hand).
+            const QString schema = qEnvironmentVariable("MONTAGE_TEST_TTML_SCHEMA");
+            if (schema.isEmpty()) {
+                qInfo("MONTAGE_TEST_TTML_SCHEMA not set: the document is not checked against TTML2's schema");
+                continue;
+            }
+            QTemporaryFile file(QDir::temp().filePath("imsc13-XXXXXX.ttml"));
+            QVERIFY(file.open());
+            file.write(doc.data(), qint64(doc.size()));
+            file.close();
+            QProcess lint;
+            lint.setProcessChannelMode(QProcess::MergedChannels);
+            lint.start("xmllint", {"--noout", "--nonet", "--schema", schema, file.fileName()});
+            QVERIFY2(lint.waitForFinished(120000), "xmllint did not finish");
+            QVERIFY2(lint.exitCode() == 0, lint.readAll().constData());
+        }
+        // Without a frame size, no aspect ratio.
+        QVERIFY(captionsToImsc13({{0, 10, "A"}}, Rational{25, 1}).find("displayAspectRatio") == std::string::npos);
     }
 
     void captionChecksAndTools() {
@@ -3860,6 +4001,36 @@ private slots:
         QCOMPARE(bt.captions[0].wordTimes.size(), size_t(5));
         QVERIFY(std::fabs(bt.captions[0].wordTimes[2] - want[2]) < 1e-3);
         s.captionTracks.clear();
+        // For translating, one caption to each sentence, from its first word to its last: "two three." from frame
+        // 100 to "three."'s end at 3.4 s of media (frame 111.25, so 112), "Four five six." from 3.5 s (frame 112.5,
+        // so 112) to frame 130; in the transcript's language, each word's time kept.
+        p.media[0].transcript = [&] {
+            auto en = std::make_shared<Transcript>(*p.media[0].transcript);
+            en->language = "en";
+            return en;
+        }();
+        const CaptionTrack sentences = transcriptSentenceTrack(p, s);
+        QCOMPARE(sentences.name, std::string("Transcript"));
+        QCOMPARE(sentences.language, std::string("en"));
+        QCOMPARE(sentences.captions.size(), size_t(2));
+        QCOMPARE(QString::fromStdString(sentences.captions[0].text), QString("two three."));
+        QCOMPARE(sentences.captions[0].start, FrameTime(100));
+        QCOMPARE(sentences.captions[0].end, FrameTime(112));
+        QCOMPARE(QString::fromStdString(sentences.captions[1].text), QString("Four five six."));
+        QCOMPARE(sentences.captions[1].start, FrameTime(112));
+        QCOMPARE(sentences.captions[1].end, FrameTime(130));
+        QCOMPARE(sentences.captions[1].wordTimes.size(), size_t(3));
+        QCOMPARE(sentences.captions[1].wordTimes[0], 0.5 / 18);  // ("Four" at frame 112.5 of 112-130)
+        // Translated, each sentence keeps its time; the new words have no times of their own.
+        const CaptionTrack german = translatedTrack(sentences, {"zwei drei.", "vier fuenf sechs."}, p.newId(), "de", "German");
+        QCOMPARE(german.name, std::string("Transcript (German)"));
+        QCOMPARE(german.captions.size(), size_t(2));
+        for (size_t i = 0; i < 2; ++i) {
+            QCOMPARE(german.captions[i].start, sentences.captions[i].start);
+            QCOMPARE(german.captions[i].end, sentences.captions[i].end);
+            QVERIFY(german.captions[i].wordTimes.empty());
+        }
+        QCOMPARE(QString::fromStdString(german.captions[1].text), QString("vier fuenf sechs."));
         // Without transcripts there is nothing to caption.
         p.media[0].transcript.reset();
         QVERIFY(captionsFromTranscripts(p, s).empty());
@@ -7001,46 +7172,147 @@ private slots:
             return !r.ok && r.error.find(word) != std::string::npos && f.s() == was && f.p.sequences.size() == sequences && f.p.media.size() == media;
         };
         {
-            // Audio tracks mixed differently: an insert on one, another pan, or automation on one.
+            // Audio tracks mixed differently (another pan, an insert, automation) take their mix into the nested
+            // sequence, and the compound's sound goes on a track whose mix changes nothing.
+            const TrackRef A3{TrackKind::Audio, 2};
             Fixture f;
             sound(f, A1, 0, 60);
             sound(f, A2, 0, 60);
             trackAt(f.s(), A2)->pan = 0.5;
-            QVERIFY(refused(f, 10, 50, "mixed differently"));
+            const Id seq = f.s().id;
+            {
+                Fixture g = f;
+                const Result r = nestRange(g.p, g.s(), 10, 50, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Sequence& outer = *g.p.findSequence(seq);
+                // (A1's own mix changes nothing: the compound's sound is on it)
+                const Sequence* nested = compoundOn(g.p, *trackAt(outer, A1));
+                QVERIFY(nested);
+                QCOMPARE(trackAt(*nested, A2)->pan, 0.5);
+                QCOMPARE(trackAt(*nested, A1)->pan, 0.0);
+                QCOMPARE(trackAt(outer, A2)->pan, 0.5);
+            }
             trackAt(f.s(), A2)->pan = 0;
             trackAt(f.s(), A2)->effects.push_back(makeEffect(f.p, "compressor"));
-            QVERIFY(refused(f, 10, 50, "mixed differently"));
-            trackAt(f.s(), A2)->effects.clear();
             trackAt(f.s(), A1)->volumeAuto.keys = {{0, -6.0}, {60, 0.0}};
-            QVERIFY(refused(f, 10, 50, "mixed differently"));
+            {
+                // Neither A1 nor A2 is plain: the compound's sound goes on A3, empty there and plain.
+                Fixture g = f;
+                const Result r = nestRange(g.p, g.s(), 10, 50, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Sequence& outer = *g.p.findSequence(seq);
+                QCOMPARE(outer.audioTracks.size(), size_t(3));
+                const Sequence* nested = compoundOn(g.p, *trackAt(outer, A3));
+                QVERIFY(nested);
+                QCOMPARE(trackAt(*nested, A2)->effects.size(), size_t(1));
+                QCOMPARE(trackAt(*nested, A2)->effects[0].type, std::string("compressor"));
+                QVERIFY(trackAt(*nested, A2)->effects[0].id != trackAt(outer, A2)->effects[0].id);
+                // (A1's lane keyed from the nest's start: 0 and 60 become -10 and 50)
+                QCOMPARE(trackAt(*nested, A1)->volumeAuto.keys.size(), size_t(2));
+                QCOMPARE(trackAt(*nested, A1)->volumeAuto.keys[0].t, FrameTime(-10));
+                QCOMPARE(trackAt(*nested, A1)->volumeAuto.keys[1].t, FrameTime(50));
+                QCOMPARE(trackAt(outer, A1)->volumeAuto.keys[0].t, FrameTime(0));
+            }
+            {
+                // With A3 in use over the range too, a new track takes the sound.
+                Fixture g = f;
+                sound(g, A3, 0, 60);
+                trackAt(g.s(), A3)->pan = -0.5;
+                const Result r = nestRange(g.p, g.s(), 10, 50, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Sequence& outer = *g.p.findSequence(seq);
+                QCOMPARE(outer.audioTracks.size(), size_t(4));
+                QVERIFY(compoundOn(g.p, outer.audioTracks[3]));
+                QCOMPARE(trackAt(*compoundOn(g.p, outer.audioTracks[3]), A3)->pan, -0.5);
+            }
+            // A track sending to a bus, or tracks feeding different buses, are still refused.
+            Bus bus;
+            bus.id = f.p.newId();
+            f.s().buses.push_back(bus);
+            trackAt(f.s(), A2)->sends.push_back(Send{bus.id});
+            QVERIFY(refused(f, 10, 50, "sends to a bus"));
+            trackAt(f.s(), A2)->sends.clear();
+            trackAt(f.s(), A2)->output = bus.id;
+            QVERIFY(refused(f, 10, 50, "different buses"));
             // One of them alone nests, its track's automation playing on as before.
-            const Id seq = f.s().id;
             QVERIFY(nestRange(f.p, f.s(), 10, 50, {A1}, "Range").ok);
             QCOMPARE(trackAt(*f.p.findSequence(seq), A1)->volumeAuto.keys.size(), size_t(2));
         }
         {
-            // A locked track with a picture in the range, between two that are nested.
+            // A locked track with a picture in the range, between two that are nested, keeps its place: the tracks
+            // below it and above it become a compound each.
             Fixture f;
             f.put(V1, 0, 60);
-            f.put(V2, 0, 60);
+            const Id kept = f.put(V2, 0, 60);
             f.put(V3, 0, 60);
             trackAt(f.s(), V2)->locked = true;
-            QVERIFY(refused(f, 10, 50, "between tracks"));
-            // Turned off as well, it is not seen, so nothing ends up on the wrong side of it.
-            trackAt(f.s(), V2)->muted = true;
-            QVERIFY(nestRange(f.p, f.s(), 10, 50, allTracks(f.s()), "Range").ok);
+            const Id seq = f.s().id;
+            const Result r = nestRange(f.p, f.s(), 10, 50, allTracks(f.s()), "Range");
+            QVERIFY2(r.ok, r.error.c_str());
+            QCOMPARE(r.created.size(), size_t(2));
+            const Sequence& outer = *f.p.findSequence(seq);
+            QCOMPARE(trackAt(outer, V2)->clips.size(), size_t(1));
+            QVERIFY(trackAt(outer, V2)->clips[0].id == kept && trackAt(outer, V2)->clips[0].duration == 60);
+            const Sequence* below = compoundOn(f.p, *trackAt(outer, V1));
+            const Sequence* above = compoundOn(f.p, *trackAt(outer, V3));
+            QVERIFY(below && above && below != above);
+            QCOMPARE(above->name, std::string("Range 2"));
+            QVERIFY(trackAt(*below, V3)->clips.empty() && trackAt(*above, V1)->clips.empty());
+            QCOMPARE(trackAt(*above, V3)->clips.size(), size_t(1));
+            QCOMPARE(trackAt(outer, V3)->clips[1].start, FrameTime(10));
+            QCOMPARE(trackAt(outer, V3)->clips[1].duration, FrameTime(40));
+            // The two compounds move together.
+            QVERIFY(clipById(outer, r.created[0])->linkGroup != 0);
+            QCOMPARE(clipById(outer, r.created[0])->linkGroup, clipById(outer, r.created[1])->linkGroup);
         }
         {
-            // A dissolve across In, and a fade that Out would cut through.
+            // A dissolve across In goes into the compound whole: the nest starts where the dissolve does, and the
+            // compound is cut at In, its piece before In playing the dissolve's first frames.
             Fixture f;
             const Id first = f.put(V1, 0, 30, 20);
             f.put(V1, 30, 30, 20);
+            f.put(V2, 0, 60);
             const Result tr = addTransition(f.p, f.s(), first, Edge::Out, "cross_dissolve", 10);
             QVERIFY2(tr.ok, tr.error.c_str());
-            QVERIFY(refused(f, 30, 50, "crosses In"));
-            QVERIFY(refused(f, 5, 28, "crosses Out"));
-            // Clear of it on both sides, the dissolve goes into the compound with its two clips.
             const Id seq = f.s().id;
+            {
+                Fixture g = f;
+                const Result r = nestRange(g.p, g.s(), 30, 50, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Sequence& outer = *g.p.findSequence(seq);
+                const Track& v1 = *trackAt(outer, V1);
+                QCOMPARE(v1.clips.size(), size_t(4));  // 0-25, the compound's piece 25-30, the compound 30-50, 50-60
+                QCOMPARE(v1.clips[0].end(), FrameTime(25));
+                QCOMPARE(v1.clips[1].start, FrameTime(25));
+                QCOMPARE(v1.clips[2].start, FrameTime(30));
+                QCOMPARE(v1.clips[2].duration, FrameTime(20));
+                QCOMPARE(v1.clips[2].sourceIn, 5.0);
+                QCOMPARE(v1.clips[1].mediaId, v1.clips[2].mediaId);
+                QCOMPARE(r.created.at(0), v1.clips[2].id);
+                QVERIFY(v1.transitions.empty());
+                // (V2 too from 25, so it stays above the dissolve)
+                QCOMPARE(trackAt(outer, V2)->clips[0].end(), FrameTime(25));
+                const Sequence* nested = compoundOn(g.p, v1);
+                QVERIFY(nested);
+                QCOMPARE(trackAt(*nested, V1)->transitions.size(), size_t(1));
+                QCOMPARE(trackAt(*nested, V1)->clips[0].start, FrameTime(0));
+                QCOMPARE(trackAt(*nested, V1)->clips[0].end(), FrameTime(5));
+                QCOMPARE(trackAt(*nested, V2)->clips.size(), size_t(1));
+            }
+            {
+                // Across Out: the nest ends where the dissolve does, and the compound's piece after Out plays its end.
+                Fixture g = f;
+                const Result r = nestRange(g.p, g.s(), 5, 28, allTracks(g.s()), "Range");
+                QVERIFY2(r.ok, r.error.c_str());
+                const Track& v1 = *trackAt(*g.p.findSequence(seq), V1);
+                QCOMPARE(v1.clips.size(), size_t(4));  // 0-5, the compound 5-28, its piece 28-35, 35-60
+                QCOMPARE(v1.clips[1].start, FrameTime(5));
+                QCOMPARE(v1.clips[1].end(), FrameTime(28));
+                QCOMPARE(v1.clips[2].end(), FrameTime(35));
+                QCOMPARE(v1.clips[3].start, FrameTime(35));
+                QCOMPARE(r.created.size(), size_t(2));
+            }
+            // Clear of it on both sides, the dissolve goes into the compound with its two clips.
             QVERIFY(nestRange(f.p, f.s(), 20, 40, allTracks(f.s()), "Range").ok);
             const Sequence* nested = compoundOn(f.p, *trackAt(*f.p.findSequence(seq), V1));
             QVERIFY(nested);
@@ -17183,6 +17455,144 @@ private slots:
         // The group goes; its tracks stay.
         QVERIFY(edit::removeTrackGroup(s, group).ok);
         QVERIFY(s.trackGroups.empty() && s.audioTracks[1].group == 0);
+    }
+
+    // A track group holds whole track folders, and a track keeps its own setting of a group switch.
+    void trackGroupsHoldFoldersAndPerTrackSwitches() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        const TrackRef v1{TrackKind::Video, 0}, a1{TrackKind::Audio, 0}, a2{TrackKind::Audio, 1}, a3{TrackKind::Audio, 2};
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Audio;
+        m.name = "mic.wav";
+        m.path = "/nonexistent/mic.wav";
+        m.duration = 10.0;
+        m.hasAudio = true;
+        p.media.push_back(m);
+        for (int k = 0; k < 3; ++k) {
+            Clip c = makeClip(p, p.media.back(), TrackKind::Audio, s);
+            c.start = 30;
+            c.duration = 240;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Audio, k}, c).ok);
+        }
+        // A1 and A2 in the folder Dialogue; a group of the folder and V1.
+        QVERIFY(edit::setTrackFolder(s, {a1, a2}, "Dialogue").ok);
+        QVERIFY(!edit::createTrackGroup(p, s, "None", {}, {{TrackKind::Audio, "Nothing"}}).ok);  // (no such folder)
+        const edit::Result made = edit::createTrackGroup(p, s, "Scene", {v1}, {{TrackKind::Audio, "Dialogue"}});
+        QVERIFY2(made.ok, made.error.c_str());
+        const Id group = made.created.front();
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        QVERIFY(trackAt(s, a1)->group == 0 && trackGroupOf(s, *trackAt(s, a1)) == group);
+        // The group acts on every track in the folder: a cut on A1 cuts A2 (and not A3, outside it).
+        QVERIFY(edit::razorTogether(p, s, {a1}, 120).ok);
+        QCOMPARE(trackAt(s, a2)->clips.size(), size_t(2));
+        QCOMPARE(trackAt(s, a3)->clips.size(), size_t(1));
+        // A track put in the folder later is in the group too; taken out, it is not.
+        QVERIFY(edit::setTrackFolder(s, {a3}, "Dialogue").ok);
+        QCOMPARE(groupTracks(s, a1, GroupSwitch::Mute), (std::vector<TrackRef>{a1, v1, a2, a3}));
+        QVERIFY(edit::setTrackMuted(s, a1, true).ok);
+        QVERIFY(trackAt(s, a2)->muted && trackAt(s, a3)->muted && trackAt(s, v1)->muted);
+        QVERIFY(edit::setTrackMuted(s, a1, false).ok);
+        QVERIFY(edit::setTrackFolder(s, {a3}, "").ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        // A track in a group of its own stays there though its folder is in another.
+        const edit::Result other = edit::createTrackGroup(p, s, "Other", {a2});
+        QVERIFY(other.ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1}));
+        QVERIFY(edit::setTrackGroup(s, {a2}, 0).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        // Lock, solo and show are switches of their own.
+        QVERIFY(edit::setTrackLocked(s, a2, true).ok);
+        QVERIFY(trackAt(s, a1)->locked && trackAt(s, v1)->locked && !trackAt(s, a3)->locked);
+        QVERIFY(edit::setTrackLocked(s, a1, false).ok);
+        QVERIFY(!trackAt(s, a2)->locked && !trackAt(s, v1)->locked);
+        TrackGroup sw = *findTrackGroup(s, group);
+        sw.solo = false;
+        sw.show = false;
+        QVERIFY(edit::setTrackGroupSwitches(s, group, sw).ok);
+        QCOMPARE(findTrackGroup(s, group)->folders, std::vector<std::string>{"A/Dialogue"});  // (kept)
+        QVERIFY(edit::setTrackSoloed(s, a1, true).ok);
+        QVERIFY(!trackAt(s, a2)->solo);
+        QVERIFY(edit::setTrackSoloed(s, a1, false).ok);
+        QVERIFY(edit::setTrackMuted(s, a1, true).ok);  // (mute on: A2 too; show off: not V1's picture)
+        QVERIFY(trackAt(s, a2)->muted && !trackAt(s, v1)->muted);
+        QVERIFY(edit::setTrackMuted(s, a1, false).ok);
+        // A track whose switch differs from the group keeps it when the group's switch changes.
+        QVERIFY(edit::setTrackGroupSwitch(s, a2, GroupSwitch::Mute, false).ok);
+        QVERIFY(!edit::setTrackGroupSwitch(s, a2, GroupSwitch::Mute, false).ok);  // (no change)
+        QVERIFY(edit::setTrackMuted(s, a1, true).ok);
+        QVERIFY(!trackAt(s, a2)->muted);
+        QVERIFY(edit::setTrackMuted(s, a1, false).ok);
+        QVERIFY(edit::setTrackMuted(s, a2, true).ok);  // (its own mute reaches no one)
+        QVERIFY(!trackAt(s, a1)->muted);
+        QVERIFY(edit::setTrackMuted(s, a2, false).ok);
+        sw = *findTrackGroup(s, group);
+        sw.mute = false;
+        QVERIFY(edit::setTrackGroupSwitches(s, group, sw).ok);
+        sw.mute = true;
+        QVERIFY(edit::setTrackGroupSwitches(s, group, sw).ok);
+        QCOMPARE(trackAt(s, a2)->groupSwitches.at("mute"), false);
+        QVERIFY(edit::setTrackMuted(s, a1, true).ok);
+        QVERIFY(!trackAt(s, a2)->muted);
+        QVERIFY(edit::setTrackMuted(s, a1, false).ok);
+        // On while the group's is off, it acts with the other tracks that have it on.
+        sw.editing = false;
+        QVERIFY(edit::setTrackGroupSwitches(s, group, sw).ok);
+        QVERIFY(edit::setTrackGroupSwitch(s, a1, GroupSwitch::Editing, true).ok);
+        QCOMPARE(groupTracks(s, a1, GroupSwitch::Editing), std::vector<TrackRef>{a1});
+        QVERIFY(edit::setTrackGroupSwitch(s, v1, GroupSwitch::Editing, true).ok);
+        QCOMPARE(groupTracks(s, a1, GroupSwitch::Editing), (std::vector<TrackRef>{a1, v1}));
+        QCOMPARE(groupTracks(s, a2, GroupSwitch::Editing), std::vector<TrackRef>{a2});
+        // Following the group again.
+        QVERIFY(edit::setTrackGroupSwitch(s, v1, GroupSwitch::Editing, std::nullopt).ok);
+        QVERIFY(trackAt(s, v1)->groupSwitches.empty());
+        // Saved and opened again: the folders and the tracks' own switches are kept.
+        {
+            Project again;
+            std::string err;
+            QVERIFY2(projectFromJson(projectToJson(p), again, &err), err.c_str());
+            const Sequence& t = *again.active();
+            QVERIFY(t.trackGroups == s.trackGroups);
+            QCOMPARE(groupMembers(t, group), (std::vector<TrackRef>{v1, a1, a2}));
+            QCOMPARE(trackAt(t, a2)->groupSwitches, (std::map<std::string, bool>{{"mute", false}}));
+            QCOMPARE(trackAt(t, a1)->groupSwitches, (std::map<std::string, bool>{{"editing", true}}));
+        }
+        // A folder renamed stays in the group; one moved to another group leaves this one; the group removed, its
+        // tracks' own switches go with it.
+        QVERIFY(edit::renameFolder(s, TrackKind::Audio, "Dialogue", "Lines").ok);
+        QCOMPARE(findTrackGroup(s, group)->folders, std::vector<std::string>{"A/Lines"});
+        QVERIFY(edit::setGroupFolder(s, other.created.front(), TrackKind::Audio, "Lines", true).ok);
+        QVERIFY(findTrackGroup(s, group)->folders.empty());
+        QCOMPARE(groupMembers(s, other.created.front()), (std::vector<TrackRef>{a1, a2}));
+        QVERIFY(edit::removeTrackGroup(s, other.created.front()).ok);
+        QVERIFY(trackAt(s, a1)->groupSwitches.empty() && trackAt(s, a2)->groupSwitches.empty());
+        QCOMPARE(groupMembers(s, group), std::vector<TrackRef>{v1});
+
+        // A project saved before opens with the same groups: solo and a picture's output as its mute switch, lock
+        // off, no folders, and saved again with none of the new keys.
+        Project old;
+        QVERIFY(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/track-groups-before-13-dec.montage", old));
+        const Sequence& o = *old.active();
+        QCOMPARE(o.trackGroups.size(), size_t(2));
+        const TrackGroup& dialogue = o.trackGroups[0];
+        QVERIFY(!dialogue.mute && !dialogue.solo && !dialogue.show && !dialogue.lock && !dialogue.volume && dialogue.editing);
+        QVERIFY(dialogue.folders.empty());
+        const TrackGroup& music = o.trackGroups[1];
+        QVERIFY(music.mute && music.solo && music.show && !music.lock && !music.comp && music.suspended);
+        QCOMPARE(groupMembers(o, dialogue.id), (std::vector<TrackRef>{v1, a1}));  // (A2 shares A1's folder only)
+        QCOMPARE(groupMembers(o, music.id), std::vector<TrackRef>{a3});
+        Project oldEdited = old;
+        QVERIFY(!edit::setTrackMuted(*oldEdited.active(), a1, false).ok);
+        QVERIFY(edit::setTrackMuted(*oldEdited.active(), a1, true).ok);
+        QVERIFY(!trackAt(*oldEdited.active(), v1)->muted);
+        QVERIFY(edit::setTrackLocked(*oldEdited.active(), a1, true).ok);
+        QVERIFY(!trackAt(*oldEdited.active(), v1)->locked);
+        const QString written = QString::fromStdString(projectToJson(old));
+        for (const char* key : {"\"solo\"", "\"lock\"", "\"show\"", "\"folders\"", "\"groupSwitches\""}) QVERIFY2(!written.contains(QLatin1String(key)), key);
+        Project reread;
+        QVERIFY(projectFromJson(projectToJson(old), reread));
+        QVERIFY(reread.active()->trackGroups == o.trackGroups);
     }
 
     void groupCompingAcrossTracks() {

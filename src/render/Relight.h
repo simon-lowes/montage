@@ -1,4 +1,4 @@
-// Montage — Relight (like Resolve's Relight): a virtual light added to a
+// Montage — Relight: a virtual light added to a
 // shot after it was filmed. The surfaces' directions come from the picture's
 // depth (media/DepthMap.h): slopes of the smoothed depth give a normal per
 // pixel, and each is lit by how much it faces the light.

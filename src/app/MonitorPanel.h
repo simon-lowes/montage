@@ -221,7 +221,7 @@ public:
     void setPosition(FrameTime t);
     void setMarks(FrameTime in, FrameTime out);
     void setMarkers(std::vector<FrameTime> markers);
-    // An audio waveform behind the bar (the Source monitor's, as Premiere shows over its mini timeline): min/max
+    // An audio waveform behind the bar (the Source monitor's, over its mini timeline): min/max
     // peaks, each frame `secondsPerFrame` long. Null clears it; the bar is taller while one is shown.
     void setWaveform(std::shared_ptr<const Peaks> peaks, double secondsPerFrame);
     bool hasWaveform() const { return bool(peaks_); }
@@ -259,7 +259,7 @@ public:
     void refresh();
     // What a screen reader says of the picture: "00:00:10:00, In 00:00:05:00, Out not set".
     QString accessibleSummary() const;
-    // Two-up trim view (as in Premiere, Resolve, Avid and Final Cut): while an
+    // Two-up trim view: while an
     // edit is trimmed, the program frames either side of it (-1: none, shown
     // black) side by side, each labelled. Rendered in the background at the
     // viewer's size, the latest request winning; the picture comes back when it ends.

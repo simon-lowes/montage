@@ -29,7 +29,7 @@ struct ObjectMask {
     std::map<int64_t, std::string> frames;                // segmented frames (packObjectLogits)
     std::string name;       // its name ("" shows as "Object N")
     bool subtract = false;  // cut out of the mask (a further object; the first always adds)
-    // Further objects in the same mask (Premiere 26.5's and Resolve's several objects in one mask): each clicked and
+    // Further objects in the same mask: each clicked and
     // tracked on its own, at the same frame rate. Added ones join the mask, subtracted ones are cut out of it.
     std::vector<ObjectMask> more;
 

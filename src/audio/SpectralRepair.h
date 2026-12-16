@@ -1,5 +1,4 @@
-// Montage — spectral repair (Adobe Audition's Spectral Frequency Display and healing, iZotope RX's Spectral Repair):
-// a sound that shares its moment with the dialogue, but not its frequencies (a phone ringing, a squeak, a whistle, a
+// Montage — spectral repair: a sound that shares its moment with the dialogue, but not its frequencies (a phone ringing, a squeak, a whistle, a
 // cough's hiss, a siren), is selected on the spectrogram as a box of time and frequency and taken out, leaving
 // everything outside the box as it was.
 //

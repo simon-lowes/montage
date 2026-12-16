@@ -1,5 +1,4 @@
-// Montage — Interpret Footage (Premiere's dialog of the same name, Resolve's Clip Attributes, Final Cut's Conform
-// Speed and anamorphic override): how the selected videos and stills are read, for every clip made from them: the
+// Montage — Interpret Footage: how the selected videos and stills are read, for every clip made from them: the
 // frame rate they play at (with their sound at the new speed or keeping its pitch), their pixel aspect ratio, their
 // alpha and their field order. From the media bin's context menu.
 #pragma once

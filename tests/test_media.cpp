@@ -260,6 +260,7 @@
 #include "media/Matting.h"
 #include "media/TextToSpeech.h"
 #include "media/VoiceClone.h"
+#include "media/WordAlign.h"
 #include "media/SoundSearch.h"
 #include "media/BanditSeparation.h"
 #include "media/SpeakerSeparation.h"
@@ -305,6 +306,7 @@
 #include "render/Processing.h"
 #include "media/CameraRaw.h"
 #include "media/DngOpcodes.h"
+#include "media/DpxHeader.h"
 #include "media/ProResRaw.h"
 #include "core/Slate.h"
 #include "render/PaperEdit.h"
@@ -452,8 +454,10 @@ void writeVoiceWav(const std::string& path, double seconds, double hz, const std
 // `neutral`: the camera's response to the light (raw = scene x neutral, undone by its AsShotNeutral); `frameRate` > 0
 // marks it a CinemaDNG frame.
 // `opcodes`: its opcode lists 1 to 3 (bytes as stored; empty for none).
+// `linear`: stored already demosaiced (a linear DNG: three samples a pixel) rather than as a mosaic.
 bool writeTestDng(const std::string& path, int w, int h, const std::function<std::array<double, 3>(int, int)>& scene, int orientation = 1,
-                  std::array<double, 3> neutral = {1, 1, 1}, double frameRate = 0, const std::array<std::vector<uint8_t>, 3>& opcodes = {}) {
+                  std::array<double, 3> neutral = {1, 1, 1}, double frameRate = 0, const std::array<std::vector<uint8_t>, 3>& opcodes = {},
+                  bool linear = false) {
     struct Entry {
         uint16_t tag, type;
         uint32_t count;
@@ -470,23 +474,27 @@ bool writeTestDng(const std::string& path, int w, int h, const std::function<std
         for (double x : v) r.push_back(int32_t(std::lround(x * 10000))), r.push_back(10000);
         entries.push_back({tag, type, uint32_t(v.size()), bytes(r.data(), r.size() * 4)});
     };
-    const uint32_t dataBytes = uint32_t(w) * uint32_t(h) * 2;
+    const uint32_t samples = linear ? 3 : 1;
+    const uint32_t dataBytes = uint32_t(w) * uint32_t(h) * 2 * samples;
     longs(254, {0});
     longs(256, {uint32_t(w)});
     longs(257, {uint32_t(h)});
-    shorts(258, {16});
+    if (linear) shorts(258, {16, 16, 16});
+    else shorts(258, {16});
     shorts(259, {1});
-    shorts(262, {32803});
+    shorts(262, {uint16_t(linear ? 34892 : 32803)});
     ascii(271, "Montage");
     ascii(272, "Test Camera");
     longs(273, {8});  // the pixels follow the header
     shorts(274, {uint16_t(orientation)});
-    shorts(277, {1});
+    shorts(277, {uint16_t(samples)});
     longs(278, {uint32_t(h)});
     longs(279, {dataBytes});
     shorts(284, {1});
-    shorts(33421, {2, 2});
-    byteList(33422, {0, 1, 1, 2});
+    if (!linear) {
+        shorts(33421, {2, 2});
+        byteList(33422, {0, 1, 1, 2});
+    }
     byteList(50706, {1, 4, 0, 0});
     byteList(50707, {1, 1, 0, 0});
     ascii(50708, "Montage Test Camera");
@@ -506,8 +514,11 @@ bool writeTestDng(const std::string& path, int w, int h, const std::function<std
         for (int x = 0; x < w; ++x) {
             const auto c = scene(x, y);
             const int ch = (y % 2 == 0) ? (x % 2 == 0 ? 0 : 1) : (x % 2 == 0 ? 1 : 2);
-            const uint16_t v = uint16_t(std::clamp(c[size_t(ch)] * neutral[size_t(ch)] * 0.8, 0.0, 1.0) * 65535 + 0.5);
-            file.push_back(uint8_t(v & 0xff)), file.push_back(uint8_t(v >> 8));
+            for (int k = 0; k < int(samples); ++k) {
+                const int at = linear ? k : ch;
+                const uint16_t v = uint16_t(std::clamp(c[size_t(at)] * neutral[size_t(at)] * 0.8, 0.0, 1.0) * 65535 + 0.5);
+                file.push_back(uint8_t(v & 0xff)), file.push_back(uint8_t(v >> 8));
+            }
         }
     // The IFD, then the values too long to sit in it.
     const uint32_t extra0 = ifd + 2 + uint32_t(entries.size()) * 12 + 4;
@@ -658,9 +669,10 @@ std::vector<float> decodeAudioStream(const std::string& path, int n, std::string
 }
 
 // A recording as a camera or recorder might make one, by FFmpeg's encoders and muxer: a textured picture that moves
-// and a tone that glides, `frames` frames at 25 fps (320 x 180) with 48 kHz stereo; `seed` changes both.
+// and a tone that glides, `frames` frames at 25 fps (320 x 180) with 48 kHz stereo; `seed` changes both. With
+// `timecode` ("hh:mm:ss:ff"), starting at that timecode.
 bool writeRecording(const std::string& file, const char* format, const char* vcodec, const char* acodec, int frames, int seed,
-                    std::string* why, bool stream = false) {
+                    std::string* why, bool stream = false, const char* timecode = nullptr) {
     AVFormatContext* oc = nullptr;
     if (avformat_alloc_output_context2(&oc, nullptr, format, file.c_str()) < 0) return *why = "no muxer", false;
     struct Enc {
@@ -686,8 +698,9 @@ bool writeRecording(const std::string& file, const char* format, const char* vco
         v.c->height = 180;
         v.c->time_base = {1, 25};
         v.c->framerate = {25, 1};
-        v.c->pix_fmt = vname == "prores_ks" ? AV_PIX_FMT_YUV422P10LE : vname == "mpeg2video" ? AV_PIX_FMT_YUV422P : AV_PIX_FMT_YUV420P;
-        if (vname != "prores_ks") v.c->gop_size = 12, v.c->max_b_frames = 2;
+        v.c->pix_fmt = vname == "prores_ks" ? AV_PIX_FMT_YUV422P10LE : vname == "mpeg2video" || vname == "dnxhd" ? AV_PIX_FMT_YUV422P : AV_PIX_FMT_YUV420P;
+        if (vname != "prores_ks" && vname != "dnxhd") v.c->gop_size = 12, v.c->max_b_frames = 2;
+        if (vname == "dnxhd") av_opt_set(v.c->priv_data, "profile", "dnxhr_lb", 0);  // (any picture size)
         if (vname == "mpeg2video") v.c->bit_rate = 3000000;
         if (vname == "libx264" || vname == "libx265") av_opt_set(v.c->priv_data, "preset", "ultrafast", 0);
         if (vname == "libx265") av_opt_set(v.c->priv_data, "x265-params", "log-level=none", 0);
@@ -708,6 +721,7 @@ bool writeRecording(const std::string& file, const char* format, const char* vco
     }
     if (ok && avio_open(&oc->pb, file.c_str(), AVIO_FLAG_WRITE) < 0) *why = "cannot write", ok = false;
     if (ok && stream) oc->pb->seekable = 0;  // as a recorder writes it: nothing goes back to finish the header
+    if (ok && timecode) av_dict_set(&oc->metadata, "timecode", timecode, 0);
     if (ok && avformat_write_header(oc, nullptr) < 0) *why = "no header", ok = false;
     AVPacket* pkt = av_packet_alloc();
     auto encode = [&](Enc& e, AVFrame* f) {
@@ -4271,15 +4285,27 @@ private slots:
             int wbMode = -1, wbKelvin = 0;  // (-1: no WBAL)
             bool anamorphic = false;  // RAWC: 1x3 binning
             uint64_t guid = 0xC0FFEE;  // the recording's
+            std::function<uint16_t(int, int, int)> sample;  // the site's value (14 bits) in a frame, if not site()'s
+            // A frame's data as stored, from its mosaic (if not packed or lossless JPEG as the camera stores it).
+            std::function<std::string(int, const std::vector<uint16_t>&)> frameData;
+            std::string compressedSound;  // one block of LZMA-compressed sound in place of the tone (the audio class says so)
+            int panX = 0, panY = 0;       // the frame's place in the raw buffer (VIDF)
+            int rawWidth = 0, rawHeight = 0;  // that buffer's size (0: the frame's)
+            int diso = -1;                // DISO's dual ISO mode (-1: no DISO block)
         };
         auto write = [&](const std::string& path, const Spec& sp) {
             std::vector<Le> files(size_t(sp.chunks));
             const int videoClass = sp.videoClass ? sp.videoClass : (sp.lossless ? 0x21 : 0x01);
-            for (int c = 0; c < sp.chunks; ++c) fileHeader(files[size_t(c)], videoClass, c, sp.chunks, sp.frames, 23976, 1000, sp.guid);
+            for (int c = 0; c < sp.chunks; ++c) {
+                fileHeader(files[size_t(c)], videoClass, c, sp.chunks, sp.frames, 23976, 1000, sp.guid);
+                if (!sp.compressedSound.empty()) files[size_t(c)].b[34] = char(0x81);  // (the audio class: PCM, LZMA)
+            }
             Le& first = files[0];
             Le rawi;
             rawi.u16(sp.rawiWidth ? sp.rawiWidth : W), rawi.u16(H);
-            rawi.u32(1), rawi.u32(0), rawi.u32(H), rawi.u32(W), rawi.u32(uint32_t(W * sp.bpp / 8)), rawi.u32(uint32_t(W * H * sp.bpp / 8));
+            const int rw = sp.rawWidth ? sp.rawWidth : W, rh = sp.rawHeight ? sp.rawHeight : H;
+            rawi.u32(1), rawi.u32(0), rawi.u32(uint32_t(rh)), rawi.u32(uint32_t(rw)), rawi.u32(uint32_t(rw * sp.bpp / 8)),
+                rawi.u32(uint32_t(rw * rh * sp.bpp / 8));
             const int scale = 1 << (14 - std::min(sp.bpp, 14));
             rawi.u32(uint32_t(sp.bpp)), rawi.u32(uint32_t(black / scale)), rawi.u32(uint32_t(white / scale));
             for (int i = 0; i < 4; ++i) rawi.u32(0);
@@ -4313,7 +4339,12 @@ private slots:
                 rawc.u16(5796), rawc.u16(3870), rawc.u16(100), rawc.u16(0), rawc.u8(3), rawc.u8(0), rawc.u8(1), rawc.u8(0), rawc.u16(0), rawc.u16(0);
                 block(first, "RAWC", rawc.b);
             }
-            if (sp.audio) {
+            if (sp.diso >= 0) {
+                Le diso;
+                diso.u32(uint32_t(sp.diso)), diso.u32(1600);
+                block(first, "DISO", diso.b);
+            }
+            if (sp.audio || !sp.compressedSound.empty()) {
                 Le wavi;
                 wavi.u16(1), wavi.u16(2), wavi.u32(48000), wavi.u32(48000 * 4), wavi.u16(4), wavi.u16(16);
                 block(first, "WAVI", wavi.b);
@@ -4324,11 +4355,11 @@ private slots:
                 std::vector<uint16_t> mosaic(size_t(W) * H);
                 const int down = 14 - sp.bpp;
                 for (int y = 0; y < H; ++y)
-                    for (int x = 0; x < W; ++x) mosaic[size_t(y) * W + size_t(x)] = uint16_t(site(x, y, f) >> std::max(0, down));
-                const std::string data = sp.lossless ? lj92(mosaic, W / 2, H, 2, sp.bpp, sp.predictor) : pack(mosaic, sp.bpp);
+                    for (int x = 0; x < W; ++x) mosaic[size_t(y) * W + size_t(x)] = uint16_t((sp.sample ? sp.sample(x, y, f) : site(x, y, f)) >> std::max(0, down));
+                const std::string data = sp.frameData ? sp.frameData(f, mosaic) : sp.lossless ? lj92(mosaic, W / 2, H, 2, sp.bpp, sp.predictor) : pack(mosaic, sp.bpp);
                 if (!(sp.skipFrame3 && f == 3)) {
                     Le vidf;
-                    vidf.u32(uint32_t(sp.firstNumber + f)), vidf.u16(0), vidf.u16(0), vidf.u16(0), vidf.u16(0), vidf.u32(8);
+                    vidf.u32(uint32_t(sp.firstNumber + f)), vidf.u16(0), vidf.u16(0), vidf.u16(sp.panX), vidf.u16(sp.panY), vidf.u32(8);
                     vidf.str("", 8);  // (frameSpace: padding before the frame, as the camera aligns it)
                     block(out, "VIDF", vidf.b + data, uint64_t(f) * 41708);
                 }
@@ -4343,6 +4374,11 @@ private slots:
                     }
                     block(out, "AUDF", audf.b, uint64_t(f) * 41708);
                 }
+            }
+            if (!sp.compressedSound.empty()) {
+                Le audf;
+                audf.u32(0), audf.u32(0);
+                block(files.back(), "AUDF", audf.b + sp.compressedSound);
             }
             for (int c = 0; c < sp.chunks; ++c) {
                 char ext[16];
@@ -4556,6 +4592,202 @@ private slots:
             int jw, jh, jc, jb;
             QVERIFY(!decodeLosslessJpeg(reinterpret_cast<const uint8_t*>(jpeg.data()), jpeg.size(), out, jw, jh, jc, jb, &err));
             QVERIFY(err.find("Huffman") != std::string::npos);
+        }
+        // Compressed after recording: LZMA (frames and sound as an independent encoder wrote them, in tests/data/mlv),
+        // delta frames, and both. Each frame the same mosaic as the file uncompressed, in order and seeking back.
+        {
+            auto pattern = [](int x, int y, int f) { return uint16_t(2048 + ((x / 4) * 53 + (y / 4) * 29 + f * 97) % 8000); };
+            QFile fixture(QStringLiteral(MONTAGE_TEST_DATA_DIR "/mlv/compressed-frames.bin"));
+            QVERIFY(fixture.open(QIODevice::ReadOnly));
+            const QByteArray all = fixture.readAll();
+            std::vector<std::string> stored;
+            for (qsizetype at = 0; at + 4 <= all.size();) {
+                const uint32_t n = uint32_t(uint8_t(all[at])) | uint32_t(uint8_t(all[at + 1])) << 8 | uint32_t(uint8_t(all[at + 2])) << 16 |
+                                   uint32_t(uint8_t(all[at + 3])) << 24;
+                stored.push_back(all.mid(at + 4, qsizetype(n)).toStdString());
+                at += 4 + qsizetype(n);
+            }
+            QCOMPARE(stored.size(), size_t(7));
+            Spec plain;
+            plain.frames = 3, plain.audio = false, plain.sample = pattern;
+            const std::string plainPath = path("pattern.mlv");
+            write(plainPath, plain);
+            MlvReader ref;
+            QVERIFY2(ref.open(plainPath, &err), err.c_str());
+            std::vector<std::vector<uint16_t>> want(3);
+            for (int f = 0; f < 3; ++f) QVERIFY(ref.readMosaic(f, want[size_t(f)], &err));
+            Spec lz = plain, lzDelta = plain, delta = plain;
+            lz.videoClass = 0x81;
+            lz.frameData = [&](int f, const std::vector<uint16_t>&) { return stored[size_t(f)]; };
+            lz.compressedSound = stored[6];
+            lzDelta.videoClass = 0xC1;
+            lzDelta.frameData = [&](int f, const std::vector<uint16_t>&) { return stored[size_t(3 + f)]; };
+            // (each sample less the one before it, plus half the range, wrapped round to 14 bits)
+            std::vector<uint16_t> before(size_t(W) * H, 0);
+            delta.videoClass = 0x41;
+            delta.frameData = [&](int, const std::vector<uint16_t>& m) {
+                std::vector<uint16_t> d(m.size());
+                for (size_t i = 0; i < m.size(); ++i) d[i] = uint16_t((8192 + m[i] - before[i]) & 0x3FFF);
+                before = m;
+                return pack(d, 14);
+            };
+            for (const auto& [name, sp] : {std::pair{"lzma.mlv", lz}, std::pair{"lzma-delta.mlv", lzDelta}, std::pair{"delta.mlv", delta}}) {
+                const std::string p = path(name);
+                write(p, sp);
+                MlvReader r;
+                QVERIFY2(r.open(p, &err), err.c_str());
+                QCOMPARE(r.info().lzma, (sp.videoClass & 0x80) != 0);
+                QCOMPARE(r.info().delta, (sp.videoClass & 0x40) != 0);
+                for (int f : {0, 1, 2, 2, 0, 2, 1}) {
+                    std::vector<uint16_t> got;
+                    QVERIFY2(r.readMosaic(f, got, &err), err.c_str());
+                    QVERIFY2(got == want[size_t(f)], qPrintable(QString("%1 frame %2").arg(name).arg(f)));
+                }
+                MediaItem probed;
+                QVERIFY2(probeMedia(p, probed, &err), err.c_str());
+                QCOMPARE(probed.width, W);
+                // (its metadata says how it was compressed)
+                const bool l = (sp.videoClass & 0x80) != 0, d = (sp.videoClass & 0x40) != 0;
+                QCOMPARE(probed.metadata["compression"], std::string(l && d ? "LZMA, delta" : l ? "LZMA" : "delta"));
+            }
+            // The sound decompressed: the sawtooth on the left, its inverse on the right.
+            MlvReader r;
+            QVERIFY2(r.open(path("lzma.mlv"), &err), err.c_str());
+            QVERIFY(r.info().hasAudio && r.info().soundFrames == 2000);
+            std::vector<int32_t> sound;
+            QVERIFY2(r.readSound(0, [&](const int32_t* s, size_t n) { return sound.insert(sound.end(), s, s + n * 2), true; }, &err), err.c_str());
+            QCOMPARE(sound.size(), size_t(4000));
+            bool sawtooth = true;
+            for (int i = 0; i < 2000; ++i) {
+                const int v = ((i * 37) % 2000 - 1000) * 8;
+                sawtooth = sawtooth && sound[size_t(i) * 2] == int32_t(uint32_t(uint16_t(v)) << 16) && sound[size_t(i) * 2 + 1] == int32_t(uint32_t(uint16_t(-v)) << 16);
+            }
+            QVERIFY(sawtooth);
+            // Damaged LZMA data is refused, not read past.
+            Spec cut = lz;
+            cut.frameData = [&](int f, const std::vector<uint16_t>&) { return stored[size_t(f)].substr(0, stored[size_t(f)].size() / 2); };
+            write(path("lzma-cut.mlv"), cut);
+            MlvReader c;
+            std::vector<uint16_t> got;
+            QVERIFY(c.open(path("lzma-cut.mlv"), &err) && !c.readMosaic(1, got, &err));
+            QVERIFY2(err.find("LZMA") != std::string::npos, err.c_str());
+        }
+
+        // Focus pixels: a camera's map (beside the file, in the raw buffer's coordinates, the frame cut from it 16
+        // pixels across and 8 down) and the pixels it lists filled from their neighbours of the same colour: on a
+        // smooth picture, back to within 0.5 % of its range, where they were 8000 codes out (a pixel beside another
+        // listed one, or at the edge, has fewer neighbours to take). Pixels the map does not list are
+        // as they were; a map naming another camera is not used.
+        {
+            auto smooth = [](int x, int y) { return 2048 + 20 * x + 30 * y; };
+            const std::vector<std::pair<int, int>> listed{{20, 10}, {41, 17}, {41, 19}, {60, 30}, {61, 30}, {95, 47}, {0, 0}};
+            Spec sp;
+            sp.frames = 2, sp.audio = false, sp.panX = 16, sp.panY = 8, sp.rawWidth = 160, sp.rawHeight = 80;
+            sp.sample = [&](int x, int y, int) {
+                for (const auto& [lx, ly] : listed)
+                    if (lx == x && ly == y) return uint16_t(smooth(x, y) > 6000 ? 0 : 14000);
+                return uint16_t(smooth(x, y));
+            };
+            const std::string p = path("focus.mlv"), map = path("80000285_160x80.fpm");
+            write(p, sp);
+            auto writeMap = [&](const std::string& header) {
+                std::ofstream out(map, std::ios::binary);
+                out << header;
+                for (const auto& [x, y] : listed) out << (x + 16) << ' ' << (y + 8) << '\n';
+                out << "3 3\n";  // (outside the frame)
+            };
+            writeMap("");
+            MlvReader r;
+            QVERIFY2(r.open(p, &err), err.c_str());
+            QCOMPARE(r.info().focusPixels, int(listed.size()) + 1);
+            MediaItem probed;
+            QVERIFY(probeMedia(p, probed, &err));
+            QCOMPARE(probed.metadata["focus_pixel_map"], std::string("80000285_160x80.fpm"));  // (named in its metadata)
+            std::vector<uint16_t> got;
+            QVERIFY(r.readMosaic(1, got, &err));
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const bool isListed = std::find(listed.begin(), listed.end(), std::pair{x, y}) != listed.end();
+                    const int v = got[size_t(y) * W + size_t(x)] >> 2;
+                    if (isListed) QVERIFY2(std::abs(v - smooth(x, y)) <= 64, qPrintable(QString("%1,%2: %3 not %4").arg(x).arg(y).arg(v).arg(smooth(x, y))));
+                    else QVERIFY2(v == smooth(x, y), qPrintable(QString("%1,%2").arg(x).arg(y)));
+                }
+            writeMap("#FPM 80000331 a map for another camera\n");
+            QVERIFY(r.open(p, &err));
+            QCOMPARE(r.info().focusPixels, 0);
+            QVERIFY(r.readMosaic(1, got, &err) && (got[size_t(10) * W + 20] >> 2) == 14000);
+            QVERIFY(probeMedia(p, probed = {}, &err) && !probed.metadata.count("focus_pixel_map"));
+            writeMap("#FPM 80000285\n");
+            QVERIFY(r.open(p, &err));
+            QCOMPARE(r.info().focusPixels, int(listed.size()) + 1);
+            std::remove(map.c_str());
+        }
+
+        // Dual ISO: rows 0 and 1 of every four at four times the gain (ISO 400 and 100), with read noise (4 codes at
+        // both ISOs). Merged into one picture: the gain found (to 3 %), the shadows' noise down by two stops (log2 of
+        // the ratio of the ISOs, within half a stop) and so the range two stops longer, the highlights where the
+        // brighter rows clip kept from the darker (to 1 % on average), and the white still the darker's. A file
+        // whose DISO block says dual ISO is off is left as it is, as is an ordinary picture.
+        {
+            const double span = white - black;
+            auto scene = [&](int x) { return x < 48 ? 0.001 : 0.02 + 0.98 * (x - 48) / 47.0; };
+            // (deterministic noise: a hash of the position, through Box-Muller)
+            auto noise = [](int x, int y, int f) {
+                auto u = [](uint32_t h) {
+                    h ^= h >> 16, h *= 0x7feb352du, h ^= h >> 15, h *= 0x846ca68bu, h ^= h >> 16;
+                    return (double(h) + 0.5) / 4294967296.0;
+                };
+                const uint32_t k = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(f) * 83492791u;
+                return 4.0 * std::sqrt(-2 * std::log(u(k))) * std::cos(2 * M_PI * u(k + 0x9e3779b9u));
+            };
+            auto raw = [&](int x, int y, int f) {
+                const double gain = (y & 3) < 2 ? 4 : 1;
+                return uint16_t(std::clamp(std::lround(black + gain * scene(x) * span + noise(x, y, f)), 0L, long(white)));
+            };
+            Spec sp;
+            sp.frames = 1, sp.audio = false, sp.diso = 1;
+            sp.sample = raw;
+            const std::string p = path("dualiso.mlv");
+            write(p, sp);
+            MlvReader r;
+            QVERIFY2(r.open(p, &err), err.c_str());
+            QVERIFY(r.info().dualIso && r.info().dualIsoRows == 0);
+            QVERIFY2(std::fabs(r.info().dualIsoRatio / 4 - 1) < 0.03, qPrintable(QString::number(r.info().dualIsoRatio)));
+            MediaItem probed;
+            QVERIFY(probeMedia(p, probed, &err) && probed.metadata.count("dual_iso"));  // (said in its metadata)
+            std::vector<uint16_t> merged;
+            QVERIFY(r.readMosaic(0, merged, &err));
+            // Shadows (the dark half): the noise of the merged picture and of the darker rows alone.
+            double mergedSq = 0, darkSq = 0;
+            long mergedN = 0, darkN = 0;
+            for (int y = 2; y < H - 2; ++y)
+                for (int x = 4; x < 44; ++x) {
+                    const double truth = scene(x) * span;
+                    const double e = merged[size_t(y) * W + size_t(x)] / 4.0 - black - truth;
+                    mergedSq += e * e, ++mergedN;
+                    if ((y & 3) >= 2) {
+                        const double d = raw(x, y, 0) - black - truth;
+                        darkSq += d * d, ++darkN;
+                    }
+                }
+            const double gainedStops = std::log2(std::sqrt(darkSq / darkN) / std::sqrt(mergedSq / mergedN));
+            qInfo("Dual ISO (ISO 400 and 100): shadow noise %.2f codes merged, %.2f the darker rows alone: %.2f stops more range",
+                  std::sqrt(mergedSq / mergedN), std::sqrt(darkSq / darkN), gainedStops);
+            QVERIFY2(std::fabs(gainedStops - 2) <= 0.5, qPrintable(QString::number(gainedStops)));
+            // Highlights: each column's mean (over its rows) as the scene, from where the brighter rows clip to white.
+            for (int x = 48; x < W; ++x) {
+                const double truth = scene(x) * span;
+                double sum = 0;
+                for (int y = 0; y < H; ++y) sum += merged[size_t(y) * W + size_t(x)] / 4.0 - black;
+                QVERIFY2(std::fabs(sum / H - truth) <= 0.01 * truth + 1, qPrintable(QString("column %1: %2 not %3").arg(x).arg(sum / H).arg(truth)));
+            }
+            // Off by the file's word, or not dual ISO at all: as stored.
+            sp.diso = 0;
+            write(path("dualiso-off.mlv"), sp);
+            QVERIFY(r.open(path("dualiso-off.mlv"), &err) && !r.info().dualIso);
+            QVERIFY(probeMedia(path("dualiso-off.mlv"), probed = {}, &err) && !probed.metadata.count("dual_iso"));
+            QVERIFY(r.readMosaic(0, merged, &err) && merged[0] == uint16_t(raw(0, 0, 0) << 2));
+            QVERIFY(reader.open(raw14, &err) && !reader.info().dualIso);
         }
         // Not read: another video class (H.264), and not MLV at all.
         {
@@ -9355,6 +9587,423 @@ private slots:
         QVERIFY2(developRaw(file, img, &err), err.c_str());
         QCOMPARE(img.width, W);
         std::remove(file.c_str());
+    }
+
+    void dngOpcodesEveryKind() {
+        // Opcode parameters as the specification stores them (big-endian).
+        struct Params {
+            std::vector<uint8_t> b;
+            Params& u32(uint32_t v) {
+                for (int s = 24; s >= 0; s -= 8) b.push_back(uint8_t(v >> s));
+                return *this;
+            }
+            Params& u16(uint16_t v) {
+                b.push_back(uint8_t(v >> 8)), b.push_back(uint8_t(v));
+                return *this;
+            }
+            Params& f64(double d) {
+                uint64_t v;
+                std::memcpy(&v, &d, 8);
+                for (int s = 56; s >= 0; s -= 8) b.push_back(uint8_t(v >> s));
+                return *this;
+            }
+            Params& f32(float f) {
+                uint32_t v;
+                std::memcpy(&v, &f, 4);
+                return u32(v);
+            }
+            // An area: its rectangle, planes and pitch.
+            Params& area(uint32_t top, uint32_t left, uint32_t bottom, uint32_t right, uint32_t plane, uint32_t planes, uint32_t rowPitch,
+                         uint32_t colPitch) {
+                return u32(top).u32(left).u32(bottom).u32(right).u32(plane).u32(planes).u32(rowPitch).u32(colPitch);
+            }
+        };
+        auto op = [](uint32_t id, const Params& p, uint32_t flags = 0) { return DngOpcode{id, 0x01030000, flags, p.b}; };
+
+        // List 1 on a mosaic, MapTable: every other row and column (one colour of the mosaic) through a table, the values
+        // past its end taking its last entry; the others as they were.
+        const int W = 20, H = 14;
+        auto mosaic = [&] {
+            std::vector<uint16_t> m(size_t(W) * H);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) m[size_t(y) * W + size_t(x)] = uint16_t(1000 + 97 * x + 1301 * y);
+            return m;
+        };
+        {
+            Params p;
+            p.area(0, 0, H, W, 0, 1, 2, 2).u32(20000);
+            for (uint32_t i = 0; i < 20000; ++i) p.u16(uint16_t(65535 - 3 * i));
+            std::vector<uint16_t> m = mosaic();
+            const std::vector<uint16_t> before = m;
+            QCOMPARE(applyDngMosaicOpcodes({op(kMapTable, p)}, 1, m.data(), W, H, W, 0, 65535), 1);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const uint16_t was = before[size_t(y) * W + size_t(x)];
+                    const uint16_t want = y % 2 || x % 2 ? was : uint16_t(65535 - 3 * std::min<int>(was, 19999));
+                    QVERIFY2(m[size_t(y) * W + size_t(x)] == want, qPrintable(QString("%1,%2: %3 not %4").arg(x).arg(y).arg(m[size_t(y) * W + size_t(x)]).arg(want)));
+                }
+        }
+        // List 2 (between the black, 1000 here, and the white, 61000, as 0 to 1): MapPolynomial, DeltaPerRow,
+        // DeltaPerColumn, ScalePerRow and ScalePerColumn, each to within one code value of the specification's arithmetic
+        // (clipped to 0 to 1 after each).
+        const double black = 1000, white = 61000, span = white - black;
+        auto norm = [&](double v) { return (v - black) / span; };
+        auto code = [&](double n) { return black + std::clamp(n, 0.0, 1.0) * span; };
+        {
+            const std::vector<double> poly{0.02, 0.6, 0.3, -0.1};
+            Params p;
+            p.area(2, 3, H, W, 0, 1, 1, 1).u32(3);
+            for (double c : poly) p.f64(c);
+            std::vector<uint16_t> m = mosaic();
+            const std::vector<uint16_t> before = m;
+            QCOMPARE(applyDngMosaicOpcodes({op(kMapPolynomial, p)}, 2, m.data(), W, H, W, black, white), 1);
+            double worst = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double n = norm(before[size_t(y) * W + size_t(x)]);
+                    const double want = y < 2 || x < 3 ? before[size_t(y) * W + size_t(x)] : code(poly[0] + n * (poly[1] + n * (poly[2] + n * poly[3])));
+                    worst = std::max(worst, std::fabs(m[size_t(y) * W + size_t(x)] - want));
+                }
+            QVERIFY2(worst <= 1, qPrintable(QString::number(worst)));
+        }
+        for (uint32_t id : {kDeltaPerRow, kDeltaPerColumn, kScalePerRow, kScalePerColumn}) {
+            // (rows 1, 4, 7, 10 and 13 and columns 2, 5, ... 17: every third from the area's corner)
+            const bool perRow = id == kDeltaPerRow || id == kScalePerRow, scale = id == kScalePerRow || id == kScalePerColumn;
+            const uint32_t count = perRow ? 5 : 6;
+            std::vector<float> values;
+            for (uint32_t i = 0; i < count; ++i) values.push_back(scale ? 0.5f + 0.25f * float(i) : -0.1f + 0.07f * float(i));
+            Params p;
+            p.area(1, 2, H, 19, 0, 1, 3, 3).u32(count);
+            for (float v : values) p.f32(v);
+            std::vector<uint16_t> m = mosaic();
+            const std::vector<uint16_t> before = m;
+            QCOMPARE(applyDngMosaicOpcodes({op(id, p)}, 2, m.data(), W, H, W, black, white), 1);
+            double worst = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double was = before[size_t(y) * W + size_t(x)];
+                    double want = was;
+                    if (y >= 1 && x >= 2 && x < 19 && (y - 1) % 3 == 0 && (x - 2) % 3 == 0) {
+                        const double v = values[size_t(perRow ? (y - 1) / 3 : (x - 2) / 3)];
+                        want = code(scale ? norm(was) * v : norm(was) + v);
+                    }
+                    worst = std::max(worst, std::fabs(m[size_t(y) * W + size_t(x)] - want));
+                }
+            QVERIFY2(worst <= 1, qPrintable(QString("opcode %1: %2").arg(id).arg(worst)));
+            // A count that is not the area's rows (or columns) is passed over, as the specification requires.
+            Params wrong;
+            wrong.area(1, 2, H, 19, 0, 1, 3, 3).u32(count + 1);
+            for (uint32_t i = 0; i <= count; ++i) wrong.f32(2);
+            QCOMPARE(applyDngMosaicOpcodes({op(id, wrong)}, 2, m.data(), W, H, W, black, white), 0);
+        }
+        // TrimBounds: the mosaic kept as it is, the part kept reported, and the opcodes after it working inside that part.
+        {
+            Params trim, delta;
+            trim.u32(3).u32(4).u32(11).u32(16);
+            delta.area(0, 0, 8, 12, 0, 1, 1, 1).u32(8);
+            for (int i = 0; i < 8; ++i) delta.f32(0.25f);
+            std::vector<uint16_t> m = mosaic();
+            const std::vector<uint16_t> before = m;
+            DngBounds kept;
+            QCOMPARE(applyDngMosaicOpcodes({op(kTrimBounds, trim), op(kDeltaPerRow, delta)}, 2, m.data(), W, H, W, black, white, nullptr, 0, 0,
+                                           nullptr, {}, &kept),
+                     2);
+            QVERIFY(kept.top == 3 && kept.left == 4 && kept.bottom == 11 && kept.right == 16);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const double was = before[size_t(y) * W + size_t(x)];
+                    const double want = y >= 3 && y < 11 && x >= 4 && x < 16 ? code(norm(was) + 0.25) : was;
+                    QVERIFY(std::fabs(m[size_t(y) * W + size_t(x)] - want) <= 1);
+                }
+        }
+
+        // A linear DNG's planes (three a pixel): a table on the second plane only, and a listed bad pixel and bad
+        // rectangle filled from their plane's good neighbours (on a smooth gradient, its value there).
+        {
+            auto planes = [&] {
+                std::vector<uint16_t> m(size_t(W) * H * 3);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                        for (int c = 0; c < 3; ++c) m[(size_t(y) * W + size_t(x)) * 3 + size_t(c)] = uint16_t(2000 + 211 * x + 307 * y + 5000 * c);
+                return m;
+            };
+            Params table;
+            table.area(0, 0, H, W, 1, 1, 1, 1).u32(65536);
+            for (uint32_t i = 0; i < 65536; ++i) table.u16(uint16_t(i / 2));
+            std::vector<uint16_t> m = planes();
+            const std::vector<uint16_t> smooth = m;
+            QCOMPARE(applyDngLinearOpcodes({op(kMapTable, table)}, 1, m.data(), W, H, 3, 3, W * 3, nullptr, 65535), 1);
+            for (size_t i = 0; i < m.size(); ++i) QCOMPARE(m[i], i % 3 == 1 ? uint16_t(smooth[i] / 2) : smooth[i]);
+            m = smooth;
+            for (int c = 0; c < 3; ++c) {
+                m[(size_t(6) * W + 9) * 3 + size_t(c)] = 65535;  // (row 6, column 9)
+                for (int y = 2; y < 4; ++y)
+                    for (int x = 12; x < 14; ++x) m[(size_t(y) * W + size_t(x)) * 3 + size_t(c)] = 0;  // (rows 2 to 3, columns 12 to 13)
+            }
+            Params bad;
+            bad.u32(0).u32(1).u32(1).u32(6).u32(9).u32(2).u32(12).u32(4).u32(14);
+            const double blacks[3] = {0, 0, 0};
+            QCOMPARE(applyDngLinearOpcodes({op(kFixBadPixelsList, bad)}, 2, m.data(), W, H, 3, 3, W * 3, blacks, 65535), 1);
+            for (int c = 0; c < 3; ++c) {
+                const size_t at = (size_t(6) * W + 9) * 3 + size_t(c);
+                QVERIFY2(std::abs(int(m[at]) - int(smooth[at])) <= 1, qPrintable(QString("%1 not %2").arg(m[at]).arg(smooth[at])));
+                for (int y = 2; y < 4; ++y)
+                    for (int x = 12; x < 14; ++x) {
+                        // (a rectangle's pixels see more good neighbours on one side: within a step of the gradient)
+                        const size_t r = (size_t(y) * W + size_t(x)) * 3 + size_t(c);
+                        QVERIFY2(std::abs(int(m[r]) - int(smooth[r])) <= 307, qPrintable(QString("%1 not %2").arg(m[r]).arg(smooth[r])));
+                    }
+            }
+        }
+
+        // List 3 on a demosaiced picture: TrimBounds cuts it (the rows kept moved up), and a ScalePerColumn after it works
+        // on what was kept; MapPolynomial and a listed bad pixel too.
+        {
+            const int PW = 12, PH = 10;
+            std::vector<float> px(size_t(PW) * PH * 3);
+            auto orig = [&](int y, int x, int c) { return 0.05f + 0.03f * float(x) + 0.04f * float(y) + 0.01f * float(c); };
+            for (int y = 0; y < PH; ++y)
+                for (int x = 0; x < PW; ++x)
+                    for (int c = 0; c < 3; ++c) px[(size_t(y) * PW + size_t(x)) * 3 + size_t(c)] = orig(y, x, c);
+            Params trim, scale, poly, bad;
+            trim.u32(1).u32(2).u32(9).u32(11);
+            scale.area(0, 0, 8, 9, 0, 3, 1, 1).u32(9);
+            for (int i = 0; i < 9; ++i) scale.f32(0.5f + 0.1f * float(i));
+            poly.area(0, 0, 8, 9, 2, 1, 1, 1).u32(2).f64(0.1).f64(0.5).f64(0.25);
+            bad.u32(0).u32(1).u32(0).u32(4).u32(5);
+            DngBounds kept;
+            QCOMPARE(applyDngPictureOpcodes({op(kTrimBounds, trim), op(kScalePerColumn, scale), op(kMapPolynomial, poly), op(kFixBadPixelsList, bad)},
+                                            px.data(), PW, PH, 3, 0, 0, nullptr, {}, &kept),
+                     4);
+            QVERIFY(kept.top == 1 && kept.left == 2 && kept.bottom == 9 && kept.right == 11);
+            double worst = 0;
+            for (int y = 0; y < 8; ++y)
+                for (int x = 0; x < 9; ++x)
+                    for (int c = 0; c < 3; ++c) {
+                        if (y == 4 && x == 5) continue;
+                        double v = std::clamp(double(orig(y + 1, x + 2, c)) * (0.5 + 0.1 * x), 0.0, 1.0);
+                        if (c == 2) v = std::clamp(0.1 + 0.5 * v + 0.25 * v * v, 0.0, 1.0);
+                        worst = std::max(worst, std::fabs(px[(size_t(y) * 9 + size_t(x)) * 3 + size_t(c)] - v));
+                    }
+            QVERIFY2(worst * 65535 <= 1, qPrintable(QString::number(worst * 65535)));
+        }
+
+        // WarpRectilinear2: where a pixel is taken from, by the specification's polynomial in the radius (held between
+        // the valid radii), multiplied or divided, with its tangential terms.
+        {
+            const int PW = 101, PH = 61;
+            const double cx = 50, cy = 30, m = std::sqrt(50.0 * 50 + 30.0 * 30);
+            auto wr2 = [&](std::vector<double> kr, double kt0, double kt1, double minR, double maxR, bool reciprocal) {
+                Params p;
+                p.u32(1);
+                kr.resize(15, 0);
+                for (double k : kr) p.f64(k);
+                p.f64(kt0).f64(kt1).f64(minR).f64(maxR).f64(0.5).f64(0.5).u32(reciprocal ? 1 : 0);
+                return op(kWarpRectilinear2, p);
+            };
+            const std::vector<double> kr{1, 0.02, 0.03, -0.01, 0.004};
+            auto poly = [&](double r) { return kr[0] + kr[1] * r + kr[2] * r * r + kr[3] * r * r * r + kr[4] * r * r * r * r; };
+            double sx, sy;
+            for (const auto& [x, y] : {std::pair{100.0, 60.0}, std::pair{70.0, 20.0}, std::pair{50.0, 30.0}}) {
+                const double dx = (x - cx) / m, dy = (y - cy) / m, r2 = dx * dx + dy * dy, r = std::sqrt(r2);
+                // (held to at most 0.8)
+                const double f = poly(std::min(r, 0.8));
+                const double kt0 = 0.001, kt1 = -0.002;
+                QVERIFY(dngWarpSource(wr2(kr, kt0, kt1, 0, 0.8, false), 0, x, y, PW, PH, sx, sy));
+                const double ex = cx + m * (f * dx + kt0 * 2 * dx * dy + kt1 * (r2 + 2 * dx * dx));
+                const double ey = cy + m * (f * dy + kt1 * 2 * dx * dy + kt0 * (r2 + 2 * dy * dy));
+                QVERIFY2(std::fabs(sx - ex) < 1e-9 && std::fabs(sy - ey) < 1e-9, qPrintable(QString("%1 %2 / %3 %4").arg(sx).arg(sy).arg(ex).arg(ey)));
+                QVERIFY(dngWarpSource(wr2(kr, 0, 0, 0, 1, true), 0, x, y, PW, PH, sx, sy));
+                QVERIFY(std::fabs(sx - (cx + m * dx / poly(r))) < 1e-9 && std::fabs(sy - (cy + m * dy / poly(r))) < 1e-9);
+            }
+            // Valid radii out of order: not a warp to apply.
+            QVERIFY(!dngWarpSource(wr2(kr, 0, 0, 0.5, 0.5, false), 0, 1, 1, PW, PH, sx, sy));
+            // The skip rule: a WarpRectilinear straight after an optional WarpRectilinear2 is its fallback, left out; after
+            // a required one, applied too.
+            std::vector<float> pic(size_t(PW) * PH * 3);
+            for (int y = 0; y < PH; ++y)
+                for (int x = 0; x < PW; ++x)
+                    for (int c = 0; c < 3; ++c) pic[(size_t(y) * PW + size_t(x)) * 3 + size_t(c)] = 0.1f + 0.006f * float(x) + 0.004f * float(y);
+            Params barrel;
+            barrel.u32(1).f64(1).f64(0.08).f64(0).f64(0).f64(0).f64(0).f64(0.5).f64(0.5);
+            const DngOpcode required = wr2({1, 0, 0.03}, 0, 0, 0, 1, false);
+            const DngOpcode optionalFlagged{kWarpRectilinear2, 0x01030000, 1, required.params};
+            std::vector<float> alone = pic, skipped = pic, both = pic;
+            QCOMPARE(applyDngPictureOpcodes({optionalFlagged}, alone.data(), PW, PH, 3), 1);
+            QCOMPARE(applyDngPictureOpcodes({optionalFlagged, op(kWarpRectilinear, barrel)}, skipped.data(), PW, PH, 3), 1);
+            QCOMPARE(applyDngPictureOpcodes({required, op(kWarpRectilinear, barrel)}, both.data(), PW, PH, 3), 2);
+            QVERIFY(skipped == alone);
+            QVERIFY(both != alone);
+        }
+
+        // A linear DNG developed: list 1's TrimBounds cuts the picture, and list 2's MapPolynomial (halving every value)
+        // gives the picture of a scene half as bright.
+        if (!rawAvailable()) QSKIP("Built without LibRaw");
+        const int DW = 64, DH = 48;
+        auto scene = [](double k) {
+            return [k](int x, int y) { return std::array<double, 3>{k * (0.2 + 0.004 * x), k * (0.3 + 0.002 * y), k * 0.25}; };
+        };
+        const std::string file = path("op_linear.dng"), half = path("op_linear_half.dng");
+        Params trim, halve;
+        trim.u32(4).u32(6).u32(DH - 4).u32(DW - 6);
+        halve.area(0, 0, DH, DW, 0, 3, 1, 1).u32(1).f64(0).f64(0.5);
+        QVERIFY(writeTestDng(file, DW, DH, scene(1), 1, {1, 1, 1}, 0,
+                             {dngOpcodeListBytes({op(kTrimBounds, trim)}), dngOpcodeListBytes({op(kMapPolynomial, halve)}), {}}, true));
+        QVERIFY(writeTestDng(half, DW, DH, scene(0.5), 1, {1, 1, 1}, 0, {}, true));
+        RawImage got, ref;
+        std::string err;
+        QVERIFY2(developRaw(file, got, &err), err.c_str());
+        QVERIFY2(developRaw(half, ref, &err), err.c_str());
+        QVERIFY2(ref.width == DW && ref.height == DH, qPrintable(QString("%1x%2").arg(ref.width).arg(ref.height)));
+        QVERIFY2(got.width == DW - 12 && got.height == DH - 8, qPrintable(QString("%1x%2").arg(got.width).arg(got.height)));
+        double worst = 0;
+        for (int y = 0; y < got.height; ++y)
+            for (int x = 0; x < got.width; ++x)
+                for (int c = 0; c < 3; ++c)
+                    worst = std::max(worst, std::fabs(double(got.rgb[(size_t(y) * size_t(got.width) + size_t(x)) * 3 + size_t(c)]) -
+                                                      double(ref.rgb[(size_t(y + 4) * DW + size_t(x + 6)) * 3 + size_t(c)])) /
+                                                65535);
+        QVERIFY2(worst < 2e-3, qPrintable(QString::number(worst)));
+        std::remove(file.c_str());
+        std::remove(half.c_str());
+    }
+
+    void dpxHeaderFields() {
+        // A DPX as FFmpeg's encoder writes it (file and image headers only, the picture straight after), in each byte
+        // order: 16 x 8, 10-bit RGB packed in 32-bit words, a ramp.
+        const int W = 16, H = 8;
+        auto makeDpx = [&](const std::string& file, bool bigEndian) {
+            std::vector<uint8_t> d(1664 + size_t(W) * H * 4, 0);
+            auto put32 = [&](size_t at, uint32_t v) {
+                for (int i = 0; i < 4; ++i) d[at + size_t(i)] = uint8_t(v >> (bigEndian ? 24 - 8 * i : 8 * i));
+            };
+            auto put16 = [&](size_t at, uint16_t v) {
+                d[at] = uint8_t(bigEndian ? v >> 8 : v), d[at + 1] = uint8_t(bigEndian ? v : v >> 8);
+            };
+            std::memcpy(d.data(), bigEndian ? "SDPX" : "XPDS", 4);
+            put32(4, 1664), std::memcpy(d.data() + 8, "V1.0", 4), put32(16, uint32_t(d.size())), put32(24, 1664), put32(28, 0), put32(32, 0);
+            std::memcpy(d.data() + 160, "Lavc", 4);
+            put16(768, 0), put16(770, 1), put32(772, W), put32(776, H);
+            d[800] = 50, d[801] = 2, d[802] = 2, d[803] = 10;  // (RGB, linear, 10 bits)
+            put16(804, 1), put16(806, 0), put32(808, 1664);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const uint32_t r = uint32_t(x * 60), g = uint32_t(y * 120), b = 512;
+                    put32(1664 + (size_t(y) * W + size_t(x)) * 4, r << 22 | g << 12 | b << 2);
+                }
+            QFile f(QString::fromStdString(file));
+            return f.open(QIODevice::WriteOnly) && f.write(reinterpret_cast<const char*>(d.data()), qint64(d.size())) == qint64(d.size());
+        };
+        auto picture = [](const std::string& file) {
+            VideoDecoder dec;
+            if (!dec.open(file)) return std::vector<uint16_t>();
+            const Frame16Ptr f = dec.frameAt(0);
+            return f ? std::vector<uint16_t>(f->px.begin(), f->px.end()) : std::vector<uint16_t>();
+        };
+        DpxHeader all;
+        all.fileName = "A001_C002.0001001.dpx", all.created = "2026:12:13:10:20:30", all.creator = "Montage test", all.project = "Feature";
+        all.copyright = "(c) Nobody", all.transfer = 3, all.colorimetric = 6, all.description = "slog3-sgamut3cine";
+        all.inputDevice = "Scanner 4K", all.inputSerial = "SN-0042";
+        all.filmMaker = "KU", all.filmType = "83", all.perfOffset = "02", all.prefix = "123456", all.count = "7890", all.format = "Academy";
+        all.framePosition = 1001, all.sequenceLength = 240, all.heldCount = 1, all.filmFrameRate = 24, all.shutterAngle = 180;
+        all.frameId = "Reel 3", all.slate = "Scene 12 Take 4";
+        all.timecode = "01:02:03:04", all.userBits = 0x12345678u, all.interlace = 0, all.tvFrameRate = 23.976, all.gamma = 2.2;
+        for (bool bigEndian : {false, true}) {
+            const std::string file = path(bigEndian ? "header-be.dpx" : "header-le.dpx");
+            QVERIFY(makeDpx(file, bigEndian));
+            const std::vector<uint16_t> before = picture(file);
+            QVERIFY(!before.empty());
+            DpxHeader got;
+            QVERIFY(readDpxHeader(file, got));
+            QVERIFY(got.timecode.empty() && got.framePosition == -1 && got.creator == "Lavc" && got.transfer == 2);
+            std::string err;
+            QVERIFY2(writeDpxHeader(file, all, &err), err.c_str());
+            QVERIFY(readDpxHeader(file, got));
+            QCOMPARE(got.bigEndian, bigEndian);
+            QCOMPARE(got.fileName, all.fileName);
+            QCOMPARE(got.created, all.created);
+            QCOMPARE(got.creator, all.creator);
+            QCOMPARE(got.project, all.project);
+            QCOMPARE(got.copyright, all.copyright);
+            QCOMPARE(got.transfer, all.transfer);
+            QCOMPARE(got.colorimetric, all.colorimetric);
+            QCOMPARE(got.description, all.description);
+            QCOMPARE(got.inputDevice, all.inputDevice);
+            QCOMPARE(got.inputSerial, all.inputSerial);
+            QVERIFY2(got.filmMaker == "KU" && got.filmType == "83" && got.perfOffset == "02" && got.prefix == "123456" && got.count == "7890",
+                     (got.filmMaker + "|" + got.filmType + "|" + got.perfOffset + "|" + got.prefix + "|" + got.count).c_str());
+            QCOMPARE(got.format, all.format);
+            QVERIFY(got.framePosition == 1001 && got.sequenceLength == 240 && got.heldCount == 1);
+            QVERIFY(got.filmFrameRate == 24 && got.shutterAngle == 180);
+            QVERIFY(got.frameId == all.frameId && got.slate == all.slate);
+            QCOMPARE(got.timecode, all.timecode);
+            QCOMPARE(got.userBits, all.userBits);
+            QCOMPARE(got.interlace, 0);
+            QVERIFY(std::fabs(got.tvFrameRate - 23.976) < 1e-5 && std::fabs(got.gamma - 2.2) < 1e-6);
+            // The film header as the key number reader takes it, and the picture moved after the headers, unchanged.
+            FilmScanHeader film;
+            QVERIFY(readFilmScanHeader(file, film) && film.hasKeyKode && film.key.count == 7890 && film.format == "Academy");
+            QVERIFY(picture(file) == before);
+            // Written again (its headers now there): the fields given replaced, the others kept.
+            DpxHeader some;
+            some.timecode = "10:00:00:00", some.slate = "Scene 13";
+            QVERIFY2(writeDpxHeader(file, some, &err), err.c_str());
+            QVERIFY(readDpxHeader(file, got) && got.timecode == "10:00:00:00" && got.slate == "Scene 13" && got.project == "Feature");
+            QVERIFY(picture(file) == before);
+        }
+
+        // Exported: each frame's header says what made it, for which project, its colour and timecode, rate and number;
+        // imported, the sequence takes its timecode and colour space from them.
+        Project p = makeDefaultProject();
+        p.name = "Header Test";
+        Sequence& s = *p.active();
+        s.width = 32, s.height = 18, s.fps = Rational{24, 1};
+        edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 3));
+        ExportSettings st;
+        st.path = path("dpx-frames/shot.%07d.dpx");
+        QVERIFY(QDir().mkpath(QString::fromStdString(path("dpx-frames"))));
+        st.videoCodec = "dpx";
+        st.audioCodec = "none";
+        st.startNumber = 1001;
+        st.startTimecode = "01:00:00:00";
+        std::string err;
+        QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+        for (int k = 0; k < 3; ++k) {
+            char name[64];
+            std::snprintf(name, sizeof name, "dpx-frames/shot.%07d.dpx", 1001 + k);
+            DpxHeader h;
+            QVERIFY2(readDpxHeader(path(name), h), name);
+            QVERIFY2(h.creator.rfind("Montage", 0) == 0, h.creator.c_str());
+            QCOMPARE(h.project, std::string("Header Test"));
+            QCOMPARE(h.fileName, QFileInfo(QString::fromStdString(path(name))).fileName().toStdString());
+            QCOMPARE(h.timecode, formatTimecode(86400 + k, Rational{24, 1}, false));
+            QCOMPARE(h.framePosition, int64_t(1001 + k));
+            QVERIFY(h.tvFrameRate == 24 && h.filmFrameRate == 24);
+            QVERIFY2(findColorSpace(h.description), h.description.c_str());
+            int transfer, colorimetric;
+            dpxColourCodes(h.description, transfer, colorimetric);
+            QVERIFY(h.transfer == transfer && h.colorimetric == colorimetric);
+        }
+        MediaItem m;
+        QVERIFY2(probeMedia(path("dpx-frames/shot.0001001.dpx"), m, &err), err.c_str());
+        QVERIFY2(std::fabs(m.timecode - 3600) < 1e-9, qPrintable(QString::number(m.timecode)));
+        QVERIFY(m.metadata["software"].rfind("Montage", 0) == 0);
+        QCOMPARE(m.metadata["project"], std::string("Header Test"));
+        DpxHeader first;
+        QVERIFY(readDpxHeader(path("dpx-frames/shot.0001001.dpx"), first));
+        QCOMPARE(m.colorSpace, first.description);
+        // A video's transfer and colorimetry codes: BT.709 for Rec.709, logarithmic for camera log, printing density for
+        // ADX, linear for linear light.
+        int t, c;
+        dpxColourCodes("rec709", t, c);
+        QVERIFY(t == 6 && c == 6);
+        dpxColourCodes("slog3-sgamut3cine", t, c);
+        QVERIFY(t == 3 && c == 0);
+        dpxColourCodes("linear-rec709", t, c);
+        QVERIFY(t == 2 && c == 6);
+        dpxColourCodes("adx10", t, c);
+        QVERIFY(t == 1 && c == 1);
+        QDir(QString::fromStdString(path("dpx-frames"))).removeRecursively();
     }
 
     void colourInteropIds() {
@@ -16282,6 +16931,194 @@ private slots:
         for (int i = 45000; i < 45100; ++i) QVERIFY(std::fabs(out[size_t(i + delay) * 2] - in[size_t(i) * 2]) < 0.002f);
     }
 
+    void recoverMoreRecordingKinds() {
+        auto cutCopy = [](const std::string& from, const std::string& to, int64_t bytes) {
+            QFile in(QString::fromStdString(from)), out(QString::fromStdString(to));
+            return in.open(QIODevice::ReadOnly) && out.open(QIODevice::WriteOnly) && out.write(in.read(bytes)) == bytes;
+        };
+        auto timecodeOf = [](const QString& file) {
+            AVFormatContext* fmt = nullptr;
+            if (avformat_open_input(&fmt, file.toUtf8().constData(), nullptr, nullptr) < 0) return QString();
+            avformat_find_stream_info(fmt, nullptr);
+            const AVDictionaryEntry* e = av_dict_get(fmt->metadata, "timecode", nullptr, 0);
+            for (unsigned i = 0; !e && i < fmt->nb_streams; ++i) e = av_dict_get(fmt->streams[i]->metadata, "timecode", nullptr, 0);
+            const QString tc = e ? QString::fromUtf8(e->value) : QString();
+            avformat_close_input(&fmt);
+            return tc;
+        };
+        // MXF recordings in other codecs cut short as a recorder leaves them, each repaired to play every whole frame
+        // that was written, the same pictures, with the timecode it started at: DNxHR and ProRes (each frame complete in
+        // itself) and H.264 long GOP.
+        for (const char* codec : {"dnxhd", "prores_ks", "libx264"}) {
+            const std::string name = codec, whole = path((name + "_whole.mxf").c_str()), cut = path((name + "_cut.mxf").c_str());
+            std::string why;
+            QVERIFY2(writeRecording(whole, "mxf", codec, "pcm_s16le", 100, 5, &why, true, "10:00:00:00"), why.c_str());
+            QVERIFY(cutCopy(whole, cut, QFileInfo(QString::fromStdString(whole)).size() * 7 / 10));
+            const RepairCheck check = checkRecording(QString::fromStdString(cut));
+            QVERIFY2(check.kind == RepairKind::Mxf && !check.needsReference, codec);
+            const QString fixed = repairedPath(QString::fromStdString(cut));
+            RepairReport report;
+            QString err;
+            QVERIFY2(repairRecording(QString::fromStdString(cut), QString(), fixed, &report, &err), qPrintable(QString::fromStdString(name) + ": " + err));
+            QVERIFY2(checkRecording(fixed).kind == RepairKind::None && checkRecording(fixed).opens, codec);
+            const std::vector<QByteArray> before = pictureHashes(whole), after = pictureHashes(fixed.toStdString());
+            QCOMPARE(int(before.size()), 100);
+            QVERIFY2(after.size() >= 60 && after.size() < before.size(), qPrintable(QString("%1: %2").arg(codec).arg(after.size())));
+            // Every picture written whole plays, each the one written, in the order shown.
+            QCOMPARE(int(after.size()), report.videoFrames);
+            for (size_t i = 0, j = 0; i < after.size(); ++i, ++j) {
+                while (j < before.size() && before[j] != after[i]) ++j;
+                QVERIFY2(j < before.size(), qPrintable(QString("%1: picture %2 is not one written, or not in order").arg(codec).arg(i)));
+            }
+            QCOMPARE(timecodeOf(QString::fromStdString(whole)), QString("10:00:00:00"));
+            QCOMPARE(timecodeOf(fixed), QString("10:00:00:00"));
+            if (name != "libx264") {
+                for (size_t i = 0; i < after.size(); ++i) QVERIFY2(after[i] == before[i], qPrintable(QString("%1 frame %2").arg(codec).arg(i)));
+                continue;
+            }
+            // H.264: the index marks each picture as the muxer does (IDR with its SPS, P, B both ways), with the key
+            // frame each counts from and where it is stored, and says where each is shown, so the pictures come out of
+            // the decoder in their order (the whole file's own index leaves that out).
+            QFile wf(QString::fromStdString(whole)), ff(fixed);
+            QVERIFY(wf.open(QIODevice::ReadOnly) && ff.open(QIODevice::ReadOnly));
+            const auto wholeIndex = mxfIndexEntries(wf.readAll()), fixedIndex = mxfIndexEntries(ff.readAll());
+            QCOMPARE(int(fixedIndex.size()), report.videoFrames);
+            int both = 0;
+            for (const auto& [unit, entry] : fixedIndex) {
+                const auto& [t1, k1, f1, o1] = wholeIndex.at(unit);
+                const auto& [t2, k2, f2, o2] = entry;
+                (void)t1;
+                QVERIFY2(k1 == k2 && f1 == f2 && o1 == o2,
+                         qPrintable(QString("unit %1: %2 %3 %4, not %5 %6 %7").arg(unit).arg(k2).arg(f2, 0, 16).arg(o2).arg(k1).arg(f1, 0, 16).arg(o1)));
+                both += f2 == 0x33;
+                QVERIFY(unit + t2 >= 0 && unit + t2 < report.videoFrames);
+            }
+            QVERIFY(both > 20);
+            std::vector<int64_t> shown;
+            AVFormatContext* fmt = nullptr;
+            QVERIFY(avformat_open_input(&fmt, fixed.toUtf8().constData(), nullptr, nullptr) >= 0);
+            avformat_find_stream_info(fmt, nullptr);
+            const int vs = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+            const AVCodec* dec = avcodec_find_decoder(fmt->streams[vs]->codecpar->codec_id);
+            AVCodecContext* ctx = avcodec_alloc_context3(dec);
+            avcodec_parameters_to_context(ctx, fmt->streams[vs]->codecpar);
+            QVERIFY(avcodec_open2(ctx, dec, nullptr) >= 0);
+            AVPacket* pkt = av_packet_alloc();
+            AVFrame* fr = av_frame_alloc();
+            auto drain = [&] {
+                while (avcodec_receive_frame(ctx, fr) == 0) shown.push_back(fr->best_effort_timestamp), av_frame_unref(fr);
+            };
+            while (av_read_frame(fmt, pkt) >= 0) {
+                if (pkt->stream_index == vs && avcodec_send_packet(ctx, pkt) >= 0) drain();
+                av_packet_unref(pkt);
+            }
+            avcodec_send_packet(ctx, nullptr);
+            drain();
+            av_frame_free(&fr);
+            av_packet_free(&pkt);
+            avcodec_free_context(&ctx);
+            avformat_close_input(&fmt);
+            QCOMPARE(int(shown.size()), report.videoFrames);
+            for (size_t i = 1; i < shown.size(); ++i) QVERIFY2(shown[i] > shown[i - 1], qPrintable(QString("picture %1 shown at %2 after %3").arg(i).arg(shown[i]).arg(shown[i - 1])));
+            // Cut inside its header, nothing can be saved, and the repair says so.
+            const std::string stub = path("libx264_stub.mxf");
+            QVERIFY(cutCopy(whole, stub, 2048));
+            QVERIFY(!repairRecording(QString::fromStdString(stub), QString(), repairedPath(QString::fromStdString(stub)), &report, &err));
+            QCOMPARE(err, QString("The MXF file has no whole frames"));
+        }
+
+        // A QuickTime movie with a timecode track whose index was never written, rebuilt from a reference clip with
+        // one: the timecode track comes back, starting at the damaged file's own timecode (not the reference's).
+        {
+            const std::string whole = path("tc_whole.mov"), ref = path("tc_ref.mov"), cut = path("tc_cut.mov");
+            std::string why;
+            QVERIFY2(writeRecording(whole, "mov", "libx264", "aac", 100, 7, &why, false, "01:02:03:04"), why.c_str());
+            QVERIFY2(writeRecording(ref, "mov", "libx264", "aac", 50, 8, &why, false, "05:00:00:00"), why.c_str());
+            QVERIFY(checkRecording(QString::fromStdString(whole)).opens);  // (its timecode track has no codec, and need not)
+            QVERIFY(cutCopy(whole, cut, QFileInfo(QString::fromStdString(whole)).size() * 8 / 10));
+            const QString fixed = repairedPath(QString::fromStdString(cut));
+            RepairReport report;
+            QString err;
+            QVERIFY2(repairRecording(QString::fromStdString(cut), QString::fromStdString(ref), fixed, &report, &err), qPrintable(err));
+            const RepairCheck fixedCheck = checkRecording(fixed);
+            QVERIFY2(fixedCheck.kind == RepairKind::None && fixedCheck.opens, qPrintable(fixedCheck.problem));
+            QCOMPARE(timecodeOf(fixed), QString("01:02:03:04"));
+            QVERIFY(std::abs(report.timecode - (3723 + 4 / 25.0)) < 1e-9);
+            const std::vector<QByteArray> before = pictureHashes(whole), after = pictureHashes(fixed.toStdString());
+            QVERIFY2(after.size() >= 60, qPrintable(QString::number(after.size())));
+            QCOMPARE(int(after.size()), report.videoFrames);
+            // Each picture is one of the original's, in its place but for the last few (the pictures shown between them
+            // were cut off), as the rebuild without a timecode track gives.
+            const std::set<QByteArray> known(before.begin(), before.end());
+            for (size_t i = 0; i < after.size(); ++i) {
+                QVERIFY2(known.count(after[i]), qPrintable(QString("picture %1 is not one of the original's").arg(i)));
+                if (i + 3 < after.size()) QVERIFY2(after[i] == before[i], qPrintable(QString("picture %1 moved").arg(i)));
+            }
+            // Without a timecode track in the reference, none is made.
+            const std::string plain = path("tc_plain_ref.mov");
+            QVERIFY2(writeRecording(plain, "mov", "libx264", "aac", 50, 8, &why), why.c_str());
+            const QString fixed2 = QString::fromStdString(path("tc_plain_fixed.mov"));
+            QVERIFY2(repairRecording(QString::fromStdString(cut), QString::fromStdString(plain), fixed2, &report, &err), qPrintable(err));
+            QVERIFY(timecodeOf(fixed2).isEmpty());
+        }
+
+        // IMF sound: the whole recording one clip-wrapped KLV. Stopped before it was closed (its length still zero) and
+        // closed but cut short (its length running past the end), each repaired to the whole samples written.
+        {
+            std::vector<float> tone(96000 * 2);
+            for (size_t i = 0; i < 96000; ++i)
+                for (size_t c = 0; c < 2; ++c) tone[2 * i + c] = float(0.3 * std::sin(double(i) * 0.03 * double(c + 1)));
+            const std::string open = path("imf_sound_open.mxf"), whole = path("imf_sound_whole.mxf"), cut = path("imf_sound_cut.mxf");
+            {
+                dcp::ImfSoundWriter w;
+                std::string e;
+                QVERIFY2(w.open(whole, dcp::newUuid(), 2, "en", "Tone", "1", &e), e.c_str());
+                QVERIFY2(w.write(tone.data(), 96000, &e), e.c_str());
+                QVERIFY2(w.close(&e), e.c_str());
+            }
+            QVERIFY(cutCopy(whole, cut, QFileInfo(QString::fromStdString(whole)).size() * 7 / 10));
+            // As a recorder leaves it when stopped before closing: the header written, every sample, its KLV's length
+            // still the zero written at the start, and no footer.
+            {
+                QFile f(QString::fromStdString(whole));
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                QByteArray bytes = f.readAll();
+                const QByteArray essence = QByteArray::fromHex("060e2b34010201010d010301");
+                qsizetype at = -1;
+                for (qsizetype from = 0; (from = bytes.indexOf(essence, from)) >= 0; ++from)
+                    if (uint8_t(bytes[from + 12]) == 0x16) {
+                        at = from;
+                        break;
+                    }
+                QVERIFY(at > 0);
+                QCOMPARE(uint8_t(bytes[at + 16]), uint8_t(0x87));  // (a 7-byte length)
+                uint64_t length = 0;
+                for (int i = 0; i < 7; ++i) length = length << 8 | uint8_t(bytes[at + 17 + i]), bytes[at + 17 + i] = 0;
+                QCOMPARE(length, uint64_t(96000 * 2 * 3));  // (24-bit stereo)
+                bytes.truncate(at + 24 + qsizetype(length));
+                QFile o(QString::fromStdString(open));
+                QVERIFY(o.open(QIODevice::WriteOnly) && o.write(bytes) == bytes.size());
+            }
+            const std::vector<float> wholeSound = decodeAudioStream(whole, 0);
+            QCOMPARE(int64_t(wholeSound.size()), int64_t(96000 * 2));
+            for (const std::string& file : {open, cut}) {
+                QCOMPARE(checkRecording(QString::fromStdString(file)).kind, RepairKind::Mxf);
+                const QString fixed = repairedPath(QString::fromStdString(file));
+                RepairReport report;
+                QString err;
+                QVERIFY2(repairRecording(QString::fromStdString(file), QString(), fixed, &report, &err), qPrintable(err));
+                QVERIFY(checkRecording(fixed).kind == RepairKind::None && checkRecording(fixed).opens);
+                QCOMPARE(report.videoFrames, 0);
+                if (file == open) QCOMPARE(report.audioSamples, int64_t(96000));
+                QVERIFY2(report.audioSamples > 40000, qPrintable(QString::number(report.audioSamples)));
+                QVERIFY(std::abs(report.seconds - double(report.audioSamples) / 48000) < 1e-9);
+                const std::vector<float> sound = decodeAudioStream(fixed.toStdString(), 0);
+                QCOMPARE(int64_t(sound.size()), report.audioSamples * 2);
+                QVERIFY(std::equal(sound.begin(), sound.end(), wholeSound.begin()));
+            }
+        }
+    }
+
     void recoverInterruptedRecordings() {
         // A clip from the camera that played, and one whose recording stopped at 70 % before its index was written.
         struct Camera {
@@ -17756,6 +18593,33 @@ private slots:
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
         QVERIFY(loadProject(project.toStdString(), q));
         QVERIFY(q.active()->trackGroups.empty() && q.active()->audioTracks[0].group == 0);
+        // A group of a track folder: A2 and A3 in the folder Mics, the group made of the folder, A3's own mute switch
+        // off; the listing says so, and A3 keeps its own switch when the group's mute changes.
+        QVERIFY(edit::setTrackFolder(*q.active(), {{TrackKind::Audio, 1}, {TrackKind::Audio, 2}}, "Mics").ok);
+        QVERIFY(saveProject(q, project.toStdString()));
+        QVERIFY(call("montage_track", {{"project", project}, {"folder", "A/Nobody"}, {"group", "Mics"}}).value("isError").toBool());
+        r = call("montage_track", {{"project", project}, {"folder", "A/Mics"}, {"group", "Mics"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        r = call("montage_track", {{"project", project}, {"track", "A3"}, {"track_switches", QJsonObject{{"mute", false}}}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        r = call("montage_track", {{"project", project}, {"track", "A2"}, {"switches", QJsonObject{{"mute", false}, {"lock", false}}}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        r = call("montage_track", {{"project", project}});
+        const QJsonObject listed = r.value("structuredContent").toObject();
+        const QJsonObject mics = listed.value("groups").toArray().at(0).toObject();
+        QCOMPARE(mics.value("folders").toArray(), QJsonArray{"A/Mics"});
+        QVERIFY(!mics.value("mute").toBool() && !mics.value("lock").toBool() && mics.value("solo").toBool() && mics.value("show").toBool());
+        QVERIFY(loadProject(project.toStdString(), q));
+        QCOMPARE(q.active()->trackGroups.size(), size_t(1));
+        QCOMPARE(groupMembers(*q.active(), q.active()->trackGroups[0].id), (std::vector<TrackRef>{{TrackKind::Audio, 1}, {TrackKind::Audio, 2}}));
+        QVERIFY(q.active()->audioTracks[2].group == 0);
+        QCOMPARE(q.active()->audioTracks[2].groupSwitches, (std::map<std::string, bool>{{"mute", false}}));
+        QVERIFY(call("montage_track", {{"project", project}, {"track", "A3"}, {"track_switches", QJsonObject{{"loud", true}}}}).value("isError").toBool());
+        // Taken out of the group by folder.
+        r = call("montage_track", {{"project", project}, {"folder", "A/Mics"}, {"group", ""}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QVERIFY(loadProject(project.toStdString(), q));
+        QVERIFY(q.active()->trackGroups[0].folders.empty());
     }
 
     void takesOnLanes() {
@@ -31458,6 +32322,79 @@ private slots:
         QVERIFY(isRed(renderSequenceFrame(back, *back.active(), 0, {}), 0.03, 0.03));
     }
 
+    void wordsTimedFromGeneratedSpeech() {
+        // Words generated one at a time and joined with pauses of known lengths, so where each is said is known to the
+        // sample. Read back from the sound alone, every start and end falls within 20 ms of where it is; shared out
+        // over the length by letters (as regenerated words were timed before), they do not.
+        if (!ttsAvailable() || !ttsModel().installed()) QSKIP("Set MONTAGE_TTS_MODEL to test word times read from generated speech");
+        const std::vector<std::string> words = {"our", "dear", "fellow", "men", "and", "women"};
+        const double pauses[] = {0.09, 0.14, 0.11, 0.25, 0.08};
+        std::vector<float> joined(size_t(0.3 * kTtsSampleRate), 0.f);
+        std::vector<std::pair<double, double>> truth;
+        for (size_t i = 0; i < words.size(); ++i) {
+            std::vector<float> audio;
+            std::string err;
+            QVERIFY2(synthesizeSpeech(words[i], "am_michael", 1.0, audio, &err), err.c_str());
+            float peak = 0;
+            for (float v : audio) peak = std::max(peak, std::fabs(v));
+            size_t a = 0, b = audio.size();
+            while (a < b && std::fabs(audio[a]) < peak * 0.01f) ++a;
+            while (b > a && std::fabs(audio[b - 1]) < peak * 0.01f) --b;
+            const double at = double(joined.size()) / kTtsSampleRate;
+            truth.push_back({at, at + double(b - a) / kTtsSampleRate});
+            joined.insert(joined.end(), audio.begin() + long(a), audio.begin() + long(b));
+            joined.insert(joined.end(), size_t((i + 1 < words.size() ? pauses[i] : 0.3) * kTtsSampleRate), 0.f);
+        }
+        // A faint hiss under it all (about -70 dBFS), as a recording has.
+        uint32_t seed = 12345;
+        for (float& v : joined) {
+            seed = seed * 1664525u + 1013904223u;
+            v += (float(seed >> 8) / float(1 << 24) - 0.5f) * 0.0006f;
+        }
+        auto worst = [&](const std::vector<TranscriptWord>& got) {
+            double e = 0;
+            for (size_t i = 0; i < got.size(); ++i)
+                e = std::max({e, std::fabs(got[i].start - truth[i].first), std::fabs(got[i].end - truth[i].second)});
+            return e;
+        };
+        std::vector<TranscriptWord> got;
+        std::string err;
+        QVERIFY2(alignWords(joined, kTtsSampleRate, words, got, {}, nullptr, &err), err.c_str());
+        QCOMPARE(got.size(), words.size());
+        for (size_t i = 0; i < got.size(); ++i) QCOMPARE(got[i].text, words[i]);
+        QVERIFY2(worst(got) < 0.02, qPrintable(QString("off by %1 s").arg(worst(got))));
+        // Shared out by letters over the whole length, as before: well off.
+        std::vector<TranscriptWord> spread;
+        double letters = 0, at = 0;
+        for (const std::string& w : words) letters += double(w.size()) + 1;
+        const double length = double(joined.size()) / kTtsSampleRate;
+        for (const std::string& w : words) {
+            TranscriptWord t;
+            t.start = at;
+            at += length * (double(w.size()) + 1) / letters;
+            t.end = at;
+            spread.push_back(t);
+        }
+        QVERIFY(worst(spread) > 0.1);
+        // The same from the file the speech is written to (read at 16 kHz), as regenerated words are timed.
+        const std::string wav = path("aligned-words.wav");
+        QVERIFY(writeSpeechWav(wav, joined, &err));
+        Transcript t;
+        QVERIFY2(alignTextToFile(wav, "our dear fellow men and women", "en", t, {}, nullptr, &err), err.c_str());
+        QCOMPARE(t.model, std::string("aligned"));
+        QCOMPARE(t.segments.size(), size_t(1));
+        QCOMPARE(t.segments[0].words.size(), words.size());
+        QVERIFY2(worst(t.segments[0].words) < 0.02, qPrintable(QString("off by %1 s").arg(worst(t.segments[0].words))));
+        // With a speech-to-text model to place words said without a pause, those with pauses stay where they are heard.
+        const QByteArray whisper = qgetenv("MONTAGE_TEST_WHISPER_MODEL");
+        if (whisper.isEmpty()) return;
+        WordAlignOptions o;
+        o.model = whisper.toStdString();
+        o.language = "en";
+        QVERIFY2(alignWords(joined, kTtsSampleRate, words, got, o, nullptr, &err), err.c_str());
+        QVERIFY2(worst(got) < 0.02, qPrintable(QString("off by %1 s with speech-to-text").arg(worst(got))));
+    }
+
     void slateFromSpeech() {
         const QByteArray whisper = qgetenv("MONTAGE_TEST_WHISPER_MODEL");
         if (!ttsAvailable() || !ttsModel().installed() || whisper.isEmpty())
@@ -31842,6 +32779,50 @@ private slots:
         QVERIFY(call({{"project", project}, {"clip", double(first)}, {"with", "next"}}).value("isError").toBool());
         QVERIFY(call({{"project", project}, {"clip", double(first)}, {"with", "sideways"}}).value("isError").toBool());
         QVERIFY(!call({{"project", project}, {"clip", double(first)}, {"with", "previous"}}).value("isError").toBool());
+    }
+
+    void mcpSortsClips() {
+        // Three clips named out of order, with a gap between the first two; another clip after them.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        const std::pair<const char*, FrameTime> shots[] = {{"Shot 10", 0}, {"Shot 2", 40}, {"Shot 1", 60}, {"Tail", 100}};
+        for (const auto& [name, at] : shots) {
+            Clip c = makeGeneratorClip(p, "color", 20);
+            c.name = name;
+            c.start = at;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        }
+        std::vector<Id> three;
+        for (size_t i = 0; i < 3; ++i) three.push_back(s.videoTracks[0].clips[i].id);
+        const QString project = QString::fromStdString(path("sort.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        auto call = [&](const QJsonObject& args) {
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_sort_clips"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QJsonArray ids;
+        for (Id id : three) ids.append(double(id));
+        QJsonObject r = call({{"project", project}, {"clips", ids}, {"by", "name"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        // Numbers read as numbers, back to back from 0; the tail moves up by the gap closed.
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        const auto& clips = back.active()->videoTracks[0].clips;
+        QCOMPARE(clips.size(), size_t(4));
+        const char* order[] = {"Shot 1", "Shot 2", "Shot 10", "Tail"};
+        const FrameTime starts[] = {0, 20, 40, 80};
+        for (size_t i = 0; i < 4; ++i) {
+            QCOMPARE(clips[i].name, std::string(order[i]));
+            QCOMPARE(clips[i].start, starts[i]);
+        }
+        QCOMPARE(r.value("structuredContent").toObject().value("clips").toArray().size(), 4);
+        QVERIFY(call({{"project", project}, {"by", "colour"}}).value("isError").toBool());
+        QVERIFY(call({{"project", project}, {"clips", QJsonArray{ids[0]}}}).value("isError").toBool());
     }
 
     void blemishRemover() {
@@ -34688,6 +35669,28 @@ private slots:
         r = script(QJsonObject{{"project", project}, {"action", "match"}});
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
         QCOMPARE(r.value("structuredContent").toObject().value("read").toInt(), 2);
+        // A revision started, a note on line one and a revised draft: line one keeps its takes and its note, the rewritten
+        // line is marked Blue.
+        r = script(QJsonObject{{"project", project}, {"action", "revision"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QVERIFY(text(r).contains("Blue"));
+        QVERIFY(script(QJsonObject{{"project", project}, {"action", "revision"}, {"color", "not a colour"}}).value("isError").toBool());
+        r = script(QJsonObject{{"project", project}, {"action", "note"}, {"line", 0}, {"text", "Soft on the push in"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        QVERIFY(script(QJsonObject{{"project", project}, {"action", "note"}, {"line", 9}, {"text", "nowhere"}}).value("isError").toBool());
+        r = script(QJsonObject{{"project", project}, {"action", "revise"},
+                               {"script", "INT. HALL - NIGHT\n\nANNA\nWhere were you last night?\n\nBEN\n(shrugs)\nNowhere you would know.\n\n"
+                                          "She turns away.\n"}});
+        QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
+        lines = r.value("structuredContent").toObject().value("lines").toArray();
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines[0].toObject().value("takes").toArray().size(), 2);
+        QCOMPARE(lines[0].toObject().value("note").toString(), QString("Soft on the push in"));
+        QVERIFY(!lines[0].toObject().contains("revision"));
+        QCOMPARE(lines[1].toObject().value("revision").toString(), QString("Blue"));
+        QVERIFY(loadProject(project.toStdString(), back));
+        QCOMPARE(back.script.revisions.size(), size_t(1));
+        QCOMPARE(back.script.format, std::string("fountain"));
         const QString pdf = QString::fromStdString(path("lined.pdf"));
         r = script(QJsonObject{{"project", project}, {"action", "pdf"}, {"path", pdf}});
         QVERIFY2(!r.value("isError").toBool(), qPrintable(text(r)));
@@ -42718,6 +43721,36 @@ private slots:
         noText.videoTracks[3].clips[0].enabled = false;
         worst = largestDifference(renderSequenceFrame(r, noText, 3, {}), *page, &where, &overOne);
         QVERIFY2(worst <= 2 && overOne <= page->width * page->height * 3 / 1000, qPrintable(where));
+
+        // Over MCP: the drawing's layers placed as a nested sequence, a track a layer; a single layer is refused (that
+        // is for Photoshop files).
+        Project mp = makeDefaultProject();
+        const QString project = QString::fromStdString(path("vector-mcp.montage"));
+        QVERIFY(saveProject(mp, project.toStdString()));
+        McpServer server;
+        int rid = 1;
+        auto call = [&](QJsonObject args) {
+            args["project"] = project;
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", rid++}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_place_media"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        const QJsonObject placed = call({{"media", QString::fromStdString(art)}, {"psd_mode", "sequence"}, {"at", 0}});
+        QVERIFY2(!placed.value("isError").toBool(), QJsonDocument(placed).toJson().constData());
+        QVERIFY(call({{"media", QString::fromStdString(art)}, {"psd_mode", "layer"}, {"layer", "Back"}}).value("isError").toBool());
+        Project back;
+        QVERIFY(loadProject(project.toStdString(), back));
+        QCOMPARE(back.sequences.size(), size_t(2));
+        const Clip& nested = back.active()->videoTracks.at(0).clips.at(0);
+        const MediaItem* nestedItem = back.findMedia(nested.mediaId);
+        QVERIFY(nestedItem && nestedItem->kind == MediaKind::Sequence);
+        const Sequence* layered = back.findSequence(nestedItem->sequenceId);
+        QVERIFY(layered && layered->videoTracks.size() == 3);
+        QCOMPARE(layered->videoTracks[0].name, std::string("Back"));
+        QCOMPARE(layered->videoTracks[2].name, std::string("Front"));
     }
 
     // The largest difference between two pictures (code values), and the mean.
@@ -55477,6 +56510,37 @@ private:
         QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
     }
 
+    // A take of a camera panning over fine detail (value noise, 3 pixels across and 1 down a frame), its own for each
+    // seed, `size` times the given width and height.
+    static std::vector<QImage> noiseTake(uint32_t seed, int W, int H, int frames, int size = 1) {
+        auto hash = [](uint32_t sd, int x, int y) {
+            uint32_t h = sd * 374761393u + uint32_t(x) * 668265263u + uint32_t(y) * 2246822519u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return double(h ^ (h >> 16)) / 4294967295.0;
+        };
+        auto noise = [&](uint32_t sd, double x, double y, double cell) {
+            const double fx = x / cell, fy = y / cell;
+            const int ix = int(std::floor(fx)), iy = int(std::floor(fy));
+            const double u = fx - ix, v = fy - iy, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+            return (hash(sd, ix, iy) * (1 - su) + hash(sd, ix + 1, iy) * su) * (1 - sv) +
+                   (hash(sd, ix, iy + 1) * (1 - su) + hash(sd, ix + 1, iy + 1) * su) * sv;
+        };
+        std::vector<QImage> out;
+        for (int f = 0; f < frames; ++f) {
+            QImage img(W * size, H * size, QImage::Format_RGB32);
+            for (int y = 0; y < H * size; ++y)
+                for (int x = 0; x < W * size; ++x) {
+                    const double X = double(x) / size + 3 * f, Y = double(y) / size + f;
+                    const double l = 0.5 * noise(seed, X, Y, 26) + 0.32 * noise(seed + 1, X, Y, 9) + 0.18 * noise(seed + 2, X, Y, 4);
+                    const double c = noise(seed + 3, X, Y, 60) - 0.5;
+                    const int v = std::clamp(int(std::lround(255 * l)), 0, 255);
+                    img.setPixel(x, y, qRgb(std::clamp(int(v + 60 * c), 0, 255), v, std::clamp(int(v - 60 * c), 0, 255)));
+                }
+            out.push_back(img);
+        }
+        return out;
+    }
+
     // Copies a video into a new file whose packets from `gapAt` on come a frame later (a frame missing from its times)
     // and whose packet `corruptAt` has the middle of its bytes overwritten, as a broken transfer leaves them.
     void remuxDamaged(const std::string& in, const std::string& out, std::vector<int> gapsAt, int corruptAt) {
@@ -55514,10 +56578,206 @@ private:
         avformat_close_input(&src);
     }
 
+    // Protocol buffers' wire format, for writing DJI's metadata: a field's key, a varint, a length-delimited field, a
+    // float.
+    static void pbVarint(std::vector<uint8_t>& b, uint64_t v) {
+        do {
+            b.push_back(uint8_t((v & 0x7f) | (v >= 0x80 ? 0x80 : 0)));
+            v >>= 7;
+        } while (v);
+    }
+    static void pbBytes(std::vector<uint8_t>& b, int field, const std::vector<uint8_t>& v) {
+        pbVarint(b, uint64_t(field) << 3 | 2);
+        pbVarint(b, v.size());
+        b.insert(b.end(), v.begin(), v.end());
+    }
+    static void pbUint(std::vector<uint8_t>& b, int field, uint64_t v) {
+        pbVarint(b, uint64_t(field) << 3);
+        pbVarint(b, v);
+    }
+    static void pbFloat(std::vector<uint8_t>& b, int field, float f) {
+        pbVarint(b, uint64_t(field) << 3 | 5);
+        uint32_t u;
+        std::memcpy(&u, &f, 4);
+        for (int k = 0; k < 4; ++k) b.push_back(uint8_t(u >> (8 * k)));
+    }
+    static void pbDouble(std::vector<uint8_t>& b, int field, double d) {
+        pbVarint(b, uint64_t(field) << 3 | 1);
+        uint64_t u;
+        std::memcpy(&u, &d, 8);
+        for (int k = 0; k < 8; ++k) b.push_back(uint8_t(u >> (8 * k)));
+    }
+    static void putBE(std::vector<uint8_t>& b, uint64_t v, int bytes) {
+        for (int k = bytes - 1; k >= 0; --k) b.push_back(uint8_t(v >> (8 * k)));
+    }
+    static void putLE(std::vector<uint8_t>& b, uint64_t v, int bytes) {
+        for (int k = 0; k < bytes; ++k) b.push_back(uint8_t(v >> (8 * k)));
+    }
+    static uint32_t floatU(float f) {
+        uint32_t u;
+        std::memcpy(&u, &f, 4);
+        return u;
+    }
+    static uint64_t doubleU(double d) {
+        uint64_t u;
+        std::memcpy(&u, &d, 8);
+        return u;
+    }
+    // A local tag (two-byte tag and length, big-endian) and its value.
+    static void localTag(std::vector<uint8_t>& b, uint16_t tag, const std::vector<uint8_t>& v) {
+        putBE(b, tag, 2);
+        putBE(b, v.size(), 2);
+        b.insert(b.end(), v.begin(), v.end());
+    }
+    // The camera's orientation as the sensor sees it (sensor to world, w x y z): the camera's turn (a rotation vector)
+    // then the sensor's axes, (-z, -x, y) of the camera's (ShakyCamera::sensor).
+    static std::array<double, 4> sensorAttitude(const std::array<double, 3>& turn) {
+        const double a = std::sqrt(turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2]);
+        std::array<double, 4> q{1, 0, 0, 0};
+        if (a > 0) q = {std::cos(a / 2), std::sin(a / 2) * turn[0] / a, std::sin(a / 2) * turn[1] / a, std::sin(a / 2) * turn[2] / a};
+        // The sensor's axes in the camera's (the transpose of the turn that gives (-z, -x, y)): 120° about (-1, 1, 1) / √3.
+        const double h = 0.5;
+        const std::array<double, 4> p{h, -h, h, h};
+        return {q[0] * p[0] - q[1] * p[1] - q[2] * p[2] - q[3] * p[3], q[0] * p[1] + q[1] * p[0] + q[2] * p[3] - q[3] * p[2],
+                q[0] * p[2] - q[1] * p[3] + q[2] * p[0] + q[3] * p[1], q[0] * p[3] + q[1] * p[2] - q[2] * p[1] + q[3] * p[0]};
+    }
+    // DJI's metadata for one frame: the clip's own in the first (readout, focal length in pixels, the lens's fisheye
+    // coefficients, the stabilisation), then the frame's attitude readings.
+    static std::vector<uint8_t> djmdFrame(const std::vector<std::array<double, 4>>& attitude, bool first, double readout, double focalPixels,
+                                          const std::vector<float>& coefficients, int eis = 0) {
+        std::vector<uint8_t> product;
+        if (first) {
+            std::vector<uint8_t> clip, header, coeffs, packed, ro, fl, es;
+            pbBytes(header, 10, std::vector<uint8_t>{'T', 'e', 's', 't'});
+            pbBytes(clip, 1, header);
+            for (float c : coefficients) putLE(packed, floatU(c), 4);
+            if (!coefficients.empty()) {
+                pbBytes(coeffs, 1, packed);
+                pbBytes(clip, 3, coeffs);
+            }
+            pbUint(ro, 1, uint64_t(std::llround(readout * 1e9)));
+            pbBytes(clip, 4, ro);
+            pbFloat(fl, 1, float(focalPixels));
+            pbBytes(clip, 8, fl);
+            pbUint(es, 1, uint64_t(eis));
+            pbBytes(clip, 9, es);
+            pbBytes(product, 1, clip);
+        }
+        std::vector<uint8_t> frame, header, imu, att;
+        pbUint(header, 2, 123456);
+        pbBytes(frame, 1, header);
+        pbUint(att, 1, 1000);
+        for (const auto& q : attitude) {
+            std::vector<uint8_t> qb;
+            for (int k = 0; k < 4; ++k) pbFloat(qb, k + 1, float(q[size_t(k)]));
+            pbBytes(att, 3, qb);
+        }
+        pbFloat(att, 4, 0.0f);
+        pbBytes(imu, 2, att);
+        pbBytes(frame, 3, imu);
+        pbBytes(product, 3, frame);
+        return product;
+    }
+    // Insta360's trailer: the metadata (protocol buffers) and gyro records, each followed by its format, type and size,
+    // then the footer.
+    static std::vector<uint8_t> insta360Trailer(const std::vector<uint8_t>& metadata, const std::vector<uint8_t>& gyro) {
+        std::vector<uint8_t> t = metadata;
+        t.push_back(1), t.push_back(1);
+        putLE(t, metadata.size(), 4);
+        t.insert(t.end(), gyro.begin(), gyro.end());
+        t.push_back(0), t.push_back(3);
+        putLE(t, gyro.size(), 4);
+        t.insert(t.end(), 32, uint8_t(0));
+        putLE(t, t.size() + 4 + 4 + 32, 4);
+        putLE(t, 3, 4);
+        const char* magic = "8db42d694ccc418790edff439fe026bf";
+        t.insert(t.end(), magic, magic + 32);
+        return t;
+    }
+    // A camera with a fisheye lens (equidistant, with DJI's four coefficients) shaking in front of a wall a unit away:
+    // grey, with cards near its middle row to follow and thin dark lines straight across it above and below them, and
+    // straight up and down beside them.
+    struct FisheyeCamera {
+        double fps = 25, focal = 0.42;
+        std::array<double, 4> k{0.06, -0.02, 0.004, -0.0005};
+        int width = 320, height = 180, frames = 40;
+        // The wall's middle drawn at 1000 points a unit (x -1.8 to 1.8, y -0.8 to 0.8), with cards within 0.2 of the
+        // middle line; beyond it, the lines alone.
+        static constexpr int kTexW = 3600, kTexH = 1600;
+        std::vector<float> tex;
+        FisheyeCamera() : tex(size_t(kTexW) * kTexH) {
+            for (int j = 0; j < kTexH; ++j)
+                for (int i = 0; i < kTexW; ++i) tex[size_t(j) * kTexW + size_t(i)] = float(lines((i + 0.5) / 1000 - 1.8, (j + 0.5) / 1000 - 0.8));
+            std::mt19937 rng(9);
+            std::uniform_real_distribution<double> x(-1.6, 1.6), y(-0.12, 0.12), sz(0.03, 0.08), g(0.05, 0.95);
+            for (int n = 0; n < 260; ++n) {
+                const double cx = x(rng), cy = y(rng), h = sz(rng), shade = g(rng), cross = g(rng);
+                for (int j = int((cy - h + 0.8) * 1000); j < int((cy + h + 0.8) * 1000); ++j)
+                    for (int i = int((cx - h + 1.8) * 1000); i < int((cx + h + 1.8) * 1000); ++i) {
+                        const double px = (i + 0.5) / 1000 - 1.8, py = (j + 0.5) / 1000 - 0.8;
+                        tex[size_t(j) * kTexW + size_t(i)] = float(std::fabs(px - cx) < h / 4 || std::fabs(py - cy) < h / 4 ? cross : shade);
+                    }
+            }
+        }
+        // Grey, with thin dark lines across at y = ±0.42 and up and down at x = ±0.95.
+        static double lines(double x, double y) {
+            const double w = 0.008;
+            double v = 0.8;
+            for (double ly : {-0.42, 0.42}) v -= 0.6 * std::exp(-(y - ly) * (y - ly) / (w * w));
+            for (double lx : {-0.95, 0.95})
+                if (std::fabs(y) < 0.6) v -= 0.6 * std::exp(-(x - lx) * (x - lx) / (w * w));
+            return std::max(v, 0.05);
+        }
+        double wall(double x, double y) const {
+            const double u = (x + 1.8) * 1000 - 0.5, v = (y + 0.8) * 1000 - 0.5;
+            if (u < 0 || v < 0 || u >= kTexW - 1 || v >= kTexH - 1) return lines(x, y);
+            const int i = int(u), j = int(v);
+            const double fu = u - i, fv = v - j;
+            const float* t = &tex[size_t(j) * kTexW + size_t(i)];
+            return (t[0] * (1 - fu) + t[1] * fu) * (1 - fv) + (t[kTexW] * (1 - fu) + t[kTexW + 1] * fu) * fv;
+        }
+        std::array<double, 3> turn(double t) const {
+            const double w = 2 * M_PI;
+            return {0.04 * std::sin(w * 1.3 * t) + 0.015 * std::sin(w * 3.1 * t), 0.05 * std::sin(w * 0.9 * t) + 0.02 * std::sin(w * 2.7 * t),
+                    0.03 * std::sin(w * 1.7 * t)};
+        }
+        GyroLens lens() const {
+            GyroLens l;
+            l.model = GyroLens::Fisheye;
+            for (size_t i = 0; i < 4; ++i) l.k[i] = k[i];
+            return l;
+        }
+        // The camera's view at time t through its lens (four samples a pixel, a global shutter).
+        QImage view(double t) const {
+            QImage img(width, height, QImage::Format_RGB32);
+            const auto tr = turn(t);
+            const double a0 = std::sqrt(tr[0] * tr[0] + tr[1] * tr[1] + tr[2] * tr[2]);
+            QMatrix4x4 r;
+            if (a0 > 0) r.rotate(float(a0 * 180 / M_PI), float(tr[0] / a0), float(tr[1] / a0), float(tr[2] / a0));
+            const GyroLens l = lens();
+            for (int y = 0; y < height; ++y) {
+                auto* line = reinterpret_cast<QRgb*>(img.scanLine(y));
+                for (int x = 0; x < width; ++x) {
+                    double sum = 0;
+                    for (int s = 0; s < 4; ++s) {
+                        const double u = (x + 0.25 + 0.5 * (s & 1) - width / 2.0) / (focal * width);
+                        const double v = (y + 0.25 + 0.5 * (s >> 1) - height / 2.0) / (focal * width);
+                        double rx, ry, rz;
+                        if (!gyroUnproject(l, u, v, rx, ry, rz)) continue;
+                        const QVector3D d = r.map(QVector3D(float(rx), float(ry), float(rz)));
+                        sum += d.z() > 1e-3f ? wall(d.x() / d.z(), d.y() / d.z()) : 0.05;
+                    }
+                    const int g = std::clamp(int(sum / 4 * 255 + 0.5), 0, 255);
+                    line[x] = qRgb(g, g, g);
+                }
+            }
+            return img;
+        }
+    };
     // Copies a video's picture into a new file with a data track of the given packets (seconds, bytes), tagged gpmd;
-    // `camm` then renames the tag in the file.
+    // another `tag` (four characters) then renames it in the file.
     void addDataTrack(const std::string& in, const std::string& out, const std::vector<std::pair<double, std::vector<uint8_t>>>& packets,
-                      double packetSeconds, bool camm) {
+                      double packetSeconds, const char* tag = "gpmd") {
         AVFormatContext* src = nullptr;
         QVERIFY(avformat_open_input(&src, in.c_str(), nullptr, nullptr) >= 0);
         QVERIFY(avformat_find_stream_info(src, nullptr) >= 0);
@@ -55563,12 +56823,12 @@ private:
         avio_closep(&dst->pb);
         avformat_free_context(dst);
         avformat_close_input(&src);
-        if (camm) {
+        if (std::strcmp(tag, "gpmd") != 0) {
             QFile f(QString::fromStdString(out));
             QVERIFY(f.open(QIODevice::ReadWrite));
             QByteArray bytes = f.readAll();
             QVERIFY(bytes.count("gpmd") >= 1);
-            bytes.replace("gpmd", "camm");
+            bytes.replace("gpmd", QByteArray(tag, 4));
             f.seek(0);
             f.write(bytes);
         }
@@ -55756,7 +57016,7 @@ private slots:
             camm.push_back({tau + 0.0025, ab});
         }
         const std::string cammVideo = path("shaky-camm.mov");
-        addDataTrack(video, cammVideo, camm, 0.0025, true);
+        addDataTrack(video, cammVideo, camm, 0.0025, "camm");
         MotionData dc;
         QVERIFY2(readMotionData(cammVideo, dc, &err), err.c_str());
         QCOMPARE(QString::fromStdString(dc.source), QStringLiteral("CAMM"));
@@ -55799,7 +57059,7 @@ private slots:
             gpmf.push_back({double(second), klv("DEVC", 0, 1, int(devc.size()), devc)});
         }
         const std::string gpmfVideo = path("shaky-gpmf.mp4");
-        addDataTrack(video, gpmfVideo, gpmf, 1.0, false);
+        addDataTrack(video, gpmfVideo, gpmf, 1.0);
         MotionData dg;
         QVERIFY2(readMotionData(gpmfVideo, dg, &err), err.c_str());
         QCOMPARE(QString::fromStdString(dg.source), QStringLiteral("GoPro GPMF"));
@@ -55819,6 +57079,335 @@ private slots:
         for (ImuSample& r : d.samples) r.gyro = {noise(rng), noise(rng), noise(rng)};
         GyroSync wrong;
         QVERIFY(!syncMotionData(d, cm, wrong, &err));
+    }
+
+    void cameraMotionFormats() {
+        // The shaky camera's footage, and its readings (37 ms behind the picture) written as each kind of camera writes
+        // them: Sony's rtmd, DJI's djmd, Canon's cndm and Blackmagic RAW's tracks, and Insta360's trailer.
+        const ShakyCamera cam;
+        std::vector<QImage> frames;
+        for (int i = 0; i < cam.frames; ++i) frames.push_back(cam.view(i / cam.fps, true));
+        const std::string video = path("formats.mp4");
+        writeFrames(video, frames, cam.fps);
+        const double lag = 0.037, readout = cam.readout / cam.fps;
+        const int dataFrames = cam.frames + 6;
+        std::string err;
+        const CameraMotion cm = analyzeCameraMotion(video, 0, cam.frames / cam.fps, {}, nullptr, &err);
+        QVERIFY2(cm.steps.size() > 16, err.c_str());
+        auto spinAt = [&](double t) { return ShakyCamera::sensor(cam.spin(t - lag)); };
+        auto pushAt = [&](double t) { return ShakyCamera::sensor(cam.push(t - lag)); };
+        // Each file reads to the readings written into it (within what the format keeps of them), and lines up with
+        // the picture as the .gcsv log of gyroStabilization does.
+        auto check = [&](const std::string& file, const QString& source, double rate, double tolerance, bool accel, double readoutWritten,
+                         double focal) {
+            QVERIFY2(hasMotionData(file), qPrintable(source));
+            MotionData d;
+            QVERIFY2(readMotionData(file, d, &err), err.c_str());
+            QCOMPARE(QString::fromStdString(d.source), source);
+            QVERIFY2(std::fabs(d.rate() - rate) < rate * 0.02, qPrintable(source + " " + QString::number(d.rate())));
+            QCOMPARE(d.hasAccel, accel);
+            QVERIFY2(std::fabs(d.readout - readoutWritten) < 1e-6, qPrintable(source + " " + QString::number(d.readout)));
+            QVERIFY2(std::fabs(d.focal - focal) < 1e-6 && d.lens.empty(), qPrintable(source));
+            double worst = 0, worstAccel = 0;
+            int compared = 0;
+            for (const ImuSample& s : d.samples) {
+                if (s.t < 0.02 || s.t > cam.frames / cam.fps) continue;
+                const auto g = spinAt(s.t), a = pushAt(s.t);
+                for (size_t k = 0; k < 3; ++k) {
+                    worst = std::max(worst, std::fabs(s.gyro[k] - g[k]));
+                    if (accel) worstAccel = std::max(worstAccel, std::fabs(s.accel[k] - a[k]));
+                }
+                ++compared;
+            }
+            QVERIFY2(compared > rate && worst < tolerance, qPrintable(source + " " + QString::number(worst)));
+            QVERIFY2(worstAccel < 0.08, qPrintable(source + " " + QString::number(worstAccel)));
+            GyroSync sync;
+            QVERIFY2(syncMotionData(d, cm, sync, &err), err.c_str());
+            QVERIFY2(std::fabs(sync.offset - lag) < 0.004 && sync.axis == (std::array<int, 3>{1, 2, 0}) && sync.sign == (std::array<int, 3>{-1, 1, -1}),
+                     qPrintable(source + " " + QString::number(sync.offset)));
+            if (focal > 0) QCOMPARE(sync.focal, focal);
+        };
+        auto half = [](std::vector<uint8_t>& b, double v) {
+            const qfloat16 h = qfloat16(static_cast<float>(v));
+            uint16_t bits;
+            std::memcpy(&bits, &h, 2);
+            putBE(b, bits, 2);
+        };
+        const double deg = 180 / M_PI;
+
+        // Sony: a frame's sample (its 28-byte header, a set's key, then tags in a container): the readout, the gyro in
+        // degrees a second at 100 counts a unit less a zero-rate offset, the accelerometer in g at 4096 a unit.
+        {
+            std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+            const std::array<int, 3> zero{12, -7, 3};
+            for (int i = 0; i < dataFrames; ++i) {
+                std::vector<uint8_t> tags, gyro, accl;
+                putBE(tags, 0xe40e, 2), putBE(tags, 4, 2), putBE(tags, uint32_t(std::lround(readout * 1e6)), 4);
+                localTag(tags, 0xe438, {0});
+                std::vector<uint8_t> v;
+                putBE(v, floatU(100), 4);
+                localTag(tags, 0xe439, v);
+                v.clear();
+                for (int z : zero) putBE(v, uint16_t(int16_t(z)), 2);
+                localTag(tags, 0xe43d, v);
+                localTag(tags, 0xe43e, {0x80, 0x00});
+                v.clear();
+                putBE(v, floatU(4096), 4);
+                localTag(tags, 0xe448, {0});
+                localTag(tags, 0xe449, v);
+                putBE(gyro, 16, 4), putBE(gyro, 6, 4), putBE(accl, 16, 4), putBE(accl, 6, 4);
+                for (int k = 0; k < 16; ++k) {
+                    const double t = i / cam.fps + k / 400.0;
+                    const auto g = spinAt(t), a = pushAt(t);
+                    for (size_t c = 0; c < 3; ++c) {
+                        putBE(gyro, uint16_t(int16_t(std::lround(g[c] * deg * 100) + zero[c])), 2);
+                        putBE(accl, uint16_t(int16_t(std::lround(a[c] / 9.80665 * 4096))), 2);
+                    }
+                }
+                localTag(tags, 0xe43b, gyro);
+                localTag(tags, 0xe44b, accl);
+                std::vector<uint8_t> b(0x1c, 0);
+                b[1] = 0x1c;
+                const uint8_t key[16] = {0x06, 0x0e, 0x2b, 0x34, 0x02, 0x53, 0x01, 0x01, 0x0c, 0x02, 0x01, 0x01, 0x02, 0x01, 0x00, 0x00};
+                b.insert(b.end(), key, key + 16);
+                localTag(b, 0x8300, tags);
+                packets.push_back({i / cam.fps, b});
+            }
+            const std::string file = path("formats-sony.mp4");
+            addDataTrack(video, file, packets, 1 / cam.fps, "rtmd");
+            check(file, "Sony rtmd", 400, 0.0006, true, readout, 0);
+            if (QTest::currentTestFailed()) return;
+        }
+        // DJI: each frame's attitude readings (16, the sensor's orientation), the clip's readout and focal length (in
+        // pixels) in the first; the gyro readings come from the turns between them.
+        {
+            std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+            for (int i = 0; i < dataFrames; ++i) {
+                std::vector<std::array<double, 4>> att;
+                for (int k = 0; k < 16; ++k) att.push_back(sensorAttitude(cam.turn(i / cam.fps + k / 400.0 - lag)));
+                packets.push_back({i / cam.fps, djmdFrame(att, i == 0, readout, cam.focal * cam.width, {})});
+            }
+            const std::string file = path("formats-dji.mp4");
+            addDataTrack(video, file, packets, 1 / cam.fps, "djmd");
+            check(file, "DJI djmd", 400, 0.002, false, readout, cam.focal);
+            if (QTest::currentTestFailed()) return;
+            // A clip the camera stabilised itself is refused, with that reason.
+            MotionData steadied;
+            const std::vector<uint8_t> steadiedFrame = djmdFrame({{1, 0, 0, 0}, {1, 0, 0, 0}}, true, readout, 192, {}, 1);
+            QVERIFY(parseDjmd(steadiedFrame.data(), steadiedFrame.size(), 0, 0.04, 320, steadied));
+            QVERIFY(steadied.steadiedInCamera);
+        }
+        // Canon: a frame's timecode and acquisition metadata (a set's key, a long-form length, then tags): the readout in
+        // nanoseconds, how many readings are stored, the gyro in degrees a second and the accelerometer in g as half
+        // floats, followed by unused room.
+        {
+            std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+            for (int i = 0; i < dataFrames; ++i) {
+                std::vector<uint8_t> tags, gyro, accl, v;
+                putBE(v, uint32_t(std::lround(readout * 1e9)), 4);
+                localTag(tags, 0xe209, v);
+                localTag(tags, 0xe21e, {16, 16, 0});
+                localTag(tags, 0xe226, {0});
+                for (int k = 0; k < 16; ++k) {
+                    const double t = i / cam.fps + k / 400.0;
+                    const auto g = spinAt(t), a = pushAt(t);
+                    for (size_t c = 0; c < 3; ++c) half(gyro, g[c] * deg), half(accl, a[c] / 9.80665);
+                }
+                gyro.resize(gyro.size() + 4 * 6, 0), accl.resize(accl.size() + 4 * 6, 0);
+                localTag(tags, 0xe21f, gyro);
+                localTag(tags, 0xe220, accl);
+                std::vector<uint8_t> acquisition = {0x06, 0x0e, 0x2b, 0x34, 0x02, 0x53, 0x01, 0x01, 0x0c, 0x02, 0x01, 0x01, 0x7f, 0x01, 0x00, 0x00, 0x82};
+                putBE(acquisition, tags.size(), 2);
+                acquisition.insert(acquisition.end(), tags.begin(), tags.end());
+                std::vector<uint8_t> b;
+                putLE(b, 1, 4), putLE(b, 12, 4);
+                b.insert(b.end(), 12, uint8_t(0));
+                putLE(b, 2, 4), putLE(b, acquisition.size(), 4);
+                b.insert(b.end(), acquisition.begin(), acquisition.end());
+                packets.push_back({i / cam.fps, b});
+            }
+            const std::string file = path("formats-canon.mp4");
+            addDataTrack(video, file, packets, 1 / cam.fps, "CNDM");
+            check(file, "Canon cndm", 400, 0.0006, true, readout, 0);
+            if (QTest::currentTestFailed()) return;
+        }
+        // Blackmagic RAW: a reading a packet ("mogy", radians a second; "moac", the acceleration felt, m/s²), in a track
+        // of no type Montage knows: the packets tell.
+        {
+            std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+            for (double t = 0; t < dataFrames / cam.fps; t += 1 / 400.0) {
+                const auto g = spinAt(t), a = pushAt(t + 1 / 800.0);
+                std::vector<uint8_t> gb, ab;
+                putBE(gb, 20, 4), putBE(ab, 20, 4);
+                gb.insert(gb.end(), {'m', 'o', 'g', 'y'});
+                ab.insert(ab.end(), {'m', 'o', 'a', 'c'});
+                for (size_t c = 0; c < 3; ++c) putLE(gb, floatU(float(g[c])), 4), putLE(ab, floatU(float(-a[c])), 4);
+                packets.push_back({t, gb});
+                packets.push_back({t + 1 / 800.0, ab});
+            }
+            const std::string file = path("formats-braw.mov");
+            addDataTrack(video, file, packets, 1 / 800.0, "imud");
+            check(file, "Blackmagic RAW", 400, 0.0001, true, -1, 0);
+            if (QTest::currentTestFailed()) return;
+        }
+        // Insta360: the trailer appended to the file: the metadata (its first frame at 5 s on the camera's clock in
+        // milliseconds, the readout) and the readings as doubles (g, radians a second) 200 times a second.
+        {
+            std::vector<uint8_t> meta, gyro;
+            pbUint(meta, 24, 5000);
+            pbDouble(meta, 25, readout * 1000);
+            pbUint(meta, 62, 0);
+            for (int n = 0; n < int(dataFrames / cam.fps * 200); ++n) {
+                const double t = n / 200.0;
+                putLE(gyro, uint64_t(5000 + 5 * n), 8);
+                const auto g = spinAt(t), a = pushAt(t);
+                for (size_t c = 0; c < 3; ++c) putLE(gyro, doubleU(a[c] / 9.80665), 8);
+                for (size_t c = 0; c < 3; ++c) putLE(gyro, doubleU(g[c]), 8);
+            }
+            const std::string file = path("formats-insta360.mp4");
+            QVERIFY(QFile::copy(QString::fromStdString(video), QString::fromStdString(file)));
+            {
+                QFile f(QString::fromStdString(file));
+                QVERIFY(f.open(QIODevice::Append));
+                const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+                f.write(reinterpret_cast<const char*>(t.data()), qint64(t.size()));
+            }
+            check(file, "Insta360", 200, 0.0001, true, readout, 0);
+            if (QTest::currentTestFailed()) return;
+            // The raw kind: the clock in microseconds, offset counts over the sensors' ranges (±16 g, ±2000°/s).
+            std::vector<uint8_t> rawMeta, rawGyro, range;
+            pbUint(rawMeta, 24, 5000000);
+            pbUint(rawMeta, 62, 1);
+            pbUint(range, 1, 16), pbUint(range, 2, 2000);
+            pbBytes(rawMeta, 65, range);
+            for (int n = 0; n < 400; ++n) {
+                const double t = n / 400.0;
+                putLE(rawGyro, uint64_t(5000000 + 2500 * n), 8);
+                const auto g = spinAt(t), a = pushAt(t);
+                for (size_t c = 0; c < 3; ++c) putLE(rawGyro, uint16_t(std::lround(a[c] / 9.80665 / 16 * 32768) + 32768), 2);
+                for (size_t c = 0; c < 3; ++c) putLE(rawGyro, uint16_t(std::lround(g[c] * deg / 2000 * 32768) + 32768), 2);
+            }
+            const std::vector<uint8_t> t = insta360Trailer(rawMeta, rawGyro);
+            MotionData raw;
+            QVERIFY2(parseInsta360(t.data(), t.size(), raw, &err), err.c_str());
+            QCOMPARE(int(raw.samples.size()), 400);
+            for (int n : {0, 133, 399}) {
+                const auto g = spinAt(n / 400.0);
+                QVERIFY(std::fabs(raw.samples[size_t(n)].t - n / 400.0) < 1e-9);
+                for (size_t c = 0; c < 3; ++c) QVERIFY(std::fabs(raw.samples[size_t(n)].gyro[c] - g[c]) < 0.002);
+            }
+        }
+    }
+
+    void gyroLensDistortion() {
+        // A fisheye camera shaking before a wall with straight lines on it, and DJI's metadata for it: the attitude 16
+        // times a frame (37 ms behind the picture), the lens's focal length and its four coefficients.
+        const FisheyeCamera cam;
+        std::vector<QImage> frames;
+        for (int i = 0; i < cam.frames; ++i) frames.push_back(cam.view(i / cam.fps));
+        const std::string video = path("fisheye.mp4");
+        writeFrames(video, frames, cam.fps);
+        const double lag = 0.037;
+        std::vector<std::pair<double, std::vector<uint8_t>>> packets;
+        for (int i = 0; i < cam.frames + 6; ++i) {
+            std::vector<std::array<double, 4>> att;
+            for (int k = 0; k < 16; ++k) att.push_back(sensorAttitude(cam.turn(i / cam.fps + k / 400.0 - lag)));
+            packets.push_back({i / cam.fps, djmdFrame(att, i == 0, 0, cam.focal * cam.width, {float(cam.k[0]), float(cam.k[1]), float(cam.k[2]), float(cam.k[3])})});
+        }
+        const std::string file = path("fisheye-dji.mp4");
+        addDataTrack(video, file, packets, 1 / cam.fps, "djmd");
+        MotionData d;
+        std::string err;
+        QVERIFY2(readMotionData(file, d, &err), err.c_str());
+        QVERIFY(d.lens.model == GyroLens::Fisheye && std::fabs(d.focal - cam.focal) < 1e-6);
+        for (size_t i = 0; i < 4; ++i) QVERIFY(std::fabs(d.lens.k[i] - cam.k[i]) < 1e-6);
+
+        // Analyze lines the data up with the fisheye picture and keeps the lens in the camera's path.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = cam.width, s.height = cam.height, s.fps = {25, 1};
+        MediaItem mi = probeOrFail(p, file);
+        p.media.push_back(mi);
+        QVERIFY(edit::placeMedia(p, s, mi.id, 0, 0, cam.frames, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip& clip = trackAt(s, {TrackKind::Video, 0})->clips.at(0);
+        std::string motion, gyro, note;
+        QVERIFY2(analyzeClipStabilization(p, s, clip, motion, {}, nullptr, &err, &gyro, &note), err.c_str());
+        QVERIFY2(gyro.rfind("gyro 2\n", 0) == 0, note.c_str());
+        GyroPath gp;
+        QVERIFY(gyroPathFromString(gyro, gp));
+        QVERIFY(gp.lens.model == GyroLens::Fisheye && std::fabs(gp.lens.k[1] - d.lens.k[1]) < 1e-9 && std::fabs(gp.focal - d.focal) < 1e-9);
+        std::string source;
+        double focal = 0;
+        GyroLens summary;
+        QVERIFY(gyroPathSummary(gyro, source, focal, &summary) && summary.model == GyroLens::Fisheye && source == "DJI djmd");
+        QVERIFY(gyroFieldOfView(focal, summary) > 2 * std::atan(0.5 / focal) * 180 / M_PI);  // (a fisheye sees more)
+
+        // Held at the first frame's view (level) with the distortion removed, showing the edges as they are.
+        Effect st = makeEffect(p, "stabilize");
+        st.strings["motion"] = motion;
+        st.strings["gyro"] = gyro;
+        st.params["method"] = Param(3.0);
+        st.params["smoothness"] = Param(0.0);
+        st.params["framing"] = Param(1.0);
+        clip.effects.push_back(st);
+        // How far a dark line strays from straight: the middle of its darkness in each column (or row) given, over the
+        // rows (or columns) at0 to at1, a straight line fitted through them, the worst distance from it (pixels) and
+        // where it lies at the middle of `along`.
+        auto straightness = [&](const Image& img, bool across, const std::vector<int>& along, int at0, int at1, double& where) {
+            std::vector<std::pair<double, double>> pts;
+            for (int a : along) {
+                double top = 0, sum = 0, weight = 0;
+                bool covered = true;
+                for (int b = at0; b <= at1; ++b) {
+                    const float* px = across ? img.at(a, b) : img.at(b, a);
+                    covered = covered && px[3] > 0.99f;
+                    top = std::max(top, double(px[1]));
+                }
+                if (!covered) continue;
+                for (int b = at0; b <= at1; ++b) {
+                    const float* px = across ? img.at(a, b) : img.at(b, a);
+                    const double w = std::max(0.0, top - px[1] - 0.05);
+                    sum += w * b, weight += w;
+                }
+                if (weight > 0) pts.push_back({double(a), sum / weight});
+            }
+            if (pts.size() < along.size() * 3 / 4) return 1e9;
+            double sx = 0, sy = 0, sxx = 0, sxy = 0;
+            for (const auto& [x, y] : pts) sx += x, sy += y, sxx += x * x, sxy += x * y;
+            const double n = double(pts.size()), b = (n * sxy - sx * sy) / (n * sxx - sx * sx), a = (sy - b * sx) / n;
+            double worst = 0;
+            for (const auto& [x, y] : pts) worst = std::max(worst, std::fabs(y - (a + b * x)));
+            where = a + b * (along.front() + along.back()) / 2.0;
+            return worst;
+        };
+        auto span = [](std::initializer_list<std::pair<int, int>> ranges) {
+            std::vector<int> v;
+            for (const auto& [a, b] : ranges)
+                for (int i = a; i <= b; ++i) v.push_back(i);
+            return v;
+        };
+        // In the straightened view (focal length 134.4 pixels) the line across at y = 0.42 lies at row 90 + 0.42 x
+        // 134.4 = 146.4, the one up and down at x = 0.95 at column 160 + 0.95 x 134.4 = 287.7 (measured clear of the
+        // other lines and the cards).
+        const std::vector<int> columns = span({{50, 265}}), rows = span({{40, 60}, {120, 140}, {152, 168}});
+        for (int f : {9, 22, 33}) {
+            const Image img = renderProgramFrame(p, s, f, {});
+            double y = 0, x = 0;
+            const double acrossErr = straightness(img, true, columns, 134, 158, y);
+            const double downErr = straightness(img, false, rows, 276, 299, x);
+            QVERIFY2(acrossErr < 1 && std::fabs(y - 146.4) < 1.5, qPrintable(QString("%1: %2 at %3").arg(f).arg(acrossErr).arg(y)));
+            QVERIFY2(downErr < 1 && std::fabs(x - 287.7) < 1.5, qPrintable(QString("%1: %2 at %3").arg(f).arg(downErr).arg(x)));
+        }
+        // As shot, and stabilised keeping the lens's look, the line across bends (it is below the lens's middle).
+        double y = 0;
+        const std::vector<int> fisheyeColumns = span({{70, 250}});
+        clip.effects.back().enabled = false;
+        const double asShot = straightness(renderProgramFrame(p, s, 22, {}), true, fisheyeColumns, 128, 160, y);
+        QVERIFY2(asShot > 2, std::to_string(asShot).c_str());
+        clip.effects.back().enabled = true;
+        clip.effects.back().params["gyro_lens"] = Param(1.0);
+        const double kept = straightness(renderProgramFrame(p, s, 22, {}), true, fisheyeColumns, 128, 160, y);
+        QVERIFY2(kept > 2, std::to_string(kept).c_str());
     }
 
     void floatPicturesKeepTheirRange() {
@@ -56458,6 +58047,207 @@ private slots:
         err.clear();
         QVERIFY(montage::conformCheck(p, fixedSeq, 999999, {}, {}, nullptr, &err).empty());
         QVERIFY(!err.empty());
+    }
+
+    void transformMatching() {
+        // An offline cut of four shots, three of one take moved, scaled and rotated by known amounts (one of them only
+        // nudged by a pixel or two), its reference movie carrying burnt-in timecode; the conformed sequence has them
+        // at 100 % and the fourth shot from another take the reference does not show (scaled 103 %). Transform
+        // matching finds each Transform within half a pixel and a tenth of a degree and sets them; the fourth is
+        // reported as not found and keeps its own.
+        const int W = 320, H = 180, frames = 90;
+        const std::string takeA = path("match-take-a.mp4"), takeB = path("match-take-b.mp4");
+        writeFrames(takeA, noiseTake(41, W, H, frames), 25);
+        writeFrames(takeB, noiseTake(77, W, H, frames), 25);
+        struct Want {
+            double posX, posY, scale, rotation;
+        };
+        const Want wants[3] = {{-12, 7, 106, -0.8}, {15, -9, 94, 2.3}, {1.5, -2, 100, 0}};
+        auto build = [&](Project& p) {
+            Sequence& s = *p.active();
+            s.width = W, s.height = H, s.fps = {25, 1};
+            for (const std::string& f : {takeA, takeB}) p.media.push_back(probeOrFail(p, f));
+        };
+        auto place = [&](Project& p, int media, FrameTime at, double sourceIn) -> Clip& {
+            Sequence& s = *p.active();
+            Clip c = makeClip(p, p.media[size_t(media)], TrackKind::Video, s);
+            c.start = at, c.sourceIn = sourceIn, c.duration = 20;
+            if (!edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok) qWarning("could not place a clip at %lld", (long long)at);
+            for (Clip& on : s.videoTracks[0].clips)
+                if (on.start == at) return on;
+            return s.videoTracks[0].clips.back();
+        };
+        std::string err;
+        Project off = makeDefaultProject();
+        build(off);
+        for (int i = 0; i < 3; ++i) {
+            Clip& c = place(off, 0, 20 * i, 5 + 20 * i);
+            c.motion.params["pos_x"] = Param(wants[i].posX);
+            c.motion.params["pos_y"] = Param(wants[i].posY);
+            c.motion.params["scale"] = Param(wants[i].scale);
+            c.motion.params["rotation"] = Param(wants[i].rotation);
+        }
+        place(off, 0, 60, 65);
+        ExportSettings st;
+        st.path = path("match-reference.mp4");
+        st.audioCodec = "none";
+        st.preset = "ultrafast";
+        st.burnIn.timecode = true;
+        st.burnIn.size = 0.07;
+        QVERIFY2(exportSequence(off, *off.active(), st, nullptr, nullptr, &err), err.c_str());
+
+        Project p = makeDefaultProject();
+        build(p);
+        p.media.push_back(probeOrFail(p, st.path));
+        const Id ref = p.media.back().id;
+        std::vector<Id> ids;
+        for (int i = 0; i < 3; ++i) ids.push_back(place(p, 0, 20 * i, 5 + 20 * i).id);
+        Clip& other = place(p, 1, 60, 65);
+        other.motion.params["scale"] = Param(103.0);
+        ids.push_back(other.id);
+        Sequence& s = *p.active();
+        std::vector<ConformShot> shots = matchTransforms(p, s, ref, {}, {}, {}, nullptr, &err);
+        QVERIFY2(shots.size() == 4, err.c_str());
+        for (const ConformShot& sh : shots) qInfo("%s: %s (%.3f)", conformVerdictName(sh.verdict), sh.details.c_str(), sh.score);
+        for (int i = 0; i < 3; ++i) {
+            const ConformShot& sh = shots[size_t(i)];
+            QCOMPARE(sh.clip, ids[size_t(i)]);
+            QCOMPARE(sh.verdict, ConformVerdict::Reframed);
+            QCOMPARE(sh.keys.size(), size_t(1));
+            const ConformKey& k = sh.keys[0];
+            QVERIFY2(std::fabs(k.posX - wants[i].posX) < 0.5 && std::fabs(k.posY - wants[i].posY) < 0.5, sh.details.c_str());
+            QVERIFY2(std::fabs(k.rotation - wants[i].rotation) < 0.1 && std::fabs(k.scale - wants[i].scale) < 0.2, sh.details.c_str());
+        }
+        QCOMPARE(shots[3].verdict, ConformVerdict::NoMatch);
+        QVERIFY2(QString::fromStdString(shots[3].details).startsWith("not found in the reference"), shots[3].details.c_str());
+        QVERIFY(!shots[3].fixable());
+        // Only the clips asked for.
+        const std::vector<ConformShot> one = matchTransforms(p, s, ref, {ids[1]}, {}, {}, nullptr, &err);
+        QCOMPARE(one.size(), size_t(1));
+        QCOMPARE(one[0].clip, ids[1]);
+        // Over MCP: the Transforms set (one save), the shot not found reported and left as it was; then each shot
+        // matches the reference as it is.
+        const QString project = QString::fromStdString(path("match.montage"));
+        QVERIFY(saveProject(p, project.toStdString()));
+        McpServer server;
+        const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                              {"params", QJsonObject{{"name", "montage_match_transforms"},
+                                                     {"arguments", QJsonObject{{"project", project}, {"reference", "match-reference.mp4"}}},
+                                                     {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                           {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+        const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+        const QJsonObject r = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        const QJsonObject out = r.value("structuredContent").toObject();
+        QCOMPARE(out.value("set").toInt(), 3);
+        QCOMPARE(out.value("not_found").toInt(), 1);
+        QCOMPARE(out.value("shots").toArray().at(3).toObject().value("verdict").toString(), QString("not_found"));
+        QVERIFY(loadProject(project.toStdString(), p));
+        Sequence& fixedSeq = *p.active();
+        for (int i = 0; i < 3; ++i) {
+            const Clip* c = edit::clipById(fixedSeq, ids[size_t(i)]);
+            QVERIFY(c);
+            QVERIFY2(std::fabs(c->motion.p("pos_x", 0) - wants[i].posX) < 0.5 && std::fabs(c->motion.p("pos_y", 0) - wants[i].posY) < 0.5 &&
+                         std::fabs(c->motion.p("rotation", 0) - wants[i].rotation) < 0.1 && std::fabs(c->motion.p("scale", 0, 100) - wants[i].scale) < 0.2,
+                     qPrintable(QString::number(i)));
+        }
+        const Clip* left = edit::clipById(fixedSeq, ids[3]);
+        QVERIFY(left && left->motion.p("scale", 0, 100) == 103.0 && left->motion.p("pos_x", 0) == 0 && left->motion.p("rotation", 0) == 0);
+        shots = matchTransforms(p, fixedSeq, ref, {ids[0], ids[1], ids[2]}, {}, {}, nullptr, &err);
+        QCOMPARE(shots.size(), size_t(3));
+        for (const ConformShot& sh : shots) QVERIFY2(sh.verdict == ConformVerdict::Matches, sh.details.c_str());
+        // Looked at over MCP as their difference: next to black on a matched shot, bright on the one not found.
+        auto difference = [&](double at) {  // (seconds)
+            const QJsonObject call{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"},
+                                   {"params", QJsonObject{{"name", "montage_conform_frame"},
+                                                          {"arguments", QJsonObject{{"project", project}, {"reference", "match-reference.mp4"},
+                                                                                    {"at", at}, {"view", "difference"}, {"width", 320}}},
+                                                          {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto got = server.handle(QJsonDocument(call).toJson(QJsonDocument::Compact).toStdString());
+            const QJsonObject res = QJsonDocument::fromJson(QByteArray::fromStdString(got.back())).object().value("result").toObject();
+            if (res.value("isError").toBool() || !res.value("structuredContent").toObject().value("in_reference").toBool()) return -1.0;
+            QImage img;
+            for (const QJsonValue& c : res.value("content").toArray())
+                if (c.toObject().value("type").toString() == "image")
+                    img = QImage::fromData(QByteArray::fromBase64(c.toObject().value("data").toString().toLatin1()), "PNG");
+            if (img.isNull()) return -1.0;
+            double sum = 0;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x) sum += qGreen(img.pixel(x, y));
+            return sum / (img.width() * img.height());
+        };
+        const double matched = difference(10 / 25.0), notFound = difference(70 / 25.0);
+        qInfo("difference: %.1f on a matched shot, %.1f on the one not found", matched, notFound);
+        QVERIFY2(matched >= 0 && matched < 20 && notFound > 3 * matched + 20, qPrintable(QString("%1 %2").arg(matched).arg(notFound)));
+    }
+
+    void conformTakeLookup() {
+        // Four takes over two scenes; the reference's first shot is take C, logged under the other scene from the take
+        // the conformed sequence has there (A). Looked up by its picture among all the project's takes, the right take
+        // is offered first (checked frame by frame), the others after it; another can be picked instead.
+        const int W = 320, H = 180, frames = 50;
+        const char* names[4] = {"lookup-a.mp4", "lookup-b.mp4", "lookup-c.mp4", "lookup-d.mp4"};
+        const uint32_t seeds[4] = {101, 211, 307, 401};
+        const char* scenes[4] = {"12", "12", "14", "14"};
+        for (int i = 0; i < 4; ++i) writeFrames(path(names[i]), noiseTake(seeds[i], W, H, frames), 25);
+        auto build = [&](Project& p) {
+            Sequence& s = *p.active();
+            s.width = W, s.height = H, s.fps = {25, 1};
+            for (int i = 0; i < 4; ++i) {
+                MediaItem m = probeOrFail(p, path(names[i]));
+                m.metadata["scene"] = scenes[i];
+                p.media.push_back(m);
+            }
+        };
+        auto place = [&](Project& p, int media, FrameTime at, double sourceIn) {
+            Sequence& s = *p.active();
+            Clip c = makeClip(p, p.media[size_t(media)], TrackKind::Video, s);
+            c.start = at, c.sourceIn = sourceIn, c.duration = 20;
+            const edit::Result r = edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+            return r.created.empty() ? Id(0) : r.created[0];
+        };
+        std::string err;
+        Project off = makeDefaultProject();
+        build(off);
+        place(off, 2, 0, 12);  // take C
+        place(off, 3, 20, 4);  // take D
+        ExportSettings st;
+        st.path = path("lookup-reference.mp4");
+        st.audioCodec = "none";
+        st.preset = "ultrafast";
+        QVERIFY2(exportSequence(off, *off.active(), st, nullptr, nullptr, &err), err.c_str());
+        Project p = makeDefaultProject();
+        build(p);
+        p.media.push_back(probeOrFail(p, st.path));
+        const Id ref = p.media.back().id, idC = p.media[2].id;
+        const Id wrong = place(p, 0, 0, 12);  // take A
+        QVERIFY(wrong && place(p, 3, 20, 4));
+        Sequence& s = *p.active();
+        std::vector<ConformShot> shots = montage::conformCheck(p, s, ref, {}, {}, nullptr, &err);
+        QVERIFY2(shots.size() == 2, err.c_str());
+        for (const ConformShot& sh : shots) qInfo("%s: %s (%.3f)", conformVerdictName(sh.verdict), sh.details.c_str(), sh.score);
+        QCOMPARE(shots[0].clip, wrong);
+        QCOMPARE(shots[0].verdict, ConformVerdict::OtherTake);
+        QVERIFY(shots[0].takes.size() >= 2);
+        QCOMPARE(shots[0].takes[0].media, idC);
+        QVERIFY(shots[0].takes[0].verified);
+        QVERIFY(std::none_of(shots[0].takes.begin() + 1, shots[0].takes.end(), [&](const ConformTake& t) { return t.media == idC || t.media == p.media[0].id; }));
+        QVERIFY(shots[0].takes[0].score > shots[0].takes[1].score);
+        QCOMPARE(shots[0].media, idC);
+        QVERIFY2(std::fabs(shots[0].sourceIn - 12) < 0.5, std::to_string(shots[0].sourceIn).c_str());
+        QCOMPARE(shots[1].verdict, ConformVerdict::Matches);
+        // Another take picked from those offered becomes the fix; the first goes back to its place among them.
+        ConformShot picked = shots[0];
+        QVERIFY(picked.useTake(1));
+        QCOMPARE(picked.media, shots[0].takes[1].media);
+        QCOMPARE(picked.takes[1].media, idC);
+        QVERIFY(!picked.useTake(99));
+        // Put right, the shot matches.
+        QVERIFY(applyConformFix(p, s, shots[0]));
+        QCOMPARE(edit::clipById(s, wrong)->mediaId, idC);
+        shots = montage::conformCheck(p, s, ref, {}, {}, nullptr, &err);
+        QCOMPARE(shots.at(0).verdict, ConformVerdict::Matches);
     }
 
     void dialogueAlignment() {

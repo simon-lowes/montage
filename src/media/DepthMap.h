@@ -1,4 +1,4 @@
-// Montage — depth maps (like Resolve's Depth Map): how near each part of a
+// Montage — depth maps: how near each part of a
 // picture is, from the picture alone, with Depth Anything V2 Small (Lihe
 // Yang et al., Apache-2.0) on ONNX Runtime. Effects use it to work by
 // distance: a depth range as a qualifier for any effect, lens blur that

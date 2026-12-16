@@ -652,6 +652,11 @@ QJsonObject trackToJson(const Track& t) {
     if (t.group) o["group"] = double(t.group);
     if (!t.color.empty()) o["color"] = qs(t.color);
     if (t.colorClips) o["colorClips"] = true;
+    if (!t.groupSwitches.empty()) {
+        QJsonObject sw;
+        for (const auto& [name, on] : t.groupSwitches) sw[qs(name)] = on;
+        o["groupSwitches"] = sw;
+    }
     if (!t.sampler.empty()) {
         QJsonArray pads, passes;
         for (const SamplerSlot& sl : t.sampler.pads) {
@@ -767,6 +772,11 @@ Track trackFromJson(const QJsonObject& o, TrackKind kind) {
     t.group = Id(i64(o.value("group")));
     t.color = normalizeTrackColor(ss(o.value("color")));
     t.colorClips = o.value("colorClips").toBool(false);
+    {
+        const QJsonObject sw = o.value("groupSwitches").toObject();
+        for (auto it = sw.begin(); it != sw.end(); ++it)
+            if (it.value().isBool() && isGroupSwitchName(it.key().toStdString())) t.groupSwitches[it.key().toStdString()] = it.value().toBool();
+    }
     {
         const QJsonObject so = o.value("sampler").toObject();
         t.sampler.clipPerHit = so.value("clipPerHit").toBool(false);
@@ -1046,7 +1056,16 @@ QJsonObject sequenceToJson(const Sequence& s) {
             if (g.automation != fresh.automation) go["automation"] = g.automation;
             if (g.record != fresh.record) go["record"] = g.record;
             if (g.comp != fresh.comp) go["comp"] = g.comp;
+            // (solo and show as they differ from mute, and lock when on: a group saved before they were its own reads so)
+            if (g.solo != g.mute) go["solo"] = g.solo;
+            if (g.show != g.mute) go["show"] = g.show;
+            if (g.lock) go["lock"] = true;
             if (g.suspended) go["suspended"] = true;
+            if (!g.folders.empty()) {
+                QJsonArray folders;
+                for (const std::string& f : g.folders) folders.append(qs(f));
+                go["folders"] = folders;
+            }
             groups.append(go);
         }
         o["trackGroups"] = groups;
@@ -1140,7 +1159,16 @@ Sequence sequenceFromJson(const QJsonObject& o) {
         g.automation = go.value("automation").toBool(true);
         g.record = go.value("record").toBool(true);
         g.comp = go.value("comp").toBool(true);
+        g.solo = go.value("solo").toBool(g.mute);
+        g.show = go.value("show").toBool(g.mute);
+        g.lock = go.value("lock").toBool(false);
         g.suspended = go.value("suspended").toBool(false);
+        for (const auto& f : go.value("folders").toArray()) {
+            const std::string key = ss(f);
+            if (key.size() > 2 && (key.rfind("V/", 0) == 0 || key.rfind("A/", 0) == 0) &&
+                std::find(g.folders.begin(), g.folders.end(), key) == g.folders.end())
+                g.folders.push_back(key);
+        }
         if (g.id) s.trackGroups.push_back(std::move(g));
     }
     s.groupsSuspended = o.value("groupsSuspended").toBool(false);
@@ -1572,8 +1600,24 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
                                          {"extra", r.extraWords}, {"score", r.score}});
             lines.append(takes);
         }
-        root["script"] = QJsonObject{{"name", qs(p.script.name)}, {"format", qs(p.script.format)}, {"text", qs(p.script.text)},
-                                     {"readings", lines}};
+        QJsonObject so{{"name", qs(p.script.name)}, {"format", qs(p.script.format)}, {"text", qs(p.script.text)}, {"readings", lines}};
+        if (!p.script.revisions.empty()) {
+            QJsonArray revisions;
+            for (const ScriptRevision& r : p.script.revisions)
+                revisions.append(QJsonObject{{"name", qs(r.name)}, {"color", qs(r.color)}, {"date", qs(r.date)}});
+            so["revisions"] = revisions;
+        }
+        if (!p.script.blockRevisions.empty()) {
+            QJsonArray blocks;
+            for (int r : p.script.blockRevisions) blocks.append(r);
+            so["blockRevisions"] = blocks;
+        }
+        if (!p.script.notes.empty()) {
+            QJsonArray notes;
+            for (const auto& [line, note] : p.script.notes) notes.append(QJsonObject{{"line", line}, {"text", qs(note)}});
+            so["notes"] = notes;
+        }
+        root["script"] = so;
     }
     if (!p.fillerWords.empty()) {
         QJsonArray words;
@@ -1790,6 +1834,16 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
                 if (r.media) line.push_back(r);
             }
             p.script.readings.push_back(std::move(line));
+        }
+        for (const auto& rv : so.value("revisions").toArray()) {
+            const QJsonObject r = rv.toObject();
+            p.script.revisions.push_back({ss(r.value("name")), ss(r.value("color")), ss(r.value("date"))});
+        }
+        for (const auto& bv : so.value("blockRevisions").toArray())
+            p.script.blockRevisions.push_back(std::clamp(bv.toInt(-1), -1, int(p.script.revisions.size()) - 1));
+        for (const auto& nv : so.value("notes").toArray()) {
+            const QJsonObject n = nv.toObject();
+            if (n.value("line").toInt(-1) >= 0 && !ss(n.value("text")).empty()) p.script.notes[n.value("line").toInt()] = ss(n.value("text"));
         }
     }
     for (const auto& bv : root.value("smartBins").toArray()) {

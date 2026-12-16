@@ -1249,10 +1249,6 @@
         <translation type="unfinished">Штаб-квартира ДНксПЧ (МХФ)</translation>
     </message>
     <message>
-        <source>DNxHR HQ in MXF OP1a, each channel a mono track (Avid&apos;s layout)</source>
-        <translation type="unfinished">DNxHR штаб-квартира в MXF OP1a, каждый канал одиночества (область Avid)</translation>
-    </message>
-    <message>
         <source>DNxHR HQX (10-bit)</source>
         <translation type="unfinished">ДНхР штаб-квартира (10-бит)</translation>
     </message>
@@ -7148,6 +7144,34 @@
         <source>Zoom Lens (focal length solved for every frame)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>DNxHR HQ in MXF OP1a, each channel a mono track</source>
+        <translation type="unfinished">DNxHR штаб-квартира в MXF OP1a, каждый канал одиночества</translation>
+    </message>
+    <message>
+        <source>Kept</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lens Distortion (Camera Gyro)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removed</source>
+        <translation type="unfinished">Удалить</translation>
+    </message>
+    <message>
+        <source>Fujifilm F-Log / F-Gamut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Insta360 I-Log / Rec.2020</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sony S-Log2 / S-Gamut</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>InterpretFootageDialog</name>
@@ -8112,6 +8136,18 @@ Download it now?</source>
             <numerusform></numerusform>
             <numerusform></numerusform>
         </translation>
+    </message>
+    <message>
+        <source>The MXF file&apos;s sound is wrapped as one clip, and its sample size is not given</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The MXF file&apos;s sound clip has no room for its length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The MXF file&apos;s sound clip is longer than its length field can say</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -10127,6 +10163,30 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>Translated into %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message numerus="yes">
+        <source>; looking for shot changes in %n clip(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>TTML, IMSC 1.3 (*.ttml)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Looking for shot changes inside the clips...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translate Transcript</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::CaptureDialog</name>
@@ -11514,6 +11574,54 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Checking in the background: the shots are listed here when it is done.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Match Transforms</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Find the position, scale and rotation of the clips selected in the timeline (else every shot) from the reference, however little they differ</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project&apos;s takes nearest the reference&apos;s picture for the selected shot, best first: the one picked is put in by Apply Fix</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Take:</source>
+        <translation type="unfinished">Возьмите:</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation type="unfinished">Выключено</translation>
+    </message>
+    <message>
+        <source>Wipe</source>
+        <translation type="unfinished">Промывка</translation>
+    </message>
+    <message>
+        <source>Difference</source>
+        <translation type="unfinished">Разница</translation>
+    </message>
+    <message>
+        <source>The reference in the Program monitor in step with this sequence, wiped beside it or as their difference</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reference in viewer:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Matching the shots&apos; transforms to the reference…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(gone)</source>
+        <translation type="unfinished">(пропал)</translation>
+    </message>
+    <message>
+        <source>, not checked frame by frame</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -13698,10 +13806,6 @@ The certificate must be issued by a certificate authority (not signed by itself)
         <translation type="unfinished">Это здание Монтаж не может подписать (в библиотеке C2PA)</translation>
     </message>
     <message>
-        <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify. Like Premiere&apos;s Content Credentials.</source>
-        <translation type="unfinished">Подписанная запись в файле, с кем он был сделан, и каждая модель АИ, которая создала или изменила его, с документами, которые были получены из его источников; проверка на контент-полномочиях.org/проверьте.</translation>
-    </message>
-    <message>
         <source>Sign with Content Credentials (not possible here: exported unsigned)</source>
         <translation type="unfinished">Знак с полномочиями на содержание (в данном случае невозможно: экспорт не подписан)</translation>
     </message>
@@ -14183,6 +14287,10 @@ Do you want to replace it?</source>
     <message>
         <source>Every Y′CbCr code worked out from the matrix and range formulas in double precision and rounded,
 rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr formats, 8 to 16 bits)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -15830,10 +15938,6 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
         <translation type="unfinished">Поверните каждую рамку собственными данными камеры</translation>
     </message>
     <message>
-        <source>Analyze a clip with camera motion data (a GoPro GPMF or CAMM track, or a .gcsv log beside it) first</source>
-        <translation type="unfinished">Проанализируйте клип с помощью данных о движении камеры (GoPro GPMF или CAMM, или журнал .gcsv рядом с ним)</translation>
-    </message>
-    <message>
         <source>Analyze</source>
         <translation type="unfinished">Анализ</translation>
     </message>
@@ -17335,6 +17439,14 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <source>Key over the clip, starting at the playhead</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>; camera motion data: %1, %2° lens, its distortion known</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Analyze a clip with camera motion data first (GoPro, Sony, DJI, Insta360, Canon or Blackmagic RAW files, a CAMM track, or a .gcsv log beside the clip)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::InterpretFootageDialog</name>
@@ -18237,6 +18349,10 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <source>In the cut</source>
         <translation type="unfinished">В порезе</translation>
     </message>
+    <message>
+        <source>Note %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::LinedScriptPanel</name>
@@ -18249,20 +18365,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Читать сценарий (Фонтен, окончательный проект .fdx или обычный текст) и находить каждую строчку в транскрибируемых чеканках</translation>
     </message>
     <message>
-        <source>Edit…</source>
-        <translation type="unfinished">Правка…</translation>
-    </message>
-    <message>
-        <source>Change the script&apos;s text (its lines are found again)</source>
-        <translation type="unfinished">Изменить текст сценария (его строки снова найдены)</translation>
-    </message>
-    <message>
         <source>Find Takes</source>
         <translation type="unfinished">Поиск</translation>
-    </message>
-    <message>
-        <source>Look for each line again (after transcribing more takes)</source>
-        <translation type="unfinished">Посмотри на каждую строчку снова (после транскрипции больше берёт)</translation>
     </message>
     <message>
         <source>Export PDF…</source>
@@ -18337,16 +18441,120 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Нет, не надо читать эту строчку</translation>
     </message>
     <message>
-        <source>Edit Script</source>
-        <translation type="unfinished">Правка Скрипт</translation>
-    </message>
-    <message>
-        <source>Fountain or plain text: a name in capitals above each speech</source>
-        <translation type="unfinished">Источник или простой текст: имя в столицах над каждой речью</translation>
-    </message>
-    <message>
         <source>Script</source>
         <translation type="unfinished">Скрипт</translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation type="unfinished">Тип</translation>
+    </message>
+    <message>
+        <source>Type the script beside its pages, each line laid out as you type it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Look for each line again in every take</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two-Up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play two takes of the line picked side by side, each from where it starts the line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Revision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Script revisions: what changes is starred and its pages issued in the revision&apos;s colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Revision…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Read Revised Draft…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Read Revised Draft</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fountain: INT. or EXT. starts a scene, a name in capitals above each speech</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a line of the script first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>; revision %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Revise Script</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Script Revision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Revision %1: changes from now on are marked with it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear Script Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Script Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two-Up needs two takes of the line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(circled)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The takes of this line cannot be shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Note…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Revision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation type="unfinished">Имя:</translation>
+    </message>
+    <message>
+        <source>Revision Colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pages:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Type Script</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -18934,32 +19142,12 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Обмен журналом Avid (*.ale)</translation>
     </message>
     <message>
-        <source>Export Final Cut Pro &amp;7 XML (Premiere, Resolve)…</source>
-        <translation type="unfinished">&amp;Экспортировать окончательный отруб ПРО 7 XML (Премиере, решение)…</translation>
-    </message>
-    <message>
-        <source>Export &amp;FCPXML (Final Cut Pro)…</source>
-        <translation type="unfinished">&amp;Экспорт FCPXML (финальный отруб)…</translation>
-    </message>
-    <message>
         <source>Export E&amp;DL (CMX 3600)…</source>
         <translation type="unfinished">&amp;Экспортировать ЭОД (CMX 3600)…</translation>
     </message>
     <message>
         <source>Export &amp;OpenTimelineIO…</source>
         <translation type="unfinished">&amp;Экспортировать OpenTimelineIO…</translation>
-    </message>
-    <message>
-        <source>Export &amp;AAF (Pro Tools, Fairlight, Media Composer)…</source>
-        <translation type="unfinished">&amp;Экспорт AAF (Pro Tools, Fairlight, Media Computer)…</translation>
-    </message>
-    <message>
-        <source>Export AAF, Sound Only (Pro Tools, Fairlight)…</source>
-        <translation type="unfinished">Экспорт AAF, звук только (Pro Tools, Fairlight)…</translation>
-    </message>
-    <message>
-        <source>Export AAF with Media (Media Composer)…</source>
-        <translation type="unfinished">Экспорт AAF с СМИ (Media Computer)…</translation>
     </message>
     <message>
         <source>Export Film &amp;Lists…</source>
@@ -23564,10 +23752,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">ХУИ</translation>
     </message>
     <message>
-        <source>The protocol the surface is set to (most offer both; HUI is Pro Tools&apos; mode)</source>
-        <translation type="unfinished">Протокол, в котором устанавливается поверхность (большинство из них предлагают оба режима; HUI - режим Pro Tools)</translation>
-    </message>
-    <message>
         <source>Protocol:</source>
         <translation type="unfinished">Протокол:</translation>
     </message>
@@ -24403,10 +24587,6 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message>
         <source>Import Timeline</source>
         <translation type="unfinished">Импортировать график</translation>
-    </message>
-    <message>
-        <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (Media Composer, Pro Tools) (*.aaf);;Media Composer bin (*.avb);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Import IMF Package</source>
@@ -25936,6 +26116,70 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>3D Scene</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export Final Cut Pro &amp;7 XML…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export &amp;FCPXML…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export &amp;AAF…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export AAF, Sound Only…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export AAF with Media…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The protocol the surface is set to (most offer both)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Tethered Capture…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sort Clips</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The selected clips (or the target video track&apos;s) in order, back to back; what follows moves up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By &amp;Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By &amp;Timecode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By &amp;Reel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By Scene and T&amp;ake</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>By Name, &amp;Descending</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dynamic trim at %1x: the shuttle&apos;s middle keeps it</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -28418,6 +28662,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>%1 (ended)</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reference</source>
+        <translation type="unfinished">Ссылка</translation>
     </message>
 </context>
 <context>
@@ -34058,6 +34306,37 @@ Neither did I.</source>
     </message>
 </context>
 <context>
+    <name>montage::ScriptTwoUpView</name>
+    <message>
+        <source>Two-Up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation type="unfinished">Воспроизвести</translation>
+    </message>
+    <message>
+        <source>Sound: Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Which take is heard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished">Закрыть</translation>
+    </message>
+    <message>
+        <source>Sound: Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">Стой</translation>
+    </message>
+</context>
+<context>
     <name>montage::SelfTestDialog</name>
     <message>
         <source>Hardware Self-Test</source>
@@ -35676,6 +35955,42 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
         <source>No angle on that key at the playhead</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Readouts in feet and frames</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Readouts in timecode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The media bin cannot be put in that order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move by %1 (DUR ENTER)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Go to %1 (DUR ENTER)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Timecode entry put away</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not a timecode: %1</source>
+        <translation type="unfinished">Не временной код: %1</translation>
+    </message>
+    <message>
+        <source>Trimmed %1 frame(s)</source>
+        <translation type="unfinished">Обрезка (рамки) %1</translation>
+    </message>
+    <message>
+        <source>At %1</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::StackedTimelineCanvas</name>
@@ -36415,6 +36730,153 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
 </context>
 <context>
+    <name>montage::TetherDialog</name>
+    <message>
+        <source>Tethered Capture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>gphoto2, installed separately: it talks to the camera</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Program:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The first camera found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Detect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Camera:</source>
+        <translation type="unfinished">Камера:</translation>
+    </message>
+    <message>
+        <source>Choose…</source>
+        <translation type="unfinished">Выбрать…</translation>
+    </message>
+    <message>
+        <source>Folder for the shots</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save to:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tethered</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bin:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The camera&apos;s live picture, where it gives one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No live view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation type="unfinished">Запуск</translation>
+    </message>
+    <message>
+        <source>Take Shot</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Take a shot with the camera (its own shutter button works too)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No camera found: is it on, plugged in, and not mounted as a drive?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n camera(s) found</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Tethered: shots taken on the camera or here land in the bin &quot;%1&quot;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shot %1 could not be read: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tethered Shot %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shot %1 could not be added to the project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shot %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Stopped after %n shot(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Tethered capture ended: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">Стой</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n shot(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No tethered session is running (see &quot;start&quot;)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shot asked for</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live view on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Live view off</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unknown action &quot;%1&quot;</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>montage::TimelineWidget</name>
     <message>
         <source>Timeline</source>
@@ -37016,6 +37478,74 @@ Right-click: width, LFE, height and audio object.</source>
         <source>In and Out</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>New Group of Folder...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Folder to %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Folder to Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Folder from %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Folder from Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This Track&apos;s Switches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selection and Editing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation type="unfinished">Выключить</translation>
+    </message>
+    <message>
+        <source>Solo</source>
+        <translation type="unfinished">Одино</translation>
+    </message>
+    <message>
+        <source>Lock</source>
+        <translation type="unfinished">Заблокировать</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation type="unfinished">Показать</translation>
+    </message>
+    <message>
+        <source>Pan</source>
+        <translation type="unfinished">Пан</translation>
+    </message>
+    <message>
+        <source>Automation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Record Arming</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Comping</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (its own)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Track&apos;s Group Switch</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::TrackGroupsDialog</name>
@@ -37060,10 +37590,6 @@ Right-click: width, LFE, height and audio object.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>&amp;Mute and solo</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>&amp;Volume (relative)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -37089,10 +37615,6 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Sequence › Suspend Track Groups (Ctrl+Shift+G) suspends every group at once</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>&amp;Tracks in the group:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -37173,6 +37695,50 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Track Colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Mute</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Solo (&amp;heard alone)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Loc&amp;k</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sho&amp;w (picture tracks&apos; output)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Tracks and folders in the group:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>  (by its folder)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Folder %1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>video</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>audio</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Folder to Group</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Folder from Group</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -37698,6 +38264,38 @@ so the jump in the picture morphs across instead of cutting</source>
             <numerusform></numerusform>
             <numerusform></numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Translate Transcript…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is no translation from %1</source>
+        <translation type="unfinished">Перевод с %1 отсутствует</translation>
+    </message>
+    <message>
+        <source>Translate Transcript</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translate what is said (%1) into:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translation runs on this computer with Opus-MT (University of Helsinki, CC-BY-4.0), one model per language pair.</source>
+        <translation type="unfinished">Перевод на этот компьютер работает с Opus-MT (Хельсинкский университет, CC-BY-4.0), одна модель на одну пару языков.</translation>
+    </message>
+    <message>
+        <source>Nothing in the sequence is transcribed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is no translation from %1 to %2</source>
+        <translation type="unfinished">Перевод с %1 на %2 отсутствует</translation>
+    </message>
+    <message>
+        <source>Translating the transcript…</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

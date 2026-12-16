@@ -25,6 +25,8 @@ namespace montage {
 namespace {
 
 int trackKey(TrackRef r) { return (r.kind == TrackKind::Video ? 0 : 1) * 100000 + r.index; }
+constexpr int kFolderRow = -1;                  // a track folder's row (its key, "V/name", in kFolderKeyRole)
+constexpr int kFolderKeyRole = Qt::UserRole + 1;
 TrackRef trackFromKey(int key) { return {key >= 100000 ? TrackKind::Audio : TrackKind::Video, key % 100000}; }
 
 QIcon swatch(const QColor& c) {
@@ -74,7 +76,10 @@ TrackGroupsDialog::TrackGroupsDialog(EditorState* state, QWidget* parent) : QDia
     auto* switches = new QVBoxLayout(box);
     const std::pair<const char*, QString> names[] = {
         {"groupEditing", tr("&Selection and editing (cut, trim, move, delete, fades)")},
-        {"groupMute", tr("&Mute and solo")},
+        {"groupMute", tr("&Mute")},
+        {"groupSolo", tr("Solo (&heard alone)")},
+        {"groupLock", tr("Loc&k")},
+        {"groupShow", tr("Sho&w (picture tracks' output)")},
         {"groupVolume", tr("&Volume (relative)")},
         {"groupPan", tr("&Pan (relative)")},
         {"groupAutomation", tr("&Automation modes and writes")},
@@ -100,7 +105,7 @@ TrackGroupsDialog::TrackGroupsDialog(EditorState* state, QWidget* parent) : QDia
 
     // The tracks: ticked when in the group shown; and the highlighted track's colour.
     auto* right = new QVBoxLayout;
-    auto* tracksLabel = new QLabel(tr("&Tracks in the group:"), this);
+    auto* tracksLabel = new QLabel(tr("&Tracks and folders in the group:"), this);
     tracks_ = new QListWidget(this);
     tracks_->setObjectName(QStringLiteral("trackGroupTracks"));
     tracks_->setAccessibleName(tr("Tracks in the group"));
@@ -158,7 +163,7 @@ Id TrackGroupsDialog::currentGroup() const {
 
 TrackRef TrackGroupsDialog::currentTrack(bool* ok) const {
     const QListWidgetItem* it = tracks_->currentItem();
-    *ok = it != nullptr;
+    *ok = it != nullptr && it->data(Qt::UserRole).toInt() != kFolderRow;
     return it ? trackFromKey(it->data(Qt::UserRole).toInt()) : TrackRef{};
 }
 
@@ -184,17 +189,46 @@ void TrackGroupsDialog::refresh() {
             const Track* t = trackAt(*s, r);
             const QString id = (r.kind == TrackKind::Video ? QStringLiteral("V") : QStringLiteral("A")) + QString::number(r.index + 1);
             QString text = t->name.empty() || QString::fromStdString(t->name) == id ? id : id + QStringLiteral("  ") + QString::fromStdString(t->name);
-            if (t->group && t->group != group)
-                if (const TrackGroup* other = findTrackGroup(*s, t->group)) text += tr("  (in %1)").arg(QString::fromStdString(other->name));
+            const Id in = trackGroupOf(*s, *t);
+            if (in && in != group)
+                if (const TrackGroup* other = findTrackGroup(*s, in)) text += tr("  (in %1)").arg(QString::fromStdString(other->name));
+            // (in the group by its folder: ticked with the folder's row below)
+            const bool byFolder = in == group && !t->group;
+            if (byFolder) text += tr("  (by its folder)");
             auto* it = new QListWidgetItem(swatch(t->color.empty() ? QColor() : QColor(QString::fromStdString(t->color))), text, tracks_);
             it->setData(Qt::UserRole, trackKey(r));
             if (g) {
-                it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
-                it->setCheckState(t->group == group ? Qt::Checked : Qt::Unchecked);
+                it->setFlags(byFolder ? it->flags() & ~Qt::ItemIsUserCheckable : it->flags() | Qt::ItemIsUserCheckable);
+                it->setCheckState(in == group ? Qt::Checked : Qt::Unchecked);
             }
         }
+    // The track folders: a folder ticked is in the group whole, the tracks put in it later too.
+    if (s) {
+        std::vector<std::string> keys;
+        for (TrackRef r : allTracks(*s))
+            if (const Track* t = trackAt(*s, r); !t->folder.empty()) {
+                const std::string key = groupFolderKey(r.kind, t->folder);
+                if (std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(key);
+            }
+        for (const std::string& key : keys) {
+            QString text = tr("Folder %1 (%2)").arg(QString::fromStdString(key.substr(2)), key[0] == 'V' ? tr("video") : tr("audio"));
+            Id holder = 0;
+            for (const TrackGroup& other : s->trackGroups)
+                if (std::find(other.folders.begin(), other.folders.end(), key) != other.folders.end()) holder = other.id;
+            if (holder && holder != group)
+                if (const TrackGroup* other = findTrackGroup(*s, holder)) text += tr("  (in %1)").arg(QString::fromStdString(other->name));
+            auto* it = new QListWidgetItem(text, tracks_);
+            it->setData(Qt::UserRole, kFolderRow);
+            it->setData(kFolderKeyRole, QString::fromStdString(key));
+            if (g) {
+                it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+                it->setCheckState(holder && holder == group ? Qt::Checked : Qt::Unchecked);
+            }
+        }
+    }
     tracks_->setCurrentRow(std::clamp(trackRow, 0, std::max(0, tracks_->count() - 1)));
-    const bool values[] = {g && g->editing, g && g->mute, g && g->volume, g && g->pan, g && g->automation, g && g->record, g && g->comp, g && g->suspended};
+    const bool values[] = {g && g->editing, g && g->mute,       g && g->solo,   g && g->lock, g && g->show,
+                           g && g->volume,  g && g->pan,        g && g->automation, g && g->record, g && g->comp, g && g->suspended};
     for (size_t k = 0; k < switches_.size(); ++k) {
         const QSignalBlocker block(switches_[k]);
         switches_[k]->setChecked(values[k]);
@@ -232,14 +266,20 @@ bool TrackGroupsDialog::newGroup(const QString& name) {
     if (!s) return false;
     // Of the tracks ticked (while another group is shown), else the highlighted one.
     std::vector<TrackRef> tracks;
-    for (int i = 0; i < tracks_->count(); ++i)
-        if (tracks_->item(i)->checkState() == Qt::Checked) tracks.push_back(trackFromKey(tracks_->item(i)->data(Qt::UserRole).toInt()));
+    std::vector<std::pair<TrackKind, std::string>> folders;
+    for (int i = 0; i < tracks_->count(); ++i) {
+        const QListWidgetItem* it = tracks_->item(i);
+        if (it->checkState() != Qt::Checked || !(it->flags() & Qt::ItemIsUserCheckable)) continue;
+        const std::string key = it->data(kFolderKeyRole).toString().toStdString();
+        if (it->data(Qt::UserRole).toInt() == kFolderRow) folders.emplace_back(key[0] == 'V' ? TrackKind::Video : TrackKind::Audio, key.substr(2));
+        else tracks.push_back(trackFromKey(it->data(Qt::UserRole).toInt()));
+    }
     bool ok = false;
-    if (tracks.empty())
+    if (tracks.empty() && folders.empty())
         if (const TrackRef r = currentTrack(&ok); ok) tracks.push_back(r);
     Id made = 0;
     if (!state_->apply(tr("New Track Group"), [&](Project& p, Sequence& sq) {
-            edit::Result r = edit::createTrackGroup(p, sq, name.trimmed().toStdString(), tracks);
+            edit::Result r = edit::createTrackGroup(p, sq, name.trimmed().toStdString(), tracks, folders);
             if (r.ok) made = r.created.front();
             return r;
         }))
@@ -278,9 +318,10 @@ void TrackGroupsDialog::switchesChanged() {
     const Id group = currentGroup();
     if (!group) return;
     TrackGroup g;
-    g.editing = switches_[0]->isChecked(), g.mute = switches_[1]->isChecked(), g.volume = switches_[2]->isChecked();
-    g.pan = switches_[3]->isChecked(), g.automation = switches_[4]->isChecked(), g.record = switches_[5]->isChecked();
-    g.comp = switches_[6]->isChecked(), g.suspended = switches_[7]->isChecked();
+    g.editing = switches_[0]->isChecked(), g.mute = switches_[1]->isChecked(), g.solo = switches_[2]->isChecked();
+    g.lock = switches_[3]->isChecked(), g.show = switches_[4]->isChecked(), g.volume = switches_[5]->isChecked();
+    g.pan = switches_[6]->isChecked(), g.automation = switches_[7]->isChecked(), g.record = switches_[8]->isChecked();
+    g.comp = switches_[9]->isChecked(), g.suspended = switches_[10]->isChecked();
     state_->apply(tr("Track Group Switches"), [=](Project&, Sequence& sq) { return edit::setTrackGroupSwitches(sq, group, g); });
 }
 
@@ -288,8 +329,16 @@ void TrackGroupsDialog::memberToggled(int row) {
     const Id group = currentGroup();
     QListWidgetItem* it = tracks_->item(row);
     if (!group || !it) return;
-    const TrackRef r = trackFromKey(it->data(Qt::UserRole).toInt());
     const bool in = it->checkState() == Qt::Checked;
+    if (it->data(Qt::UserRole).toInt() == kFolderRow) {
+        const std::string key = it->data(kFolderKeyRole).toString().toStdString();
+        const TrackKind kind = key[0] == 'V' ? TrackKind::Video : TrackKind::Audio;
+        const std::string folder = key.substr(2);
+        state_->apply(in ? tr("Add Folder to Group") : tr("Remove Folder from Group"),
+                      [=](Project&, Sequence& sq) { return edit::setGroupFolder(sq, group, kind, folder, in); });
+        return;
+    }
+    const TrackRef r = trackFromKey(it->data(Qt::UserRole).toInt());
     state_->apply(in ? tr("Add Track to Group") : tr("Remove Track from Group"),
                   [=](Project&, Sequence& sq) { return edit::setTrackGroup(sq, {r}, in ? group : Id(0)); });
 }

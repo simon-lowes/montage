@@ -1,0 +1,86 @@
+{
+    "activeSequence": 1,
+    "format": "montage-project",
+    "media": [],
+    "mediaStereo": 2,
+    "name": "Untitled",
+    "nextId": 22,
+    "sequences": [
+        {
+            "audio": [
+                {
+                    "clips": [],
+                    "folder": "Dialogue",
+                    "group": 20,
+                    "id": 5,
+                    "name": "A1",
+                    "surround": null
+                },
+                {
+                    "clips": [],
+                    "folder": "Dialogue",
+                    "id": 6,
+                    "name": "A2",
+                    "surround": null
+                },
+                {
+                    "clips": [],
+                    "group": 21,
+                    "id": 7,
+                    "name": "A3",
+                    "surround": null
+                }
+            ],
+            "fps": [
+                25,
+                1
+            ],
+            "height": 64,
+            "id": 1,
+            "in": -1,
+            "markers": [],
+            "name": "Sequence 1",
+            "out": -1,
+            "playhead": 0,
+            "sampleRate": 48000,
+            "trackGroups": [
+                {
+                    "id": 20,
+                    "mute": false,
+                    "name": "Dialogue",
+                    "volume": false
+                },
+                {
+                    "comp": false,
+                    "id": 21,
+                    "name": "Music",
+                    "suspended": true
+                }
+            ],
+            "video": [
+                {
+                    "clips": [],
+                    "color": "#3a7bd5",
+                    "group": 20,
+                    "id": 2,
+                    "name": "V1",
+                    "surround": null
+                },
+                {
+                    "clips": [],
+                    "id": 3,
+                    "name": "V2",
+                    "surround": null
+                },
+                {
+                    "clips": [],
+                    "id": 4,
+                    "name": "V3",
+                    "surround": null
+                }
+            ],
+            "width": 256
+        }
+    ],
+    "version": 1
+}

@@ -1164,7 +1164,7 @@ void ExportDialog::updateControls() {
                                  : !can ? tr("Content Credentials cannot go in %1 exports").arg(ext.toUpper())
                                         : tr("A signed record in the file of who made it, with what, and each AI model that "
                                              "generated or changed it, with the credentials its sources carried; checked at "
-                                             "contentcredentials.org/verify. Like Premiere's Content Credentials."));
+                                             "contentcredentials.org/verify."));
         // Ticked but not possible here: said, so the export is not taken for signed.
         credentials_->setText(can || !credentials_->isChecked() ? tr("Sign with Content Credentials")
                                                                 : tr("Sign with Content Credentials (not possible here: exported unsigned)"));

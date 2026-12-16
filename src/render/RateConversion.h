@@ -1,5 +1,4 @@
-// Montage — a programme delivered at another frame rate (Resolve's pulldown on render and its frame rate conversion,
-// Media Composer's film projects, a standards converter):
+// Montage — a programme delivered at another frame rate (as a standards converter does):
 //  - Pulldown: a 23.976 (or 24) programme as 29.97 (or 30) interlaced video, each four frames spread over five as
 //    fields, 2:3 (A A, B B, B C, C D, D D) or 2:2:2:4 (A A, B B, C C, D D, D D: no frame of mixed fields); or as 59.94
 //    (or 60) progressive frames, each repeated in the same pattern.

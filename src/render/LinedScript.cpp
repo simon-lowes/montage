@@ -2,6 +2,7 @@
 
 #include <QFileInfo>
 #include <QFont>
+#include <QFontMetricsF>
 #include <QPageLayout>
 #include <QPageSize>
 #include <QPainter>
@@ -24,6 +25,7 @@ constexpr double kLeft = 54, kTop = 72, kBottom = L::kPageHeight - 36;
 constexpr double kTextRight = kLeft + 60 * kChar;  // action's 60 characters
 constexpr double kStripLeft = kTextRight + 30, kStripRight = L::kPageWidth - 30;
 constexpr int kRowsPerPage = int((kBottom - kTop) / L::kRow);
+constexpr double kNoteX = kLeft - 34;  // a note's number, left of the ticks and bars
 
 // Words wrapped to `width` characters; a word longer than that is cut. Line breaks in the text are kept.
 QStringList wrap(const QString& text, int width) {
@@ -80,6 +82,27 @@ QColor cameraColor(const MediaItem& m) {
 
 }  // namespace
 
+QColor LinedScriptLayout::paper(int page) const {
+    const int r = page >= 0 && size_t(page) < pageRevisions.size() ? pageRevisions[size_t(page)] : -1;
+    if (r < 0 || size_t(r) >= revisions.size()) return Qt::white;
+    const QColor c(QString::fromStdString(revisions[size_t(r)].color));
+    return c.isValid() ? c : QColor(Qt::white);
+}
+
+QString LinedScriptLayout::revisionLabel(int page) const {
+    const int r = page >= 0 && size_t(page) < pageRevisions.size() ? pageRevisions[size_t(page)] : -1;
+    if (r < 0 || size_t(r) >= revisions.size()) return {};
+    const ScriptRevision& rev = revisions[size_t(r)];
+    return QString::fromStdString(rev.name) + QStringLiteral(" Rev.") +
+           (rev.date.empty() ? QString() : QStringLiteral(" (") + QString::fromStdString(rev.date) + ')');
+}
+
+const LinedScriptLayout::NoteMark* LinedScriptLayout::noteAt(int page, QPointF at) const {
+    for (const NoteMark& n : notes)
+        if (n.page == page && std::fabs(at.y() - (n.y + kRow / 2)) <= kRow / 2 && at.x() >= kNoteX - 6 && at.x() <= kNoteX + 6) return &n;
+    return nullptr;
+}
+
 int LinedScriptLayout::lineAt(int page, QPointF at) const {
     for (const Row& r : rows)
         if (r.page == page && r.line >= 0 && at.y() >= r.y && at.y() < r.y + kRow && at.x() >= kLeft - 20 && at.x() <= kTextRight)
@@ -116,8 +139,9 @@ LinedScriptLayout layoutLinedScript(const Project& p, const Sequence* cut) {
         ++page;
         row = 0;
     };
+    int blockIndex = -1;
     auto put = [&](K kind, const QString& text, int line, double x) {
-        l.rows.push_back({page, x, kTop + row * L::kRow, text, kind, line});
+        l.rows.push_back({page, x, kTop + row * L::kRow, text, kind, line, blockIndex, blockRevision(p.script, size_t(blockIndex))});
         ++row;
         any = true;
     };
@@ -126,6 +150,7 @@ LinedScriptLayout layoutLinedScript(const Project& p, const Sequence* cut) {
     K last = K::PageBreak;
     for (size_t b = 0; b < sp.blocks.size(); ++b) {
         const ScriptBlock& block = sp.blocks[b];
+        blockIndex = int(b);
         if (block.kind == K::PageBreak) {
             if (row > 0) newPage();
             speech = false;
@@ -182,6 +207,21 @@ LinedScriptLayout layoutLinedScript(const Project& p, const Sequence* cut) {
         }
     }
     l.pages = any ? page + 1 : 0;
+
+    // Each page on the colour of the latest revision that changed something on it, a star beside what that one changed.
+    l.revisions = p.script.revisions;
+    l.pageRevisions.assign(size_t(l.pages), -1);
+    for (const L::Row& r : l.rows) l.pageRevisions[size_t(r.page)] = std::max(l.pageRevisions[size_t(r.page)], r.revision);
+    for (L::Row& r : l.rows) r.starred = r.revision >= 0 && r.revision == l.pageRevisions[size_t(r.page)];
+    // Notes, numbered down each page beside their line's first row.
+    std::set<int> noted;
+    std::vector<int> perPage(size_t(l.pages), 0);
+    for (const L::Row& r : l.rows)
+        if (r.line >= 0 && !noted.count(r.line))
+            if (const auto n = p.script.notes.find(r.line); n != p.script.notes.end()) {
+                noted.insert(r.line);
+                l.notes.push_back({r.page, r.y, r.line, ++perPage[size_t(r.page)], QString::fromStdString(n->second)});
+            }
 
     // Each script line's extent on each page it reaches.
     struct Extent {
@@ -245,7 +285,7 @@ LinedScriptLayout layoutLinedScript(const Project& p, const Sequence* cut) {
 void paintLinedScriptPage(QPainter& painter, const LinedScriptLayout& l, int page) {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.fillRect(QRectF(0, 0, L::kPageWidth, L::kPageHeight), Qt::white);
+    painter.fillRect(QRectF(0, 0, L::kPageWidth, L::kPageHeight), l.paper(page));
     QFont mono;
     mono.setFamilies({QStringLiteral("Courier Prime"), QStringLiteral("Courier New"), QStringLiteral("Courier"),
                       QStringLiteral("Liberation Mono"), QStringLiteral("DejaVu Sans Mono")});
@@ -259,10 +299,39 @@ void paintLinedScriptPage(QPainter& painter, const LinedScriptLayout& l, int pag
     painter.drawText(QRectF(kLeft, 30, kTextRight - kLeft, 14), Qt::AlignRight | Qt::AlignVCenter, QString::number(page + 1) + '.');
     painter.setFont(small);
     painter.drawText(QRectF(kLeft, 30, kTextRight - kLeft, 14), Qt::AlignLeft | Qt::AlignVCenter, l.title);
+    if (const QString rev = l.revisionLabel(page); !rev.isEmpty())
+        painter.drawText(QRectF(kLeft, 30, kTextRight - kLeft - 40, 14), Qt::AlignRight | Qt::AlignVCenter, rev);
     // The script.
     painter.setFont(mono);
     for (const L::Row& r : l.rows)
-        if (r.page == page) painter.drawText(QRectF(r.x, r.y, kTextRight + 40 - r.x, L::kRow), Qt::AlignLeft | Qt::AlignVCenter, r.text);
+        if (r.page == page) {
+            painter.drawText(QRectF(r.x, r.y, kTextRight + 40 - r.x, L::kRow), Qt::AlignLeft | Qt::AlignVCenter, r.text);
+            // (a revision's changes starred in the right margin, as revised pages are)
+            if (r.starred) painter.drawText(QRectF(kTextRight + 8, r.y, 12, L::kRow), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("*"));
+        }
+    // Notes: a number beside the line, the note at the foot of the page.
+    {
+        QFont noteFont = mono;
+        noteFont.setPixelSize(7);
+        double footY = kBottom + 2;
+        for (const L::NoteMark& n : l.notes) {
+            if (n.page != page) continue;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(230, 160, 0));
+            painter.drawEllipse(QPointF(kNoteX, n.y + L::kRow / 2), 5, 5);
+            painter.setPen(Qt::black);
+            painter.setFont(noteFont);
+            painter.drawText(QRectF(kNoteX - 5, n.y + L::kRow / 2 - 5, 10, 10), Qt::AlignCenter, QString::number(n.number));
+            if (footY + 8 <= L::kPageHeight - 2) {
+                const QString line = QString::number(n.number) + QStringLiteral(". ") + n.text.simplified();
+                painter.drawText(QRectF(kLeft, footY, L::kPageWidth - kLeft - 30, 8), Qt::AlignLeft | Qt::AlignVCenter,
+                                 QFontMetricsF(noteFont).elidedText(line, Qt::ElideRight, L::kPageWidth - kLeft - 30));
+                footY += 8;
+            }
+        }
+        painter.setBrush(Qt::NoBrush);
+        painter.setFont(mono);
+    }
     // Beside each line: a tick where the cut uses it, a red bar where no take reads it.
     for (const L::Mark& m : l.marks) {
         if (m.page != page) continue;

@@ -93,6 +93,7 @@
 #include <QStatusBar>
 #include <QTableWidget>
 #include <QSet>
+#include <QTreeView>
 #include <QTreeWidget>
 #include <QChildEvent>
 #include <QTabBar>
@@ -163,6 +164,7 @@ extern "C" {
 #include "PreferencesDialog.h"
 #include "core/Preferences.h"
 #include "CaptureDialog.h"
+#include "TetherDialog.h"
 #include "Multiviewer.h"
 #include "media/Capture.h"
 #include "DeckControl.h"
@@ -188,6 +190,7 @@ extern "C" {
 #include "render/AutoTrims.h"
 #include "render/TrimPasses.h"
 #include "ClipStripPanel.h"
+#include "MediaBinModel.h"
 #include "MediaBinWidget.h"
 #include "DialogJobs.h"
 #include "EncodeFoldersDialog.h"
@@ -292,6 +295,11 @@ extern "C" {
 namespace montage {
 
 namespace {
+// File › Tethered Capture's dialog, made the first time it is wanted.
+TetherDialog* tetherDialogOf(QWidget* window, EditorState* state) {
+    auto* d = window->findChild<TetherDialog*>(QStringLiteral("tetherDialog"), Qt::FindDirectChildrenOnly);
+    return d ? d : new TetherDialog(state, window);
+}
 // Whether a menu or dialog of the window may change a setting that it applies at once: not one that a facility's file
 // locks or the environment overrides (said in the status bar). What is in effect then is the setting's, prefs::get.
 bool mayChange(QMainWindow* window, const QString& key) {
@@ -433,7 +441,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(sourcePanel_, &MonitorPanel::activated, this, [this] { active_ = Monitor::Source; });
     connect(programPanel_, &MonitorPanel::activated, this, [this] { active_ = Monitor::Program; });
 
-    // The selection's length (Resolve 21's duration readout): how long the selected clips run, first start to last end.
+    // The selection's length: how long the selected clips run, first start to last end.
     selectionInfo_ = new QLabel(this);
     selectionInfo_->setObjectName(QStringLiteral("selectionInfo"));
     selectionInfo_->setStyleSheet(QString("color: %1; padding-right: 8px;").arg(theme::kText.name()));
@@ -835,7 +843,7 @@ void MainWindow::buildPanels() {
         state_->setSourceOut(out);
         source_->seek(at);
     });
-    // The colour page's stills and clips (Resolve's Gallery and thumbnail timeline).
+    // The colour page's stills and clips.
     gallery_ = new GalleryPanel(state_, this);
     galleryDock_ = makeDock(tr("Gallery"), "gallery", gallery_);
     clipStrip_ = new ClipStripPanel(state_, this);
@@ -843,6 +851,7 @@ void MainWindow::buildPanels() {
     connect(clipStrip_, &ClipStripPanel::groupShotsRequested, this, [this](double sensitivity) { groupShots(sensitivity); });
     connect(gallery_, &GalleryPanel::compareRequested, this, [this](const QImage& still, const QString& label) {
         if (masterBeside_) setMasterBeside(false);
+        if (conformView().on()) setConformView({});
         if (compareRef_ && compareRef_->isChecked()) {
             const QSignalBlocker b(compareRef_);
             compareRef_->setChecked(false);
@@ -858,7 +867,7 @@ void MainWindow::buildPanels() {
     connect(gallery_, &GalleryPanel::dividerRequested, this, [this](double at) {
         if (programPanel_) programPanel_->viewer()->setSplit(at);
     });
-    // Trim passes (Resolve's Trim Manager): the target the Program monitor and reference output show.
+    // Trim passes: the target the Program monitor and reference output show.
     trims_ = new TrimPanel(state_, this);
     trimsDock_ = makeDock(tr("Trims"), "trims", trims_);
     connect(trims_, &TrimPanel::shownChanged, this, [this](const QString& target) {
@@ -952,6 +961,15 @@ void MainWindow::buildPanels() {
         };
         hooks.trimBy = [this](FrameTime frames) { return trimSelectedEdit(frames); };
         hooks.trimming = [this] { return trimEdit_.has_value(); };
+        hooks.shuttleTrim = [this](double speed) { return shuttleTrimAt(speed); };
+        hooks.sortBin = [this](const QString& field) {
+            const int column = MediaBinModel::columnOf(field.toStdString());
+            auto* list = bin_->findChild<QTreeView*>(QStringLiteral("mediaList"));
+            if (column < 0 || !list) return false;
+            list->sortByColumn(column, Qt::AscendingOrder);
+            binDock_->raise();
+            return true;
+        };
         hooks.switchAngle = [this](int key, bool cut) { return multicam_->currentClip() != 0 && multicam_->switchKey(key, cut); };
         hooks.bank = [this] { return multicam_->bank(); };
         hooks.setBank = [this](int bank) { return multicam_->setBank(bank); };
@@ -1236,7 +1254,7 @@ QString MainWindow::workspaceTitle(const QString& name) {
 void MainWindow::layOutBuiltIn(const QString& name) {
     const int h = height();
     if (name == "Colour") {
-        // A large Program monitor between the scopes and the Inspector (Premiere's Color workspace).
+        // A large Program monitor between the scopes and the Inspector.
         // The gallery beside them, the clips under the timeline.
         arrangeDocks({{scopesDock_}, {programDock_}}, {{galleryDock_, binDock_, effectsDock_, indexDock_}}, {{nodesDock_}, {inspectorDock_, trimsDock_, keyframesDock_}},
                      {{clipsDock_}});
@@ -1248,7 +1266,7 @@ void MainWindow::layOutBuiltIn(const QString& name) {
         resizeDocks({nodesDock_}, {h / 3}, Qt::Vertical);
         resizeDocks({clipsDock_}, {150}, Qt::Vertical);
     } else if (name == "Audio") {
-        // The mixer where the Source monitor was, wide meters (Premiere's Audio workspace, Resolve's Fairlight page).
+        // The mixer where the Source monitor was, wide meters.
         arrangeDocks({{mixerDock_, adrDock_, samplerDock_, monitoringDock_, sourceDock_}, {programDock_}}, {{binDock_, soundLibraryDock_, effectsDock_, cueSheetDock_}}, {{meterDock_}});
         resizeDocks({mixerDock_, programDock_}, {900, 640}, Qt::Horizontal);
         resizeDocks({mixerDock_}, {h / 2 + 40}, Qt::Vertical);
@@ -1269,7 +1287,7 @@ void MainWindow::layOutBuiltIn(const QString& name) {
         resizeDocks({captionsDock_, programDock_}, {640, 900}, Qt::Horizontal);
         resizeDocks({captionsDock_}, {h / 2 + 40}, Qt::Vertical);
     } else if (name == "Logging") {
-        // A wide bin to log and search in, the Source monitor to mark in (Premiere's Assembly, Resolve's Media page).
+        // A wide bin to log and search in, the Source monitor to mark in.
         arrangeDocks({{sourceDock_, inspectorDock_}, {programDock_}}, {{binDock_, shotsDock_, peopleDock_, transcriptDock_, indexDock_, assistantDock_}}, {});
         resizeDocks({binDock_}, {760}, Qt::Horizontal);
         resizeDocks({sourceDock_, programDock_}, {560, 280}, Qt::Horizontal);
@@ -1562,6 +1580,12 @@ void MainWindow::buildMenus() {
         d->raise();
         d->activateWindow();
     })->setObjectName(QStringLiteral("capture"));
+    add(file, QT_TR_NOOP("&Tethered Capture…"), QKeySequence(), [this] {
+        TetherDialog* d = tetherDialogOf(this, state_);
+        d->show();
+        d->raise();
+        d->activateWindow();
+    })->setObjectName(QStringLiteral("tetheredCapture"));
     // While File > Capture packages its feed live: an ad break (the dialog's length) or a chapter from the next
     // picture, from a key, OSC's /montage/command/file/... or a control surface's F5 and F6.
     for (const bool cue : {true, false})
@@ -1629,15 +1653,15 @@ void MainWindow::buildMenus() {
         const QString path = QFileDialog::getSaveFileName(this, tr("Export FDL"), QString(), tr("ASC Framing Decision Lists (*.fdl)"));
         if (!path.isEmpty()) exportFdl(path.endsWith(QLatin1String(".fdl"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".fdl"));
     })->setObjectName(QStringLiteral("exportFdl"));
-    add(file, QT_TR_NOOP("Export Final Cut Pro &7 XML (Premiere, Resolve)…"), QKeySequence(), [this] { exportInterchange(Interchange::Fcp7Xml); });
-    add(file, QT_TR_NOOP("Export &FCPXML (Final Cut Pro)…"), QKeySequence(), [this] { exportInterchange(Interchange::FcpXml); });
+    add(file, QT_TR_NOOP("Export Final Cut Pro &7 XML…"), QKeySequence(), [this] { exportInterchange(Interchange::Fcp7Xml); });
+    add(file, QT_TR_NOOP("Export &FCPXML…"), QKeySequence(), [this] { exportInterchange(Interchange::FcpXml); });
     add(file, QT_TR_NOOP("Export E&DL (CMX 3600)…"), QKeySequence(), [this] { exportInterchange(Interchange::Edl); });
     add(file, QT_TR_NOOP("Export &OpenTimelineIO…"), QKeySequence(), [this] { exportInterchange(Interchange::Otio); });
-    add(file, QT_TR_NOOP("Export &AAF (Pro Tools, Fairlight, Media Composer)…"), QKeySequence(), [this] { exportAafDialog(); })
+    add(file, QT_TR_NOOP("Export &AAF…"), QKeySequence(), [this] { exportAafDialog(); })
         ->setObjectName(QStringLiteral("exportAaf"));
-    add(file, QT_TR_NOOP("Export AAF, Sound Only (Pro Tools, Fairlight)…"), QKeySequence(), [this] { exportAafDialog(false); })
+    add(file, QT_TR_NOOP("Export AAF, Sound Only…"), QKeySequence(), [this] { exportAafDialog(false); })
         ->setObjectName(QStringLiteral("exportAafSound"));
-    add(file, QT_TR_NOOP("Export AAF with Media (Media Composer)…"), QKeySequence(), [this] { exportAafWithMediaDialog(); })
+    add(file, QT_TR_NOOP("Export AAF with Media…"), QKeySequence(), [this] { exportAafWithMediaDialog(); })
         ->setObjectName(QStringLiteral("exportAafAvid"));
     add(file, QT_TR_NOOP("Export Film &Lists…"), QKeySequence(), [this] {
         // Cut, optical, dupe and pull lists, and (from an earlier version picked here) the change list.
@@ -2190,6 +2214,22 @@ void MainWindow::buildMenus() {
     }
     add(clipM, QT_TR_NOOP("Swap with Previous Clip"), QKeySequence("Ctrl+Shift+,"), [this] { swapClip(false); })->setObjectName(QStringLiteral("swapPrevious"));
     add(clipM, QT_TR_NOOP("Swap with Next Clip"), QKeySequence("Ctrl+Shift+."), [this] { swapClip(true); })->setObjectName(QStringLiteral("swapNext"));
+    {
+        // Sort: the selected clips, else the target video track's, by name, source timecode, reel or take.
+        QMenu* sortM = menuIn(clipM, QT_TR_NOOP("Sort Clips"));
+        sortM->setObjectName(QStringLiteral("sortClipsMenu"));
+        sortM->setToolTip(tr("The selected clips (or the target video track's) in order, back to back; what follows moves up"));
+        const std::pair<edit::SortKey, const char*> keys[] = {{edit::SortKey::Name, QT_TR_NOOP("By &Name")},
+                                                             {edit::SortKey::Timecode, QT_TR_NOOP("By &Timecode")},
+                                                             {edit::SortKey::Reel, QT_TR_NOOP("By &Reel")},
+                                                             {edit::SortKey::Take, QT_TR_NOOP("By Scene and T&ake")}};
+        const char* names[] = {"sortByName", "sortByTimecode", "sortByReel", "sortByTake"};
+        for (const auto& [key, label] : keys)
+            add(sortM, label, QKeySequence(), [this, key = key] { sortClips(key); })->setObjectName(QLatin1String(names[int(key)]));
+        sortM->addSeparator();
+        add(sortM, QT_TR_NOOP("By Name, &Descending"), QKeySequence(), [this] { sortClips(edit::SortKey::Name, true); })
+            ->setObjectName(QStringLiteral("sortByNameDescending"));
+    }
     add(clipM, QT_TR_NOOP("Join Through Edits"), QKeySequence(), [this] { joinThroughEdits(); })->setObjectName(QStringLiteral("joinThroughEdits"));
     add(clipM, QT_TR_NOOP("Close Up"), QKeySequence(), [this] { closeUp(); })->setObjectName(QStringLiteral("closeUp"));
     // Video layouts: the selected video clips (or those under the playhead) sharing the frame.
@@ -2204,7 +2244,7 @@ void MainWindow::buildMenus() {
         {edit::Layout::FullFrame, QT_TR_NOOP("Full Frame (Reset)"), "layoutFullFrame"}};
     for (const auto& [layout, name, object] : layouts)
         add(layoutM, name, QKeySequence(), [this, layout = layout] { arrangeLayout(layout); })->setObjectName(QLatin1String(object));
-    // Audio roles (Final Cut's roles): what a clip is, for muting a role and stems by role.
+    // Audio roles: what a clip is, for muting a role and stems by role.
     roleMenu_ = menuIn(clipM, QT_TR_NOOP("Audio Role"));
     roleMenu_->setObjectName(QStringLiteral("audioRoleMenu"));
     add(roleMenu_, QT_TR_NOOP("Dialogue"), QKeySequence("Ctrl+Alt+1"), [this] { setSelectedRole(QStringLiteral("Dialogue")); })
@@ -2334,7 +2374,7 @@ void MainWindow::buildMenus() {
     add(clipM, QT_TR_NOOP("Smart Insert"), QKeySequence(), [this] { state_->sourceEdit(EditorState::SourceEdit::SmartInsert); })
         ->setObjectName(QStringLiteral("smartInsert"));
     {
-        // Resolve's Video Only and Audio Only (the Speed Editor's keys): source edits bring one or the other.
+        // Video Only and Audio Only (the Speed Editor's keys): source edits bring one or the other.
         QAction* video = add(clipM, QT_TR_NOOP("Edit Video Only"), QKeySequence(), [this](bool on) { state_->setSourceKinds(true, !on); });
         QAction* audio = add(clipM, QT_TR_NOOP("Edit Audio Only"), QKeySequence(), [this](bool on) { state_->setSourceKinds(!on, true); });
         video->setObjectName(QStringLiteral("editVideoOnly"));
@@ -2352,7 +2392,7 @@ void MainWindow::buildMenus() {
         });
     }
     {
-        // Premiere's "insert and overwrite sequences as nests or individual clips".
+        // Inserting and overwriting sequences as nests or as their own clips.
         state_->setSequencesAsClips(prefs::toggle(QStringLiteral("editing/sequencesAsClips")));
         QAction* a = add(clipM, QT_TR_NOOP("Insert Sequences as Clips"), QKeySequence(), [this](bool on) {
             if (!mayChange(this, QStringLiteral("editing/sequencesAsClips"))) {
@@ -2667,6 +2707,8 @@ void MainWindow::buildMenus() {
         if (!state_->sequence()) return;
         auto* dlg = new ConformCheckDialog(state_, this);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->setConformViewShown(conformView());
+        connect(dlg, &ConformCheckDialog::conformViewRequested, this, &MainWindow::setConformView);
         dlg->show();
     })->setObjectName(QStringLiteral("conformCheck"));
     add(seqM, QT_TR_NOOP("Export Markers…"), QKeySequence(), [this] {
@@ -3041,6 +3083,11 @@ void MainWindow::buildMenus() {
         liveLink_->addAppTool(DeckController::toolJson(), [this](const QJsonObject& args, QJsonObject& structured, bool& isError) {
             return deckControl_->runTool(args, structured, isError);
         });
+    // Stills from a camera on USB (File › Tethered Capture).
+    if (liveLink_)
+        liveLink_->addAppTool(TetherDialog::toolJson(), [this](const QJsonObject& args, QJsonObject& structured, bool& isError) {
+            return tetherDialogOf(this, state_)->runTool(args, structured, isError);
+        });
     // Live feeds recorded (File › Capture), ST 2110 streams among them.
     if (liveLink_)
         liveLink_->addAppTool(CaptureDialog::toolJson(), [this](const QJsonObject& args, QJsonObject& structured, bool& isError) {
@@ -3318,7 +3365,7 @@ void MainWindow::buildMenus() {
     agentLinkAction_->setCheckable(true);
     agentLinkAction_->setToolTip(tr("Claude and other MCP clients edit the project open here, each change one undo step"));
     add(toolsM, QT_TR_NOOP("Agent Link…"), QKeySequence(), [this] { agentLinkDialog(); })->setObjectName(QStringLiteral("agentLinkDialog"));
-    // Scripts: those in the scripts folder, any other file, the console (Resolve's Workspace › Scripts).
+    // Scripts: those in the scripts folder, any other file, the console.
     QMenu* scriptsM = menuIn(toolsM, QT_TR_NOOP("&Scripts"));
     scriptsM->setObjectName(QStringLiteral("scriptsMenu"));
     connect(scriptsM, &QMenu::aboutToShow, this, [this, scriptsM] {
@@ -4210,7 +4257,7 @@ void MainWindow::copySelection(bool cut) {
     const Sequence* s = state_->sequence();
     if (!s) return;
     if (state_->selectedClips().empty()) {
-        // A selected gap (Resolve 21.1): its length is kept to paste as empty space; cutting closes it.
+        // A selected gap: its length is kept to paste as empty space; cutting closes it.
         if (const auto& gap = timeline_->selectedGap(); gap && gap->to > gap->from) {
             gapClipboard_ = gap->to - gap->from;
             gapTrack_ = gap->track;
@@ -4339,7 +4386,7 @@ void MainWindow::addTransitionsToSelection(std::optional<TrackKind> only) {
 void MainWindow::addDefaultTransition(bool audio) {
     const Sequence* s = state_->sequence();
     if (!s) return;
-    // Several clips of the kind selected: every edit point of each (Premiere and Final Cut do the same).
+    // Several clips of the kind selected: every edit point of each.
     int selected = 0;
     for (Id id : state_->selectedClips())
         if (const auto loc = edit::locate(*s, id); loc && loc->track.kind == (audio ? TrackKind::Audio : TrackKind::Video)) ++selected;
@@ -4788,7 +4835,7 @@ void MainWindow::nudge(int frames) {
 void MainWindow::matchFrame() {
     const Sequence* s = state_->sequence();
     if (!s) return;
-    // Through nested sequences and multicam clips to the file underneath (Resolve 21's Match Frame).
+    // Through nested sequences and multicam clips to the file underneath.
     if (const auto match = edit::matchSource(state_->project(), *s, state_->playhead())) {
         openInSource(match->media);
         source_->seek(FrameTime(std::floor(match->frame + 1e-6)));
@@ -5017,6 +5064,32 @@ bool MainWindow::extendEdit() {
 
 bool MainWindow::shuttleTrim(int direction) {
     if (!trimEdit_ || !state_->sequence() || direction == 0) return false;
+    if (!startTrimShuttle()) return false;
+    // Again the same way: faster (up to 8x); the other way: 1x that way.
+    double& v = trimShuttle_->speed;
+    v = (v > 0) == (direction > 0) && v != 0 ? std::clamp(v * 2, -8.0, 8.0) : double(direction);
+    trimShuttleLast_ = QDateTime::currentMSecsSinceEpoch();
+    if (!trimShuttleManual_) trimShuttleTimer_->start();
+    statusBar()->showMessage(tr("Dynamic trim at %1x: K keeps it, Esc puts it back").arg(v), 4000);
+    return true;
+}
+
+bool MainWindow::shuttleTrimAt(double speed) {
+    if (!trimEdit_ || !state_->sequence()) return false;
+    if (speed == 0) return stopTrimShuttle(true);
+    if (!startTrimShuttle()) return false;
+    // (what played at the speed before counted up to now)
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!trimShuttleManual_ && trimShuttle_->speed != 0) advanceTrimShuttle(double(now - trimShuttleLast_) / 1000.0);
+    if (!trimShuttle_) return false;
+    trimShuttle_->speed = speed;
+    trimShuttleLast_ = now;
+    if (!trimShuttleManual_) trimShuttleTimer_->start();
+    statusBar()->showMessage(tr("Dynamic trim at %1x: the shuttle's middle keeps it").arg(speed), 4000);
+    return true;
+}
+
+bool MainWindow::startTrimShuttle() {
     if (!trimShuttle_) {
         if (state_->inGesture()) return false;
         activeController()->shuttle(0);
@@ -5032,12 +5105,6 @@ bool MainWindow::shuttleTrim(int direction) {
             });
         }
     }
-    // Again the same way: faster (up to 8x); the other way: 1x that way.
-    int& v = trimShuttle_->speed;
-    v = (v > 0) == (direction > 0) && v != 0 ? std::clamp(v * 2, -8, 8) : direction;
-    trimShuttleLast_ = QDateTime::currentMSecsSinceEpoch();
-    if (!trimShuttleManual_) trimShuttleTimer_->start();
-    statusBar()->showMessage(tr("Dynamic trim at %1x: K keeps it, Esc puts it back").arg(v), 4000);
     return true;
 }
 
@@ -6044,8 +6111,26 @@ void MainWindow::setCompareWithReference(bool on) {
     if (!programPanel_) return;
     if (on && gallery_) gallery_->wipeEnded();
     if (on && masterBeside_) setMasterBeside(false);
+    if (on && conformView().on()) setConformView({});
     if (on) programPanel_->viewer()->setCompare(colourRefView_, tr("Reference: %1").arg(colourRefName_));
     else programPanel_->viewer()->clearCompare();
+}
+
+const ConformView& MainWindow::conformView() const { return program_->conformView(); }
+
+void MainWindow::setConformView(const ConformView& v) {
+    const ConformView was = program_->conformView();
+    if (was == v) return;
+    if (v.on()) {
+        // (one comparison at a time in the Program monitor)
+        if (compareRef_ && compareRef_->isChecked()) setCompareWithReference(false);
+        if (masterBeside_) setMasterBeside(false);
+        if (gallery_) gallery_->wipeEnded();
+        if (programDock_) programDock_->raise();
+    }
+    const bool wiped = was.on() && was.mode == ConformViewMode::Wipe;
+    program_->setConformView(v);
+    if (programPanel_ && wiped && !(v.on() && v.mode == ConformViewMode::Wipe)) programPanel_->viewer()->clearCompare();
 }
 
 bool MainWindow::setAgentLink(bool on) {
@@ -9920,7 +10005,7 @@ QDialog* MainWindow::controlSurfaceDialog() {
     protocol->addItem(tr("Mackie Control"), QStringLiteral("mackie"));
     protocol->addItem(tr("HUI"), QStringLiteral("hui"));
     protocol->setCurrentIndex(surface_->protocol() == SurfaceProtocol::Hui ? 1 : 0);
-    protocol->setToolTip(tr("The protocol the surface is set to (most offer both; HUI is Pro Tools' mode)"));
+    protocol->setToolTip(tr("The protocol the surface is set to (most offer both)"));
     form->addRow(tr("Protocol:"), protocol);
     auto* input = new QComboBox(dlg);
     input->setObjectName(QStringLiteral("surfaceInput"));
@@ -10316,6 +10401,7 @@ void MainWindow::setMasterBeside(bool on) {
             compareRef_->setChecked(false);
         }
         if (gallery_) gallery_->wipeEnded();
+        if (conformView().on()) setConformView({});
         refreshMasterBeside();
     } else {
         programPanel_->viewer()->clearCompare();
@@ -10886,6 +10972,29 @@ bool MainWindow::swapClip(bool withNext) {
     const bool ok = state_->apply(withNext ? tr("Swap with Next Clip") : tr("Swap with Previous Clip"),
                                   [id, withNext](Project& p, Sequence& sq) { return edit::swapClip(p, sq, id, withNext); });
     if (ok) state_->setSelection(keep.empty() ? std::vector<Id>{id} : keep);
+    return ok;
+}
+
+bool MainWindow::sortClips(edit::SortKey key, bool descending) {
+    const Sequence* s = state_->sequence();
+    if (!s) return false;
+    // The selected clips on the track of the first (a video one first), else the target video track's.
+    std::optional<TrackRef> track;
+    for (Id id : state_->selectedClips())
+        if (const auto loc = edit::locate(*s, id); loc && (!track || (track->kind != TrackKind::Video && loc->track.kind == TrackKind::Video)))
+            track = loc->track;
+    std::vector<Id> clips;
+    if (track)
+        for (Id id : state_->selectedClips())
+            if (const auto loc = edit::locate(*s, id); loc && loc->track == *track) clips.push_back(id);
+    if (clips.size() < 2) {
+        clips.clear();
+        track = TrackRef{TrackKind::Video, state_->targetVideoTrack()};
+    }
+    const TrackRef on = *track;
+    const std::vector<Id> keep(state_->selectedClips().begin(), state_->selectedClips().end());
+    const bool ok = state_->apply(tr("Sort Clips"), [&](Project& p, Sequence& sq) { return edit::sortClips(p, sq, on, clips, key, descending); });
+    if (ok) state_->setSelection(keep, false);
     return ok;
 }
 
@@ -11809,7 +11918,7 @@ void MainWindow::importTimeline() {
     QString path = QFileDialog::getOpenFileName(this, tr("Import Timeline"), st.value("lastImportTimelineDir").toString(),
                                                 tr("Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;"
                                                    "FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;"
-                                                   "AAF (Media Composer, Pro Tools) (*.aaf);;Media Composer bin (*.avb);;"
+                                                   "AAF (*.aaf);;Media Composer bin (*.avb);;"
                                                    "IMF composition (CPL*.xml ASSETMAP.xml)"));
     if (path.isEmpty()) return;
     importTimelineFrom(path);

@@ -132,6 +132,31 @@ double linearToClog2(double l) {
     const double x = l / 0.9;
     return x < 0 ? -0.24136077 * std::log10(-x * 87.09937546 + 1) + 0.092864125 : 0.24136077 * std::log10(x * 87.09937546 + 1) + 0.092864125;
 }
+// Sony S-Log2: the S-Log curve of Sony's S-Log white paper, y = 0.432699 log10(t + 0.037584) + 0.616596 + 0.03 over
+// t = reflectance / 0.9 (a straight line of slope 5 below t = 0), taken over 155/219 of the light and written as
+// legal-range 10-bit codes (64 to 940), as Sony's S-Log2 technical summary and its ACES input transforms have it:
+// 18 % grey at code 347, 90 % white at 582.
+constexpr double kSl2Toe = 0.030001222851889303;
+double linearToSlog2(double l) {
+    const double t = l * 155.0 / 219 / 0.9;
+    const double y = t >= 0 ? 0.432699 * std::log10(t + 0.037584) + 0.616596 + 0.03 : 5 * t + kSl2Toe;
+    return (y * 876 + 64) / 1023;
+}
+double slog2ToLinear(double v) {
+    const double y = (v * 1023 - 64) / 876;
+    const double t = y >= kSl2Toe ? std::pow(10.0, (y - 0.616596 - 0.03) / 0.432699) - 0.037584 : (y - kSl2Toe) / 5;
+    return t * 0.9 * 219 / 155;
+}
+// Fujifilm F-Log (the F-Log Data Sheet): full-range codes, 0 % at 95 of 1023, 18 % grey at 470.
+constexpr double kFla = 0.555556, kFlb = 0.009468, kFlc = 0.344676, kFld = 0.790453, kFle = 8.735631, kFlf = 0.092864,
+                 kFlcut1 = 0.00089, kFlcut2 = 0.100537775223865;
+double linearToFlog(double x) { return x >= kFlcut1 ? kFlc * std::log10(kFla * x + kFlb) + kFld : kFle * x + kFlf; }
+double flogToLinear(double y) { return y >= kFlcut2 ? (std::pow(10.0, (y - kFld) / kFlc) - kFlb) / kFla : (y - kFlf) / kFle; }
+// Insta360 I-Log (Insta360's I-Log white paper, June 2026): full-range codes, 0 % at 0.0905593, 18 % grey at 0.422003
+// and 2200 % at 1.0; the pieces meet at 0.01104854 encoding and 0.154402 decoding, as published.
+constexpr double kIla = 5.77837328, kIlb = 0.09055934, kIld = 0.623992, kIle = 0.280055, kIlth = 0.01;
+double linearToIlog(double x) { return x > 0.01104854 ? kIld + kIle * std::log10(x + kIlth) : kIla * x + kIlb; }
+double ilogToLinear(double y) { return y < 0.154402 ? (y - kIlb) / kIla : std::pow(10.0, (y - kIld) / kIle) - kIlth; }
 // Adobe RGB (1998): a pure power of 563/256.
 constexpr double kAdobeGamma = 563.0 / 256;
 
@@ -300,18 +325,21 @@ const std::vector<ColorSpace>& colorSpaces() {
         {"clog3-cinemagamut", "Canon Log 3 / Cinema Gamut", Primaries::CinemaGamut, Transfer::CLog3, true},
         {"clog2-cinemagamut", "Canon Log 2 / Cinema Gamut", Primaries::CinemaGamut, Transfer::CLog2, true},
         {"slog3-sgamut3", "Sony S-Log3 / S-Gamut3", Primaries::SGamut3, Transfer::SLog3, true},
+        {"slog2-sgamut", "Sony S-Log2 / S-Gamut", Primaries::SGamut3, Transfer::SLog2, true},
         {"slog3-sgamut3venice", "Sony S-Log3 / S-Gamut3 (VENICE)", Primaries::SGamut3Venice, Transfer::SLog3, true},
         {"slog3-sgamut3cinevenice", "Sony S-Log3 / S-Gamut3.Cine (VENICE)", Primaries::SGamut3CineVenice, Transfer::SLog3, true},
         {"applelog-rec2020", "Apple Log (iPhone) / Rec.2020", Primaries::Bt2020, Transfer::AppleLog, true},
         {"applelog2-applewg", "Apple Log 2 (iPhone 17 Pro) / Apple Gamut", Primaries::AppleWideGamut, Transfer::AppleLog, true},
         {"dlog-dgamut", "DJI D-Log / D-Gamut", Primaries::DGamut, Transfer::DLog, true},
         {"flog2-fgamut", "Fujifilm F-Log2 / F-Gamut", Primaries::Bt2020, Transfer::FLog2, true},
+        {"flog-fgamut", "Fujifilm F-Log / F-Gamut", Primaries::Bt2020, Transfer::FLog, true},
         {"nlog-ngamut", "Nikon N-Log / N-Gamut", Primaries::Bt2020, Transfer::NLog, true},
         {"log3g10-rwg", "RED Log3G10 / REDWideGamutRGB", Primaries::RedWideGamut, Transfer::Log3G10, true},
         {"bmdfilm5-bmdwg", "Blackmagic Film Gen 5 / Wide Gamut", Primaries::BmdWideGamut, Transfer::BmdFilmGen5, true},
         {"gplog-rec709", "GoPro GP-Log / Rec.709", Primaries::Bt709, Transfer::GoProLog, true},
         {"gplog2-rec2020", "GoPro GP-Log2 / Rec.2020", Primaries::Bt2020, Transfer::GoProLog2, true},
         {"llog-rec2020", "Leica L-Log / Rec.2020", Primaries::Bt2020, Transfer::LLog, true},
+        {"ilog-rec2020", "Insta360 I-Log / Rec.2020", Primaries::Bt2020, Transfer::ILog, true},
         {"di-dwg", "DaVinci Intermediate / Wide Gamut", Primaries::DavinciWideGamut, Transfer::DavinciIntermediate, true},
         {"adx10", "ADX10 (film scan, 10-bit printing density)", Primaries::Ap0, Transfer::Adx10, true},
         {"adx16", "ADX16 (film scan, 16-bit printing density)", Primaries::Ap0, Transfer::Adx16, true},
@@ -908,6 +936,9 @@ double toLinear(Transfer t, double v) {
         case Transfer::Gamma22: return std::pow(std::max(v, 0.0), kAdobeGamma);
         case Transfer::Adx10:
         case Transfer::Adx16: return adxToLinear(t, v);
+        case Transfer::SLog2: return slog2ToLinear(v);
+        case Transfer::FLog: return flogToLinear(v);
+        case Transfer::ILog: return ilogToLinear(v);
     }
     return v;
 }
@@ -939,6 +970,9 @@ double fromLinear(Transfer t, double l) {
         case Transfer::Gamma22: return std::pow(std::max(l, 0.0), 1 / kAdobeGamma);
         case Transfer::Adx10:
         case Transfer::Adx16: return linearToAdx(t, l);
+        case Transfer::SLog2: return linearToSlog2(l);
+        case Transfer::FLog: return linearToFlog(l);
+        case Transfer::ILog: return linearToIlog(l);
     }
     return l;
 }

@@ -1,5 +1,4 @@
-// Montage — spell checking (Premiere's caption and transcript spell check with Learn and Forget, Resolve 21's in
-// titles and subtitles): English, American and British, from SCOWL's word lists built in (size 60, the size of the
+// Montage — spell checking (captions, transcripts, titles and subtitles, with Learn and Forget): English, American and British, from SCOWL's word lists built in (size 60, the size of the
 // usual en_US and en_GB dictionaries). Words are right in their dictionary case, capitalised or in capitals; a
 // possessive is right when its stem is; hyphenated words are right when each part is; words with digits, web and
 // mail addresses, and words in capitals (acronyms, by default) are left alone. The project's own words (its

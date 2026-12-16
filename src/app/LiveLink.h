@@ -1,5 +1,5 @@
-// Montage — the agent link (Premiere 26's AI Assistant, Avid's agentic editing and Descript's Underlord work on the
-// project in front of the editor; Montage's MCP tools otherwise edit project files on disk): AI agents edit the
+// Montage — the agent link (the project in front of the editor; Montage's MCP tools otherwise edit project files on
+// disk): AI agents edit the
 // project open in the app through every MCP tool, each call one undo step named "Assistant: <tool>", and can read
 // and move the playhead and selection. Served as MCP over HTTP on this computer only (127.0.0.1), with a key: the
 // address and key are written to liveConnectionFile() for `montage-cli mcp --live`, the stdio bridge.

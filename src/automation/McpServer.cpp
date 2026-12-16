@@ -889,6 +889,61 @@ MediaItem& projectMedia(Project& p, const QString& ref) {
     throw ArgError{QStringLiteral("No media \"%1\" in the project (see montage_project_info)").arg(ref)};
 }
 
+// Conform Check's reference movie: a media item's name or path, or a file (added to the project; `added` says so).
+Id conformReferenceArg(Project& p, const QJsonObject& a, bool* added = nullptr) {
+    const QString ref = a.value("reference").toString();
+    if (ref.isEmpty()) throw ArgError{"\"reference\" names the reference movie"};
+    try {
+        return projectMedia(p, ref).id;
+    } catch (const ArgError&) {
+        if (!QFileInfo(absolute(ref)).isFile()) throw;  // (not in the project, and no such file)
+        const size_t before = p.media.size();
+        const Id id = mediaFor(p, ref);
+        if (added) *added = p.media.size() > before;
+        return id;
+    }
+}
+
+// A shot of a conform check or transform matching as the tools list it.
+QJsonObject conformShotJson(const Project& p, const Sequence& s, const ConformShot& c) {
+    const Clip* clip = edit::clipById(s, c.clip);
+    QJsonObject row{{"clip", double(c.clip)},
+                    {"name", QString::fromStdString(clip ? clip->name : std::string())},
+                    {"at", tc(c.start, s)},
+                    {"at_seconds", secs(c.start, s)},
+                    {"length", double(c.length)},
+                    {"verdict", QString::fromLatin1(conformVerdictName(c.verdict)).toLower().replace(' ', '_')},
+                    {"likeness", std::round(c.score * 1000) / 1000},
+                    {"details", QString::fromStdString(c.details)}};
+    if (c.verdict == ConformVerdict::Slipped) row["slip"] = double(c.slip);
+    if (c.verdict == ConformVerdict::OtherTake) {
+        const MediaItem* m = p.findMedia(c.media);
+        row["media"] = QString::fromStdString(m ? m->name : std::string());
+        row["source_in"] = c.sourceIn / s.fpsValue();
+    }
+    auto keysJson = [](const std::vector<ConformKey>& keys) {
+        QJsonArray out;
+        for (const ConformKey& k : keys)
+            out.append(QJsonObject{{"at", double(k.at)}, {"pos_x", k.posX}, {"pos_y", k.posY}, {"scale", k.scale}, {"rotation", k.rotation}});
+        return out;
+    };
+    if (!c.keys.empty()) row["transform"] = keysJson(c.keys);
+    if (!c.takes.empty()) {
+        QJsonArray takes;
+        for (const ConformTake& t : c.takes) {
+            const MediaItem* m = p.findMedia(t.media);
+            QJsonObject o{{"media", QString::fromStdString(m ? m->name : std::string())},
+                          {"source_in", t.sourceIn / s.fpsValue()},
+                          {"likeness", std::round(t.score * 1000) / 1000},
+                          {"checked", t.verified}};
+            if (!t.keys.empty()) o["transform"] = keysJson(t.keys);
+            takes.append(o);
+        }
+        row["takes"] = takes;
+    }
+    return row;
+}
+
 std::vector<std::string> stringList(const QJsonObject& a, const char* key) {
     std::vector<std::string> out;
     const QJsonValue v = a.value(key);
@@ -2178,8 +2233,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_offload", "Offload a camera card",
-        "Copy a camera card (or any folder) to one or more destinations as <destination>/<card name>, as Resolve's Clone "
-        "tool and Silverstack do: each file read once and written to all of them while hashed (XXH64), each copy read back "
+        "Copy a camera card (or any folder) to one or more destinations as <destination>/<card name>: each file read once and written to all of them while hashed (XXH64), each copy read back "
         "and compared (`verify`), and an ASC MHL generation written into each copy (`mhl`). A file already at a destination "
         "is kept when identical (an interrupted offload resumes), reported when not. A card with an ASC MHL history is "
         "checked against it and the history carried over. With `project`, the first copy's media is imported into a bin "
@@ -2370,7 +2424,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_production", "List or make a production",
-        "A production is a folder of a team's projects on a shared drive (Premiere's Productions, Avid's shared projects): "
+        "A production is a folder of a team's projects on a shared drive: "
         "lists its projects with who is editing each (a project being edited cannot be changed by these tools), or makes "
         "the folder a production with `create`.",
         R"json({"type":"object","properties":{"folder":{"type":"string"},"create":{"type":"boolean","default":false},
@@ -2620,7 +2674,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_merge_clips", "Merge picture and separate sound",
-        "Dual-system sound (Premiere's Merge Clips, Resolve's Auto Sync Audio): join a camera clip's picture with a "
+        "Dual-system sound: join a camera clip's picture with a "
         "field recorder's sound files into one merged clip in the bin, lined up by `sync`: auto (timecode when both are "
         "stamped and overlap, else by matching the camera's own sound), timecode, waveform or starts (both start "
         "together). The recorder's sound is trimmed to the picture; the camera's sound is kept, muted, unless "
@@ -2676,8 +2730,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_sync_dailies", "Sync dailies",
-        "Merge every camera clip with the field recorder file that belongs to it, in one go (Resolve's Auto Sync Audio "
-        "on a bin): pairs found by timecode overlap, else by matching each camera's own sound against the sound files. "
+        "Merge every camera clip with the field recorder file that belongs to it, in one go: pairs found by timecode overlap, else by matching each camera's own sound against the sound files. "
         "`media` limits it to those items (paths or names; default: every video and sound file in the project). The "
         "camera's sound is kept, muted, unless keep_camera_audio is false. place appends the merged clips to the sequence "
         "in order (a synced dailies reel).",
@@ -2895,7 +2948,11 @@ void McpServer::Impl::addTools() {
         "Replace a stretch of the timeline with one compound clip: every unlocked track (or just `tracks`) is cut at "
         "`in` and `out` and what lies between, linked sound with its picture and gaps kept, moves into a new sequence "
         "named `name`, played by one compound clip from `in` on the lowest video and audio tracks that had any. Its "
-        "picture and sound are the range's as they were. Default `in` and `out`: the sequence's In and Out. One undo step.",
+        "picture and sound are the range's as they were: a transition across `in` or `out` goes in whole (the compound "
+        "is cut at `in` and `out`, its pieces either side playing the transition's frames outside them); a locked track "
+        "with a picture between nested ones keeps its place (the tracks above it become a second compound); audio "
+        "tracks mixed differently take their fader, pan, inserts and automation into the nested sequence. `clips`: the "
+        "compound clips from `in` to `out` first. Default `in` and `out`: the sequence's In and Out. One undo step.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
             "in":{"type":["number","string"],"description":"Timeline time the range starts; default the sequence's In"},
             "out":{"type":["number","string"],"description":"Timeline time it ends (the first frame after it); default after the sequence's Out"},
@@ -3011,7 +3068,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_strip_silence", "Strip silence",
-        "Cut audio clips to their sound (Pro Tools' Strip Silence): where every channel stays under threshold_db for at "
+        "Cut audio clips to their sound: where every channel stays under threshold_db for at "
         "least min_silence seconds is removed, the rest kept with pad_before and pad_after seconds either side, leaving "
         "gaps (montage_delete_gaps closes them). With linked (the default) the clips' linked video is cut the same way. "
         "Clips at another speed than 100 % are left. One undo step.",
@@ -3055,7 +3112,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_delete_gaps", "Delete gaps",
-        "Close every stretch of the timeline where no track has anything (Resolve's Delete Gaps), so nothing slips out of "
+        "Close every stretch of the timeline where no track has anything, so nothing slips out of "
         "sync: what follows moves up with its captions, markers and track automation. With leading, the empty start too. "
         "Gaps that a locked track's clips would have to cross stay.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"leading":{"type":"boolean","default":false}},"required":["project"]})json",
@@ -3070,7 +3127,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_fill_room_tone", "Fill a gap with room tone",
-        "Fill a gap in a dialogue track with room tone (iZotope RX's Ambience Match): the background of a clip (`source`, "
+        "Fill a gap in a dialogue track with room tone: the background of a clip (`source`, "
         "else the one before the gap, else after it) is learned from its quietest moments and new sound with the same "
         "spectrum, width and level is written as a WAV in a Room Tone folder beside the project and placed in the gap "
         "around `at` on `track` (or from `at` to `to`).",
@@ -3118,7 +3175,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_extend_clip", "Extend a clip past its end",
-        "Carry a video clip on past the end of its media (a local counterpart to Premiere's Generative Extend): its last "
+        "Carry a video clip on past the end of its media: its last "
         "frame is held while the camera's motion over the shot's final second (pan, drift, push) carries on and settles, "
         "scaled so the frame stays filled, and the linked sound gets the room's own tone (a WAV in a Room Tone folder "
         "beside the project). By `seconds` (default 1), or `to` a timecode. With `ripple` (default true) what follows "
@@ -3326,9 +3383,39 @@ void McpServer::Impl::addTools() {
             return ok(QStringLiteral("Swapped; the clip now starts at %1").arg(tc(c ? c->start : 0, s)), c ? clipJson(l.project, s, *c) : QJsonObject{});
         });
 
+    add("montage_sort_clips", "Sort clips on a track",
+        "Put the clips of a track (or the listed ones on it, next to each other) in order by name (numbers read as "
+        "numbers), source timecode, reel (then timecode) or scene and take (then timecode), back to back from where the "
+        "first started. Linked clips move with them and what follows moves up by any gaps closed. One undo step.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},
+            "track":{"type":"string","description":"V1, A2...; default the listed clips' track, else V1"},
+            "clips":{"type":"array","items":{"type":"number"},"description":"Clip ids on that track; default all of them"},
+            "by":{"type":"string","enum":["name","timecode","reel","take"],"default":"name"},
+            "descending":{"type":"boolean","default":false}},"required":["project"]})json",
+        false, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            Sequence& s = l.seq();
+            std::vector<Id> ids;
+            for (const QJsonValue& v : a.value("clips").toArray()) ids.push_back(jsonId(v));
+            TrackRef track{TrackKind::Video, 0};
+            if (a.contains("track")) track = trackArg(str(a, "track"), s, false);
+            else if (!ids.empty())
+                if (const auto loc = edit::locate(s, ids.front())) track = loc->track;
+            const QString by = str(a, "by", "name");
+            const edit::SortKey key = by == "timecode" ? edit::SortKey::Timecode
+                                      : by == "reel"   ? edit::SortKey::Reel
+                                      : by == "take"   ? edit::SortKey::Take
+                                      : by == "name"   ? edit::SortKey::Name
+                                                       : throw ArgError{"\"by\" is name, timecode, reel or take"};
+            check(edit::sortClips(l.project, s, track, ids, key, a.value("descending").toBool()));
+            save(l);
+            QJsonArray order;
+            for (const Clip& c : trackAt(s, track)->clips) order.append(QJsonObject{{"id", double(c.id)}, {"name", QString::fromStdString(c.name)}, {"start", tc(c.start, s)}});
+            return ok(QStringLiteral("Sorted by %1").arg(by), QJsonObject{{"clips", order}});
+        });
+
     add("montage_sync", "Find and fix clips out of sync",
-        "Linked clips playing the same media as their picture but out of step with it (Premiere's red out-of-sync "
-        "numbers, Avid's sync breaks), each with how many frames late (negative: early). `action` move puts a clip back "
+        "Linked clips playing the same media as their picture but out of step with it, each with how many frames late (negative: early). `action` move puts a clip back "
         "in sync by moving it, slip by slipping its source where it is (refused past the media's ends); with `clip` "
         "only that clip, else every one listed.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -3468,7 +3555,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_grade_version", "Grade versions",
-        "Several named grades on one picture clip (Resolve's local versions): `action` list, add (a copy of the current "
+        "Several named grades on one picture clip: `action` list, add (a copy of the current "
         "grade, or none with `empty`; named `name`), switch (to `index`, from 0), remove (`index`) or rename (`index`, "
         "`name`). A grade is the clip's colour effects (Color Correct, Curves, Hue Curves, Colour Warper, LUTs...); "
         "switching swaps them and leaves its other effects alone.",
@@ -3506,7 +3593,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_grade_nodes", "Colour nodes",
-        "A picture clip's grade as a node graph (Resolve's Color page nodes): correctors in series, side by side through "
+        "A picture clip's grade as a node graph: correctors in series, side by side through "
         "a parallel mixer (each branch from the same picture, blended by their keys or averaged) or a layer mixer (each "
         "input over those before it with its blend mode, where its key is), and keys passed between nodes (an outside "
         "node grades the rest of the picture). `action`: list; convert (the clip's colour effects, one node each, in "
@@ -3948,7 +4035,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_animate_clip", "Animate a clip",
-        "Give a picture clip (video, still, title, shape) an animation preset, as CapCut's In / Out / Combo: in plays "
+        "Give a picture clip (video, still, title, shape) an animation preset (in, out or combo): in plays "
         "over its first seconds, out over its last, combo repeats all through. Drawn on top of the clip's own transform, "
         "so it survives moves and trims. In and out: fade, slide_left (in from the right, out to the left), slide_right, "
         "slide_up, slide_down, zoom_in, zoom_out, pop, spin, drop, rise. Combo: wiggle, pulse, shake, float, swing, "
@@ -3986,7 +4073,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_speed_ramp", "Speed ramp a clip",
-        "Give a clip a speed ramp preset (CapCut's speed curves): its Time Remapping curve shaped and eased so it plays "
+        "Give a clip a speed ramp preset: its Time Remapping curve shaped and eased so it plays "
         "the same footage in the same length, paced differently; linked sound follows. Presets: montage (quick, slow, "
         "quick, slow, quick), hero (speeds up, lingers on the middle, speeds away), bullet (fast, almost stopped through "
         "the middle, fast), jump_cut (a burst of speed in the middle), flash_in, flash_out, slow_in (eases into slow "
@@ -4049,7 +4136,7 @@ void McpServer::Impl::addTools() {
         "track above the top one in use). template picks a ready-made, animated design (a lower third takes two lines: "
         "name, newline, role; credits roll up the frame, a crawl runs along the bottom); the text replaces its sample text. "
         "motion makes any title roll or crawl, starting and ending off screen. The 3d template is extruded text turned in "
-        "space and lit (Final Cut's 3D titles), `depth` deep, spinning in with `spin_in`. runs style stretches of the text "
+        "space and lit, `depth` deep, spinning in with `spin_in`. runs style stretches of the text "
         "(from and len count UTF-16 characters, newlines included): font, size, bold, italic, color and outline_color as "
         "[r, g, b] in 0..1, outline width, tracking, baseline shift (pixels up) and a variable font's axes ({\"wght\": 650}). "
         "path sets the text along a circle (radius), a wave, SVG path data from the title's position, one of the title "
@@ -5385,9 +5472,11 @@ void McpServer::Impl::addTools() {
         "mask.crypto_layer (which Cryptomatte, default the file's first) and mask.crypto_ids (the objects' ids as 8 hex "
         "digits, comma separated, as montage_probe_media lists them). object_removal paints out whatever its mask covers and fills it in. stabilize and "
         "rolling_shutter (straightening the skew a rolling shutter gives pans; readout as a percentage of a frame) measure "
-        "the camera's movement when added; when the clip has camera motion data (a GoPro GPMF track, a CAMM track, a .gcsv log "
-        "beside it) stabilize lines it up and uses it (method 3, Camera Gyro, unless params give another method; horizon "
-        "0-100 levels the horizon from gravity). "
+        "the camera's movement when added; when the clip has camera motion data (a GoPro GPMF track, a CAMM track, Sony's rtmd, "
+        "DJI's djmd, Canon's cndm or Blackmagic RAW's motion tracks, an Insta360 file's trailer, a .gcsv log beside it) "
+        "stabilize lines it up and uses it (method 3, Camera Gyro, unless params give another method; horizon 0-100 levels "
+        "the horizon from gravity; when the data gives the lens's distortion, gyro_lens 0 removes it, straightening lines, "
+        "1 keeps the lens's look). "
         "displace_by_layer moves the clip's pixels by a map: another track's picture (source 0; track 0 is the one above, "
         "hidden unless hide 0) or the clip's own (source 1); h_channel and v_channel (0 luma, 1 red, 2 green, 3 blue, 4 alpha, "
         "5 off) take each pixel from h_amount and v_amount pixels right and down at 1 (so the picture moves left and up; the "
@@ -5960,7 +6049,7 @@ void McpServer::Impl::addTools() {
 
     add("montage_add_transition", "Add a transition",
         "Add a transition at a clip's start or end (cross_dissolve by default, centred on the cut). With `clips` "
-        "instead (Premiere's Apply Default Transitions to Selection), one at both ends of every clip listed: each edit "
+        "instead, one at both ends of every clip listed: each edit "
         "point once, a fade where a clip meets a gap; `type` on picture clips and `audio_type` (crossfade) on sound. "
         "`type` may be an OpenFX transition plug-in (\"ofx:<id>\", montage_list_effects kind transition).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"clip":{"type":"number"},
@@ -6230,7 +6319,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_color_group", "Colour groups",
-        "Grade shots together, as Resolve's groups do: a colour group's pre-clip grade runs on each member before the "
+        "Grade shots together: a colour group's pre-clip grade runs on each member before the "
         "clip's own effects (to match the shots) and its post-clip grade after them (the group's look). `action`: list "
         "(the groups, their members and grades), create (a group of `clips`, named `name`), add (`clips` join `group`), "
         "remove (`clips` leave their groups), rename (`group` to `name`), delete (`group`; its clips keep their own "
@@ -6429,7 +6518,7 @@ void McpServer::Impl::addTools() {
         "Film-mix tools (lanes named volume, trim, pan, mute, x, y, z, send:<bus>, send-trim:<bus> or "
         "insert:<index>:<type>:<param>): trim sets trim points (dB added on top of the volume lane, as the trim modes "
         "write them) and coalesce folds every trim into the volume lanes; write_to writes a value to the start, the end, "
-        "In to Out, all, or the next point (Pro Tools' Write To); glide ramps from the lane's value at from to value at "
+        "In to Out, all, or the next point; glide ramps from the lane's value at from to value at "
         "to (or over duration); preview punches values over from..to (to the end without to); capture snapshots every "
         "control of tracks and buses (all without tracks) at a time and pastes it at paste_at (to each lane's next "
         "point) or over paste_at..paste_to; copy copies from..to of tracks onto to_tracks at a time, replacing or "
@@ -7183,20 +7272,27 @@ void McpServer::Impl::addTools() {
     add("montage_track", "A track's group and colour",
         "Track groups and colours. A group holds tracks edited, mixed and comped together; its switches say what a "
         "change on one of them does to the others: editing (selecting, cutting, trimming, moving, deleting and fading "
-        "clips over the same time), mute (mute and solo), volume and pan (moves by the same amount, keeping offsets), "
+        "clips over the same time), mute (a sound track's), solo, lock, show (a picture track's output), volume and pan "
+        "(moves by the same amount, keeping offsets), "
         "automation (modes, and lanes written in a pass), record (recording onto one records onto all) and comp (passes "
         "recorded together share a pass id and take number; comping, ratings, auditions and Best Take act on the "
         "group: see montage_takes). group puts the track (or tracks) in a group by name, made if new (\"\" takes "
-        "them out); switches sets the group's switches and suspended; suspend_all suspends (or resumes) every group. "
+        "them out), or with folder a whole track folder (every track in it, those put in it later too; group \"\" "
+        "takes the folder out); switches sets the group's switches and suspended; track_switches sets the track's own "
+        "setting of switches (true or false, kept when the group's change; null follows the group again); suspend_all "
+        "suspends (or resumes) every group. "
         "color is the track's label colour (#rrggbb, \"\" none), drawn on its header and, with color_clips, its clips; "
         "it is saved and carried in OpenTimelineIO. Without changes, lists the tracks and groups.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
             "track":{"type":"string","description":"V1, V2... or A1, A2..."},
             "tracks":{"type":"array","items":{"type":"string"},"description":"Several tracks at once (instead of track)"},
-            "group":{"type":"string","description":"The group to put the track(s) in (made if new); \"\" takes them out"},
+            "group":{"type":"string","description":"The group to put the track(s) or folder in (made if new); \"\" takes them out"},
+            "folder":{"type":"string","description":"A track folder to put in `group` whole, as \"V/name\" or \"A/name\""},
             "switches":{"type":"object","description":"For the track's group (or `group`'s)","properties":{
-                "editing":{"type":"boolean"},"mute":{"type":"boolean"},"volume":{"type":"boolean"},"pan":{"type":"boolean"},
+                "editing":{"type":"boolean"},"mute":{"type":"boolean"},"solo":{"type":"boolean"},"lock":{"type":"boolean"},
+                "show":{"type":"boolean"},"volume":{"type":"boolean"},"pan":{"type":"boolean"},
                 "automation":{"type":"boolean"},"record":{"type":"boolean"},"comp":{"type":"boolean"},"suspended":{"type":"boolean"}}},
+            "track_switches":{"type":"object","description":"The track(s)' own setting of group switches by name (as switches): true or false, or null to follow the group"},
             "delete_group":{"type":"string","description":"A group to delete (its tracks stay)"},
             "color":{"type":"string","description":"#rrggbb, or \"\" for none"},
             "color_clips":{"type":"boolean","description":"Draw the colour on the track's clips that have no label of their own"},
@@ -7214,14 +7310,35 @@ void McpServer::Impl::addTools() {
                 return r.ok;
             };
             bool changed = false;
-            const bool wantsTracks = a.contains("group") || a.contains("color") || a.contains("color_clips");
+            const bool wantsTracks = (a.contains("group") && !a.contains("folder")) || a.contains("color") || a.contains("color_clips") ||
+                                     a.contains("track_switches");
             if (wantsTracks && tracks.empty()) return fail(QStringLiteral("Name the track (track or tracks)"));
             if (a.contains("delete_group")) {
                 const TrackGroup* g = findTrackGroup(s, str(a, "delete_group").toStdString());
                 if (!g) return fail(QStringLiteral("No group called %1").arg(str(a, "delete_group")));
                 changed |= apply(edit::removeTrackGroup(s, g->id));
             }
-            if (a.contains("group")) {
+            if (a.contains("folder")) {
+                // A whole folder into the group (made if new), or out of the one that holds it.
+                const QString f = str(a, "folder").trimmed();
+                if (!(f.startsWith(QLatin1String("V/")) || f.startsWith(QLatin1String("A/"))) || f.size() < 3)
+                    return fail(QStringLiteral("folder is \"V/name\" or \"A/name\""));
+                const TrackKind kind = f.startsWith('V') ? TrackKind::Video : TrackKind::Audio;
+                const std::string folder = f.mid(2).toStdString(), name = str(a, "group").trimmed().toStdString();
+                if (edit::folderTracks(s, kind, folder).empty()) return fail(QStringLiteral("No track folder %1").arg(f));
+                if (name.empty()) {
+                    for (const TrackGroup& g : s.trackGroups)
+                        if (std::find(g.folders.begin(), g.folders.end(), f.toStdString()) != g.folders.end()) {
+                            changed |= apply(edit::setGroupFolder(s, g.id, kind, folder, false));
+                            break;
+                        }
+                } else if (const TrackGroup* g = findTrackGroup(s, name)) {
+                    changed |= apply(edit::setGroupFolder(s, g->id, kind, folder, true));
+                } else {
+                    changed |= apply(edit::createTrackGroup(l.project, s, name, {}, {{kind, folder}}));
+                }
+            }
+            if (a.contains("group") && !a.contains("folder")) {
                 const std::string name = str(a, "group").trimmed().toStdString();
                 if (name.empty()) changed |= apply(edit::setTrackGroup(s, tracks, 0));
                 else if (const TrackGroup* g = findTrackGroup(s, name)) changed |= apply(edit::setTrackGroup(s, tracks, g->id));
@@ -7229,7 +7346,7 @@ void McpServer::Impl::addTools() {
             }
             if (a.contains("switches")) {
                 const TrackGroup* g = a.contains("group") && !str(a, "group").trimmed().isEmpty() ? findTrackGroup(s, str(a, "group").trimmed().toStdString())
-                                      : !tracks.empty()                                            ? findTrackGroup(s, trackAt(s, tracks.front())->group)
+                                      : !tracks.empty()                                            ? findTrackGroup(s, trackGroupOf(s, *trackAt(s, tracks.front())))
                                                                                                    : nullptr;
                 if (!g) return fail(QStringLiteral("switches need a grouped track or a group"));
                 TrackGroup next = *g;
@@ -7238,7 +7355,19 @@ void McpServer::Impl::addTools() {
                 next.volume = sw.value("volume").toBool(next.volume), next.pan = sw.value("pan").toBool(next.pan);
                 next.automation = sw.value("automation").toBool(next.automation), next.record = sw.value("record").toBool(next.record);
                 next.comp = sw.value("comp").toBool(next.comp), next.suspended = sw.value("suspended").toBool(next.suspended);
+                next.solo = sw.value("solo").toBool(next.solo), next.lock = sw.value("lock").toBool(next.lock);
+                next.show = sw.value("show").toBool(next.show);
                 changed |= apply(edit::setTrackGroupSwitches(s, g->id, next));
+            }
+            if (a.contains("track_switches")) {
+                const QJsonObject sw = a.value("track_switches").toObject();
+                for (auto it = sw.begin(); it != sw.end(); ++it) {
+                    GroupSwitch which;
+                    if (!groupSwitchFromName(it.key().toStdString(), which)) return fail(QStringLiteral("No group switch called %1").arg(it.key()));
+                    if (!it.value().isBool() && !it.value().isNull()) return fail(QStringLiteral("track_switches take true, false or null"));
+                    for (TrackRef r : tracks)
+                        changed |= apply(edit::setTrackGroupSwitch(s, r, which, it.value().isNull() ? std::nullopt : std::optional<bool>(it.value().toBool())));
+                }
             }
             if (a.contains("color")) changed |= apply(edit::setTrackColor(s, tracks, str(a, "color").trimmed().toStdString()));
             if (a.contains("color_clips")) changed |= apply(edit::setTrackColorClips(s, tracks, a.value("color_clips").toBool()));
@@ -7254,9 +7383,14 @@ void McpServer::Impl::addTools() {
                 const QString ref = (r.kind == TrackKind::Video ? QStringLiteral("V") : QStringLiteral("A")) + QString::number(r.index + 1);
                 QJsonObject o{{"track", ref}, {"name", QString::fromStdString(t.name)}};
                 QString line = ref + QStringLiteral(" ") + QString::fromStdString(t.name);
-                if (const TrackGroup* g = findTrackGroup(s, t.group)) {
+                if (const TrackGroup* g = findTrackGroup(s, trackGroupOf(s, t))) {
                     o["group"] = QString::fromStdString(g->name);
                     line += QStringLiteral(", group ") + QString::fromStdString(g->name);
+                    if (!t.group) o["group_by_folder"] = true;
+                    // (its own setting of the group's switches, where it has one)
+                    QJsonObject own;
+                    for (const auto& [name, on] : t.groupSwitches) own[QString::fromStdString(name)] = on;
+                    if (!own.isEmpty()) o["track_switches"] = own;
                 }
                 if (!t.color.empty()) {
                     o["color"] = QString::fromStdString(t.color);
@@ -7270,7 +7404,10 @@ void McpServer::Impl::addTools() {
                 QJsonArray members;
                 for (TrackRef r : groupMembers(s, g.id))
                     members.append((r.kind == TrackKind::Video ? QStringLiteral("V") : QStringLiteral("A")) + QString::number(r.index + 1));
-                groups.append(QJsonObject{{"name", QString::fromStdString(g.name)}, {"tracks", members}, {"editing", g.editing}, {"mute", g.mute},
+                QJsonArray folders;
+                for (const std::string& f : g.folders) folders.append(QString::fromStdString(f));
+                groups.append(QJsonObject{{"name", QString::fromStdString(g.name)}, {"tracks", members}, {"folders", folders}, {"editing", g.editing},
+                                          {"mute", g.mute}, {"solo", g.solo}, {"lock", g.lock}, {"show", g.show},
                                           {"volume", g.volume}, {"pan", g.pan}, {"automation", g.automation}, {"record", g.record},
                                           {"comp", g.comp}, {"suspended", g.suspended}});
                 lines << QStringLiteral("Group %1%2: %3 track(s)").arg(QString::fromStdString(g.name), g.suspended ? QStringLiteral(" (suspended)") : QString()).arg(members.size());
@@ -7280,7 +7417,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_takes", "Take lanes, comps and track versions on an audio track",
-        "Takes on lanes (Pro Tools' loop record, playlists and comping): an audio track keeps takes as lanes under it and "
+        "Takes on lanes (loop record, playlists and comping): an audio track keeps takes as lanes under it and "
         "plays a comp of them, its own clips cut from the lanes with short equal-power crossfades at the joins. list gives "
         "the lanes (and the track's audition takes), the comp's clips with the lane each comes from, and the versions. "
         "record takes a loop recording from a file (from preroll seconds on, a pass for each In to Out) as lanes at In, the "
@@ -7350,7 +7487,7 @@ void McpServer::Impl::addTools() {
                     versions.append(QJsonObject{{"index", int(k) + 1}, {"name", QString::fromStdString(t.versions[k].name)}, {"shown", int(k) == t.version}});
                 text += QStringLiteral("%1 comp clip(s); %2 version(s)").arg(comp.size()).arg(std::max<qsizetype>(1, versions.size()));
                 QJsonObject out{{"lanes", lanes}, {"comp", comp}, {"versions", versions}, {"lanes_shown", t.lanesShown}};
-                if (const TrackGroup* g = findTrackGroup(s, t.group)) out["group"] = QString::fromStdString(g->name);
+                if (const TrackGroup* g = findTrackGroup(s, trackGroupOf(s, t))) out["group"] = QString::fromStdString(g->name);
                 return ok(text, out);
             };
             if (action == "list") return listing();
@@ -7456,7 +7593,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_audition", "Audition takes on a clip",
-        "Auditions (Final Cut's auditions, Resolve's take selector): alternative takes held by a clip and tried in its "
+        "Auditions: alternative takes held by a clip and tried in its "
         "place, keeping its position, length, effects and keyframes (linked sound follows). add puts media files in as "
         "takes (from in seconds); pick chooses a take by number (1 = first) or \"next\"/\"previous\"; finalize keeps "
         "the pick and drops the rest. Without these, lists the clip's takes.",
@@ -7923,8 +8060,8 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_export_markers", "Export markers",
-        "The sequence's markers as a marker list: csv (Premiere's columns: name, description, in, out, duration, type, colour), "
-        "avid (Media Composer locators) or edl (a marker EDL DaVinci Resolve imports). Written to `path` when given.",
+        "The sequence's markers as a marker list: csv (columns: name, description, in, out, duration, type, colour), "
+        "avid (Media Composer locators) or edl (a marker EDL). Written to `path` when given.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"format":{"type":"string","enum":["csv","avid","edl"],"default":"csv"},
             "path":{"type":"string"}},"required":["project"]})json",
         true, [](const QJsonObject& a) {
@@ -8290,6 +8427,7 @@ void McpServer::Impl::addTools() {
                 Loaded l = open(a);
                 const Id id = mediaFor(l.project, media);
                 l.project.findMedia(id)->transcript = t;
+                findScriptTakesIn(l.project, {id});  // (the script's lines it reads found at once)
                 save(l);
             }
             return ok(text.isEmpty() ? QStringLiteral("(no speech)") : text,
@@ -8703,12 +8841,19 @@ void McpServer::Impl::addTools() {
         "Keep a screenplay in the project and see which takes read each of its lines (the lined script): action \"set\" "
         "reads a script (text or a file: Fountain, Final Draft .fdx or plain text) and finds each line in the transcribed "
         "takes; \"match\" finds them again after more takes are transcribed; \"status\" lists the lines with their takes "
-        "(best first, circled ones marked) and which one the active sequence uses; \"pdf\" writes the lined script; "
-        "\"remove\" takes the script away. Transcribe the takes first.",
+        "(best first, circled ones marked), which one the active sequence uses, its note and the revision it was last "
+        "changed in; \"revision\" starts a revision (the next colour, or name and color): what changes from then on is "
+        "marked with it; \"revise\" replaces the text with a new draft (lines unchanged keep their takes and notes, the "
+        "rest are marked with the current revision and looked for); \"note\" sets or clears a line's note; \"pdf\" "
+        "writes the lined script; \"remove\" takes the script away. Transcribe the takes first.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
-            "action":{"type":"string","enum":["set","match","status","pdf","remove"],"default":"status"},
-            "script":{"type":"string","description":"set: the script's text"},
-            "script_file":{"type":"string","description":"set: or a file holding it"},
+            "action":{"type":"string","enum":["set","match","status","revision","revise","note","pdf","remove"],"default":"status"},
+            "script":{"type":"string","description":"set, revise: the script's text"},
+            "script_file":{"type":"string","description":"set, revise: or a file holding it"},
+            "name":{"type":"string","description":"revision: its name (default the next colour's: Blue, Pink...)"},
+            "color":{"type":"string","description":"revision: its pages' colour, #rrggbb"},
+            "line":{"type":"integer","description":"note: the line (as status numbers them)"},
+            "text":{"type":"string","description":"note: the note (empty clears it)"},
             "min_coverage":{"type":"number","default":0.6,"description":"set, match: share of a line a reading must say (0.2-1)"},
             "path":{"type":"string","description":"pdf: where to write it"}},"required":["project"]})json",
         false, [](const QJsonObject& a) {
@@ -8739,6 +8884,12 @@ void McpServer::Impl::addTools() {
                     read += takes.isEmpty() ? 0 : 1;
                     inCut += i < used.size() && used[i] >= 0 ? 1 : 0;
                     line["takes"] = takes;
+                    if (const auto n = l.project.script.notes.find(int(i)); n != l.project.script.notes.end())
+                        line["note"] = QString::fromStdString(n->second);
+                    for (size_t b = 0; b < sp.blocks.size(); ++b)
+                        if (sp.blocks[b].firstLine >= 0 && int(i) >= sp.blocks[b].firstLine && int(i) < sp.blocks[b].firstLine + sp.blocks[b].lineCount)
+                            if (const int r = blockRevision(l.project.script, b); r >= 0)
+                                line["revision"] = QString::fromStdString(l.project.script.revisions[size_t(r)].name);
                     lines.append(line);
                 }
                 return ok(message.isEmpty() ? QStringLiteral("%1 of %2 line(s) read by a take, %3 in the cut").arg(read).arg(sp.lines.size()).arg(inCut)
@@ -8762,6 +8913,38 @@ void McpServer::Impl::addTools() {
                 return status(QStringLiteral("Found %1 of %2 line(s) in the takes").arg(found).arg(readScreenplay(l.project.script).lines.size()));
             }
             if (l.project.script.text.empty()) return fail("The project has no script (use action \"set\")");
+            if (action == QLatin1String("revision")) {
+                ScriptRevision r = nextScriptRevision(l.project.script);
+                if (a.contains("name")) r.name = a.value("name").toString().trimmed().toStdString();
+                if (const QColor c(a.value("color").toString()); a.contains("color")) {
+                    if (!c.isValid()) return fail(QStringLiteral("Not a colour: %1").arg(a.value("color").toString()));
+                    r.color = c.name().toStdString();
+                }
+                if (r.name.empty()) return fail("Pass a name");
+                startScriptRevision(l.project, r);
+                save(l);
+                return status(QStringLiteral("Revision %1 started: changes are marked with it").arg(QString::fromStdString(r.name)));
+            }
+            if (action == QLatin1String("revise")) {
+                std::string text = a.value("script").toString().toStdString();
+                if (const QString file = a.value("script_file").toString(); !file.isEmpty()) {
+                    QFile f(absolute(file));
+                    if (!f.open(QIODevice::ReadOnly)) return fail(QStringLiteral("Cannot open %1").arg(file));
+                    text = f.readAll().toStdString();
+                    if (scriptFormat(file.toStdString(), text) == "fdx") text = fdxToFountain(text);
+                }
+                if (QString::fromStdString(text).trimmed().isEmpty()) return fail("Pass script or script_file");
+                reviseProjectScript(l.project, text, o);
+                save(l);
+                return status({});
+            }
+            if (action == QLatin1String("note")) {
+                if (!a.contains("line")) return fail("Pass line");
+                if (!setScriptNote(l.project, a.value("line").toInt(-1), a.value("text").toString().toStdString()))
+                    return fail(QStringLiteral("The script has no line %1").arg(a.value("line").toInt(-1)));
+                save(l);
+                return status({});
+            }
             if (action == QLatin1String("match")) {
                 matchProjectScript(l.project, o);
                 save(l);
@@ -8802,7 +8985,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_paper_edit", "Assemble a paper edit",
-        "Build a new sequence from lines of the media's transcripts, in the order given, as Premiere's Paper Edit does: "
+        "Build a new sequence from lines of the media's transcripts, in the order given (a paper edit): "
         "each line is a quote (the words as said, found in that media's transcript; `after` seconds to skip an earlier "
         "saying) or a from/to range in seconds, laid out back to back with picture and sound and `handle` seconds of air.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -8882,7 +9065,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_make_shorts", "Make shorts from long footage",
-        "Cut a podcast, interview or talk into short clips ready to post (CapCut's long video to shorts). Sentence-aligned "
+        "Cut a podcast, interview or talk into short clips ready to post. Sentence-aligned "
         "windows of the transcripts between `min_seconds` and `max_seconds` are scored on how the first sentence hooks a "
         "viewer (a question, \"you\", a number, \"the secret\"...), how lively the stretch is, how much it is about "
         "`topic`, and how cleanly it starts and ends, with fillers and silence counting against it; the best `count` that "
@@ -9076,7 +9259,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_compare_sequences", "Compare two versions of a cut",
-        "What changed from one sequence to another (Resolve's timeline comparison): clips added, removed, trimmed (in "
+        "What changed from one sequence to another: clips added, removed, trimmed (in "
         "and out points, in source frames), moved (to another track, or changed places) and changed (speed, effects, "
         "picture, sound, a title's text). Clips that only slid along with the edits around them are not changes. "
         "add_markers puts a coloured marker on the newer sequence for each change.",
@@ -9201,7 +9384,9 @@ void McpServer::Impl::addTools() {
         "Each shot of the sequence (each stretch where one clip from media is the picture on top) compared with the "
         "offline cut's reference movie, as an editor checks a conform from an XML, AAF or EDL: matches; reframed (the "
         "reposition the list lost, solved as scale, rotation and position, keyed where it moves); slipped (the source "
-        "frames off by `slip`); other_take (the reference shows another take: `media`, `source_in`); no_match; or missing "
+        "frames off by `slip`); other_take (the reference shows another take: `media`, `source_in`; `takes` lists the "
+        "project's takes nearest the reference's picture, best first, found among all its movies whatever their scene); "
+        "no_match (with `takes` when any come near); or missing "
         "(a gap here where the reference has a picture: `clip` 0). "
         "Grades are not counted and the reference's burnt-in timecode and overlays are masked. apply puts right every "
         "shot that can be (one save); markers adds a coloured marker on each shot that differs.",
@@ -9212,16 +9397,8 @@ void McpServer::Impl::addTools() {
             "required":["project","reference"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
-            Id ref = 0;
             bool added = false;
-            try {
-                ref = projectMedia(l.project, need(a, "reference")).id;
-            } catch (const ArgError&) {
-                if (!QFileInfo(absolute(need(a, "reference"))).isFile()) throw;  // (not in the project, and no such file)
-                const size_t before = l.project.media.size();
-                ref = mediaFor(l.project, need(a, "reference"));
-                added = l.project.media.size() > before;
-            }
+            const Id ref = conformReferenceArg(l.project, a, &added);
             Sequence& s = l.seq();
             ConformOptions o;
             if (a.contains("reference_start")) o.referenceStart = timeArg(a.value("reference_start"), s, "reference_start");
@@ -9232,28 +9409,7 @@ void McpServer::Impl::addTools() {
             std::map<ConformVerdict, int> n;
             for (const ConformShot& c : shots) {
                 ++n[c.verdict];
-                const Clip* clip = edit::clipById(s, c.clip);
-                QJsonObject row{{"clip", double(c.clip)},
-                              {"name", QString::fromStdString(clip ? clip->name : std::string())},
-                              {"at", tc(c.start, s)},
-                              {"at_seconds", secs(c.start, s)},
-                              {"length", double(c.length)},
-                              {"verdict", QString::fromLatin1(conformVerdictName(c.verdict)).toLower().replace(' ', '_')},
-                              {"likeness", std::round(c.score * 1000) / 1000},
-                              {"details", QString::fromStdString(c.details)}};
-                if (c.verdict == ConformVerdict::Slipped) row["slip"] = double(c.slip);
-                if (c.verdict == ConformVerdict::OtherTake) {
-                    const MediaItem* m = l.project.findMedia(c.media);
-                    row["media"] = QString::fromStdString(m ? m->name : std::string());
-                    row["source_in"] = c.sourceIn / s.fpsValue();
-                }
-                if (!c.keys.empty()) {
-                    QJsonArray keys;
-                    for (const ConformKey& k : c.keys)
-                        keys.append(QJsonObject{{"at", double(k.at)}, {"pos_x", k.posX}, {"pos_y", k.posY}, {"scale", k.scale}, {"rotation", k.rotation}});
-                    row["transform"] = keys;
-                }
-                list.append(row);
+                list.append(conformShotJson(l.project, s, c));
             }
             int fixed = 0, marked = 0;
             if (a.value("markers").toBool()) {
@@ -9280,9 +9436,107 @@ void McpServer::Impl::addTools() {
             return ok(text, QJsonObject{{"shots", list}, {"fixed", fixed}, {"markers", marked}});
         });
 
+    add("montage_match_transforms", "Match transforms to the offline reference",
+        "Transform matching: each shot's position, scale and rotation found by matching its picture to the offline cut's "
+        "reference movie at its own place in the sequence (keyed every 12 frames where it moves, one key where it does not), "
+        "however little it differs, and set as the clip's Transform (Fit, flips and crop kept; anchor back to the centre). "
+        "A shot that is not in the reference there is reported (not_found) and left as it is. Grades and the reference's "
+        "burnt-in timecode are not counted. One save.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},
+            "reference":{"type":"string","description":"The reference movie: a media item's name or path, or a file (added to the project)"},
+            "reference_start":{"type":["number","string"],"description":"The sequence time the reference's first frame belongs at (default 0)"},
+            "clips":{"type":"array","items":{"type":"number"},"description":"The clips to match (default: every shot)"},
+            "apply":{"type":"boolean","default":true,"description":"Set the Transforms found (false: only report them)"}},
+            "required":["project","reference"]})json",
+        false, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            bool added = false;
+            const Id ref = conformReferenceArg(l.project, a, &added);
+            Sequence& s = l.seq();
+            ConformOptions o;
+            if (a.contains("reference_start")) o.referenceStart = timeArg(a.value("reference_start"), s, "reference_start");
+            std::vector<Id> clips;
+            for (const QJsonValue& v : a.value("clips").toArray()) {
+                if (!edit::clipById(s, jsonId(v))) throw ArgError{QStringLiteral("No clip %1 in the active sequence").arg(v.toDouble())};
+                clips.push_back(jsonId(v));
+            }
+            std::string err;
+            const std::vector<ConformShot> shots = matchTransforms(l.project, s, ref, clips, o, {}, cancelFlag(), &err);
+            if (shots.empty() && !err.empty()) return fail(QString::fromStdString(err));
+            const bool apply = a.value("apply").toBool(true);
+            QJsonArray list;
+            int matched = 0, set = 0, missing = 0;
+            for (const ConformShot& c : shots) {
+                QJsonObject row = conformShotJson(l.project, s, c);
+                if (c.verdict == ConformVerdict::NoMatch) {
+                    row["verdict"] = QStringLiteral("not_found");
+                    ++missing;
+                } else {
+                    ++matched;
+                }
+                if (apply && c.verdict == ConformVerdict::Reframed && applyConformFix(l.project, s, c)) {
+                    row["set"] = true;
+                    ++set;
+                }
+                list.append(row);
+            }
+            if (set || added) save(l);
+            QString text = shots.empty() ? QStringLiteral("No shots from media to match")
+                                         : QStringLiteral("%1 shot(s): %2 found in the reference, %3 not found").arg(shots.size()).arg(matched).arg(missing);
+            if (apply) text += QStringLiteral("; %1 Transform(s) set").arg(set);
+            return ok(text, QJsonObject{{"shots", list}, {"set", set}, {"not_found", missing}});
+        });
+
+    add("montage_conform_frame", "Look at a frame against the offline reference",
+        "The sequence's frame at `at` with the offline cut's reference movie frame that belongs there (as Conform Check lays "
+        "it: the reference's first frame at reference_start), as the Program monitor shows them in step: a wipe (the "
+        "reference left of `split`, the sequence right of it) or their difference (black where they agree, brightened "
+        "where they differ). Returned as an image, optionally saved as a PNG.",
+        R"json({"type":"object","properties":{"project":{"type":"string"},
+            "reference":{"type":"string","description":"The reference movie: a media item's name or path, or a file"},
+            "reference_start":{"type":["number","string"],"description":"The sequence time the reference's first frame belongs at (default 0)"},
+            "at":{"type":["number","string"]},
+            "view":{"type":"string","enum":["wipe","difference"],"default":"wipe"},
+            "split":{"type":"number","minimum":0,"maximum":1,"default":0.5,"description":"The wipe's divider, as a fraction of the width"},
+            "width":{"type":"integer","default":640,"description":"Width of the returned image"},
+            "output":{"type":"string","description":"Also save it here (PNG)"}},"required":["project","reference","at"]})json",
+        true, [](const QJsonObject& a) {
+            Loaded l = open(a);
+            Sequence& s = l.seq();
+            ConformView v;
+            v.reference = conformReferenceArg(l.project, a);
+            v.sequence = s.id;
+            if (a.contains("reference_start")) v.referenceStart = timeArg(a.value("reference_start"), s, "reference_start");
+            const QString view = a.value("view").toString("wipe");
+            if (view != "wipe" && view != "difference") throw ArgError{"\"view\" is wipe or difference"};
+            v.mode = view == "wipe" ? ConformViewMode::Wipe : ConformViewMode::Difference;
+            const FrameTime at = timeArg(a.value("at"), s, "at");
+            const int w = std::clamp(a.value("width").toInt(640), 64, 1920);
+            RenderOptions ro;
+            ro.scale = std::min(1.0, double(w) / std::max(1, s.width));
+            ro.displaySpace = "rec709";  // (as the Program monitor shows it)
+            Image img = renderProgramFrame(l.project, s, at, ro);
+            flattenOver(img, 0, 0, 0);
+            const Image ref = conformReferenceFrame(l.project, s, v, at, img.width, img.height);
+            if (v.mode == ConformViewMode::Wipe) conformWipe(img, ref, std::clamp(a.value("split").toDouble(0.5), 0.0, 1.0));
+            else conformDifference(img, ref);
+            QImage q(img.width, img.height, QImage::Format_RGBA8888);
+            toRgba8(img, q.bits(), size_t(q.bytesPerLine()));
+            if (a.contains("output") && !q.save(absolute(str(a, "output")), "PNG")) return fail(QStringLiteral("Cannot write %1").arg(str(a, "output")));
+            QByteArray png;
+            QBuffer buf(&png);
+            buf.open(QIODevice::WriteOnly);
+            q.save(&buf, "PNG");
+            const MediaItem* m = l.project.findMedia(v.reference);
+            const double sec = double(at - v.referenceStart) / std::max(1.0, s.fpsValue());
+            ToolResult r = ok(QStringLiteral("%1 at %2 against %3 at %4 s").arg(view, tc(at, s), QString::fromStdString(m ? m->name : std::string())).arg(sec, 0, 'f', 3),
+                              QJsonObject{{"reference_seconds", sec}, {"in_reference", m && sec >= 0 && sec < m->duration}});
+            r.png = png;
+            return r;
+        });
+
     add("montage_reconform", "Change list and re-conform to a new cut",
-        "The picture of a new version of a cut matched frame by frame to the old one (Avid's Change List tool, the "
-        "Conformalizer): the stretches it keeps (in their old order, or moved, and how far they slid), its new material "
+        "The picture of a new version of a cut matched frame by frame to the old one (a change list): the stretches it keeps (in their old order, or moved, and how far they slid), its new material "
         "(inserted shots, extended shots) and what it took out (deleted shots, trimmed ones). `path` writes the list as a "
         "change EDL (.edl: CMX 3600 with the old cut as reel OLDCUT, new material as NEWCUT) or a CSV. With `source` (a "
         "sequence cut to the old version: a mix, a grade, effects and titles) it also makes a new sequence of it rebuilt to "
@@ -9753,7 +10007,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_set_roles", "Set audio roles",
-        "Audio roles, as in Final Cut: tag audio clips Dialogue, Music, Effects or a role of your own (a video clip's "
+        "Audio roles: tag audio clips Dialogue, Music, Effects or a role of your own (a video clip's "
         "linked sound takes it), mute or unmute a role across the sequence, or detect the roles of untagged clips by "
         "listening. Roles drive stems by role (montage_export stems roles) and are kept by montage_auto_mix.",
         R"json({"type":"object","properties":{"project":{"type":"string"},
@@ -9865,8 +10119,7 @@ void McpServer::Impl::addTools() {
 
     add("montage_spectral_repair", "Spectral repair",
         "Take a sound out of an audio clip where it shares the moment with the dialogue but not its frequencies (a phone, a "
-        "squeak, a whistle, a siren, a hum that comes and goes), as Audition's spectral healing and iZotope RX's Spectral "
-        "Repair do: each region, a box of time and frequency, is healed (each frequency brought down to the level heard "
+        "squeak, a whistle, a siren, a hum that comes and goes): each region, a box of time and frequency, is healed (each frequency brought down to the level heard "
         "just before and after) or turned down by gain_db, and everything outside it is left as it was. Times are timeline "
         "seconds; regions are kept on the clip in source time. Leave out low_hz and high_hz to use the band that stands out "
         "most in that stretch (reported back); find_only reports the bands without changing anything. clear removes the "
@@ -10653,7 +10906,9 @@ void McpServer::Impl::addTools() {
         "Write a caption track to a file in the format its extension names: .srt (SubRip), .vtt (WebVTT), .scc "
         "(Scenarist, CEA-608), .mcc (MCC captions: CEA-608 and CTA-708, with the track's places and colours), .ttml / .xml / .dfxp (TTML, IMSC 1.1 Text profile, with the track's colours), .stl "
         "(EBU Tech 3264, 25 or 30 fps) or .ass / .ssa (SubStation Alpha, with the track's style); `format` ebu-tt-d writes EBU-TT-D "
-        "(EBU Tech 3380, the TTML profile European broadcasters take; an .xml file); or as pictures drawn in "
+        "(EBU Tech 3380, the TTML profile European broadcasters take; an .xml file; `ebu_metadata` sets its optional "
+        "metadata: originating_system and aspect_ratio, by default Montage and the sequence's, active_format and bar data) "
+        "and imsc-1.3 IMSC 1.3 text (TTML signalled for IMSC 1.3 and 1.1, with the picture's aspect ratio); or as pictures drawn in "
         "the track's style (`format`): pgs (Blu-ray: .sup, or Matroska .mks/.mkv), dvb (MPEG-TS .ts, or Matroska), "
         "vobsub (DVD: .idx with its .sub, or Matroska) or imsc_image (IMSC 1.1 Image: a .ttml document with a PNG a "
         "caption beside it); .sup, .idx and .ts need no `format`. Or read any of them as a new caption track (`import`: "
@@ -10667,7 +10922,12 @@ void McpServer::Impl::addTools() {
         "capitals ([DOOR SLAMS], SPEAKER:) or colours (DOOR SLAMS, a colour per speaker). "
         "`track` is a caption track index (default: the visible one).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"export":{"type":"string","description":"A file to write"},
-            "format":{"type":"string","enum":["ebu-tt-d","pgs","dvb","vobsub","imsc_image"],"description":"Export as EBU-TT-D, or as subtitle pictures"},
+            "format":{"type":"string","enum":["ebu-tt-d","imsc-1.3","pgs","dvb","vobsub","imsc_image"],"description":"Export as EBU-TT-D or IMSC 1.3, or as subtitle pictures"},
+            "ebu_metadata":{"type":"object","description":"EBU-TT-D's optional document metadata (\"\" leaves one out)","properties":{
+                "originating_system":{"type":"string"},"aspect_ratio":{"type":"string","description":"width:height, e.g. 16:9"},
+                "active_format":{"type":"string","description":"The AFD code, e.g. 1000"},
+                "top_bar_end":{"type":"integer","description":"Bar data: the last line of the top bar"},"bottom_bar_start":{"type":"integer"},
+                "left_bar_end":{"type":"integer","description":"Or the last pixel of the left bar"},"right_bar_start":{"type":"integer"}}},
             "width":{"type":"integer","description":"The pictures' frame (default: the sequence's)"},"height":{"type":"integer"},
             "import":{"type":"string","description":"A file to read as a new track"},"track":{"type":"integer"},
             "import_embedded":{"type":"number","description":"A video clip (id): the captions inside its file as a new track, where the clip plays them"},
@@ -10838,12 +11098,27 @@ void McpServer::Impl::addTools() {
                 if (!t && !s.captionTracks.empty()) t = &s.captionTracks.front();
             }
             if (!t) return fail("The sequence has no captions");
-            const bool ebu = a.value("format").toString() == QLatin1String("ebu-tt-d");
-            const std::string ext = ebu ? std::string("ebu-tt-d") : "." + QFileInfo(path).suffix().toLower().toStdString();
+            const QString textFormat = a.value("format").toString();
+            const bool ebu = textFormat == QLatin1String("ebu-tt-d"), text = ebu || textFormat == QLatin1String("imsc-1.3");
+            const std::string ext = text ? textFormat.toStdString() : "." + QFileInfo(path).suffix().toLower().toStdString();
             ImageSubtitleFormat pictureFormat = ImageSubtitleFormat::Pgs;
-            const bool pictures = ebu ? false : a.contains("format") ? true : imageSubtitleFormatFor(ext, pictureFormat) || ext == ".mks";
-            if (a.contains("format") && !ebu && !imageSubtitleFormatFromId(a.value("format").toString().toStdString(), pictureFormat))
-                throw ArgError{"\"format\" is ebu-tt-d, pgs, dvb, vobsub or imsc_image"};
+            const bool pictures = text ? false : a.contains("format") ? true : imageSubtitleFormatFor(ext, pictureFormat) || ext == ".mks";
+            if (a.contains("format") && !text && !imageSubtitleFormatFromId(a.value("format").toString().toStdString(), pictureFormat))
+                throw ArgError{"\"format\" is ebu-tt-d, imsc-1.3, pgs, dvb, vobsub or imsc_image"};
+            EbuTtDMetadata ebuMeta = ebuTtDMetadataFor(s);
+            if (a.contains("ebu_metadata")) {
+                const QJsonObject e = a.value("ebu_metadata").toObject();
+                auto field = [&](const char* key, std::string& to) {
+                    if (e.contains(key)) to = e.value(key).toString().toStdString();
+                };
+                field("originating_system", ebuMeta.originatingSystem);
+                field("aspect_ratio", ebuMeta.aspectRatio);
+                field("active_format", ebuMeta.activeFormat);
+                ebuMeta.topBarEnd = e.value("top_bar_end").toInt(-1), ebuMeta.bottomBarStart = e.value("bottom_bar_start").toInt(-1);
+                ebuMeta.leftBarEnd = e.value("left_bar_end").toInt(-1), ebuMeta.rightBarStart = e.value("right_bar_start").toInt(-1);
+                if ((ebuMeta.topBarEnd >= 0 || ebuMeta.bottomBarStart >= 0) && (ebuMeta.leftBarEnd >= 0 || ebuMeta.rightBarStart >= 0))
+                    throw ArgError{"Bar data is top and bottom bars or left and right ones, not both"};
+            }
             if (pictures) {
                 std::string err;
                 ImageSubtitleResult r;
@@ -10858,7 +11133,7 @@ void McpServer::Impl::addTools() {
             if (!captionFormatKnown(ext))
                 throw ArgError{QStringLiteral("Unknown caption format \"%1\": use .srt, .vtt, .scc, .mcc, .ttml, .stl or .ass")
                                    .arg(QString::fromStdString(ext))};
-            const std::string data = exportCaptions(*t, s, ext);
+            const std::string data = exportCaptions(*t, s, ext, &ebuMeta);
             QFile o(path);
             if (!o.open(QIODevice::WriteOnly) || o.write(data.data(), qint64(data.size())) != qint64(data.size()))
                 return fail(QStringLiteral("Cannot write %1").arg(path));
@@ -10949,7 +11224,8 @@ void McpServer::Impl::addTools() {
         "right, e.g. \"top left\": where the captions sit, kept in every caption format) or raise_over_titles (captions "
         "shown over lower thirds and other low titles move to the top). `captions` (indices) limits shift, replace and place. Limits "
         "can be changed: max_cps, max_line_chars, max_lines, min_seconds, max_seconds, min_gap_frames. Shot changes (the "
-        "sequence's cuts and its shot-change markers; `shot_changes` adds markers at those times first, each on the clip "
+        "sequence's cuts, its shot-change markers and the shot changes inside its clips, looked for in each clip's footage "
+        "the first time and kept with the project; `shot_changes` adds markers at those times first, each on the clip "
         "shown there so that it moves with the clip, or on the sequence where there is none; action "
         "shot_changes lists them) are kept clear of by check and fix_timing under `profile` netflix (the default: no caption "
         "starts or ends within half a second of one, except starting on it or ending min_gap_frames before it; "
@@ -10987,7 +11263,17 @@ void McpServer::Impl::addTools() {
             bool marked = false;
             for (const QJsonValue& v : a.value("shot_changes").toArray())
                 if (markShotChange(s, timeArg(v, s, "shot_changes"))) marked = true;
-            const std::vector<FrameTime> cuts = lim.shotZoneSeconds > 0 ? captionShotChanges(s) : std::vector<FrameTime>();
+            // The shot changes inside the clips: footage not yet looked at is looked at now, and what is found kept with
+            // the project (core/StoredAnalysis.h), so it is looked at once.
+            if (lim.shotZoneSeconds > 0)
+                for (const Id id : footageWantingShotChanges(l.project, s)) {
+                    const MediaItem* m = l.project.findMedia(id);
+                    std::string error;
+                    const std::vector<double> found = detectSceneCuts(analysisSource(*m), 0.5, {}, nullptr, &error);
+                    if (!error.empty()) error = "Its shot changes could not be found: " + error;
+                    if (storeShotChanges(l.project, id, m->path, found, error)) marked = true;
+                }
+            const std::vector<FrameTime> cuts = lim.shotZoneSeconds > 0 ? captionShotChanges(s, &l.project) : std::vector<FrameTime>();
             std::vector<size_t> chosen;
             for (const QJsonValue& v : a.value("captions").toArray()) {
                 const int i = v.toInt(-1);
@@ -10999,7 +11285,7 @@ void McpServer::Impl::addTools() {
             if (action == "shot_changes") {
                 QJsonArray list;
                 QStringList at;
-                for (FrameTime f : captionShotChanges(s)) {
+                for (FrameTime f : captionShotChanges(s, &l.project)) {
                     list.append(QJsonObject{{"frame", double(f)}, {"at", tc(f, s)}});
                     at << tc(f, s);
                 }
@@ -11078,17 +11364,22 @@ void McpServer::Impl::addTools() {
 
     add("montage_translate_captions", "Translate captions",
         "Translate a caption track into another language on this computer (Opus-MT), as a new track with the same "
-        "timings (hidden until chosen). Languages are ISO 639-1 codes (de, fr, es, ja...); pairs without a direct model go "
-        "through English. The models must be downloaded (the app asks the first time; or scripts/fetch-models.sh).",
+        "timings (hidden until chosen). With transcript: true, the sequence's transcript instead: each sentence said is "
+        "translated whole into a caption of its own, at the time the original words take (\"Transcript (<language>)\"). "
+        "Languages are ISO 639-1 codes (de, fr, es, ja...); pairs without a direct model go "
+        "through English. The models must be downloaded (the app asks the first time; or scripts/fetch-models.sh --translation).",
         R"json({"type":"object","properties":{"project":{"type":"string"},"to":{"type":"string"},
             "track":{"type":"integer","default":0,"description":"Caption track index"},
-            "from":{"type":"string","description":"The track's language, if its setting is wrong"}},"required":["project","to"]})json",
+            "transcript":{"type":"boolean","default":false,"description":"Translate what the transcripts say, a caption to each sentence"},
+            "from":{"type":"string","description":"The track's (or transcript's) language, if its setting is wrong"}},"required":["project","to"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
             const int index = a.value("track").toInt(0);
-            if (index < 0 || index >= int(s.captionTracks.size())) return fail("No such caption track");
-            const CaptionTrack source = s.captionTracks[size_t(index)];
+            const bool fromTranscript = a.value("transcript").toBool();
+            if (!fromTranscript && (index < 0 || index >= int(s.captionTracks.size()))) return fail("No such caption track");
+            const CaptionTrack source = fromTranscript ? transcriptSentenceTrack(l.project, s) : s.captionTracks[size_t(index)];
+            if (source.captions.empty()) return fail(fromTranscript ? "Nothing in the sequence is transcribed" : "There are no captions to translate");
             const std::string to = need(a, "to").toLower().toStdString();
             const std::string from = a.contains("from") ? a.value("from").toString().toLower().toStdString()
                                                         : (source.language.empty() ? "en" : source.language);
@@ -11484,7 +11775,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_graphics", "Graphics templates",
-        "Editable graphics (Premiere's motion graphics templates, Final Cut's published parameters): a sequence of titles, "
+        "Editable graphics: a sequence of titles, "
         "shapes and images publishes some of its clips' settings as fields (publish: clip, param such as text, color, size, "
         "bold, align, and effect for one of the clip's effects, or picture: true to swap the clip's image), and every clip "
         "that plays that sequence sets them for itself (set: clip, values by field id; reset: ids). fields lists a "
@@ -11752,8 +12043,7 @@ void McpServer::Impl::addTools() {
         "Speak text in a voice cloned from a few seconds of someone speaking (Chatterbox Multilingual, on this computer; "
         "5 to 10 clean seconds is best), in any of 23 languages (ar da de el en es fi fr he hi it ja ko ms nl no pl pt ru "
         "sv sw tr zh), and place it on an audio track: text at a time, a caption track spoken cue by cue, or text in place "
-        "of what is said from replace.start to replace.end (fitted to that time and put over it on the track, as Descript's "
-        "Overdub does; the voice heard there is cloned unless one is given). The voice is voice_clip (a clip id, what it "
+        "of what is said from replace.start to replace.end (fitted to that time and put over it on the track; the voice heard there is cloned unless one is given). The voice is voice_clip (a clip id, what it "
         "plays), voice_media (a file or the project's media, voice_from to voice_to seconds), or the clip heard at the "
         "time. Needs consent: true, confirming you have the speaker's consent (or it is your own voice). Each WAV (in the "
         "Voiceover folder) and its media note that it is generated, and from whose voice; its media gets the keyword AI voice.",
@@ -11804,7 +12094,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_convert_voice", "Convert a voice",
-        "Say a clip's speech again in another person's voice (speech to speech, as Resolve's Voice Convert: Chatterbox, on "
+        "Say a clip's speech again in another person's voice (speech to speech: Chatterbox, on "
         "this computer), its words, timing and delivery kept, for ADR read by someone else or a temp line made to sound "
         "like the actor. clip is an audio clip; its sound (with handles seconds either side, default 1) is converted and "
         "added to it as a take, picked, so the original stays one take away. The voice is voice_clip (a clip id, what it "
@@ -12200,7 +12490,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_storyboard", "Storyboard a bin",
-        "The storyboard (Premiere's Freeform view, Avid's Frame view): a bin's media as thumbnails placed freely on a board, "
+        "The storyboard: a bin's media as thumbnails placed freely on a board, "
         "positions in thumbnail cells (x across, y down), read in rows top to bottom and left to right. board lists a bin's "
         "media with their spots (those not placed yet are laid out after the rest) and that reading order; move puts media "
         "at spots; arrange lays a bin's media (or those named) in a grid `columns` wide in their current order; assemble puts "
@@ -12365,8 +12655,8 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_interpret_media", "Interpret footage",
-        "Change how video files (or stills) are read, for every clip made from them, as Premiere's Interpret Footage, "
-        "Resolve's Clip Attributes and Final Cut's Conform Speed do: frame_rate conforms the footage (each of its frames "
+        "Change how video files (or stills) are read, for every clip made from them (interpret footage): "
+        "frame_rate conforms the footage (each of its frames "
         "shown for 1/frame_rate of a second, so 120 fps footage at 24 plays five times slower as smooth slow motion, and "
         "its sound with it, at the new speed or with keep_pitch time-stretched); pixel_aspect replaces the file's (2 for "
         "a 2x anamorphic lens, 1.33, 1.5, 1.8, 0.9 for DV NTSC, 1 for square); alpha reads its transparency as straight, "
@@ -13156,7 +13446,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_match_chart", "Match a colour chart",
-        "Colour-chart calibration (Resolve's Color Match): finds an X-Rite ColorChecker Classic (24 patches) in a clip's "
+        "Colour-chart calibration: finds an X-Rite ColorChecker Classic (24 patches) in a clip's "
         "picture at `at` (or its middle frame), upright, upside down or on its side, or uses `corners` (the patch area's "
         "four corners in fractions of the frame, the chart's top left first, by Dark Skin, then clockwise), measures its "
         "patches and puts a Chart Match first in the clip's effects (a colour matrix in linear light) that brings them to "
@@ -13221,7 +13511,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_correct_lens", "Correct a lens",
-        "Lens-profile correction (Premiere's and Resolve's lens correction, Lightroom's profiles): puts a Lens Correction "
+        "Lens-profile correction: puts a Lens Correction "
         "first in a video clip's effects from lensfun's profile of the lens it was shot with, undoing its distortion, "
         "colour fringes (lateral chromatic aberration) and vignetting and, for a fisheye (GoPro, DJI...), making the "
         "picture rectilinear, scaled to fill the frame. `camera` defaults to the one the clip's media names (its Camera "
@@ -13473,7 +13763,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_object_mask", "Pick objects for a mask",
-        "AI object masks (Premiere's Object Mask, Resolve's Magic Mask, Final Cut's Magnetic Mask), with several objects in "
+        "AI object masks, with several objects in "
         "one mask: limits a clip's video effect (`effect`, its id) to objects picked by clicks. `object` is the object's "
         "index (0, the first, by default), \"new\" for another object joining the mask or \"new_cut\" for one cut out of "
         "it (once the mask has a first). `points` are clicks on the frame at `at` (fractions of the clip's frame, [x, y, label]: label 1 the object, 0 not the object, 2 and 3 a "
@@ -13807,7 +14097,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_export_review", "Export for review",
-        "Send the cut out for notes without a review service (Frame.io's role): renders an H.264 review copy "
+        "Send the cut out for notes without a review service: renders an H.264 review copy "
         "(\"<name> - Review.mp4\", at most `max_height` lines, default 1080; timecode burned in unless `timecode` is "
         "false; an optional `watermark` text; captions burned in) into `folder` with \"<name> - Review.html\", a "
         "self-contained page that plays it in any browser, offline, where reviewers step to a frame or mark a range, "
@@ -15389,7 +15679,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_ograf", "OGraf graphics",
-        "OGraf graphics (the EBU's open HTML graphics format, as Resolve plays them: a folder with a *.ograf.json manifest "
+        "OGraf graphics (the EBU's open HTML graphics format: a folder with a *.ograf.json manifest "
         "and a JavaScript module) as clips. info reads a graphic: its name, whether it can go to any time, and the fields "
         "of its data with their defaults. add puts one on a video track at `at` for `duration` (default 5 s), its data the "
         "defaults with `data` over them; it plays in at its start, steps on every `advance` seconds when it has steps, and "
@@ -15552,8 +15842,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_animate_to_audio", "Animate to audio",
-        "Make a clip's setting follow the sound (Resolve's Fairlight animator, After Effects' Convert Audio to "
-        "Keyframes): keys through the clip on `param` of the effect `effect` (an effect id; omitted = the clip's "
+        "Make a clip's setting follow the sound (audio to keyframes): keys through the clip on `param` of the effect `effect` (an effect id; omitted = the clip's "
         "Transform: scale, opacity, rotation, pos_x, pos_y...) from `low` when the audio track `track` (1-based, 0 = "
         "all) is silent to `high` at its loudest under the clip, by its level in a `band` (all, low, mid, high), "
         "thinned to the keys needed. For an audiogram add the generator audio_viz with montage_add_effect instead.",
@@ -15861,7 +16150,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_audio_channels", "Audio channels",
-        "Which of a file's audio channels a clip plays (Premiere's Modify > Audio Channels), for a lav and a boom on one "
+        "Which of a file's audio channels a clip plays, for a lav and a boom on one "
         "camera, a field recorder's polyphonic WAV or an MXF with a stream per channel. `action`: list (the clip's "
         "source channels, with the recorder's names, and those it plays), set (`channels`, 1-based; one plays in the "
         "centre, two as left and right), mix (back to the stereo mix), split (a mono clip per channel on the tracks "
@@ -16030,7 +16319,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_reframe_360", "Reframe 360° video",
-        "Work with 360° (equirectangular) footage, as GoPro's Reframe and Insta360 Studio do. With `clip`: aim its "
+        "Work with 360° (equirectangular) footage. With `clip`: aim its "
         "Reframe 360° view (added if missing): `yaw` (degrees right), `pitch` (degrees up), `roll`, `fov` (degrees "
         "across; flat up to 170, little planet and tunnel up to 330) and `projection` (flat, little_planet, tunnel); "
         "with `at` (a sequence frame inside the clip) the angles become smooth keys there, so several calls make a "
@@ -16091,7 +16380,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_ambisonics", "Ambisonic audio",
-        "Ambisonic (spatial) sound, as Premiere's VR audio, Fairlight and YouTube's spatial audio take it: AmbiX (ACN, SN3D) "
+        "Ambisonic (spatial) sound: AmbiX (ACN, SN3D) "
         "from first order (W, Y, Z, X: 360° cameras, ambisonic microphones) to fifth (36 channels), found from a file's "
         "spatial audio metadata or marked here with `media` and `ambisonic` (to `order`, default the highest its channels "
         "hold; `format` \"fuma\" for Furse-Malham channels, to third order, or \"n3d\" for N3D ones, read as AmbiX; "
@@ -16190,7 +16479,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_pan_follow", "Pan to follow the picture",
-        "Panning that follows what makes a sound, as Resolve's IntelliTrack panning: a point of the picture is tracked "
+        "Panning that follows what makes a sound: a point of the picture is tracked "
         "through the shot both ways from timeline frame `at` (default: the middle of the clip) and written into the "
         "audio track's automation over the span tracked: its pan in stereo sequences (and for tracks going to a bus), its "
         "surround position in surround and ambisonic ones (a 360° sequence's picture is the whole circle round the "
@@ -16253,7 +16542,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_stereo", "Stereoscopic 3D",
-        "Stereoscopic 3D editing, as Premiere's and Resolve's stereo workflows: with `sequence_3d` make the active "
+        "Stereoscopic 3D editing: with `sequence_3d` make the active "
         "sequence stereoscopic (each eye rendered, stereo footage giving each its own picture) or flat, and with "
         "`vr180` mark a 360° sequence as VR180 (the front half of the sphere); with `media` and `layout` say how a "
         "file packs its eyes (file, none, sbs, sbs_half, tb, tb_half, or mv for MV-HEVC spatial video's two views) and `swap_eyes` if they are the other way round; "
@@ -16801,7 +17090,7 @@ void McpServer::Impl::addTools() {
         });
 
     add("montage_export_timeline", "Export the timeline",
-        "Write the active sequence as an EDL, OpenTimelineIO, Final Cut Pro 7 XML (Premiere, Resolve), FCPXML (Final Cut "
+        "Write the active sequence as an EDL, OpenTimelineIO, Final Cut Pro 7 XML, FCPXML (Final Cut "
         "Pro) or AAF (Pro Tools, Fairlight, Media Composer: the audio tracks linked to mono WAVs written to a \"<name> "
         "Media\" folder beside it, with crossfades, fades, clip gain and pan with their keys, and each track's volume and pan "
         "with its automation, or with bake_automation the track's volume played into its clips' gain; the video tracks "

@@ -4,6 +4,7 @@
 #include <QPointingDevice>
 #include <complex>
 #include <limits>
+#include <cstdio>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QPointer>
@@ -72,6 +73,9 @@
 #include <QRandomGenerator>
 #include <QUdpSocket>
 #include <QTreeView>
+#include <QHeaderView>
+#include <QTextBlock>
+#include <QTextCursor>
 #include <QTreeWidget>
 #include <QScreen>
 #include <QJsonObject>
@@ -133,6 +137,7 @@
 #include "OffloadDialog.h"
 #include "RepairMediaDialog.h"
 #include "CaptureDialog.h"
+#include "TetherDialog.h"
 #include "Multiviewer.h"
 #include "media/Capture.h"
 #include "render/VideoPacking.h"
@@ -169,6 +174,7 @@
 #include "render/OGraf.h"
 #include "GalleryPanel.h"
 #include "LinedScriptPanel.h"
+#include "core/ScriptCut.h"
 #include "TrimPanel.h"
 #include "render/Gallery.h"
 #include "ClipStripPanel.h"
@@ -1318,6 +1324,135 @@ private slots:
         QCOMPARE(dlg.addMarkers(), 0);
         QVERIFY(!dlg.findChild<QPushButton*>("conformMarkers")->isEnabled());
         QCOMPARE(dlg.shots().size(), size_t(1));  // (its own markers do not make the results stale)
+        // Match Transforms on the clip: the 110 % found and set, one undo step.
+        QVERIFY(dlg.runMatchTransforms({state()->sequence()->videoTracks[0].clips[0].id}));
+        QCOMPARE(dlg.shots().size(), size_t(1));
+        QCOMPARE(dlg.shots()[0].verdict, ConformVerdict::Reframed);
+        QCOMPARE(dlg.applyFixes(true), 1);
+        QVERIFY(std::fabs(state()->sequence()->videoTracks[0].clips[0].motion.p("scale", 0, 100) - 110) < 0.5);
+        QVERIFY(!dlg.findChild<QComboBox*>("conformTake")->isEnabled());  // (no takes offered)
+    }
+
+    void conformReferenceInViewer() {
+        // The offline reference in the Program monitor in step with the sequence: each frame of the reference movie is
+        // a grey of its own, laid from frame 4 against a sequence of mid grey. At every step, and every frame while
+        // playing, the wipe shows the reference frame that belongs at that frame (black before it starts and after it
+        // ends), and the difference view their difference.
+        const QString reference = dir_.path() + "/viewer-reference.mp4";
+        const int N = 30;
+        auto level = [](int n) { return 30 + 7 * n; };
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = 160, gs.height = 90, gs.fps = {25, 1};
+            for (int n = 0; n < N; ++n) {
+                Clip c = makeGeneratorClip(gen, "color", 1);
+                for (const char* ch : {"color.r", "color.g", "color.b"}) c.generator.params[ch] = level(n) / 255.0;
+                c.start = n;
+                QVERIFY(edit::overwrite(gen, gs, {TrackKind::Video, 0}, c).ok);
+            }
+            ExportSettings st;
+            st.path = reference.toStdString();
+            st.audioCodec = "none";
+            st.preset = "ultrafast";
+            st.crf = 4;
+            std::string err;
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+        }
+        state()->newProject();
+        const auto ids = state()->importFiles({reference});
+        QCOMPARE(ids.size(), size_t(1));
+        QVERIFY(state()->edit("Place", [&](Project& p, Sequence& s) {
+            s.width = 160, s.height = 90, s.fps = {25, 1};
+            Clip c = makeGeneratorClip(p, "color", 50);
+            for (const char* ch : {"color.r", "color.g", "color.b"}) c.generator.params[ch] = 0.5;
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok;
+        }));
+        MonitorPanel* panel = nullptr;
+        for (auto* m : win_->findChildren<MonitorPanel*>())
+            if (m->mode() == MonitorPanel::Mode::Program) panel = m;
+        QVERIFY(panel);
+        PlaybackController* program = panel->controller();
+        ViewerWidget* viewer = panel->viewer();
+        // Each reference frame and the frame it came with, as they reach the monitor.
+        struct Shown {
+            FrameTime reference = -1, frame = -1;
+            int referenceGrey = -1, frameGrey = -1;
+        };
+        std::vector<Shown> shown;
+        FrameTime pendingRef = -1;
+        int pendingGrey = -1;
+        auto centre = [](const QImage& img) { return qGreen(img.pixel(img.width() / 2, img.height() / 2)); };
+        QObject listener;
+        connect(program, &PlaybackController::referenceFrameRendered, &listener, [&](const QImage& img, FrameTime t) {
+            pendingRef = t;
+            pendingGrey = centre(img);
+        });
+        connect(program, &PlaybackController::frameRendered, &listener, [&](const QImage& img, FrameTime t) {
+            shown.push_back({pendingRef, t, pendingGrey, centre(img)});
+            pendingRef = -1, pendingGrey = -1;
+        });
+        auto expected = [&](FrameTime t) { return t < 4 || t - 4 >= N ? 0 : level(int(t - 4)); };
+        // (frames asked for earlier may still be on their way: those of another frame are let go)
+        auto waitFor = [&](FrameTime t) {
+            QTRY_VERIFY_WITH_TIMEOUT(!shown.empty() && shown.back().frame == t, 20000);
+        };
+        auto stepTo = [&](FrameTime t) {
+            shown.clear();
+            state()->setPlayhead(t);
+            waitFor(t);
+        };
+        stepTo(45);
+        const ConformView wipe{ConformViewMode::Wipe, state()->sequence()->id, ids[0], 4};
+        win_->setConformView(wipe);
+        QCOMPARE(program->conformView(), wipe);
+        for (FrameTime t : {0, 3, 4, 5, 11, 20, 33, 34, 40}) {
+            stepTo(t);
+            QCOMPARE(shown.back().reference, t);
+            QVERIFY2(std::abs(shown.back().referenceGrey - expected(t)) <= 3, qPrintable(QString("%1: %2").arg(t).arg(shown.back().referenceGrey)));
+            QVERIFY(viewer->comparing());
+            QVERIFY(std::abs(centre(viewer->compareImage()) - expected(t)) <= 3);
+            QVERIFY(std::abs(shown.back().frameGrey - 128) <= 2);  // (the sequence's own picture right of the divider)
+        }
+        // Playing: every frame comes with its own reference frame.
+        stepTo(1);
+        stepTo(0);
+        shown.clear();
+        program->play();
+        QTRY_VERIFY_WITH_TIMEOUT(shown.size() >= 12 || program->position() >= 40, 20000);
+        program->pause();
+        QVERIFY(shown.size() >= 6);
+        for (const Shown& sh : shown) {
+            QCOMPARE(sh.reference, sh.frame);
+            QVERIFY2(std::abs(sh.referenceGrey - expected(sh.frame)) <= 3, qPrintable(QString("%1: %2").arg(sh.frame).arg(sh.referenceGrey)));
+        }
+        // The difference: twice how far the frames differ, in place of the picture; no wipe.
+        win_->setConformView({ConformViewMode::Difference, state()->sequence()->id, ids[0], 4});
+        QVERIFY(!viewer->comparing());
+        for (FrameTime t : {2, 6, 21, 36}) {
+            stepTo(t);
+            const int want = std::min(255, 2 * std::abs(128 - expected(t)));
+            QVERIFY2(std::abs(shown.back().frameGrey - want) <= 6, qPrintable(QString("%1: %2 for %3").arg(t).arg(shown.back().frameGrey).arg(want)));
+            QCOMPARE(shown.back().reference, FrameTime(-1));
+        }
+        // From the Conform Check dialog: its Reference in Viewer asks the main window, and closing it turns it off.
+        {
+            ConformCheckDialog dlg(state(), win_.get());
+            connect(&dlg, &ConformCheckDialog::conformViewRequested, win_.get(), &MainWindow::setConformView);
+            dlg.setConformViewShown(win_->conformView());
+            QCOMPARE(dlg.findChild<QComboBox*>("conformViewMode")->currentText(), QString("Difference"));
+            dlg.setViewMode(ConformViewMode::Wipe);
+            QCOMPARE(win_->conformView().mode, ConformViewMode::Wipe);
+            QCOMPARE(win_->conformView().referenceStart, FrameTime(4));
+            dlg.reject();
+            QVERIFY(!win_->conformView().on());
+        }
+        QTRY_VERIFY(!viewer->comparing());
+        win_->setConformView(wipe);
+        stepTo(9);
+        QVERIFY(viewer->comparing());
+        win_->setConformView({});
+        QVERIFY(!viewer->comparing());
     }
 
     void soundLibraryPanel() {
@@ -10906,6 +11041,166 @@ private slots:
         state()->setPlayhead(0);
     }
 
+    void tetheredCapture() {
+        // File › Tethered Capture through a stand-in for gphoto2 (tests/tools/gphoto2_standin.cpp, run as Montage runs
+        // the real one): a pretend camera whose shots are JPEGs waiting in a folder, each with Exif written here.
+        QTemporaryDir dir;
+        const QString card = dir.filePath(QStringLiteral("card")), shots = dir.filePath(QStringLiteral("shots"));
+        QVERIFY(QDir().mkpath(card));
+        // A small JPEG of one colour with an Exif block: the camera, the lens, the ISO, 1/125 s at f/5.6, 50 mm, and
+        // the second it was taken.
+        auto jpeg = [](QColor colour, int iso, int second) {
+            QImage img(64, 48, QImage::Format_RGB32);
+            img.fill(colour);
+            QByteArray plain;
+            QBuffer buf(&plain);
+            buf.open(QIODevice::WriteOnly);
+            img.save(&buf, "JPEG", 90);
+            QByteArray tiff("II*\0\x08\0\0\0", 8), data;
+            struct Entry {
+                uint16_t tag, type;
+                uint32_t count;
+                QByteArray value;  // (its bytes; four or fewer go in the entry)
+            };
+            auto le = [](uint32_t v, int n) {
+                QByteArray b;
+                for (int k = 0; k < n; ++k) b.append(char(v >> (8 * k)));
+                return b;
+            };
+            auto ascii = [](const char* t) { return QByteArray(t, int(std::strlen(t)) + 1); };
+            auto rational = [&](uint32_t num, uint32_t den) { return le(num, 4) + le(den, 4); };
+            const QByteArray taken = QStringLiteral("2026:12:13 10:04:%1").arg(second, 2, 10, QLatin1Char('0')).toLatin1();
+            const std::vector<Entry> ifd0 = {{0x010F, 2, 10, ascii("TestMaker")}, {0x0110, 2, 20, ascii("Test Camera Mark II")}, {0x8769, 4, 1, {}}};
+            const std::vector<Entry> exif = {{0x829A, 5, 1, rational(1, 125)}, {0x829D, 5, 1, rational(56, 10)}, {0x8827, 3, 1, le(uint32_t(iso), 2)},
+                                             {0x9003, 2, 20, taken + QByteArray(1, '\0')}, {0x920A, 5, 1, rational(50, 1)},
+                                             {0xA434, 2, 13, ascii("RF 50mm F1.8")}};
+            // Two directories one after the other, each followed by the values too long to fit in it.
+            auto directory = [&](const std::vector<Entry>& entries, uint32_t at, uint32_t exifAt) {
+                QByteArray d = le(uint32_t(entries.size()), 2), extra;
+                const uint32_t after = at + 2 + uint32_t(entries.size()) * 12 + 4;
+                for (const Entry& e : entries) {
+                    d += le(e.tag, 2) + le(e.type, 2) + le(e.count, 4);
+                    QByteArray v = e.tag == 0x8769 ? le(exifAt, 4) : e.value;
+                    if (v.size() <= 4) d += v + QByteArray(4 - v.size(), '\0');
+                    else {
+                        d += le(after + uint32_t(extra.size()), 4);
+                        extra += v;
+                    }
+                }
+                return d + le(0, 4) + extra;
+            };
+            const QByteArray first = directory(ifd0, 8, 0);
+            const uint32_t exifAt = 8 + uint32_t(first.size());
+            tiff += directory(ifd0, 8, exifAt) + directory(exif, exifAt, 0);
+            QByteArray app1("\xFF\xE1", 2);
+            app1 += char((tiff.size() + 8) >> 8);
+            app1 += char((tiff.size() + 8) & 0xFF);
+            app1 += QByteArray("Exif\0\0", 6) + tiff;
+            return plain.left(2) + app1 + plain.mid(2);
+        };
+        const std::vector<std::pair<QColor, int>> takes = {{Qt::red, 100}, {Qt::green, 200}, {Qt::blue, 400}, {Qt::yellow, 800}};
+        for (size_t i = 0; i < takes.size(); ++i) {
+            QFile f(card + QStringLiteral("/IMG_%1.JPG").arg(i + 1, 4, 10, QLatin1Char('0')));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(jpeg(takes[i].first, takes[i].second, int(i) + 1));
+        }
+        {
+            QFile f(dir.filePath(QStringLiteral("preview.jpg")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(jpeg(Qt::magenta, 100, 0));
+        }
+        // What the file says of a shot, read straight from it.
+        std::string created;
+        const auto meta = readStillMetadata((card + QStringLiteral("/IMG_0003.JPG")).toStdString(), &created);
+        QCOMPARE(QString::fromStdString(meta.at("camera")), QStringLiteral("TestMaker Test Camera Mark II"));
+        QCOMPARE(QString::fromStdString(meta.at("iso")), QStringLiteral("400"));
+        QCOMPARE(QString::fromStdString(meta.at("shutter")), QStringLiteral("1/125"));
+        QCOMPARE(QString::fromStdString(meta.at("aperture")), QStringLiteral("f/5.6"));
+        QCOMPARE(QString::fromStdString(meta.at("focal_length")), QStringLiteral("50 mm"));
+        QCOMPARE(QString::fromStdString(meta.at("lens")), QStringLiteral("RF 50mm F1.8"));
+        QCOMPARE(QString::fromStdString(created), QStringLiteral("2026-12-13T10:04:03"));
+
+        qputenv("MONTAGE_TEST_GPHOTO2_CARD", card.toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_PREVIEW", dir.filePath(QStringLiteral("preview.jpg")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_PRESSES", "1");  // the photographer presses the camera's own button once
+        qunsetenv("MONTAGE_TEST_GPHOTO2_UNPLUG");
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        dlg->setFolder(shots);
+        dlg->setBin(QStringLiteral("Shoot"));
+        // The camera found.
+        QVERIFY2(dlg->detect(), qPrintable(dlg->statusText()));
+        auto* camera = dlg->findChild<QComboBox*>("tetherCamera");
+        QCOMPARE(camera->currentText(), QStringLiteral("Test Camera Mark II (usb:001,007)"));
+        // Tethered: the press on the camera, then two shots taken from here, land in the bin in order with their Exif.
+        const size_t before = state()->project().media.size();
+        QSignalSpy ended(dlg, &TetherDialog::sessionEnded);
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), 1, 10000);
+        dlg->capture();
+        QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), 2, 10000);
+        dlg->capture();
+        QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), 3, 10000);
+        QCOMPARE(state()->project().media.size(), before + 3);
+        for (int i = 0; i < 3; ++i) {
+            const MediaItem* m = state()->project().findMedia(dlg->imported()[size_t(i)]);
+            QVERIFY(m);
+            QCOMPARE(QString::fromStdString(m->name), QStringLiteral("IMG_%1.JPG").arg(i + 1, 4, 10, QLatin1Char('0')));
+            QCOMPARE(QString::fromStdString(m->bin), QStringLiteral("Shoot"));
+            QCOMPARE(QFileInfo(QString::fromStdString(m->path)).absolutePath(), QFileInfo(shots).absoluteFilePath());
+            QCOMPARE(QString::fromStdString(m->metadata.at("iso")), QString::number(takes[size_t(i)].second));
+            QCOMPARE(QString::fromStdString(m->metadata.at("camera")), QStringLiteral("TestMaker Test Camera Mark II"));
+            QCOMPARE(QString::fromStdString(m->created), QStringLiteral("2026-12-13T10:04:%1").arg(i + 1, 2, 10, QLatin1Char('0')));
+            QVERIFY(m->kind == MediaKind::Image && m->width == 64);
+        }
+        // Each one undo step.
+        state()->undo();
+        QCOMPARE(state()->project().media.size(), before + 2);
+        state()->redo();
+        QCOMPARE(state()->project().media.size(), before + 3);
+        // Live view: the camera's live picture shown, then the tethered wait again.
+        dlg->setLiveView(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!dlg->liveFrame().isNull(), 10000);
+        const QImage live = dlg->liveFrame();
+        QCOMPARE(live.size(), QSize(64, 48));
+        QVERIFY(qRed(live.pixel(32, 24)) > 200 && qBlue(live.pixel(32, 24)) > 200 && qGreen(live.pixel(32, 24)) < 60);
+        dlg->setLiveView(false);
+        QTRY_VERIFY(dlg->liveFrame().isNull());
+        // Stopped here: no error, the shots kept.
+        dlg->stop();
+        QVERIFY(!dlg->running());
+        QTRY_COMPARE(ended.size(), 1);
+        QCOMPARE(ended.at(0).at(0).toString(), QString());
+
+        // The camera unplugged mid-session (after its fourth shot): reported, the session over, the shots kept.
+        qputenv("MONTAGE_TEST_GPHOTO2_UNPLUG", "4");
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        dlg->capture();
+        QTRY_COMPARE_WITH_TIMEOUT(ended.size(), 2, 10000);
+        const QString why = ended.at(1).at(0).toString();
+        QVERIFY2(why.contains(QStringLiteral("camera was lost")) && why.contains(QStringLiteral("Could not find the requested device")), qPrintable(why));
+        QVERIFY(!dlg->running());
+        QCOMPARE(dlg->statusText(), why);
+        QTRY_COMPARE(dlg->shots(), 1);  // (counted afresh each session)
+        QCOMPARE(state()->project().media.size(), before + 4);
+        QCOMPARE(QString::fromStdString(state()->project().findMedia(dlg->imported().back())->name), QStringLiteral("IMG_0004.JPG"));
+        dlg->capture();  // (nothing: no session)
+        QVERIFY(!dlg->running());
+        // Started with the camera gone: it ends at once, saying so.
+        QVERIFY(dlg->start());
+        QTRY_COMPARE_WITH_TIMEOUT(ended.size(), 3, 10000);
+        QVERIFY(ended.at(2).at(0).toString().contains(QStringLiteral("camera was lost")));
+        QVERIFY(!dlg->detect());
+        QCOMPARE(state()->project().media.size(), before + 4);
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_PREVIEW", "MONTAGE_TEST_GPHOTO2_PRESSES",
+                              "MONTAGE_TEST_GPHOTO2_UNPLUG"})
+            qunsetenv(v);
+        dlg->close();
+    }
+
     void probeCalibrationUi() {
         // Monitor Calibration's Measure with a probe: patches on the chosen screen, each read through the measuring
         // program (the stand-in, tests/tools/probe_standin.cpp, which reads what the test writes of each patch shown),
@@ -11987,6 +12282,213 @@ private slots:
         QCOMPARE(state()->history().undoCount(), undos);
         win_->endTrimMode();
         win_->setManualTrimShuttle(false);
+    }
+
+    void timelineSortAndEditKeyboard() {
+        using speed::Key;
+        state()->newProject();
+        // Three takes logged with source timecode, reel, scene and take, each cut in with its sound, out of order and
+        // with gaps between them; a clip after them.
+        QVERIFY(state()->edit("Takes", [&](Project& p, Sequence& s) {
+            struct Take {
+                const char* name;
+                double timecode;
+                const char *tape, *take;
+            };
+            const Take takes[] = {{"Shot 10", 300, "A", "12"}, {"Shot 2", 100, "C", "3"}, {"Shot 1", 200, "B", "1"}};
+            const FrameTime at[] = {0, 30, 50}, length[] = {20, 10, 15};
+            for (int i = 0; i < 3; ++i) {
+                MediaItem m;
+                m.id = p.newId();
+                m.kind = MediaKind::Video;
+                m.name = takes[i].name;
+                m.path = (dir_.path() + "/offline-take" + QString::number(i) + ".mov").toStdString();
+                m.hasVideo = m.hasAudio = true;
+                m.duration = 60;
+                m.width = 64, m.height = 36, m.fps = s.fps;
+                m.timecode = takes[i].timecode;
+                m.metadata["tape"] = takes[i].tape;
+                m.metadata["scene"] = "4";
+                m.metadata["take"] = takes[i].take;
+                p.media.push_back(m);
+                if (!edit::placeMedia(p, s, m.id, at[i], 0, double(length[i]), V1, {TrackKind::Audio, 0}, false).ok) return false;
+            }
+            Clip tail = makeGeneratorClip(p, "color", 10);
+            tail.name = "Tail";
+            tail.start = 80;
+            return edit::overwrite(p, s, V1, tail).ok;
+        }));
+        auto order = [&] {
+            QStringList out;
+            for (const Clip& c : state()->sequence()->videoTracks[0].clips) out << QString::fromStdString(c.name) + "@" + QString::number(c.start);
+            return out.join(", ");
+        };
+        auto soundOf = [&](const char* name) {
+            const Clip* v = clipNamed(*state()->sequence(), name);
+            for (const Clip& a : state()->sequence()->audioTracks[0].clips)
+                if (a.mediaId == v->mediaId) return a.start;
+            return FrameTime(-1);
+        };
+        QCOMPARE(order(), QString("Shot 10@0, Shot 2@30, Shot 1@50, Tail@80"));
+        std::vector<Id> three;
+        for (size_t i = 0; i < 3; ++i) three.push_back(state()->sequence()->videoTracks[0].clips[i].id);
+
+        // Sort by name: the three selected back to back from where the first was, numbers read as numbers, their sound
+        // with them, the tail moved up by the gaps closed; one undo step.
+        state()->setSelection(three, false);
+        const size_t undos = state()->history().undoCount();
+        win_->findChild<QAction*>("sortByName")->trigger();
+        QCOMPARE(order(), QString("Shot 1@0, Shot 2@15, Shot 10@25, Tail@60"));
+        QCOMPARE(soundOf("Shot 1"), FrameTime(0));
+        QCOMPARE(soundOf("Shot 10"), FrameTime(25));
+        QCOMPARE(state()->history().undoCount(), undos + 1);
+        QCOMPARE(state()->selectedClips().size(), size_t(3));
+        state()->undo();
+        QCOMPARE(order(), QString("Shot 10@0, Shot 2@30, Shot 1@50, Tail@80"));
+        QCOMPARE(soundOf("Shot 1"), FrameTime(50));
+        state()->redo();
+        // By source timecode, by reel (then timecode), by scene and take, and by name the other way.
+        state()->setSelection(three, false);
+        win_->findChild<QAction*>("sortByTimecode")->trigger();
+        QCOMPARE(order(), QString("Shot 2@0, Shot 1@10, Shot 10@25, Tail@60"));
+        win_->findChild<QAction*>("sortByReel")->trigger();
+        QCOMPARE(order(), QString("Shot 10@0, Shot 1@20, Shot 2@35, Tail@60"));
+        win_->findChild<QAction*>("sortByTake")->trigger();
+        QCOMPARE(order(), QString("Shot 1@0, Shot 2@15, Shot 10@25, Tail@60"));
+        win_->findChild<QAction*>("sortByNameDescending")->trigger();
+        QCOMPARE(order(), QString("Shot 10@0, Shot 2@20, Shot 1@30, Tail@60"));
+        // Nothing selected: the whole target track, the gap before the tail closed.
+        state()->setSelection({}, false);
+        QVERIFY(win_->sortClips(edit::SortKey::Name));
+        QCOMPARE(order(), QString("Shot 1@0, Shot 2@15, Shot 10@25, Tail@45"));
+
+        // The Editor Keyboard plugged in.
+        SpeedEditorControl* se = win_->speedEditor();
+        se->setEnabled(false);  // (no looking for real devices)
+        auto written = std::make_shared<std::vector<std::vector<uint8_t>>>();
+        HidDeviceInfo info;
+        info.vendor = speed::kVendor;
+        info.product = speed::kEditorKeyboard;
+        QString err;
+        QVERIFY2(se->attach(std::unique_ptr<HidDevice>(new FakeSpeedEditor(written)), info, &err), qPrintable(err));
+        auto keys = [](std::initializer_list<Key> held) {
+            std::vector<uint8_t> r(13, 0);
+            r[0] = 4;
+            size_t i = 0;
+            for (Key k : held) {
+                r[1 + i * 2] = uint8_t(k);
+                r[2 + i * 2] = uint8_t(uint16_t(k) >> 8);
+                ++i;
+            }
+            return r;
+        };
+        auto press = [&](Key k) {
+            se->feed(keys({k}));
+            se->feed(keys({}));
+        };
+        auto wheel = [&](speed::JogMode mode, int32_t v) {
+            se->feed({3, uint8_t(mode), uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24), 0});
+        };
+        const double rate = state()->sequence()->fpsValue();
+
+        // The keypad's digits fill a timecode from the right; "+" or "-" first makes it a move.
+        FrameTime t = 0;
+        bool relative = true;
+        QVERIFY(SpeedEditorControl::readTimecodeEntry("1012", {25, 1}, t, relative));
+        QCOMPARE(t, FrameTime(262));
+        QVERIFY(!relative);
+        QVERIFY(SpeedEditorControl::readTimecodeEntry("+100", {25, 1}, t, relative));
+        QCOMPARE(t, FrameTime(25));
+        QVERIFY(relative);
+        QVERIFY(SpeedEditorControl::readTimecodeEntry("-5", {25, 1}, t, relative));
+        QCOMPARE(t, FrameTime(-5));
+        QVERIFY(SpeedEditorControl::readTimecodeEntry("1000", {30000, 1001}, t, relative));
+        QCOMPARE(t, FrameTime(300));
+        QVERIFY(!SpeedEditorControl::readTimecodeEntry("12a", {25, 1}, t, relative));
+        QVERIFY(!SpeedEditorControl::readTimecodeEntry("123456789", {25, 1}, t, relative));
+        // TIME CODE, then the keys typed as a key sequence, then DUR ENTER: the playhead at that timecode (TIMELINE first,
+        // so the program monitor is the one it moves).
+        press(Key::Timeline);
+        state()->setPlayhead(0);
+        press(Key::Timecode);
+        QVERIFY(se->enteringTimecode());
+        QTest::keyClicks(win_.get(), "1");
+        press(Key::DoubleZero);
+        QCOMPARE(se->timecodeEntry(), QString("100"));
+        QTest::keyClick(win_.get(), Qt::Key_Backspace);
+        QTest::keyClick(win_.get(), Qt::Key_Backspace);
+        QTest::keyClicks(win_.get(), "12");
+        QCOMPARE(se->timecodeEntry(), QString("112"));
+        press(Key::DurationEnter);
+        QVERIFY(!se->enteringTimecode());
+        const FrameTime there = FrameTime(std::llround(rate)) + 12;
+        QTRY_COMPARE(state()->playhead(), there);
+        // A move: "+5", then Enter on the keyboard.
+        press(Key::Timecode);
+        QTest::keyClicks(win_.get(), "+5");
+        QTest::keyClick(win_.get(), Qt::Key_Return);
+        QTRY_COMPARE(state()->playhead(), there + 5);
+        // Esc puts the entry away, going nowhere; the digits are the keyboard's own again.
+        press(Key::Timecode);
+        QTest::keyClicks(win_.get(), "3");
+        QTest::keyClick(win_.get(), Qt::Key_Escape);
+        QVERIFY(!se->enteringTimecode());
+        press(Key::DurationEnter);
+        QCOMPARE(state()->playhead(), there + 5);
+
+        // F/TC: the readouts in feet and frames, and back.
+        setCounterDisplay(Counter::Timecode);
+        press(Key::FrameTimecode);
+        QCOMPARE(counterDisplay(), Counter::Feet);
+        press(Key::FrameTimecode);
+        QCOMPARE(counterDisplay(), Counter::Timecode);
+        // CAM, DATE TIME and CLIP NAME put the media bin in that order.
+        auto* list = win_->findChild<QTreeView*>("mediaList");
+        QVERIFY(list);
+        press(Key::Camera);
+        QCOMPARE(list->header()->sortIndicatorSection(), MediaBinModel::columnOf("camera"));
+        press(Key::DateTime);
+        QCOMPARE(list->header()->sortIndicatorSection(), MediaBinModel::columnOf("created"));
+        press(Key::ClipName);
+        QCOMPARE(list->header()->sortIndicatorSection(), MediaBinModel::columnOf("name"));
+        list->sortByColumn(-1, Qt::AscendingOrder);  // (back to project order: the bin's board in later tests shows it)
+
+        // SHTL in Trim mode trims the edit as it plays, at the shuttle's speed (moved by hand here); back to the middle
+        // keeps it, in one undo step.
+        win_->setManualTrimShuttle(true);
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        press(Key::Shuttle);
+        state()->setPlayhead(24);
+        program->seek(24);
+        press(Key::Roll);  // the edit at 25, both sides
+        QVERIFY(win_->trimEdit());
+        QCOMPARE(win_->trimEdit()->side, 0);
+        const size_t before = state()->history().undoCount();
+        wheel(speed::JogMode::AbsoluteDeadZero, 1800);  // 2x
+        QVERIFY(win_->trimShuttling());
+        QCOMPARE(win_->trimShuttleRate(), 2.0);
+        QVERIFY(!program->isPlaying());
+        win_->advanceTrimShuttle(5 / rate);
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(35));
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 10")->start, FrameTime(35));
+        wheel(speed::JogMode::AbsoluteDeadZero, 600);  // slower: a half
+        QCOMPARE(win_->trimShuttleRate(), 0.5);
+        win_->advanceTrimShuttle(4 / rate);
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(37));
+        wheel(speed::JogMode::AbsoluteDeadZero, -1100);  // back the other way at 1x
+        QCOMPARE(win_->trimShuttleRate(), -1.0);
+        win_->advanceTrimShuttle(3 / rate);
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(34));
+        wheel(speed::JogMode::AbsoluteDeadZero, 0);  // the middle: kept
+        QVERIFY(!win_->trimShuttling());
+        QCOMPARE(state()->history().undoCount(), before + 1);
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(34));
+        state()->undo();
+        QCOMPARE(clipNamed(*state()->sequence(), "Shot 2")->end(), FrameTime(25));
+        press(Key::Escape);
+        win_->setManualTrimShuttle(false);
+        se->detach();
+        state()->newProject();
     }
 
     void importImageSequences() {
@@ -16634,6 +17136,80 @@ private slots:
         state()->newProject();
     }
 
+    void translateTranscriptBySentence() {
+        // What is said, translated a sentence at a time into a caption track: one caption to each original sentence,
+        // at the time its words take.
+        auto* panel = win_->findChild<TranscriptPanel*>();
+        QVERIFY(panel);
+        QVERIFY(panel->findChild<QAction*>("translateTranscript"));
+        const ModelPack* ende = translationModel("en", "de");
+        if (!translatorAvailable() || !ende || !ende->installed()) QSKIP("Set MONTAGE_TRANSLATION_MODELS to test with the en-de model");
+        state()->newProject();
+        QVERIFY(state()->edit("Talk", [&](Project& p, Sequence& s) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = MediaKind::Audio;
+            m.hasAudio = true;
+            m.duration = 12;
+            m.name = "talk.wav";
+            auto t = std::make_shared<Transcript>();
+            t->language = "en";
+            TranscriptSegment seg;
+            const std::vector<std::pair<const char*, double>> said = {
+                {"Hello", 0.5},  {"world.", 0.9},   {"The", 2.0},       {"meeting", 2.3},  {"starts", 2.8}, {"at", 3.2},
+                {"nine", 3.4},   {"o'clock", 3.8},  {"tomorrow", 4.4},  {"morning.", 5.0}, {"Thank", 7.2},  {"you.", 7.6}};
+            for (const auto& [w, at] : said) seg.words.push_back({at, at + 0.35, w, 1});
+            t->segments.push_back(seg);
+            m.transcript = t;
+            p.media.push_back(m);
+            Clip c;
+            c.id = p.newId();
+            c.mediaId = m.id;
+            c.duration = FrameTime(12 * s.fpsValue());
+            s.audioTracks.at(0).clips.push_back(c);
+            return true;
+        }));
+        panel->setMode(TranscriptPanel::Mode::Sequence);
+        const CaptionTrack english = transcriptSentenceTrack(state()->project(), *state()->sequence());
+        QCOMPARE(english.captions.size(), size_t(3));
+        QString error;
+        const Id made = panel->translateTranscript("de", &error);
+        QVERIFY2(made, qPrintable(error));
+        const CaptionTrack& german = state()->sequence()->captionTracks.back();
+        QCOMPARE(german.id, made);
+        QCOMPARE(german.language, std::string("de"));
+        QCOMPARE(QString::fromStdString(german.name), QString("Transcript (German)"));
+        QCOMPARE(german.captions.size(), english.captions.size());
+        for (size_t i = 0; i < german.captions.size(); ++i) {
+            QCOMPARE(german.captions[i].start, english.captions[i].start);
+            QCOMPARE(german.captions[i].end, english.captions[i].end);
+            QVERIFY(!german.captions[i].text.empty() && german.captions[i].text != english.captions[i].text);
+        }
+        QVERIFY2(QString::fromStdString(german.captions[0].text).startsWith("Hallo"), german.captions[0].text.c_str());
+        QCOMPARE(state()->undoText(), QString("Translate Transcript"));
+        state()->undo();
+        QVERIFY(state()->sequence()->captionTracks.empty());
+        // The same through MCP, on the saved project.
+        const QString path = dir_.path() + "/translate-transcript.montage";
+        QVERIFY(saveProject(state()->project(), path.toStdString()));
+        McpServer server;
+        const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                              {"params", QJsonObject{{"name", "montage_translate_captions"},
+                                                     {"arguments", QJsonObject{{"project", path}, {"to", "de"}, {"transcript", true}}},
+                                                     {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                           {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+        const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+        const QJsonObject result = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        QVERIFY2(!result.value("isError").toBool(), QJsonDocument(result).toJson().constData());
+        Project back;
+        QVERIFY(loadProject(path.toStdString(), back));
+        QCOMPARE(back.active()->captionTracks.size(), size_t(1));
+        const CaptionTrack& viaMcp = back.active()->captionTracks[0];
+        QCOMPARE(viaMcp.captions.size(), english.captions.size());
+        for (size_t i = 0; i < viaMcp.captions.size(); ++i) QCOMPARE(viaMcp.captions[i].start, english.captions[i].start);
+        state()->newProject();
+    }
+
     void captionsPanelFileFormats() {
         // Each format the Captions panel writes, read back as a new track with the same captions.
         auto* panel = win_->findChild<CaptionsPanel*>();
@@ -16791,6 +17367,101 @@ private slots:
         state()->undo();
         QCOMPARE(caps()[0].start, FrameTime(104));
         state()->setSnapping(snapping);
+        panel->setLimits(saved);
+        state()->newProject();
+    }
+
+    void captionsFollowShotChangesInsideClips() {
+        // One clip whose footage cuts from red to green at frame 50: a caption starting just after that cut is fixed onto
+        // it without Detect Shot Changes run first (the panel looks inside the clip as its check runs, and keeps what it
+        // found with the project).
+        auto* panel = win_->findChild<CaptionsPanel*>();
+        QVERIFY(panel);
+        const QString film = dir_.path() + "/inside-cut.mp4";
+        {
+            Project gen = makeDefaultProject();
+            Sequence& gs = *gen.active();
+            gs.width = 320, gs.height = 180, gs.fps = {25, 1};
+            for (int i = 0; i < 2; ++i) {
+                Clip c = makeGeneratorClip(gen, "color", 50);
+                c.start = i * 50;
+                c.generator.params["color.r"] = Param(i ? 0.1 : 0.8);
+                c.generator.params["color.g"] = Param(i ? 0.7 : 0.1);
+                c.generator.params["color.b"] = Param(0.1);
+                QVERIFY(edit::overwrite(gen, gs, {TrackKind::Video, 0}, c).ok);
+            }
+            ExportSettings st = findExportPreset("H.264 - High Quality")->settings;
+            st.path = film.toStdString();
+            st.preset = "ultrafast";
+            st.audioCodec = "none";
+            std::string err;
+            QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
+        }
+        state()->newProject();
+        const auto media = state()->importFiles({film});
+        QCOMPARE(media.size(), size_t(1));
+        Id track = 0;
+        QVERIFY(state()->edit("Place", [&](Project& p, Sequence& s) {
+            s.width = 320, s.height = 180, s.fps = {25, 1};
+            if (!edit::placeMedia(p, s, media[0], 0, 0, 100, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok) return false;
+            CaptionTrack t;
+            t.id = track = p.newId();
+            t.captions = {{55, 120, "Starts just after the cut", {}}};
+            s.captionTracks.push_back(t);
+            return true;
+        }));
+        const CaptionLimits saved = panel->limits();
+        panel->setLimits(CaptionLimits{});
+        panel->setCurrentTrack(track);
+        auto caps = [&] { return state()->sequence()->captionTracks.front().captions; };
+        // Fix Timing waits for the look to end, then starts the caption on the cut.
+        QCOMPARE(panel->fixTiming(), 1);
+        QCOMPARE(caps()[0].start, FrameTime(50));
+        QCOMPARE(panel->shotChangeLooks(), 0);
+        QCOMPARE(panel->shotChanges(), std::vector<FrameTime>{50});
+        // Nothing was marked: what was found is the footage's, kept with the project (and not undone with the fix).
+        const Clip& clip = state()->sequence()->videoTracks[0].clips[0];
+        QVERIFY(clip.markers.empty());
+        const MediaItem* item = state()->project().findMedia(media[0]);
+        QVERIFY(item && item->analysis && item->analysis->has(AnalysisKind::SceneCuts));
+        QCOMPARE(item->analysis->cuts.size(), size_t(1));
+        QVERIFY(std::abs(item->analysis->cuts[0] - 2.0) < 0.05);
+        state()->undo();
+        QCOMPARE(caps()[0].start, FrameTime(55));
+        QVERIFY(panel->issues()[0] & kCaptionNearShotChange);
+        QCOMPARE(panel->shotChanges(), std::vector<FrameTime>{50});
+        // Saved and opened again, it is not looked for again.
+        const QString saved_ = dir_.path() + "/inside-cut.montage";
+        QVERIFY(saveProject(state()->project(), saved_.toStdString()));
+        Project back;
+        QVERIFY(loadProject(saved_.toStdString(), back));
+        QVERIFY(footageWantingShotChanges(back, *back.active()).empty());
+        QCOMPARE(captionShotChanges(*back.active(), &back), std::vector<FrameTime>{50});
+
+        // Over MCP, a project whose footage was never looked at: checked, the caption is reported near the cut, and
+        // fix_timing starts it on it.
+        {
+            Project fresh = back;
+            for (MediaItem& m : fresh.media) m.analysis.reset();
+            const QString path = dir_.path() + "/inside-cut-mcp.montage";
+            QVERIFY(saveProject(fresh, path.toStdString()));
+            McpServer server;
+            auto call = [&](const QJsonObject& args) {
+                const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                      {"params", QJsonObject{{"name", "montage_edit_captions"}, {"arguments", args},
+                                                             {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                   {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+                const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+                return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            };
+            const QJsonObject listed = call({{"project", path}, {"action", "shot_changes"}}).value("structuredContent").toObject();
+            QCOMPARE(listed.value("shot_changes").toArray().size(), 1);
+            QCOMPARE(listed.value("shot_changes").toArray()[0].toObject().value("frame").toInt(), 50);
+            QVERIFY(!call({{"project", path}, {"action", "fix_timing"}}).value("isError").toBool());
+            Project fixed;
+            QVERIFY(loadProject(path.toStdString(), fixed));
+            QCOMPARE(fixed.active()->captionTracks.front().captions[0].start, FrameTime(50));
+        }
         panel->setLimits(saved);
         state()->newProject();
     }
@@ -18486,6 +19157,29 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(!state()->sequence()->trackGroups[0].pan);
         dlg->switchBox("groupPan")->click();
         QVERIFY(state()->sequence()->trackGroups[0].pan);
+        // Solo, lock and show are switches of their own beside mute.
+        for (const char* name : {"groupMute", "groupSolo", "groupLock", "groupShow"}) QVERIFY(dlg->switchBox(name)->isChecked());
+        dlg->switchBox("groupLock")->click();
+        QVERIFY(!state()->sequence()->trackGroups[0].lock && state()->sequence()->trackGroups[0].mute);
+        dlg->switchBox("groupLock")->click();
+        QVERIFY(state()->sequence()->trackGroups[0].lock);
+        // A track folder is listed with the tracks; ticked, the group holds it whole, and unticked lets it go.
+        QVERIFY(state()->apply("Folder", [](Project&, Sequence& s) { return edit::setTrackFolder(s, {{TrackKind::Audio, 2}}, "Room"); }));
+        auto folderRow = [&] {
+            for (int i = 0; i < dlg->tracks()->count(); ++i)
+                if (dlg->tracks()->item(i)->data(Qt::UserRole + 1).toString() == QLatin1String("A/Room")) return i;
+            return -1;
+        };
+        QTRY_VERIFY(folderRow() >= 0);
+        dlg->tracks()->item(folderRow())->setCheckState(Qt::Checked);
+        QCOMPARE(state()->sequence()->trackGroups[0].folders, std::vector<std::string>{"A/Room"});
+        dlg->tracks()->item(folderRow())->setCheckState(Qt::Unchecked);
+        QVERIFY(state()->sequence()->trackGroups[0].folders.empty());
+        state()->undo();
+        QCOMPARE(state()->sequence()->trackGroups[0].folders, std::vector<std::string>{"A/Room"});
+        state()->undo();
+        state()->undo();
+        QVERIFY(state()->sequence()->trackGroups[0].folders.empty() && track(2).folder.empty());
         // A2's colour chosen from the keyboard, and its clips drawn in it.
         dlg->tracks()->setCurrentRow(rowOf(1));
         QComboBox* color = dlg->colorBox();
@@ -25175,6 +25869,186 @@ const auto seq = [this] { return state()->sequence(); };
         state()->newProject();
     }
 
+    void scriptPanelTwoUpTypingAndRevisions() {
+        // Two takes (a red still and a blue one) whose transcripts both say the first speech.
+        state()->newProject();
+        auto still = [&](const char* name, QColor colour) {
+            QImage q(64, 36, QImage::Format_RGB32);
+            q.fill(colour);
+            const QString path = dir_.path() + "/" + name;
+            QFile::remove(path);
+            return q.save(path) ? path : QString();
+        };
+        const auto ids = state()->importFiles({still("redtake.png", QColor(220, 30, 30)), still("bluetake.png", QColor(30, 40, 220))});
+        QCOMPARE(ids.size(), size_t(2));
+        auto said = [](double at, const QString& text) {
+            auto t = std::make_shared<Transcript>();
+            TranscriptSegment seg;
+            seg.start = at;
+            seg.text = text.toStdString();
+            for (const QString& w : text.split(' ')) {
+                seg.words.push_back({at, at + 0.3, w.toStdString(), -1, {}});
+                at += 0.4;
+            }
+            seg.end = at;
+            t->segments.push_back(seg);
+            return t;
+        };
+        QVERIFY(state()->edit("Transcribe", [&](Project& p, Sequence&) {
+            p.findMedia(ids[0])->transcript = said(1.0, "ask not what your country can do for you");
+            p.findMedia(ids[1])->transcript = said(2.0, "ask not what your country can do for you");
+            return true;
+        }));
+        win_->findChild<QAction*>("showLinedScript")->trigger();
+        auto* panel = win_->findChild<LinedScriptPanel*>();
+        QVERIFY(panel);
+        QTRY_VERIFY(panel->isVisible());
+        QVERIFY(panel->setScript("ask.fountain", "Title: Ask\n\nINT. HALL - DAY\n\nJFK\nAsk not what your country can do for you.\n\n"
+                                                 "JFK\nA line nobody says yet.\n"));
+        const ProjectScript& script = state()->project().script;
+        QCOMPARE(script.readings.size(), size_t(2));
+        QCOMPARE(script.readings[0].size(), size_t(2));
+        QVERIFY(script.readings[1].empty());
+
+        // Two-Up: the line's two takes side by side, each named under its half.
+        QVERIFY(!panel->twoUp(1));
+        QVERIFY(panel->twoUp(0));
+        QVERIFY(panel->twoUpShown());
+        const bool redLeft = panel->twoUpLabel(false) == "redtake.png";
+        QCOMPARE(panel->twoUpLabel(redLeft), QString("bluetake.png"));  // (the other half)
+        const QString lineShown = win_->findChild<QLabel*>("twoUpLine")->text();
+        QVERIFY2(lineShown.contains("Ask not what your country"), qPrintable(lineShown));
+        QTRY_VERIFY(!panel->twoUpViewer()->image().isNull());
+        const QImage two = panel->twoUpViewer()->image();
+        QVERIFY(two.width() >= 2 * two.height());
+        const QColor left = two.pixelColor(two.width() / 4, two.height() / 2), right = two.pixelColor(3 * two.width() / 4, two.height() / 2);
+        const QColor& red = redLeft ? left : right;
+        const QColor& blue = redLeft ? right : left;
+        QVERIFY2(red.red() > 180 && red.blue() < 90, qPrintable(red.name()));
+        QVERIFY2(blue.blue() > 180 && blue.red() < 90, qPrintable(blue.name()));
+        auto* sound = win_->findChild<QPushButton*>("twoUpSound");
+        sound->click();
+        QCOMPARE(sound->text(), QString("Sound: Right"));
+        QVERIFY(panel->twoUpPlayer()->sequence() && panel->twoUpPlayer()->sequence()->name == "Two-Up");
+        win_->findChild<QPushButton*>("twoUpClose")->click();
+        QVERIFY(!panel->twoUpShown());
+
+        // Typing: a scene heading is laid out as one while it is typed, a cue and its speech indented under it; the pages
+        // follow when it is put in, the lines already there keeping their takes, in one undo step.
+        const size_t undos = state()->history().undoCount();
+        panel->setTyping(true);
+        QTextEdit* ed = panel->typingEditor();
+        QTRY_VERIFY(ed->isVisible());
+        QCOMPARE(ed->toPlainText().toStdString(), script.text);
+        // The box keeps Return (and the other keys typing uses) from the window's shortcuts: Return there is a new line,
+        // not Render In to Out. (Return is sent straight to the box: the test's own key route goes through the window's
+        // shortcuts first.)
+        {
+            QKeyEvent over(QEvent::ShortcutOverride, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+            over.ignore();
+            QApplication::sendEvent(ed, &over);
+            QVERIFY(over.isAccepted());
+        }
+        auto typeReturn = [&] {
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+            QApplication::sendEvent(ed, &press);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+            QApplication::sendEvent(ed, &release);
+        };
+        ed->setFocus();
+        ed->moveCursor(QTextCursor::End);
+        if (!ed->toPlainText().endsWith('\n')) typeReturn();
+        const int blocks = ed->document()->blockCount();
+        typeReturn();
+        QCOMPARE(ed->document()->blockCount(), blocks + 1);
+        QTest::keyClicks(ed, "int. kitchen - night");
+        QVERIFY(!QString::fromStdString(script.text).contains("kitchen"));  // (not in the project yet)
+        QVERIFY(std::none_of(panel->layout().rows.begin(), panel->layout().rows.end(),
+                             [](const auto& r) { return r.text.contains("KITCHEN", Qt::CaseInsensitive); }));  // (nor on the pages)
+        QCoreApplication::processEvents();  // (the layout follows each key once its edit is done)
+        QTextBlock heading = ed->document()->lastBlock();
+        QCOMPARE(heading.text(), QString("int. kitchen - night"));
+        QVERIFY2(heading.userState() == int(TypedLine::Heading), qPrintable(ed->toPlainText().right(80).replace("\n", "|")));
+        QTextCursor in(heading);
+        in.movePosition(QTextCursor::NextCharacter);
+        QCOMPARE(in.charFormat().fontCapitalization(), QFont::AllUppercase);
+        QVERIFY(in.charFormat().fontWeight() >= QFont::Bold);
+        typeReturn();
+        typeReturn();
+        QTest::keyClicks(ed, "MARY");
+        QCoreApplication::processEvents();
+        QCOMPARE(ed->document()->lastBlock().userState(), int(TypedLine::Character));
+        QVERIFY(ed->document()->lastBlock().blockFormat().leftMargin() > 0);
+        typeReturn();
+        QTest::keyClicks(ed, "(softly)");
+        QCoreApplication::processEvents();
+        QCOMPARE(ed->document()->lastBlock().userState(), int(TypedLine::Parenthetical));
+        typeReturn();
+        QTest::keyClicks(ed, "Who is there?");
+        QCoreApplication::processEvents();
+        const QTextBlock speech = ed->document()->lastBlock();
+        QCOMPARE(speech.userState(), int(TypedLine::Dialogue));
+        QVERIFY(speech.blockFormat().leftMargin() > 0 && speech.blockFormat().leftMargin() < speech.previous().previous().blockFormat().leftMargin());
+        QCOMPARE(heading.userState(), int(TypedLine::Heading));
+        QVERIFY(panel->commitTyping());
+        QVERIFY(QString::fromStdString(script.text).contains("Who is there?"));
+        QCOMPARE(script.readings.size(), size_t(3));
+        QCOMPARE(script.readings[0].size(), size_t(2));
+        QVERIFY(std::any_of(panel->layout().rows.begin(), panel->layout().rows.end(), [](const auto& r) {
+            return r.kind == ScriptBlock::Kind::Heading && r.text.contains("KITCHEN", Qt::CaseInsensitive);
+        }));
+        QCOMPARE(state()->history().undoCount(), undos + 1);
+        state()->undo();
+        QVERIFY(!QString::fromStdString(script.text).contains("kitchen"));
+        QCOMPARE(script.readings[0].size(), size_t(2));
+        QTRY_VERIFY(!ed->toPlainText().contains("kitchen"));
+        state()->redo();
+        panel->setTyping(false);
+        QVERIFY(!panel->typing());
+
+        // A revision: the next draft's changed line is starred and its page issued on blue; line one keeps its takes.
+        QVERIFY(panel->newRevision());
+        QCOMPARE(script.revisions.size(), size_t(1));
+        QCOMPARE(script.revisions[0].name, std::string("Blue"));
+        std::string draft = script.text;
+        const size_t at = draft.find("A line nobody says yet.");
+        QVERIFY(at != std::string::npos);
+        draft.replace(at, std::string("A line nobody says yet.").size(), "Ask again what you can do.");
+        QVERIFY(panel->revise(QString::fromStdString(draft)));
+        QCOMPARE(script.readings[0].size(), size_t(2));
+        QCOMPARE(panel->layout().paper(0), QColor("#c9dcf2"));
+        QVERIFY(win_->findChild<QLabel*>("linedScriptSummary")->text().contains("Blue"));
+        QVERIFY(std::any_of(panel->layout().rows.begin(), panel->layout().rows.end(),
+                            [](const auto& r) { return r.starred && r.text.contains("again"); }));
+        QVERIFY(std::none_of(panel->layout().rows.begin(), panel->layout().rows.end(),
+                             [](const auto& r) { return r.starred && r.text.contains("Ask not"); }));
+        // A note on line one, numbered beside it; cleared again.
+        QVERIFY(panel->setNote(0, "Watch the eyeline"));
+        QCOMPARE(panel->layout().notes.size(), size_t(1));
+        QCOMPARE(panel->layout().notes[0].line, 0);
+        QVERIFY(panel->setNote(0, ""));
+        QVERIFY(panel->layout().notes.empty());
+        state()->undo();
+        QTRY_COMPARE(panel->layout().notes.size(), size_t(1));  // (the pages follow an undo a moment later)
+
+        // A take transcribed after the script was read lands on the lines it says, in the transcription's undo step.
+        const auto green = state()->importFiles({still("greentake.png", QColor(30, 200, 40))});
+        QCOMPARE(green.size(), size_t(1));
+        auto reads = [&](int line, Id m) {
+            const auto& rs = state()->project().script.readings[size_t(line)];
+            return std::any_of(rs.begin(), rs.end(), [&](const ScriptReading& r) { return r.media == m; });
+        };
+        QVERIFY(state()->edit("Transcribe", [&](Project& p, Sequence&) {
+            p.findMedia(green[0])->transcript = said(3.0, "ask again what you can do");
+            return true;
+        }));
+        QVERIFY(reads(1, green[0]));
+        QTRY_VERIFY(std::any_of(panel->layout().segments.begin(), panel->layout().segments.end(), [](const auto& s) { return s.line == 1; }));
+        state()->undo();
+        QVERIFY(!reads(1, green[0]));
+        state()->newProject();
+    }
+
     void galleryAndClipStrip() {
         // The demo (Red, then Blue on V1; a title over Red on V2), saved: its gallery beside it.
         const QString path = dir_.path() + "/gallery-demo.montage";
@@ -27464,6 +28338,39 @@ const auto seq = [this] { return state()->sequence(); };
             return false;
         };
         QTRY_VERIFY(placeRow());
+        // A stroke picked: Add Dash makes a solid line dashed, then repeats its last dash and gap; Remove Dash takes the
+        // last pair off again (each one undo step), and is off while only the first pair is left.
+        QVERIFY(state()->edit("Stroke", [id](Project&, Sequence& s) {
+            Effect& g = edit::clipById(s, id)->generator;
+            std::vector<ShapeItem> items = shapeContents(g);
+            ShapeItem stroke;
+            stroke.type = "stroke", stroke.id = "stroke1";
+            items.push_back(stroke);
+            setShapeContents(g, items);
+            return true;
+        }));
+        QTRY_VERIFY((list = inspector->findChild<QComboBox*>("shapeItems")) != nullptr && list->findData(QStringLiteral("stroke1")) >= 0);
+        const int strokeRow = list->findData(QStringLiteral("stroke1"));
+        list->setCurrentIndex(strokeRow);
+        emit list->activated(strokeRow);
+        QTRY_VERIFY(inspector->findChild<QPushButton*>("addStrokeDash") != nullptr);
+        QVERIFY(strokeDashes(gen(), "stroke1").empty());
+        QVERIFY(!inspector->findChild<QPushButton*>("removeStrokeDash")->isEnabled());
+        inspector->findChild<QPushButton*>("addStrokeDash")->click();
+        QTRY_COMPARE(strokeDashes(gen(), "stroke1"), (std::vector<double>{10, 10}));
+        QVERIFY(state()->edit("Dashes", [id](Project&, Sequence& s) {
+            setStrokeDashes(edit::clipById(s, id)->generator, "stroke1", {12, 4});
+            return true;
+        }));
+        QTRY_VERIFY(inspector->findChild<QPushButton*>("addStrokeDash") != nullptr);
+        inspector->findChild<QPushButton*>("addStrokeDash")->click();
+        QTRY_COMPARE(strokeDashes(gen(), "stroke1"), (std::vector<double>{12, 4, 12, 4}));
+        QTRY_VERIFY(inspector->findChild<QPushButton*>("removeStrokeDash") && inspector->findChild<QPushButton*>("removeStrokeDash")->isEnabled());
+        inspector->findChild<QPushButton*>("removeStrokeDash")->click();
+        QTRY_COMPARE(strokeDashes(gen(), "stroke1"), (std::vector<double>{12, 4}));
+        QTRY_VERIFY(inspector->findChild<QPushButton*>("removeStrokeDash") && !inspector->findChild<QPushButton*>("removeStrokeDash")->isEnabled());
+        state()->undo();
+        QCOMPARE(strokeDashes(gen(), "stroke1"), (std::vector<double>{12, 4, 12, 4}));
         state()->setSelection({}, false);
     }
 
@@ -31434,7 +32341,10 @@ print("added " + ui["name"])
         const auto dropAt = [&](FrameTime f, Qt::KeyboardModifiers mods) {
             std::unique_ptr<QMimeData> mime(stacked->dragData());
             QVERIFY(mime);
-            const QPoint pos = pointFor(f, V1);
+            // (the pixel nearest the frame, as a drop rounds to the nearest frame: at 1.1 pixels a frame, the pixel
+            // pointFor gives for frame 100 is nearer 99)
+            QPoint pos = pointFor(f, V1);
+            pos.setX(176 + int(std::lround(double(f) * ppf_)) - timeline()->horizontalScrollBar()->value());
             QDragEnterEvent enter(pos, Qt::CopyAction, mime.get(), Qt::LeftButton, mods);
             QApplication::sendEvent(viewport(), &enter);
             QVERIFY(enter.isAccepted());
@@ -36163,8 +37073,45 @@ print("added " + ui["name"])
     }
 };
 
+// Run by ctest in two parts (tests/CMakeLists.txt), each its own process with its own time limit: with
+// MONTAGE_TEST_PART=first, the first half of the test functions in the order they are written; with
+// MONTAGE_TEST_PART=second, the rest, in their order. Without it every test runs, as before.
+#define main montageTestAppMain
 QTEST_MAIN(TestApp)
+#undef main
 #include "test_app.moc"
+
+int main(int argc, char* argv[]) {
+    const QByteArray part = qgetenv("MONTAGE_TEST_PART");
+    if (part.isEmpty()) return montageTestAppMain(argc, argv);
+    if (part != "first" && part != "second") {
+        std::fprintf(stderr, "MONTAGE_TEST_PART is first or second, not %s\n", part.constData());
+        return 2;
+    }
+    // (the test functions as Qt Test finds them: private slots without arguments returning nothing, in the order they are written)
+    std::vector<QByteArray> names;
+    const QMetaObject& meta = TestApp::staticMetaObject;
+    for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+        const QMetaMethod m = meta.method(i);
+        const QByteArray name = m.name();
+        if (m.methodType() != QMetaMethod::Slot || m.access() != QMetaMethod::Private || m.parameterCount() != 0 ||
+            m.returnType() != QMetaType::Void)
+            continue;
+        if (name == "initTestCase" || name == "cleanupTestCase" || name == "init" || name == "cleanup" || name.endsWith("_data")) continue;
+        names.push_back(name);
+    }
+    // (a run naming its own test functions, as the helper processes the tests start do, runs just those)
+    for (int a = 1; a < argc; ++a)
+        for (const QByteArray& name : names)
+            if (QByteArray(argv[a]).split(':').value(0) == name) return montageTestAppMain(argc, argv);
+    const size_t half = names.size() / 2;
+    if (part == "first") names.resize(half);
+    else names.erase(names.begin(), names.begin() + std::ptrdiff_t(half));
+    std::vector<char*> args(argv, argv + argc);
+    for (QByteArray& name : names) args.push_back(name.data());
+    args.push_back(nullptr);
+    return montageTestAppMain(int(args.size()) - 1, args.data());
+}
 
 // (AI models run on the processor in tests, so results do not depend on the machine's GPU: media/Inference.h.)
 [[maybe_unused]] static const bool kCpuInference = (qputenv("MONTAGE_INFERENCE", "cpu"), true);

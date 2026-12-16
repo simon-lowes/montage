@@ -55,6 +55,10 @@ public:
     // in `language`), made to fill their time and put over them on that clip's track, with the new words in the
     // transcript; one undo step. The caller has the speaker's consent. Returns the new clip, or 0.
     Id regenerateSelection(const QString& text, const std::string& language, QString* error = nullptr);
+    // Sequence: what the transcripts say translated into `to` (ISO 639-1) on this computer, each sentence whole, as a
+    // hidden caption track "Transcript (<language>)" with a caption to each sentence at the time its words take; one
+    // undo step. Returns the new track, or 0.
+    Id translateTranscript(const std::string& to, QString* error = nullptr);
 
 public slots:
     void deleteSelection();     // Sequence: ripple-delete the selected words

@@ -517,7 +517,7 @@ void ControlSurface::button(int note, bool down) {
                 break;
             }
             case mcu::Trim: {
-                // Trim on or off for the selected track's mode (Pro Tools' Trim key): Write, Latch and Touch become
+                // Trim on or off for the selected track's mode: Write, Latch and Touch become
                 // their trim modes and back; Read and Off become Trim Touch.
                 QComboBox* mode = mixer_->trackAutomationMode(selectedTrack());
                 if (!mode || !mode->isEnabled()) break;

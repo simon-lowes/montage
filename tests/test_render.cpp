@@ -2012,6 +2012,112 @@ private slots:
         QVERIFY2(worstSample < 1e-5f, qPrintable(QString::number(worstSample)));
     }
 
+    // Nest In to Out keeps a dissolve across In and one across Out (their frames outside carried into the nested
+    // sequence), a locked track between nested ones, and sound tracks mixed differently (pan, fader, an insert,
+    // automation and a folder's fader): every frame and sample is as it was, and one undo puts everything back.
+    void nestInToOutKeepsTransitionsAndMixes() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 160, s.height = 90, s.fps = {25, 1};
+        MediaItem m;
+        std::string err;
+        QVERIFY2(probeMedia(MONTAGE_TEST_DATA_DIR "/jfk.wav", m, &err), err.c_str());
+        m.id = p.newId();
+        p.media.push_back(m);
+        // V1: red into blue at 30 through a 10-frame dissolve (25 to 35), across In at 28.
+        Clip red = colorClip(p, 0.8f, 0.2f, 0.1f, 0, 30), blue = colorClip(p, 0.1f, 0.3f, 0.9f, 30, 50);
+        const Id redId = red.id;
+        s.videoTracks[0].clips = {red, blue};
+        QVERIFY(edit::addTransition(p, s, redId, edit::Edge::Out, "cross_dissolve", 10).ok);
+        // V2, locked: a smaller half-transparent picture over all of it.
+        Clip mid = colorClip(p, 0.9f, 0.9f, 0.2f, 0, 90);
+        mid.motion.params["opacity"] = 70.0;
+        mid.motion.params["scale"] = 40.0;
+        s.videoTracks[1].clips = {mid};
+        s.videoTracks[1].locked = true;
+        // V3: green into bars at 55 through a 12-frame dissolve (49 to 61), across Out at 60.
+        Clip green = colorClip(p, 0.2f, 0.9f, 0.3f, 10, 45);
+        green.motion.params["opacity"] = 50.0;
+        green.motion.params["scale"] = 60.0;
+        const Id greenId = green.id;
+        Clip bars = makeGeneratorClip(p, "bars", 35);
+        bars.start = 55;
+        bars.motion.params["scale"] = 30.0;
+        s.videoTracks[2].clips = {green, bars};
+        QVERIFY(edit::addTransition(p, s, greenId, edit::Edge::Out, "cross_dissolve", 12).ok);
+        // Sound on A1 (panned right, its fader down) and A2 (its left polarity turned over, its fader automated, in a
+        // folder whose fader is down); A3 is free.
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, 80, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false, false, true).ok);
+        QVERIFY(edit::placeMedia(p, s, m.id, 12, 100, 170, {TrackKind::Video, 0}, {TrackKind::Audio, 1}, false, false, true).ok);
+        s.audioTracks[0].pan = 0.6;
+        s.audioTracks[0].volumeDb = -4;
+        Effect flip = makeEffect(p, "channels");
+        flip.params["invert_l"] = 1.0;
+        s.audioTracks[1].effects.push_back(flip);
+        s.audioTracks[1].volumeAuto.keys = {{0, -10.0}, {80, 0.0}};
+        QVERIFY(edit::setTrackFolder(s, {{TrackKind::Audio, 1}}, "Effects").ok);
+        edit::setFolderGain(s, TrackKind::Audio, "Effects", -2);
+        const Id seqId = s.id;
+        const FrameTime a = 28, b = 60, lo = 25, hi = 61;
+        const size_t spf = 48000 / 25;
+        RenderOptions ro;
+        auto frames = [&](const Sequence& q) {
+            std::vector<Image> out;
+            for (FrameTime t = lo - 2; t < hi + 2; ++t) out.push_back(renderProgramFrame(p, q, t, ro));
+            return out;
+        };
+        auto sound = [&](const Sequence& q) {
+            AudioMixer mixer;
+            std::vector<float> out(size_t(hi - lo + 4) * spf * 2);
+            mixer.mix(p, q, int64_t(lo - 2) * int64_t(spf), int((hi - lo + 4) * FrameTime(spf)), out.data());
+            return out;
+        };
+        const std::vector<Image> before = frames(s);
+        const std::vector<float> heard = sound(s);
+        const Project was = p;
+        History h;
+        h.push("Nest In to Out", p);
+        const edit::Result r = edit::nestRange(p, *p.findSequence(seqId), a, b, allTracks(*p.findSequence(seqId)), "Range");
+        QVERIFY2(r.ok, r.error.c_str());
+        const Sequence& after = *p.findSequence(seqId);
+        // A compound on V1 and one on V3 (the locked V2 between them as it was), the sound's on A3; each from In to Out
+        // first, with its pieces from 25 to In and from Out to 61.
+        QCOMPARE(after.videoTracks[1].clips.size(), size_t(1));
+        QCOMPARE(after.audioTracks.size(), size_t(3));
+        QCOMPARE(r.created.size(), size_t(9));
+        for (size_t k = 0; k < 3; ++k) {
+            const Clip* c = edit::clipById(after, r.created[k]);
+            QVERIFY(c && c->start == a && c->end() == b);
+            QCOMPARE(p.findMedia(c->mediaId)->kind, MediaKind::Sequence);
+        }
+        for (size_t k = 3; k < r.created.size(); ++k) {
+            const Clip* c = edit::clipById(after, r.created[k]);
+            QVERIFY(c && ((c->start == lo && c->end() == a) || (c->start == b && c->end() == hi)));
+        }
+        QVERIFY(edit::clipById(after, r.created[0])->linkGroup == edit::clipById(after, r.created[2])->linkGroup);
+        QVERIFY(std::none_of(after.audioTracks[2].clips.begin(), after.audioTracks[2].clips.end(),
+                             [&](const Clip& c) { return p.findMedia(c.mediaId)->kind != MediaKind::Sequence; }));
+        const std::vector<Image> now = frames(after);
+        QCOMPARE(now.size(), before.size());
+        float worst = 0;
+        for (size_t f = 0; f < now.size(); ++f) {
+            QCOMPARE(now[f].px.size(), before[f].px.size());
+            for (size_t i = 0; i < now[f].px.size(); ++i) worst = std::max(worst, std::fabs(now[f].px[i] - before[f].px[i]));
+        }
+        QVERIFY2(worst < 1e-4f, qPrintable(QString::number(worst)));
+        const std::vector<float> nowHeard = sound(after);
+        float worstSample = 0, loud = 0;
+        for (size_t i = 0; i < heard.size(); ++i) {
+            worstSample = std::max(worstSample, std::fabs(nowHeard[i] - heard[i]));
+            loud = std::max(loud, std::fabs(heard[i]));
+        }
+        QVERIFY(loud > 0.02f);
+        QVERIFY2(worstSample < 1e-5f, qPrintable(QString::number(worstSample)));
+        // One undo step puts the project back exactly.
+        QVERIFY(h.undo(p));
+        QVERIFY(p == was);
+    }
+
     void losslessExportComparesExactly() {
         QTemporaryDir dir;
         Project p = makeDefaultProject();
@@ -7443,6 +7549,78 @@ colorspaces:
             rgb(g, 0, 0, c);
             QVERIFY2(std::fabs(c[1] - 0.18f) < 2e-3f, qPrintable(QString("%1: %2").arg(id).arg(c[1])));
         }
+    }
+
+    void moreCameraLogCurves() {
+        // Each maker's formula written out here as published: Sony's S-Log curve over 155/219 of the light in legal
+        // range, Fujifilm's F-Log data sheet, and Insta360's I-Log white paper.
+        auto slog2 = [](double l) {
+            const double t = l * 155 / 219 / 0.9;
+            const double y = t >= 0 ? 0.432699 * std::log10(t + 0.037584) + 0.616596 + 0.03 : t * 5 + 0.030001222851889303;
+            return (64 + y * (940 - 64)) / 1023;
+        };
+        auto flog = [](double x) { return x >= 0.00089 ? 0.344676 * std::log10(0.555556 * x + 0.009468) + 0.790453 : 8.735631 * x + 0.092864; };
+        auto ilog = [](double x) { return x > 0.01104854 ? 0.623992 + 0.280055 * std::log10(x + 0.01) : 5.77837328 * x + 0.09055934; };
+        struct Curve {
+            const char* id;
+            Transfer t;
+            std::function<double(double)> formula;
+            double published[3];  // the makers' own code values for 0 %, 18 % grey and (I-Log: 2200 %, else) 90 % white
+        };
+        const Curve curves[] = {
+            {"slog2-sgamut", Transfer::SLog2, slog2, {90.0 / 1023, 347.0 / 1023, 582.0 / 1023}},
+            {"flog-fgamut", Transfer::FLog, flog, {95.0 / 1023, 470.0 / 1023, 705.0 / 1023}},
+            {"ilog-rec2020", Transfer::ILog, ilog, {0.0905593, 0.422003, 1.0}},
+        };
+        const double lin[7] = {-0.01, 0.0, 0.005, 0.01, 0.18, 0.9, 4.0};
+        for (const Curve& c : curves) {
+            // 0, grey and white against the formula and the makers' tables.
+            const double points[3] = {0.0, 0.18, c.t == Transfer::ILog ? 22.0 : 0.9};
+            for (int i = 0; i < 3; ++i) {
+                const double e = fromLinear(c.t, points[i]);
+                QVERIFY2(std::fabs(e - c.formula(points[i])) < 1e-9, qPrintable(QString("%1 at %2: %3").arg(c.id).arg(points[i]).arg(e, 0, 'f', 9)));
+                QVERIFY2(std::fabs(e - c.published[i]) < 0.001, qPrintable(QString("%1 at %2: %3, published %4").arg(c.id).arg(points[i]).arg(e, 0, 'f', 6).arg(c.published[i], 0, 'f', 6)));
+            }
+            QVERIFY2(std::fabs(fromLinear(c.t, 0.9) - c.formula(0.9)) < 1e-9, c.id);
+            // Back to the same light, below black and past white too.
+            for (double l : lin) {
+                const double e = fromLinear(c.t, l);
+                QVERIFY2(std::fabs(e - c.formula(l)) < 1e-9, qPrintable(QString("%1 at %2").arg(c.id).arg(l)));
+                QVERIFY2(std::fabs(toLinear(c.t, e) - l) < 1e-9 * std::max(1.0, l), qPrintable(QString("%1 back at %2: %3").arg(c.id).arg(l).arg(toLinear(c.t, e))));
+            }
+            // A clip tagged with the space (its Interpret Colour) decodes to the formula's light, in its own gamut and
+            // as a grey in Linear Rec.709; it is offered as a scene-referred input and carries an interop ID.
+            MediaItem m;
+            m.colorOverride = c.id;
+            const ColorSpace& cs = mediaColorSpace(m);
+            QCOMPARE(cs.id, std::string(c.id));
+            QVERIFY(cs.sceneReferred);
+            QVERIFY(std::find(workingColorSpaces().begin(), workingColorSpaces().end(), &cs) != workingColorSpaces().end());
+            QCOMPARE(colorSpaceForInteropId(colorInteropId(cs)), &cs);
+            Image img(4, 1);
+            const double codes[4] = {c.formula(0.0), c.formula(0.05), c.formula(0.18), c.formula(0.9)};
+            const double light[4] = {0.0, 0.05, 0.18, 0.9};
+            for (int x = 0; x < 4; ++x) {
+                float* p = img.at(x, 0);
+                p[0] = float(codes[x]), p[1] = float(codes[(x + 1) % 4]), p[2] = float(codes[(x + 2) % 4]), p[3] = 1;
+            }
+            convertExactly(img, cs, linearColorSpace(cs.primaries));
+            for (int x = 0; x < 4; ++x)
+                for (int ch = 0; ch < 3; ++ch) {
+                    const double want = light[(x + ch) % 4], got = img.at(x, 0)[ch];
+                    QVERIFY2(std::fabs(got - want) < 1e-5 * std::max(1.0, want), qPrintable(QString("%1 pixel %2.%3: %4, wanted %5").arg(c.id).arg(x).arg(ch).arg(got).arg(want)));
+                }
+            const float g = float(c.formula(0.18));
+            Image grey = solid(1, 1, g, g, g);
+            convertColor(grey, cs, *findColorSpace("linear-rec709"), 1000);
+            float out[4];
+            rgb(grey, 0, 0, out);
+            for (int ch = 0; ch < 3; ++ch) QVERIFY2(std::fabs(out[ch] - 0.18f) < 2e-3f, qPrintable(QString("%1 grey: %2").arg(c.id).arg(out[ch])));
+        }
+        // S-Log2's ACES input transforms (a camera's own matrix) read as S-Log2 / S-Gamut, near.
+        bool exact = true;
+        QCOMPARE(acesInputSpace("urn:ampas:aces:transformId:v1.5:IDT.Sony.SLog2_SGamut_Daylight_10i.a1.v1", &exact), std::string("slog2-sgamut"));
+        QVERIFY(!exact);
     }
 
     void curvesAndLuts() {
@@ -17084,6 +17262,88 @@ colorspaces:
             QVERIFY(a.px == b.px);
             QVERIFY(a.px != img.px);
         }
+    }
+
+    void fdlInsideCameraFiles() {
+#ifndef MONTAGE_WITH_FDL
+        QSKIP("Built without FDL support");
+#else
+        QTemporaryDir dir;
+        QFile fdlFile(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fdl/A001C005.fdl"));
+        QVERIFY(fdlFile.open(QIODevice::ReadOnly));
+        const std::string json = fdlFile.readAll().toStdString();
+        // Two camera recordings of the FDL's canvas size: one carrying its FDL in its metadata (a MOV's comment, in its
+        // user data), one with it in the card's sidecar XML beside it (the JSON escaped as XML text, naming that clip).
+        Project src;
+        src.sequences.emplace_back();
+        Sequence& made = src.sequences.back();
+        made.id = src.newId();
+        made.width = 1920, made.height = 1080;
+        made.videoTracks.emplace_back();
+        made.videoTracks[0].clips.push_back(makeGeneratorClip(src, "bars", 2));
+        std::string err;
+        auto record = [&](const std::string& file, const std::string& comment) {
+            ExportSettings st;
+            st.path = file;
+            st.videoCodec = "ffv1";
+            st.audioCodec = "none";
+            if (!comment.empty()) st.formatMetadata["comment"] = comment;
+            return exportSequence(src, made, st, nullptr, nullptr, &err);
+        };
+        const std::string inside = dir.filePath("A001C005.mov").toStdString(), plain = dir.filePath("A001C006.mov").toStdString();
+        QVERIFY2(record(inside, json), err.c_str());
+        QVERIFY2(record(plain, ""), err.c_str());
+        std::string sidecarJson = json;
+        for (const std::string from : {"A001C005.mov", "A001C005"}) sidecarJson.replace(sidecarJson.find(from), from.size(), "A001C006" + from.substr(8));
+        {
+            QFile xml(dir.filePath("A001C006M01.XML"));
+            QVERIFY(xml.open(QIODevice::WriteOnly));
+            xml.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<NonRealTimeMeta>\n  <FramingDecisionList>");
+            xml.write(QString::fromStdString(sidecarJson).toHtmlEscaped().toUtf8());
+            xml.write("</FramingDecisionList>\n</NonRealTimeMeta>\n");
+        }
+        QVERIFY(!embeddedFdl(inside).empty());
+        QVERIFY(!embeddedFdl(plain).empty());
+        // Imported, each frames its clip as the same FDL attached from its own file does: the same FDL on the media, the
+        // same frame lines, and the same picture once framed by the FDL's canvas template.
+        for (const auto& [file, fdl] : {std::pair{inside, json}, std::pair{plain, sidecarJson}}) {
+            Project carried, attached;
+            for (Project* p : {&carried, &attached}) {
+                p->sequences.emplace_back();
+                Sequence& s = p->sequences.back();
+                s.id = p->newId();
+                s.width = 384, s.height = 216;
+                s.videoTracks.emplace_back();
+                MediaItem m;
+                QVERIFY2(probeMedia(file, m, &err), err.c_str());
+                QVERIFY2(!m.fdl.empty(), file.c_str());
+                m.id = p->newId();
+                if (p == &attached) m.fdl.clear();
+                p->media.push_back(m);
+                if (p == &attached) QCOMPARE(attachFdl(*p, fdl, {m.id}, &err), 1);
+                QVERIFY(edit::placeMedia(*p, s, m.id, 0, 0, 2, {TrackKind::Video, 0}, {}, false).ok);
+            }
+            const MediaItem &a = carried.media.back(), &b = attached.media.back();
+            QCOMPARE(a.fdl, b.fdl);
+            const std::vector<FrameLine> la = mediaFrameLines(a), lb = mediaFrameLines(b);
+            QVERIFY(!la.empty() && la.size() == lb.size());
+            for (size_t i = 0; i < la.size(); ++i) QVERIFY(la[i].kind == lb[i].kind && la[i].corners == lb[i].corners);
+            Sequence &sa = carried.sequences.back(), &sb = attached.sequences.back();
+            RenderOptions o;
+            const Image before = renderProgramFrame(carried, sa, 0, o);
+            QCOMPARE(frameClipsWithFdl(carried, sa, {}, "", "", false, nullptr, &err).size(), size_t(1));
+            QCOMPARE(frameClipsWithFdl(attached, sb, {}, "", "", false, nullptr, &err).size(), size_t(1));
+            const Image ia = renderProgramFrame(carried, sa, 0, o), ib = renderProgramFrame(attached, sb, 0, o);
+            QVERIFY(ia.width == ib.width && ia.height == ib.height && std::equal(ia.px.begin(), ia.px.end(), ib.px.begin()));
+            // (and framing it changed the picture: the framing decision fills the frame)
+            QVERIFY(!std::equal(ia.px.begin(), ia.px.end(), before.px.begin()));
+        }
+        // A file carrying none, with no sidecar: nothing attached.
+        QVERIFY(QFile::remove(dir.filePath("A001C006M01.XML")));
+        QVERIFY(embeddedFdl(plain).empty());
+        MediaItem none;
+        QVERIFY(probeMedia(plain, none, &err) && none.fdl.empty());
+#endif
     }
 
     void fdlFraming() {
@@ -31404,7 +31664,7 @@ colorspaces:
             return true;
         })())");
         QVERIFY2(tab.until("__montageWhip.stage === 'sending'", 30), (tab.js("__montageWhip.stage + ': ' + document.getElementById('state').textContent").toString().toStdString() + tab.log().right(1500).toStdString()).c_str());
-        QVERIFY2(tab.until("__test.firstSentAt > 0", 10), "no picture sent");
+        QVERIFY2(tab.until("__test.firstSentAt > 0", 10), ("no picture sent: " + tab.whipVideoStats()).c_str());
         // A second sender while the first is connected: 409.
         QVERIFY(ask("POST", "/whip", "Bearer " + QByteArray::fromStdString(token), "v=0\r\n").startsWith("HTTP/1.1 409"));
         {
@@ -32410,7 +32670,7 @@ colorspaces:
         QElapsedTimer t;
         t.start();
         while (pictures < 30 && t.elapsed() < 15000) QThread::msleep(50);
-        QVERIFY2(pictures >= 30, std::to_string(pictures).c_str());
+        QVERIFY2(pictures >= 30, (std::to_string(pictures) + " pictures: " + tab.whipVideoStats()).c_str());
         const QString before = tab.js(camera).toString();
         const QString session = tab.js("__montageWhip.session").toString();
         QVERIFY(!before.isEmpty() && !session.isEmpty());
@@ -34182,6 +34442,202 @@ colorspaces:
         Project none = makeDefaultProject();
         QCOMPARE(layoutLinedScript(none, nullptr).pages, 0);
         QVERIFY(!exportLinedScriptPdf(layoutLinedScript(none, nullptr), dir.filePath("none.pdf")));
+    }
+
+    // Script revisions, notes per line, takes found again when transcribed, and two readings side by side.
+    void scriptRevisionsNotesAndTwoUp() {
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        int stills = 0;
+        // A take: a still of one colour whose transcript says these speeches, a second apart.
+        auto take = [&](const std::string& name, QColor colour, const std::vector<std::string>& said) -> Id {
+            QImage q(64, 36, QImage::Format_RGB32);
+            q.fill(colour);
+            const QString path = dir.filePath(QStringLiteral("take%1.png").arg(stills++));
+            MediaItem m;
+            if (!q.save(path) || !probeMedia(path.toStdString(), m)) return 0;
+            m.id = p.newId();
+            m.name = name;
+            auto t = std::make_shared<Transcript>();
+            double at = 1;
+            for (const std::string& words : said) {
+                TranscriptSegment seg;
+                seg.start = at;
+                seg.text = words;
+                for (const QString& w : QString::fromStdString(words).split(' ')) {
+                    seg.words.push_back({at, at + 0.35, w.toStdString(), -1, {}});
+                    at += 0.4;
+                }
+                seg.end = at;
+                at += 1;
+                t->segments.push_back(seg);
+            }
+            m.transcript = t;
+            p.media.push_back(m);
+            return m.id;
+        };
+        // Six speeches, each with words of its own.
+        std::vector<std::string> speech;
+        for (int i = 0; i < 6; ++i) {
+            std::string line;
+            for (const char* w : {"a", "b", "c", "d", "e", "f"}) line += (line.empty() ? "" : " ") + std::string("word") + std::to_string(i) + w;
+            speech.push_back(line);
+        }
+        auto scriptOf = [&](const std::vector<std::string>& lines, const std::string& action) {
+            std::string s = "Title: Revised\n\nINT. HALL - DAY\n\n" + action + "\n\n";
+            for (size_t i = 0; i < lines.size(); ++i) s += (i % 2 ? "MARY\n" : "JOHN\n") + lines[i] + ".\n\n";
+            return s;
+        };
+        const Id a = take("a.mov", QColor(220, 30, 30), speech);
+        const Id b = take("b.mov", QColor(30, 40, 220), {speech[0], speech[1], speech[2]});
+        QVERIFY(a && b);
+        QCOMPARE(setProjectScript(p, "revised.fountain", "", scriptOf(speech, "People talk.")), 6);
+        QVERIFY(p.script.revisions.empty() && p.script.blockRevisions.empty());
+        const auto before = p.script.readings;
+        // The colours come in the order pages are issued on.
+        QCOMPARE(revisionColour(0).name, std::string("White"));
+        QCOMPARE(revisionColour(1).name, std::string("Blue"));
+        QCOMPARE(revisionColour(1).color, std::string("#c9dcf2"));
+        QCOMPARE(revisionColour(10).name, std::string("Double Blue"));
+        const ScriptRevision blue = nextScriptRevision(p.script);
+        QCOMPARE(blue.name, std::string("Blue"));
+        QVERIFY(!blue.date.empty());
+        Project bare = makeDefaultProject();
+        QVERIFY(!startScriptRevision(bare, blue));
+        QVERIFY(startScriptRevision(p, blue));
+        // A note on the second line.
+        QVERIFY(setScriptNote(p, 1, "Mary turns away on her last word"));
+        QVERIFY(!setScriptNote(p, 99, "nowhere"));
+        // The Blue draft rewrites the fourth speech and the action; the other lines keep their takes and the note.
+        std::vector<std::string> revised = speech;
+        revised[3] = "brand new words nobody has said yet";
+        reviseProjectScript(p, scriptOf(revised, "People talk quietly."));
+        QCOMPARE(p.script.readings.size(), size_t(6));
+        for (int line : {0, 1, 2, 4, 5}) {
+            QCOMPARE(p.script.readings[size_t(line)].size(), before[size_t(line)].size());
+            for (size_t k = 0; k < before[size_t(line)].size(); ++k) {
+                QCOMPARE(p.script.readings[size_t(line)][k].media, before[size_t(line)][k].media);
+                QCOMPARE(p.script.readings[size_t(line)][k].start, before[size_t(line)][k].start);
+            }
+        }
+        QVERIFY(p.script.readings[3].empty());
+        QCOMPARE(p.script.notes.at(1), std::string("Mary turns away on her last word"));
+        const Screenplay sp = readScreenplay(p.script);
+        int changed = 0;
+        for (size_t i = 0; i < sp.blocks.size(); ++i) {
+            const int r = blockRevision(p.script, i);
+            QVERIFY(r == -1 || r == 0);
+            changed += r == 0;
+            const bool rewritten = QString::fromStdString(sp.blocks[i].text).contains("brand new") ||
+                                   QString::fromStdString(sp.blocks[i].text).contains("quietly");
+            QCOMPARE(r == 0, rewritten);
+        }
+        QCOMPARE(changed, 2);
+        // Laid out: the page is on blue with the revision's name at the top, the changed rows starred, the note numbered.
+        const LinedScriptLayout l = layoutLinedScript(p, nullptr);
+        QCOMPARE(l.pages, 1);
+        QCOMPARE(l.pageRevisions.at(0), 0);
+        QCOMPARE(l.paper(0), QColor("#c9dcf2"));
+        QVERIFY(l.revisionLabel(0).startsWith("Blue Rev."));
+        int starred = 0;
+        for (const auto& r : l.rows) {
+            QCOMPARE(r.starred, r.revision == 0);
+            starred += r.starred;
+        }
+        QVERIFY(starred >= 2);
+        QCOMPARE(l.notes.size(), size_t(1));
+        QCOMPARE(l.notes[0].line, 1);
+        QCOMPARE(l.notes[0].number, 1);
+        QVERIFY(l.noteAt(0, {20.0, l.notes[0].y + LinedScriptLayout::kRow / 2}));
+        QImage img(int(LinedScriptLayout::kPageWidth), int(LinedScriptLayout::kPageHeight), QImage::Format_RGB32);
+        {
+            QPainter painter(&img);
+            paintLinedScriptPage(painter, l, 0);
+        }
+        QCOMPARE(img.pixelColor(5, 5), QColor("#c9dcf2"));
+        auto inked = [&](QRect r) {
+            int n = 0;
+            for (int y = r.top(); y <= r.bottom(); ++y)
+                for (int x = r.left(); x <= r.right(); ++x) n += qGray(img.pixel(x, y)) < 140;
+            return n;
+        };
+        for (const auto& r : l.rows) {
+            const int stars = inked(QRect(494, int(r.y), 10, int(LinedScriptLayout::kRow)));
+            QVERIFY2(r.starred ? stars > 0 : stars == 0, qPrintable(r.text));
+        }
+        const QColor dot = img.pixelColor(int(20.0) - 3, int(l.notes[0].y + LinedScriptLayout::kRow / 2) - 3);
+        QVERIFY2(dot.red() > 200 && dot.blue() < 80, qPrintable(dot.name()));
+        // A first draft prints on white with nothing starred.
+        Project first = p;
+        first.script.revisions.clear(), first.script.blockRevisions.clear();
+        const LinedScriptLayout white = layoutLinedScript(first, nullptr);
+        QCOMPARE(white.paper(0), QColor(Qt::white));
+        QVERIFY(white.revisionLabel(0).isEmpty());
+        QVERIFY(std::none_of(white.rows.begin(), white.rows.end(), [](const auto& r) { return r.starred; }));
+        // Saved and opened again, the revisions, their marks and the notes are as they were.
+        const std::string file = dir.filePath("revised.montage").toStdString();
+        QVERIFY(saveProject(p, file));
+        Project back;
+        QVERIFY(loadProject(file, back));
+        QCOMPARE(back.script.revisions.size(), size_t(1));
+        QVERIFY(back.script.revisions[0] == p.script.revisions[0]);
+        QVERIFY(back.script.blockRevisions == p.script.blockRevisions);
+        QVERIFY(back.script.notes == p.script.notes);
+        // A take transcribed again lands on its lines: b now also reads the new fourth speech, and no longer the first.
+        Project old = p;
+        {
+            auto t = std::make_shared<Transcript>(*p.findMedia(b)->transcript);
+            t->segments.erase(t->segments.begin());
+            TranscriptSegment seg;
+            seg.start = 30;
+            seg.text = revised[3];
+            double at = 30;
+            for (const QString& w : QString::fromStdString(revised[3]).split(' ')) {
+                seg.words.push_back({at, at + 0.35, w.toStdString(), -1, {}});
+                at += 0.4;
+            }
+            seg.end = at;
+            t->segments.push_back(seg);
+            p.findMedia(b)->transcript = t;
+        }
+        QCOMPARE(transcriptsChanged(old, p), std::vector<Id>{b});
+        QVERIFY(transcriptsChanged(p, p).empty());
+        findScriptTakesIn(p, {b});
+        auto reads = [&](int line, Id m) {
+            const auto& rs = p.script.readings[size_t(line)];
+            return std::any_of(rs.begin(), rs.end(), [&](const ScriptReading& r) { return r.media == m; });
+        };
+        QVERIFY(reads(3, b));
+        QVERIFY(!reads(0, b));
+        QVERIFY(reads(0, a) && reads(1, b) && reads(2, b));
+        // The script as typed: each line's kind as it is being written.
+        using T = TypedLine;
+        QVERIFY((fountainLineKinds("INT. HOUSE - NIGHT\n\nJOHN\n(quietly)\nHello there.\n\nCUT TO:") ==
+                 std::vector<T>{T::Heading, T::Blank, T::Character, T::Parenthetical, T::Dialogue, T::Blank, T::Transition}));
+        QVERIFY((fountainLineKinds("Some action.\n\nJOHN") == std::vector<T>{T::Action, T::Blank, T::Character}));
+        QVERIFY((fountainLineKinds("Some action.\n\nJOHN\n") == std::vector<T>{T::Action, T::Blank, T::Character, T::Blank}));
+        QVERIFY((fountainLineKinds("ext. road - dusk") == std::vector<T>{T::Heading}));
+        // Two readings of the third line side by side: a on the left, b on the right, each in its half.
+        const auto& line2 = p.script.readings[2];
+        int ra = -1, rb = -1;
+        for (size_t k = 0; k < line2.size(); ++k) (line2[k].media == a ? ra : rb) = int(k);
+        QVERIFY(ra >= 0 && rb >= 0 && rb != ra);
+        Project two;
+        QCOMPARE(scriptTwoUp(p, 2, ra, 99, two), Id(0));
+        const Id seq = scriptTwoUp(p, 2, ra, rb, two);
+        QVERIFY(seq);
+        const Sequence* s = two.findSequence(seq);
+        QVERIFY(s);
+        QCOMPARE(s->width, 128);
+        QCOMPARE(s->height, 36);
+        const Image frame = renderSequenceFrame(two, *s, 0, RenderOptions());
+        auto colourAt = [&](int x, int y) {
+            const float* px = frame.at(x, y);
+            return QColor::fromRgbF(std::clamp(px[0], 0.f, 1.f), std::clamp(px[1], 0.f, 1.f), std::clamp(px[2], 0.f, 1.f));
+        };
+        QVERIFY2(colourAt(32, 18).red() > 180 && colourAt(32, 18).blue() < 80, qPrintable(colourAt(32, 18).name()));
+        QVERIFY2(colourAt(96, 18).blue() > 180 && colourAt(96, 18).red() < 80, qPrintable(colourAt(96, 18).name()));
+        QVERIFY(colourAt(4, 4).red() > 180 && colourAt(124, 32).blue() > 180);
     }
 
     // A frame the GPU cannot draw (an adjustment layer) falls back to the CPU whole, and a clip it cannot grade (a
@@ -40538,9 +40994,15 @@ private slots:
         QVERIFY(js("r.live").toBool());
         QVERIFY2(js("r.parts").toInt() > 0, qPrintable(js("JSON.stringify(r)").toString()));
         QThread::msleep(2000);
-        // (a player held up by a loaded machine falls behind and catches up again: read until it has, for some seconds)
+        // (a player held up by a loaded machine falls behind and catches up again: read until it has, for some seconds;
+        // one left far behind, 15 s once on a Mac runner, more than it can catch up at its 1.5 times speed, is sent to
+        // the live edge, as a viewer's Live button does, and read again there)
         int hlsDelay = js(delay).toInt();
-        for (int n = 0; n < 4 && !(hlsDelay > 0 && hlsDelay < 6000); ++n) hlsDelay = js(delay).toInt();
+        for (int n = 0; n < 4 && !(hlsDelay > 0 && hlsDelay < 6000); ++n) {
+            if (hlsDelay >= 6000)
+                js("(() => { const p = h.liveSyncPosition; if (p) document.querySelector('video').currentTime = p; return true; })()");
+            hlsDelay = js(delay).toInt();
+        }
         qInfo("LL-HLS delay %d ms", hlsDelay);
         // (the aim is under 3 s, as printed; the bound is generous for loaded CI machines, a Mac runner's LL-HLS 3.3 s)
         QVERIFY2(hlsDelay > 0 && hlsDelay < 6000, qPrintable(QString::number(hlsDelay)));

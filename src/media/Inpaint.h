@@ -1,5 +1,4 @@
-// Montage — object removal (like Resolve's Object Removal or After Effects'
-// Content-Aware Fill): what is under a mask painted out and filled with
+// Montage — object removal: what is under a mask painted out and filled with
 // what would plausibly be behind it, by LaMa (Roman Suvorov et al.,
 // Apache-2.0) on ONNX Runtime. The area round the mask is worked on at
 // 512 x 512, so small objects keep their surroundings' detail.

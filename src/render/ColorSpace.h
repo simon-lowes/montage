@@ -43,6 +43,10 @@ enum class Transfer {
     // greys. Its linear light is ACES2065-1's (AP0).
     Adx10,
     Adx16,
+    // (Added after the rest: the GPU's shaders take the display transfers' values as numbers.)
+    SLog2,  // Sony S-Log2
+    FLog,   // Fujifilm F-Log (the first)
+    ILog,   // Insta360 I-Log
 };
 
 enum class Primaries {

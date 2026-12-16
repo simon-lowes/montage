@@ -1,4 +1,4 @@
-// Montage — film-like density and texture (Phase 6 #10), as Resolve's ColorSlice, Mid-tone Detail and Texture Pop.
+// Montage — film-like density and texture (Phase 6 #10): Colour Slice, Mid-tone Detail and Texture Pop.
 //
 // Colour Slice changes colours by hue vector (red, yellow, green, cyan, blue, magenta, and skin, whose centre and
 // width can move): a hue shift, saturation and density each. It works in a log encoding of the light (ACEScct's

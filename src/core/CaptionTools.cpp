@@ -10,6 +10,7 @@
 #include <set>
 
 #include "EditOps.h"
+#include "StoredAnalysis.h"
 
 namespace montage {
 
@@ -65,7 +66,7 @@ int shotChangeZone(Rational fps, const CaptionLimits& limits) {
     return std::max(1, int(std::floor(std::min(limits.shotZoneSeconds, 10.0) * rate(fps) + 0.5 - 1e-6)));
 }
 
-std::vector<FrameTime> captionShotChanges(const Sequence& seq) {
+std::vector<FrameTime> captionShotChanges(const Sequence& seq, const Project* project) {
     const FrameTime last = seq.duration();
     std::set<FrameTime> out;
     const std::vector<Id> through = edit::throughEdits(seq);
@@ -98,11 +99,49 @@ std::vector<FrameTime> captionShotChanges(const Sequence& seq) {
                 if (m.shotChange)
                     // (the frame showing the source frame after the cut; played backwards, the cut follows it)
                     if (FrameTime f = c.markerFrame(m); f >= 0 && (f += c.reverse ? 1 : 0) > 0 && f < last && !hidden(f)) out.insert(f);
+            // (and those its footage was analysed for, in seconds of the file: on its source too)
+            const MediaItem* item = project ? project->findMedia(c.mediaId) : nullptr;
+            if (item && item->analysis && item->analysis->has(AnalysisKind::SceneCuts))
+                for (const double seconds : item->analysis->cuts) {
+                    Marker m;
+                    m.t = FrameTime(std::llround(seconds * rate(seq.fps)));
+                    if (FrameTime f = c.markerFrame(m); f >= 0 && (f += c.reverse ? 1 : 0) > 0 && f < last && !hidden(f)) out.insert(f);
+                }
         }
     }
     for (const Marker& m : seq.markers)
         if (m.shotChange && m.t > 0) out.insert(m.t);  // (wherever it is: captions may run on past the picture)
     return {out.begin(), out.end()};
+}
+
+std::vector<Id> footageWantingShotChanges(const Project& project, const Sequence& seq) {
+    std::vector<Id> out;
+    for (const Track& t : seq.videoTracks) {
+        if (t.muted) continue;
+        for (const Clip& c : t.clips) {
+            if (!c.enabled || c.isGenerator() || std::find(out.begin(), out.end(), c.mediaId) != out.end()) continue;
+            const MediaItem* m = project.findMedia(c.mediaId);
+            if (!m || m->kind != MediaKind::Video || m->path.empty() || (m->analysis && m->analysis->tried(AnalysisKind::SceneCuts))) continue;
+            out.push_back(c.mediaId);
+        }
+    }
+    return out;
+}
+
+bool storeShotChanges(Project& project, Id media, const std::string& path, const std::vector<double>& cuts, const std::string& error) {
+    MediaItem* m = project.findMedia(media);
+    if (!m || m->path != path) return false;
+    StoredAnalysis a = m->analysis ? *m->analysis : StoredAnalysis{};
+    if (a.tried(AnalysisKind::SceneCuts)) return false;
+    if (error.empty()) {
+        a.cuts = cuts;
+        std::sort(a.cuts.begin(), a.cuts.end());
+        a.markDone(AnalysisKind::SceneCuts);
+    } else {
+        a.markFailed(AnalysisKind::SceneCuts, error);
+    }
+    m->analysis = std::make_shared<const StoredAnalysis>(std::move(a));
+    return true;
 }
 
 int markShotChangeOnLinked(Sequence& seq, Id clipId, FrameTime frame) {

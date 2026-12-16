@@ -1,4 +1,4 @@
-// Montage — Make Shorts (CapCut's long video to shorts, Descript's clip finding, OpusClip): a podcast, interview or
+// Montage — Make Shorts: a podcast, interview or
 // webinar cut into vertical clips ready to post. The transcript gives sentence-aligned windows inside a length range;
 // each is scored on how its first sentence hooks a viewer, how lively the stretch is (the Highlights score), how much
 // it is about the topic asked for, and how cleanly it starts and ends, with fillers, long silences and crowded

@@ -1,5 +1,4 @@
-// Montage — ambisonic (spatial) audio, as Premiere's VR audio, Resolve's Fairlight ambisonics and YouTube's spatial
-// audio take it: AmbiX (ACN channel order, SN3D normalisation) from first order (four channels W, Y, Z, X, as 360°
+// Montage — ambisonic (spatial) audio: AmbiX (ACN channel order, SN3D normalisation) from first order (four channels W, Y, Z, X, as 360°
 // cameras and ambisonic microphones record) to fifth order (36 channels; third order's 16 as most microphone arrays
 // and spatial mixes carry, fourth and fifth as the largest arrays and higher-order mixes do). The sound field turns
 // with the view (yaw right, pitch up, roll clockwise, as Reframe 360° aims its view), sounds are placed in it from a direction, and it is heard as two virtual cardioid microphones (speakers), on

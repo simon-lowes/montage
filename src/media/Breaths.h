@@ -1,5 +1,5 @@
 // Montage — Breath Control: the breaths between a speaker's lines found and turned down with volume keys, as a
-// dialogue editor does by hand (iZotope RX's Breath Control, Audition's breath removal). Each breath is its own dip
+// dialogue editor does by hand. Each breath is its own dip
 // in the clip's volume line, so any one can be put back by dragging its keys.
 #pragma once
 

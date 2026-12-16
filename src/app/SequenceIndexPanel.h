@@ -1,4 +1,4 @@
-// Montage — the Sequence Index (like Premiere's): every clip and marker in the
+// Montage — the Sequence Index: every clip and marker in the
 // sequence as rows of a table, with its colour label, track, timing, source and
 // effects. Type to filter (any column matches, so a colour's name finds its markers); click a header to sort; double-click a
 // row to select the clip and move the playhead to it; edit a name in place.
@@ -30,7 +30,7 @@ public:
 
     enum Column { Name, Kind, Color, Role, Track, Start, End, Duration, SourceIn, Media, Effects, Columns };
 
-    // Roles (Final Cut's Timeline Index): a box per audio role, unticked = the role is muted (one undo step each).
+    // Roles: a box per audio role, unticked = the role is muted (one undo step each).
     QStringList roles() const;
     bool roleHeard(const QString& role) const;
     bool setRoleHeard(const QString& role, bool heard);

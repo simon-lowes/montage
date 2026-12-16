@@ -35,7 +35,7 @@ edit::Result rippleDeleteRanges(Project& p, Sequence& s, std::vector<FrameRange>
 // range are shortened, and later captions move up.
 void rippleCaptions(Sequence& s, FrameTime a, FrameTime b);
 
-// Filler words (Descript's and Premiere's filler word removal), in English, Spanish, French, German, Italian,
+// Filler words, in English, Spanish, French, German, Italian,
 // Portuguese, Dutch, Swedish, Danish, Norwegian, Polish, Czech, Russian, Turkish, Japanese, Chinese and Korean.
 struct FillerOptions {
     std::string language;             // ISO 639-1 of the speech; "" = any of them (only sounds that are never words)
@@ -52,7 +52,7 @@ std::vector<FrameRange> fillerWordRanges(const std::vector<TranscriptWord>& word
 std::vector<FrameRange> pauseRanges(const std::vector<TranscriptWord>& words, double fps, double minPause = 1.0,
                                     double keep = 0.3);
 
-// Retakes (like Descript's): where a speaker breaks off and starts the same
+// Retakes: where a speaker breaks off and starts the same
 // words again ("So today we're going to, um, so today we're going to talk
 // about..."), the broken-off attempts, from the first attempt to the start of
 // the last. A repeat counts when at least `minWords` words match (one of them

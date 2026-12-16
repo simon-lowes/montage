@@ -1,4 +1,4 @@
-// Montage — the Gallery panel (Resolve's Gallery): stills of the Program monitor with their clips' grades, in albums
+// Montage — the Gallery panel: stills of the Program monitor with their clips' grades, in albums
 // (render/Gallery.h). Grab Still takes one at the playhead; Wipe compares the picture with a still in the Program
 // monitor; Split Screen shows the selected stills at once, each in its part of the frame; Apply Grade puts a still's
 // grade on the selected clips (one undo step). Shared albums, listed by every project, sit after the project's own.

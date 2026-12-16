@@ -1,5 +1,6 @@
 #include "ScriptCut.h"
 
+#include <QDate>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -771,6 +772,332 @@ bool isCircledTake(const MediaItem& m) {
     if (it == m.metadata.end()) return false;
     const QString v = QString::fromStdString(it->second).trimmed().toLower();
     return v == QLatin1String("yes") || v == QLatin1String("true") || v == QLatin1String("1");
+}
+
+}  // namespace montage
+
+// ---------------------------------------------------------------------------
+// Revisions, notes and takes found as they are transcribed
+
+namespace montage {
+
+ScriptRevision revisionColour(int k) {
+    static const std::pair<const char*, const char*> colours[] = {
+        {"White", "#ffffff"},  {"Blue", "#c9dcf2"},      {"Pink", "#f6cfdc"},   {"Yellow", "#fbf3a9"},  {"Green", "#cdebc0"},
+        {"Goldenrod", "#efcb6e"}, {"Buff", "#eedcb3"}, {"Salmon", "#f5bfa3"}, {"Cherry", "#e59aa6"},
+    };
+    constexpr int n = int(sizeof(colours) / sizeof(colours[0]));
+    k = std::max(0, k);
+    static const char* rounds[] = {"", "Double ", "Triple ", "Quadruple "};
+    const int round = std::min(3, k / n);
+    return {std::string(rounds[round]) + colours[k % n].first, colours[k % n].second, {}};
+}
+
+ScriptRevision nextScriptRevision(const ProjectScript& s) {
+    ScriptRevision r = revisionColour(int(s.revisions.size()) + 1);
+    r.date = QDate::currentDate().toString(Qt::ISODate).toStdString();
+    return r;
+}
+
+bool startScriptRevision(Project& p, const ScriptRevision& r) {
+    if (p.script.text.empty()) return false;
+    p.script.revisions.push_back(r);
+    return true;
+}
+
+int blockRevision(const ProjectScript& s, size_t block) {
+    if (block >= s.blockRevisions.size()) return -1;
+    const int r = s.blockRevisions[block];
+    return r >= 0 && size_t(r) < s.revisions.size() ? r : -1;
+}
+
+namespace {
+
+// For each item of `b`, the item of `a` it is the same as when the two are lined up in order (a longest common
+// subsequence after the common start and end), -1 for one that is new.
+std::vector<int> matchInOrder(const std::vector<QString>& a, const std::vector<QString>& b) {
+    std::vector<int> out(b.size(), -1);
+    size_t pre = 0;
+    while (pre < a.size() && pre < b.size() && a[pre] == b[pre]) out[pre] = int(pre), ++pre;
+    size_t suf = 0;
+    while (suf < a.size() - pre && suf < b.size() - pre && a[a.size() - 1 - suf] == b[b.size() - 1 - suf]) {
+        out[b.size() - 1 - suf] = int(a.size() - 1 - suf);
+        ++suf;
+    }
+    const size_t n = a.size() - pre - suf, m = b.size() - pre - suf;
+    if (n == 0 || m == 0 || double(n) * double(m) > 64e6) return out;  // (a whole new draft of a long script: all new)
+    // Lengths of the common subsequences of the tails, n * m of them (each at most 8000: 16 bits).
+    std::vector<uint16_t> len((n + 1) * (m + 1), 0);
+    auto at = [&](size_t i, size_t j) -> uint16_t& { return len[i * (m + 1) + j]; };
+    for (size_t i = n; i-- > 0;)
+        for (size_t j = m; j-- > 0;)
+            at(i, j) = a[pre + i] == b[pre + j] ? uint16_t(at(i + 1, j + 1) + 1) : std::max(at(i + 1, j), at(i, j + 1));
+    for (size_t i = 0, j = 0; i < n && j < m;) {
+        if (a[pre + i] == b[pre + j]) out[pre + j] = int(pre + i), ++i, ++j;
+        else if (at(i + 1, j) >= at(i, j + 1)) ++i;
+        else ++j;
+    }
+    return out;
+}
+
+QString blockKey(const ScriptBlock& b) {
+    return QString::number(int(b.kind)) + '|' + QString::fromStdString(b.text).simplified().toLower();
+}
+
+QString lineKey(const ScriptLine& l) {
+    QString key = nameKey(l.speaker) + '|';
+    for (const QString& w : words(QString::fromStdString(l.text))) key += w + ' ';
+    return key;
+}
+
+std::vector<ScriptReading> readingsOf(const ScriptMatch& m) {
+    std::vector<ScriptReading> line;
+    for (const ScriptTake& t : m.takes) {
+        line.push_back({t.mediaId, t.start, t.end, t.coverage, t.extraWords, t.score});
+        if (line.size() >= 32) break;
+    }
+    return line;
+}
+
+int linesRead(const ProjectScript& s) {
+    int n = 0;
+    for (const auto& line : s.readings) n += line.empty() ? 0 : 1;
+    return n;
+}
+
+}  // namespace
+
+int reviseProjectScript(Project& p, const std::string& text, const ScriptCutOptions& o) {
+    if (QString::fromStdString(text).trimmed().isEmpty()) {
+        p.script = {};
+        return 0;
+    }
+    if (p.script.text.empty()) {
+        const ProjectScript kept = p.script;  // (revisions started before any text stay)
+        const int found = setProjectScript(p, kept.name.empty() ? "Script" : kept.name, kept.format, text, o);
+        p.script.revisions = kept.revisions;
+        if (!kept.revisions.empty())
+            p.script.blockRevisions.assign(readScreenplay(p.script).blocks.size(), int(kept.revisions.size()) - 1);
+        return found;
+    }
+    const ProjectScript was = p.script;
+    const Screenplay before = readScreenplay(was);
+    if (p.script.format == "fdx") p.script.format = "fountain";  // (Final Draft's is edited as the Fountain it reads as)
+    p.script.text = text;
+    const Screenplay after = readScreenplay(p.script);
+
+    // Blocks: the same ones keep their revision, the others are the current one's.
+    std::vector<QString> oldBlocks, newBlocks;
+    for (const ScriptBlock& b : before.blocks) oldBlocks.push_back(blockKey(b));
+    for (const ScriptBlock& b : after.blocks) newBlocks.push_back(blockKey(b));
+    const std::vector<int> sameBlock = matchInOrder(oldBlocks, newBlocks);
+    const int current = int(p.script.revisions.size()) - 1;
+    std::vector<int> revisions(after.blocks.size(), -1);
+    bool anyRevised = false;
+    for (size_t j = 0; j < revisions.size(); ++j) {
+        revisions[j] = sameBlock[j] >= 0 ? blockRevision(was, size_t(sameBlock[j])) : current;
+        anyRevised = anyRevised || revisions[j] >= 0;
+    }
+    p.script.blockRevisions = anyRevised ? revisions : std::vector<int>();
+
+    // Lines: the same ones keep their takes and notes; the others are looked for.
+    std::vector<QString> oldLines, newLines;
+    for (const ScriptLine& l : before.lines) oldLines.push_back(lineKey(l));
+    for (const ScriptLine& l : after.lines) newLines.push_back(lineKey(l));
+    const std::vector<int> sameLine = matchInOrder(oldLines, newLines);
+    p.script.readings.assign(after.lines.size(), {});
+    p.script.notes.clear();
+    std::vector<ScriptLine> fresh;
+    std::vector<size_t> freshAt;
+    for (size_t j = 0; j < after.lines.size(); ++j) {
+        const int i = sameLine[j];
+        if (i < 0) {
+            fresh.push_back(after.lines[j]);
+            freshAt.push_back(j);
+            continue;
+        }
+        if (size_t(i) < was.readings.size()) p.script.readings[j] = was.readings[size_t(i)];
+        if (const auto n = was.notes.find(i); n != was.notes.end()) p.script.notes[int(j)] = n->second;
+    }
+    if (!fresh.empty()) {
+        const std::vector<ScriptMatch> found = matchScript(p, fresh, o);
+        for (size_t k = 0; k < found.size(); ++k) p.script.readings[freshAt[k]] = readingsOf(found[k]);
+    }
+    return linesRead(p.script);
+}
+
+int findScriptTakesIn(Project& p, const std::vector<Id>& media, const ScriptCutOptions& options) {
+    if (p.script.text.empty()) return 0;
+    if (media.empty()) return linesRead(p.script);
+    const Screenplay sp = readScreenplay(p.script);
+    p.script.readings.resize(sp.lines.size());
+    ScriptCutOptions o = options;
+    o.media = media;
+    const std::set<Id> taken(media.begin(), media.end());
+    const std::vector<ScriptMatch> found = matchScript(p, sp.lines, o);
+    std::map<Id, size_t> order;
+    for (size_t i = 0; i < p.media.size(); ++i) order[p.media[i].id] = i;
+    for (size_t line = 0; line < sp.lines.size(); ++line) {
+        auto& readings = p.script.readings[line];
+        readings.erase(std::remove_if(readings.begin(), readings.end(), [&](const ScriptReading& r) { return taken.count(r.media) > 0; }),
+                       readings.end());
+        for (const ScriptReading& r : readingsOf(found[line])) readings.push_back(r);
+        // Best first; among equals the later take (as matchScript orders them).
+        std::stable_sort(readings.begin(), readings.end(), [&](const ScriptReading& x, const ScriptReading& y) {
+            if (std::fabs(x.score - y.score) > 1e-9) return x.score > y.score;
+            if (order[x.media] != order[y.media]) return order[x.media] > order[y.media];
+            return x.start > y.start;
+        });
+        if (readings.size() > 32) readings.resize(32);
+    }
+    return linesRead(p.script);
+}
+
+std::vector<Id> transcriptsChanged(const Project& before, const Project& after) {
+    std::vector<Id> out;
+    std::map<Id, const Transcript*> was;
+    for (const MediaItem& m : before.media) was[m.id] = m.transcript.get();
+    for (const MediaItem& m : after.media) {
+        const auto it = was.find(m.id);
+        const Transcript* old = it == was.end() ? nullptr : it->second;
+        if (old != m.transcript.get()) out.push_back(m.id);
+        if (it != was.end()) was.erase(it);
+    }
+    for (const auto& [id, t] : was)
+        if (t) out.push_back(id);  // (taken out of the project)
+    return out;
+}
+
+bool setScriptNote(Project& p, int line, const std::string& text) {
+    if (p.script.text.empty() || line < 0 || size_t(line) >= readScreenplay(p.script).lines.size()) return false;
+    if (QString::fromStdString(text).trimmed().isEmpty()) p.script.notes.erase(line);
+    else p.script.notes[line] = QString::fromStdString(text).trimmed().toStdString();
+    return true;
+}
+
+std::vector<TypedLine> fountainLineKinds(const std::string& source) {
+    using T = TypedLine;
+    QString text = QString::fromStdString(source);
+    text.remove('\r');
+    const QStringList raw = text.split('\n');
+    const size_t n = size_t(raw.size());
+    std::vector<T> out(n, T::Blank);
+    auto line = [&](size_t k) { return raw[qsizetype(k)]; };
+    // (a line of two spaces is Fountain's empty line inside a speech, not a blank one)
+    auto blankAt = [&](size_t k) { return k >= n || (line(k).trimmed().isEmpty() && !line(k).startsWith(QLatin1String("  "))); };
+    size_t i = 0;
+    while (i < n && line(i).trimmed().isEmpty()) ++i;
+    static const QRegularExpression key(QStringLiteral("^([A-Za-z][A-Za-z ]*):\\s*(.*)$")),
+        titleKey(QStringLiteral("^(Title|Credit|Authors?|Source|Draft date|Date|Contact|Copyright|Notes|Revision):"),
+                 QRegularExpression::CaseInsensitiveOption);
+    if (i < n) {
+        const QString l = line(i);
+        const auto m = key.match(l);
+        if (titleKey.match(l).hasMatch() || (m.hasMatch() && m.captured(1) != m.captured(1).toUpper() && !fountainHeading(l)))
+            for (; i < n && !line(i).trimmed().isEmpty(); ++i) out[i] = T::Title;
+    }
+    bool prevBlank = true, speech = false, action = false, bone = false;
+    for (; i < n; ++i) {
+        const QString l = line(i).trimmed();
+        if (bone) {
+            out[i] = T::Boneyard;
+            bone = !l.contains(QLatin1String("*/"));
+            continue;
+        }
+        if (l.startsWith(QLatin1String("/*"))) {
+            out[i] = T::Boneyard;
+            bone = !l.mid(2).contains(QLatin1String("*/"));
+            continue;
+        }
+        if (l.isEmpty()) {
+            if (speech && !blankAt(i)) {
+                out[i] = T::Dialogue;
+                continue;
+            }
+            out[i] = T::Blank;
+            prevBlank = true;
+            speech = action = false;
+            continue;
+        }
+        if (l.startsWith(QLatin1String("[[")) && l.endsWith(QLatin1String("]]"))) {
+            out[i] = T::Note;  // (on a line of its own: gone, as if it were not there)
+            continue;
+        }
+        const bool wasBlank = prevBlank;
+        prevBlank = false;
+        if (speech) {
+            out[i] = l.startsWith('(') && l.endsWith(')') ? T::Parenthetical : T::Dialogue;
+            continue;
+        }
+        if (action) {
+            out[i] = T::Action;
+            continue;
+        }
+        // A cue's speech has yet to be written when only the line being typed (empty) follows it.
+        const bool lastTyped = i + 1 >= n || (i + 2 == n && line(i + 1).trimmed().isEmpty());
+        if (l.size() >= 3 && l.count('=') == l.size()) out[i] = T::PageBreak;
+        else if (l.startsWith('#')) out[i] = T::Section;
+        else if (l.startsWith('=')) out[i] = T::Synopsis;
+        else if (l.startsWith('~')) out[i] = T::Lyric;
+        else if ((l.startsWith('.') && !l.startsWith(QLatin1String(".."))) || (wasBlank && fountainHeading(l))) out[i] = T::Heading;
+        else if (l.startsWith('>') && l.endsWith('<')) out[i] = T::Centered;
+        else if (l.startsWith('>') || (wasBlank && blankAt(i + 1) && l == l.toUpper() && l.endsWith(QLatin1String("TO:"))))
+            out[i] = T::Transition;
+        else if (!l.startsWith('!') && (l.startsWith('@') || (wasBlank && (!blankAt(i + 1) || lastTyped) && fountainCue(l)))) {
+            out[i] = T::Character;
+            speech = true;
+        } else {
+            out[i] = T::Action;
+            action = true;
+        }
+    }
+    return out;
+}
+
+Id scriptTwoUp(const Project& p, int line, int first, int second, Project& out, bool rightSound, double handle) {
+    if (line < 0 || size_t(line) >= p.script.readings.size()) return 0;
+    const auto& rs = p.script.readings[size_t(line)];
+    if (first < 0 || second < 0 || size_t(first) >= rs.size() || size_t(second) >= rs.size()) return 0;
+    const ScriptReading* reading[2] = {&rs[size_t(first)], &rs[size_t(second)]};
+    const MediaItem* media[2] = {p.findMedia(reading[0]->media), p.findMedia(reading[1]->media)};
+    if (!media[0] || !media[1]) return 0;
+    out = p;
+    const Sequence* like = p.active();
+    // Each half as big as the larger picture.
+    int cw = std::max(media[0]->width, media[1]->width), ch = std::max(media[0]->height, media[1]->height);
+    if (cw <= 0 || ch <= 0) cw = like ? like->width : 1920, ch = like ? like->height : 1080;
+    Rational fps = like ? like->fps : media[0]->fps.valid() ? media[0]->fps : Rational{30, 1};
+    Sequence s = makeSequence(out, "Two-Up", 2 * cw, ch, fps, 2, 2);
+    if (like) s.sampleRate = like->sampleRate, s.colorSpace = like->colorSpace, s.hdrPeakNits = like->hdrPeakNits;
+    const double rate = s.fpsValue();
+    handle = std::max(0.0, handle);
+    const double seconds = std::max(reading[0]->end - reading[0]->start, reading[1]->end - reading[1]->start) + 2 * handle;
+    for (int k = 0; k < 2; ++k) {
+        const MediaItem& m = *media[k];
+        const double in = std::max(0.0, reading[k]->start - handle) * rate;
+        double end = in + std::max(1.0, seconds * rate);
+        if (m.duration > 0) end = std::min(end, m.duration * rate);
+        const edit::Result r = edit::placeMedia(out, s, m.id, 0, in, end, {TrackKind::Video, k}, {TrackKind::Audio, k}, false);
+        if (!r.ok) return 0;
+        for (Id id : r.created) {
+            const auto loc = edit::locate(s, id);
+            Clip* c = edit::clipById(s, id);
+            if (!loc || !c) continue;
+            if (loc->track.kind == TrackKind::Audio) {
+                c->enabled = (k == 1) == rightSound;
+                continue;
+            }
+            if (m.width <= 0 || m.height <= 0) continue;
+            // Fitted to its half (the transform's own fit is to the whole frame), and moved over to it.
+            const double whole = std::min(double(s.width) / m.width, double(s.height) / m.height);
+            const double half = std::min(double(cw) / m.width, double(ch) / m.height);
+            c->motion.params["scale"] = Param(100.0 * half / whole);
+            c->motion.params["pos_x"] = Param(k == 0 ? -cw / 2.0 : cw / 2.0);
+        }
+    }
+    const Id id = s.id;
+    out.sequences.push_back(std::move(s));
+    return id;
 }
 
 }  // namespace montage

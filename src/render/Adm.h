@@ -1,6 +1,6 @@
 // Montage — immersive masters as ADM BWF: a BW64 file (ITU-R BS.2088) carrying the Audio Definition Model (BS.2076)
 // in its axml chunk and the channel assignment in its chna chunk, the interchange format of Dolby Atmos and the EBU's
-// renderer (DaVinci Resolve's Fairlight and Pro Tools import and export it; Premiere and Final Cut do not).
+// renderer.
 //
 // The bed is the mix of every track that is not an object, in the sequence's layout (stereo, 5.1, 7.1 or an immersive
 // one with overhead speakers), named by the common definitions of BS.2094 so any ADM tool knows the speakers (7.1.2,

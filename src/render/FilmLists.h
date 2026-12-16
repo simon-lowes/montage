@@ -1,4 +1,4 @@
-// Montage — film lists, for a cut that goes back to the negative (Media Composer's FilmScribe, Lightworks' cut lists):
+// Montage — film lists, for a cut that goes back to the negative (cut lists):
 // the lists a negative cutter and an optical house work from, counted in feet and frames of the sequence's gauge
 // (core/FilmCount.h) and naming the negative by the key numbers (and the workprint by the ink numbers) its media
 // carries.

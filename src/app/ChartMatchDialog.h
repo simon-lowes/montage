@@ -1,4 +1,4 @@
-// Montage — Clip › Match Colour Chart… (Resolve's Color Match): the clip's frame with a ColorChecker's outline over
+// Montage — Clip › Match Colour Chart…: the clip's frame with a ColorChecker's outline over
 // it, found by Find Chart or dragged by its corners onto the patches; the 24 patches as shot, as they will be once
 // matched and as the chart has them, with the delta E before and after; Apply puts a Chart Match on the clip (or on
 // every clip of its media). The chart is looked for in the background as the dialog opens; the corners also move with

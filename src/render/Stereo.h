@@ -1,4 +1,4 @@
-// Montage — stereoscopic 3D (Premiere's and Resolve's stereoscopic workflows, Final Cut's 360° and spatial video): a
+// Montage — stereoscopic 3D: a
 // stereo sequence is rendered once per eye, stereo footage giving each eye its own picture (media/Decoder.h reads the
 // eye's half of a side-by-side or top-and-bottom frame) and clips' Stereo 3D effect setting their depth by moving the
 // eyes apart. The two eyes are then shown or delivered as one picture: either eye alone, a red-cyan anaglyph for

@@ -2,6 +2,9 @@
 
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QHBoxLayout>
+#include <QJsonArray>
+#include <QSignalBlocker>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QFormLayout>
@@ -78,11 +81,21 @@ ConformCheckDialog::ConformCheckDialog(EditorState* state, QWidget* parent) : QD
     start_->setToolTip(tr("Where in this sequence the reference movie's first frame belongs"));
     form->addRow(tr("Reference starts at:"), start_);
     lay->addLayout(form);
+    auto* runRow = new QHBoxLayout;
     auto* run = new QPushButton(tr("Check"), this);
     run->setObjectName(QStringLiteral("conformRun"));
     run->setEnabled(reference_->count() > 0 && seq);
     connect(run, &QPushButton::clicked, this, [this] { runCheck(); });
-    lay->addWidget(run, 0, Qt::AlignLeft);
+    runRow->addWidget(run);
+    auto* match = new QPushButton(tr("Match Transforms"), this);
+    match->setObjectName(QStringLiteral("conformMatchTransforms"));
+    match->setToolTip(tr("Find the position, scale and rotation of the clips selected in the timeline (else every shot) from the "
+                         "reference, however little they differ"));
+    match->setEnabled(run->isEnabled());
+    connect(match, &QPushButton::clicked, this, [this] { runMatchTransforms(); });
+    runRow->addWidget(match);
+    runRow->addStretch(1);
+    lay->addLayout(runRow);
     summary_ = new QLabel(reference_->count() ? tr("Pick the reference movie and check.") : tr("Import the offline cut's reference movie first."), this);
     summary_->setObjectName(QStringLiteral("conformSummary"));
     summary_->setWordWrap(true);
@@ -96,7 +109,38 @@ ConformCheckDialog::ConformCheckDialog(EditorState* state, QWidget* parent) : QD
     table_->horizontalHeader()->setStretchLastSection(true);
     connect(table_, &QTableWidget::itemDoubleClicked, this, [this](QTableWidgetItem* item) { activate(item->row()); });
     connect(table_, &QTableWidget::itemSelectionChanged, this, &ConformCheckDialog::updateButtons);
+    connect(table_, &QTableWidget::itemSelectionChanged, this, &ConformCheckDialog::showTakes);
     lay->addWidget(table_, 1);
+    auto* below = new QFormLayout;
+    take_ = new QComboBox(this);
+    take_->setObjectName(QStringLiteral("conformTake"));
+    take_->setToolTip(tr("The project's takes nearest the reference's picture for the selected shot, best first: the one picked is put in by Apply Fix"));
+    connect(take_, QOverload<int>::of(&QComboBox::activated), this, [this](int i) {
+        const QModelIndexList rows = table_->selectionModel()->selectedRows();
+        if (rows.size() == 1) chooseTake(rows[0].row(), i);
+    });
+    below->addRow(tr("Take:"), take_);
+    viewMode_ = new QComboBox(this);
+    viewMode_->setObjectName(QStringLiteral("conformViewMode"));
+    viewMode_->addItem(tr("Off"), int(ConformViewMode::Off));
+    viewMode_->addItem(tr("Wipe"), int(ConformViewMode::Wipe));
+    viewMode_->addItem(tr("Difference"), int(ConformViewMode::Difference));
+    viewMode_->setToolTip(tr("The reference in the Program monitor in step with this sequence, wiped beside it or as their difference"));
+    viewMode_->setEnabled(reference_->count() > 0 && seq);
+    connect(viewMode_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { requestView(); });
+    below->addRow(tr("Reference in viewer:"), viewMode_);
+    lay->addLayout(below);
+    connect(reference_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
+        if (viewShown_ != ConformViewMode::Off) requestView();
+    });
+    connect(start_, &QLineEdit::editingFinished, this, [this] {
+        if (viewShown_ != ConformViewMode::Off) requestView();
+    });
+    connect(this, &QDialog::finished, this, [this] {
+        if (viewShown_ == ConformViewMode::Off) return;
+        viewShown_ = ConformViewMode::Off;
+        emit conformViewRequested(ConformView{});
+    });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     applyButton_ = buttons->addButton(tr("Apply Fix"), QDialogButtonBox::ActionRole);
     applyButton_->setObjectName(QStringLiteral("conformApply"));
@@ -135,6 +179,7 @@ void ConformCheckDialog::forget() {
     table_->setRowCount(0);
     summary_->setText(tr("The project has changed since the check: check again."));
     updateButtons();
+    showTakes();
 }
 
 void ConformCheckDialog::setReference(Id media) {
@@ -147,7 +192,16 @@ void ConformCheckDialog::setReferenceStart(FrameTime t) {
     start_->setText(QString::fromStdString(formatTimecode(t, seq ? seq->fps : Rational{25, 1})));
 }
 
-bool ConformCheckDialog::runCheck() {
+bool ConformCheckDialog::runCheck() { return runJob(QStringLiteral("conform-check"), {}); }
+
+bool ConformCheckDialog::runMatchTransforms(std::vector<Id> clips) {
+    if (clips.empty()) clips = state_->selectedClips();
+    QJsonArray list;
+    for (Id c : clips) list.append(QString::number(c));
+    return runJob(QStringLiteral("conform-transforms"), QJsonObject{{"clips", list}});
+}
+
+bool ConformCheckDialog::runJob(const QString& kind, QJsonObject extra) {
     const Sequence* seq = state_->project().findSequence(sequence_);
     if (!seq || reference_->currentIndex() < 0) return false;
     ConformOptions o;
@@ -156,19 +210,24 @@ bool ConformCheckDialog::runCheck() {
         return false;
     }
     const Id ref = Id(reference_->currentData().toLongLong());
+    QJsonObject input = checkInput(ref, o.referenceStart);
+    for (auto it = extra.begin(); it != extra.end(); ++it) input.insert(it.key(), it.value());
     // A background job (DialogJobs.h). Watched, its shots are listed when it ends. Left to run, they are listed when
     // it ends if this dialog is still open and nothing has changed, and are kept in the job store either way: the
     // dialog opened again on the project as it was checked lists them.
     DialogJobs* jobs = DialogJobs::of(this);
-    const QString id = jobs->start(state_, QStringLiteral("conform-check"), tr("Comparing the shots with the reference…"), checkInput(ref, o.referenceStart));
+    const QString id = jobs->start(state_, kind,
+                                   kind == QStringLiteral("conform-transforms") ? tr("Matching the shots' transforms to the reference…")
+                                                                                : tr("Comparing the shots with the reference…"),
+                                   input);
     changed_ = false;
     const TaskOutcome out = jobs->watch(id, this);
     if (out.how == TaskOutcome::Background) {
         summary_->setText(tr("Checking in the background: the shots are listed here when it is done."));
-        connect(jobs, &DialogJobs::taskEnded, this, [this, id, jobs](const QString& ended) {
+        connect(jobs, &DialogJobs::taskEnded, this, [this, id, jobs, kind](const QString& ended) {
             if (ended != id) return;
             QJsonObject result;
-            const bool found = jobs->latestResult(QStringLiteral("conform-check"), [&](const QJsonObject& in) { return in.value("job").toString() == jobToken_; }, &result);
+            const bool found = jobs->latestResult(kind, [&](const QJsonObject& in) { return in.value("job").toString() == jobToken_; }, &result);
             if (changed_) summary_->setText(tr("The project has changed since the check: check again."));
             else if (found) showResult(result);
         });
@@ -196,7 +255,6 @@ QString ConformCheckDialog::projectToken() const {
 bool ConformCheckDialog::showResult(const QJsonObject& result) {
     const Sequence* seq = state_->project().findSequence(sequence_);
     if (!seq) return false;
-    const Sequence& sequence = *seq;
     shots_ = conformShotsFromJson(result.value("shots"));
     const std::string error = result.value("error").toString().toStdString();
     fixed_.assign(shots_.size(), false);
@@ -207,22 +265,14 @@ bool ConformCheckDialog::showResult(const QJsonObject& result) {
         updateButtons();
         return false;
     }
-    auto tc = [&](FrameTime f) { return QString::fromStdString(formatTimecode(f, sequence.fps)); };
     std::map<ConformVerdict, int> n;
     table_->setRowCount(int(shots_.size()));
     for (int r = 0; r < int(shots_.size()); ++r) {
-        const ConformShot& s = shots_[size_t(r)];
-        ++n[s.verdict];
-        const Clip* c = edit::clipById(sequence, s.clip);
-        const QStringList cells{c ? QString::fromStdString(c->name) : tr("(none)"), tc(s.start), QString::fromLatin1(conformVerdictName(s.verdict)),
-                                QStringLiteral("%1 %").arg(int(std::lround(s.score * 100))), QString::fromStdString(s.details)};
-        for (int col = 0; col < 5; ++col) {
-            auto* item = new QTableWidgetItem(cells[col]);
-            if (col == 2 && labelFor(s.verdict)) item->setData(Qt::DecorationRole, theme::labelColor(labelFor(s.verdict)));
-            table_->setItem(r, col, item);
-        }
+        ++n[shots_[size_t(r)].verdict];
+        showRow(r);
     }
     table_->resizeColumnsToContents();
+    showTakes();
     QStringList parts;
     for (ConformVerdict v : {ConformVerdict::Reframed, ConformVerdict::Slipped, ConformVerdict::OtherTake, ConformVerdict::NoMatch, ConformVerdict::Missing})
         if (n[v]) parts << QStringLiteral("%1 %2").arg(n[v]).arg(QString::fromLatin1(conformVerdictName(v)).toLower());
@@ -234,6 +284,82 @@ bool ConformCheckDialog::showResult(const QJsonObject& result) {
                                               .arg(parts.join(QStringLiteral(", "))));
     updateButtons();
     return true;
+}
+
+void ConformCheckDialog::showRow(int r) {
+    const Sequence* seq = state_->project().findSequence(sequence_);
+    if (!seq || r < 0 || r >= int(shots_.size())) return;
+    const ConformShot& s = shots_[size_t(r)];
+    const Clip* c = edit::clipById(*seq, s.clip);
+    const QStringList cells{c ? QString::fromStdString(c->name) : tr("(none)"), QString::fromStdString(formatTimecode(s.start, seq->fps)),
+                            QString::fromLatin1(conformVerdictName(s.verdict)), QStringLiteral("%1 %").arg(int(std::lround(s.score * 100))),
+                            QString::fromStdString(s.details)};
+    for (int col = 0; col < 5; ++col) {
+        auto* item = new QTableWidgetItem(cells[col]);
+        if (col == 2 && labelFor(s.verdict)) item->setData(Qt::DecorationRole, theme::labelColor(labelFor(s.verdict)));
+        table_->setItem(r, col, item);
+    }
+}
+
+void ConformCheckDialog::showTakes() {
+    take_->clear();
+    const QModelIndexList rows = table_->selectionModel() ? table_->selectionModel()->selectedRows() : QModelIndexList{};
+    const int r = rows.size() == 1 ? rows[0].row() : -1;
+    const bool offered = r >= 0 && r < int(shots_.size()) && !fixed_[size_t(r)] && !shots_[size_t(r)].takes.empty();
+    take_->setEnabled(offered);
+    if (!offered) return;
+    const ConformShot& s = shots_[size_t(r)];
+    for (const ConformTake& t : s.takes) {
+        const MediaItem* m = state_->project().findMedia(t.media);
+        QString text = QStringLiteral("%1 (%2 %)").arg(m ? QString::fromStdString(m->name) : tr("(gone)")).arg(int(std::lround(t.score * 100)));
+        if (!t.verified) text += tr(", not checked frame by frame");
+        take_->addItem(text, QVariant::fromValue<qint64>(t.media));
+    }
+    // (the one a fix puts in is the first; a shot that matched none has none picked yet)
+    take_->setCurrentIndex(s.verdict == ConformVerdict::OtherTake ? 0 : -1);
+}
+
+bool ConformCheckDialog::chooseTake(int row, int take) {
+    if (row < 0 || row >= int(shots_.size()) || fixed_[size_t(row)] || take < 0) return false;
+    ConformShot& s = shots_[size_t(row)];
+    if (!s.useTake(size_t(take))) return false;
+    const MediaItem* m = state_->project().findMedia(s.media);
+    s.details = (m ? "the take picked: " + m->name : std::string("the take picked")) + (s.takes[0].verified ? "" : " (not checked frame by frame)");
+    showRow(row);
+    updateButtons();
+    showTakes();
+    return true;
+}
+
+void ConformCheckDialog::setViewMode(ConformViewMode mode) {
+    const int i = viewMode_->findData(int(mode));
+    if (i >= 0) viewMode_->setCurrentIndex(i);
+}
+
+void ConformCheckDialog::setConformViewShown(const ConformView& v) {
+    if (!v.on() || v.sequence != sequence_) return;
+    viewShown_ = v.mode;
+    const QSignalBlocker b1(viewMode_), b2(reference_);
+    setReference(v.reference);
+    setReferenceStart(v.referenceStart);
+    viewMode_->setCurrentIndex(viewMode_->findData(int(v.mode)));
+}
+
+void ConformCheckDialog::requestView() {
+    const Sequence* seq = state_->project().findSequence(sequence_);
+    const auto mode = ConformViewMode(viewMode_->currentData().toInt());
+    ConformView v;
+    if (mode != ConformViewMode::Off && seq && reference_->currentIndex() >= 0) {
+        if (!parseTimecode(start_->text().toStdString(), seq->fps, v.referenceStart)) {
+            summary_->setText(tr("“%1” is not a timecode.").arg(start_->text()));
+            return;
+        }
+        v.mode = mode;
+        v.sequence = sequence_;
+        v.reference = Id(reference_->currentData().toLongLong());
+    }
+    viewShown_ = v.mode;
+    emit conformViewRequested(v);
 }
 
 void ConformCheckDialog::activate(int row) {
@@ -270,6 +396,7 @@ int ConformCheckDialog::applyFixes(bool all) {
         table_->item(r, 2)->setData(Qt::DecorationRole, QVariant());
     }
     updateButtons();
+    showTakes();
     return int(done.size());
 }
 

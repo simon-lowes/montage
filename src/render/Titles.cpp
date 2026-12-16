@@ -1047,7 +1047,7 @@ TitleScene buildTitle(const Effect& g, double t, int w, int h, double scale, Fra
         }
     }
 
-    // The text (typed so far), first line and the rest apart; with a text animation (CapCut's and Descript's), each
+    // The text (typed so far), first line and the rest apart; with a text animation, each
     // letter, word or line on its own, moved, scaled and faded by how far through its turn it is.
     std::vector<Piece>& pieces = sc0.pieces;
     int totalChars = 0;

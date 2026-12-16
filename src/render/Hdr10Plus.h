@@ -1,4 +1,4 @@
-// Montage — HDR10+ dynamic metadata (SMPTE ST 2094-40, as Resolve Studio, Amazon and Samsung deliveries use it): each
+// Montage — HDR10+ dynamic metadata (SMPTE ST 2094-40, as streaming deliveries use it): each
 // scene of a PQ programme measured in linear light (its brightest red, green and blue, the average and the spread of
 // each pixel's brightest channel), so an HDR10+ display can tone map scene by scene instead of to one programme-wide
 // peak. The scenes are the cut's edits plus picture changes within clips; the measures go into HEVC exports as

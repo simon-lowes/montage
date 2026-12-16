@@ -1,4 +1,4 @@
-// Montage — productions (Premiere's Productions, Avid's shared projects, Resolve's shared project libraries): a
+// Montage — productions: a
 // folder on a shared drive holding a team's projects (one per reel, episode or editor), each locked by whoever is
 // editing it (core/ProjectLock.h) and readable by everyone else, with sequences brought from one project into
 // another, their media linked where it is, never copied.

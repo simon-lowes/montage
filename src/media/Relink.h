@@ -1,5 +1,4 @@
-// Montage — offline media and relinking (Premiere's Link Media and Replace Footage, Resolve's Relink Clips, Final
-// Cut's Relink Files): finding the media whose files are gone, and pointing them at their files again.
+// Montage — offline media and relinking: finding the media whose files are gone, and pointing them at their files again.
 #pragma once
 
 #include <string>

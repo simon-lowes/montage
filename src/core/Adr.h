@@ -2,8 +2,7 @@
 // held by the sequence (cue number, character, the line, why, its status), made from captions, range markers or the
 // In/Out marks, or read from a cue sheet; each recording pass of a cue (a cycle) plays the picture from a pre-roll with
 // three beeps a second apart and a streamer that crosses the picture, the line starting where a fourth beep would
-// be, and every take recorded lands as a take of one audition clip over the line, the newest the pick (Pro Tools'
-// and Fairlight's ADR tools work this way; Premiere, Final Cut and Media Composer have no cue list or cycles).
+// be, and every take recorded lands as a take of one audition clip over the line, the newest the pick.
 #pragma once
 
 #include <cstdint>

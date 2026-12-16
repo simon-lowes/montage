@@ -287,7 +287,7 @@ using ExportProgress = std::function<void(double fraction, FrameTime frame)>;
 // x264 / x265; `encoderUsed` receives the encoder that ran.
 // Stems for delivery (split-track masters): one 24-bit WAV per audio track,
 // per bus (the tracks routed to it, and "Main" for those going straight to
-// the master) or per audio role (Final Cut's role stems: Dialogue, Music,
+// the master) or per audio role (role stems: Dialogue, Music,
 // Effects and the editor's own, "No Role" for clips without one), each
 // through its effects, fader and pan exactly as in the full mix, in the
 // sequence's channel layout (or stereo with downmixStereo). Written beside

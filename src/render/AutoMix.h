@@ -1,5 +1,4 @@
-// Montage — a first mix in one step (like Resolve's AI Audio Assistant or
-// Premiere's Essential Sound auto-match): each audio clip is recognised as
+// Montage — a first mix in one step: each audio clip is recognised as
 // dialogue, music or effects, brought to a loudness for its kind, dialogue
 // levels are ridden gently with keyframes, and music dips under speech.
 // Everything is ordinary clip volume, so the result can be adjusted by hand.

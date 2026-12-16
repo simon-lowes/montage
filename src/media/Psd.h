@@ -1,5 +1,4 @@
-// Montage — layered Photoshop files (Premiere's merged, single-layer or sequence import; Final Cut's layered graphics):
-// lower thirds, thumbnails and graphics come from designers as PSDs. The file is read here with no library: PSD and
+// Montage — layered Photoshop files (merged, a layer each, or a sequence of layers): lower thirds, thumbnails and graphics come from designers as PSDs. The file is read here with no library: PSD and
 // PSB, RGB, greyscale and CMYK at 8 or 16 bits, layer names, bounds, blend modes, opacity and fill, visibility,
 // clipping masks, groups and layer masks, channels raw, PackBits or ZIP. A single layer is media of its own, named
 // "dir/art.psd#layer=3": a still the size of the canvas with the layer where it sits and transparent elsewhere.

@@ -1906,7 +1906,33 @@ struct GyroPlan {
     GyroPath path;
     std::vector<GyroCorrection> corrections;
     double zoom = 1, readout = 0;
+    GyroLensOutput output = GyroLensOutput::Removed;
 };
+
+// Through a lens's distortion: where output point (qx, qy) (centred, in widths, zoom taken off) is found in the source
+// (centred, in widths), each row by the turn as it was read (`turnAt(row)`); false when nothing is there.
+template <typename TurnAt>
+bool gyroLensSource(const GyroPlan& plan, const GyroCorrection& c, double qx, double qy, double W, double H, TurnAt&& turnAt, double& sx,
+                    double& sy) {
+    const GyroLens& lens = plan.path.lens;
+    const double f = plan.path.focal;
+    double vx = qx / f, vy = qy / f, vz = 1;
+    if (plan.output == GyroLensOutput::Kept && !gyroUnproject(lens, qx / f, qy / f, vx, vy, vz)) return false;
+    const auto& r = c.r;
+    const double cx = r[0] * vx + r[1] * vy + r[2] * vz, cy = r[3] * vx + r[4] * vy + r[5] * vz, cz = r[6] * vx + r[7] * vy + r[8] * vz;
+    double u, v;
+    if (!gyroProject(lens, cx, cy, cz, u, v)) return false;
+    sx = f * u, sy = f * v;
+    for (int it = 0; plan.readout > 0 && it < 2; ++it) {
+        // Found on a row read earlier or later: where the camera pointed then.
+        const int row = std::clamp(int(std::floor(sy * W + H / 2)), 0, int(H) - 1);
+        const std::array<double, 9>& m = turnAt(row);
+        const double mx = m[0] * cx + m[1] * cy + m[2] * cz, my = m[3] * cx + m[4] * cy + m[5] * cz, mz = m[6] * cx + m[7] * cy + m[8] * cz;
+        if (!gyroProject(lens, mx, my, mz, u, v)) return false;
+        sx = f * u, sy = f * v;
+    }
+    return true;
+}
 
 std::shared_ptr<const GyroPlan> gyroPlan(const Effect& e, FrameTime t, double aspect) {
     static std::mutex m;
@@ -1920,9 +1946,11 @@ std::shared_ptr<const GyroPlan> gyroPlan(const Effect& e, FrameTime t, double as
     gs.offset = e.p("gyro_offset", t, 0) / 1000;
     const bool fill = e.p("framing", t, 0) < 0.5;
     const double readoutParam = rollingReadout(e, t);
+    // (with the lens's distortion in the data: removed, or kept)
+    const GyroLensOutput lensOutput = std::lround(e.p("gyro_lens", t, 0)) == 1 ? GyroLensOutput::Kept : GyroLensOutput::Removed;
     char key[160];
-    std::snprintf(key, sizeof key, "%.4f|%.4f|%.5f|%d|%.4f|%.4f|%zu", gs.smoothSeconds, gs.horizon, gs.offset, fill ? 1 : 0, aspect,
-                  readoutParam, std::hash<std::string>{}(data));
+    std::snprintf(key, sizeof key, "%.4f|%.4f|%.5f|%d|%.4f|%.4f|%d|%zu", gs.smoothSeconds, gs.horizon, gs.offset, fill ? 1 : 0, aspect,
+                  readoutParam, int(lensOutput), std::hash<std::string>{}(data));
     std::lock_guard lock(m);
     auto& slot = cache[key];
     if (slot) return slot;
@@ -1931,7 +1959,8 @@ std::shared_ptr<const GyroPlan> gyroPlan(const Effect& e, FrameTime t, double as
     plan->corrections = gyroCorrections(plan->path, gs);
     // (Rolling Shutter at 0 takes the readout the data gives, when it gives one)
     plan->readout = readoutParam > 0 ? readoutParam : plan->path.readout > 0 ? std::min(1.0, plan->path.readout * plan->path.fps) : 0.0;
-    plan->zoom = fill ? gyroZoom(plan->corrections, plan->path.focal, plan->readout, aspect) : 1.0;
+    plan->output = lensOutput;
+    plan->zoom = fill ? gyroZoom(plan->corrections, plan->path.focal, plan->readout, aspect, plan->path.lens, plan->output) : 1.0;
     if (cache.size() > 32) cache.clear();  // (then `slot` is gone: stored afresh)
     cache[key] = plan;
     return plan;
@@ -1945,6 +1974,7 @@ bool gyroStabilize(const Effect& e, FrameTime t, Image& img, double sourceSecond
     const double zoom = plan->zoom * (1 + e.p("extra_zoom", t, 0) / 100);
     const Image src = img;
     const double W = img.width, H = img.height, aspect = H / W, f = plan->path.focal, readout = plan->readout;
+    const bool lens = !plan->path.lens.empty();
     // The turn for each row of the source as it was read (the middle row's is none).
     std::vector<std::array<double, 9>> turns;
     if (readout > 0) {
@@ -1960,7 +1990,8 @@ bool gyroStabilize(const Effect& e, FrameTime t, Image& img, double sourceSecond
                 double cx = r[0] * qx / f + r[1] * qy / f + r[2], cy = r[3] * qx / f + r[4] * qy / f + r[5], cz = r[6] * qx / f + r[7] * qy / f + r[8];
                 bool ok = cz > 1e-6;
                 double sx = ok ? f * cx / cz : 0, sy = ok ? f * cy / cz : 0;
-                for (int it = 0; ok && readout > 0 && it < 2; ++it) {
+                if (lens) ok = gyroLensSource(*plan, c, qx, qy, W, H, [&](int row) -> const std::array<double, 9>& { return turns[size_t(row)]; }, sx, sy);
+                for (int it = 0; ok && !lens && readout > 0 && it < 2; ++it) {
                     // Found on a row read earlier or later: where the camera pointed then.
                     const int row = std::clamp(int(std::floor(sy * W + H / 2)), 0, img.height - 1);
                     const auto& m = turns[size_t(row)];
@@ -2050,6 +2081,16 @@ bool stabilizeSourcePoint(const Effect& e, FrameTime t, double sourceSeconds, in
             const GyroCorrection& c = plan->corrections[size_t(i)];
             const double zoom = plan->zoom * (1 + e.p("extra_zoom", t, 0) / 100), f = plan->path.focal, readout = plan->readout;
             const double qx = (x - W / 2.0) / W / zoom, qy = (y - H / 2.0) / W / zoom;
+            if (!plan->path.lens.empty()) {
+                std::array<double, 9> turn;
+                double px, py;
+                if (!gyroLensSource(*plan, c, qx, qy, W, H,
+                                    [&](int row) -> const std::array<double, 9>& { return turn = gyroTurnAt(c, ((row + 0.5) / H - 0.5) * readout); },
+                                    px, py))
+                    return false;
+                sx = px * W + W / 2.0, sy = py * W + H / 2.0;
+                return true;
+            }
             const auto& r = c.r;
             const double cx = r[0] * qx / f + r[1] * qy / f + r[2], cy = r[3] * qx / f + r[4] * qy / f + r[5], cz = r[6] * qx / f + r[7] * qy / f + r[8];
             if (cz <= 1e-6) return false;

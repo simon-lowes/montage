@@ -1,4 +1,4 @@
-// Montage — Paper Edit (Premiere 26.5's, Avid's ScriptSync-style assembly):
+// Montage — Paper Edit:
 // lines chosen from the transcripts of source clips, in the order wanted,
 // laid out back to back as a new sequence with their picture and sound.
 #pragma once

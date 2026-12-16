@@ -12,6 +12,8 @@
 #include "media/JpegXs.h"
 #include "media/ProResEncoder.h"
 #include "media/ImageSequence.h"
+#include "media/DpxHeader.h"
+#include "core/History.h"
 #include "render/ProRes.h"
 #include "render/SegmentedExport.h"
 #include "render/ExportScaler.h"
@@ -527,7 +529,7 @@ std::vector<ExportPreset> makePresets(bool everyBuild) {
             v.push_back(broadcast(preset("AVC-Intra 100 (MXF)", "mxf", "10-bit 4:2:2 intra H.264 at 100 Mb/s, four mono 24-bit tracks (as the DPP's AS-11 asks)",
                                          "libx264", "pcm_s24le", 0, "", "avci100", "yuv422p10le"),
                                   4));
-            ExportPreset dnx = broadcast(preset("DNxHR HQ (MXF)", "mxf", "DNxHR HQ in MXF OP1a, each channel a mono track (Avid's layout)", "dnxhd",
+            ExportPreset dnx = broadcast(preset("DNxHR HQ (MXF)", "mxf", "DNxHR HQ in MXF OP1a, each channel a mono track", "dnxhd",
                                                 "pcm_s24le", 0, "", "dnxhr_hq"),
                                          2);
             dnx.settings.width = dnx.settings.height = 0;  // DNxHR takes any size
@@ -837,8 +839,8 @@ void addChapters(AVFormatContext* oc, const Sequence& seq, FrameTime in, FrameTi
 
 // ---- Smart rendering --------------------------------------------------------------------------------------------
 // Frames that are one untouched clip of footage already in the export's intra-frame codec (ProRes, DNxHR) are
-// copied from the source file instead of being decoded and encoded again, as Premiere's and Final Cut's smart
-// rendering do: faster, and exactly the original pictures. ProRes 4444 and 4444 XQ at 12 bits too (the export
+// copied from the source file instead of being decoded and encoded again (smart
+// rendering): faster, and exactly the original pictures. ProRes 4444 and 4444 XQ at 12 bits too (the export
 // Montage's own encoder codes): any 4444 or 4444 XQ source of the same flavour is 12-bit pictures, whoever coded it.
 
 bool isIntraCodec(const std::string& encoder) { return encoder == "prores_ks" || encoder == "dnxhd"; }
@@ -2893,6 +2895,32 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         }
     if ((rc = av_write_trailer(o.oc)) < 0) return fail("Cannot finalise file: " + averr(rc));
     if (o.oc->pb && o.oc->pb->error < 0) return fail("Writing the file failed: " + averr(o.oc->pb->error));
+    if (imageSequence && s.videoCodec == "dpx") {
+        // Each DPX frame's header (FFmpeg's encoder writes no film or television header, and calls every picture
+        // linear): what made it and for which project, its colour (the colour space's ID in the element's
+        // description), and the frame's timecode, rate and number. (Nothing that differs between renders, such as
+        // the time, or between a whole render and one in segments, such as the frames' count: those are the same.)
+        DpxHeader h;
+        h.creator = std::string("Montage ") + MONTAGE_VERSION;
+        h.inputDevice = "Montage";
+        h.project = p.name;
+        dpxColourCodes(outSpace.id, h.transfer, h.colorimetric);
+        h.description = outSpace.id;
+        h.filmFrameRate = h.tvFrameRate = dseq.fpsValue();
+        h.interlace = 0;
+        FrameTime start = 0;
+        if (!s.startTimecode.empty() && !parseTimecode(s.startTimecode, dseq.fps, start)) start = 0;
+        const bool dropFrame = s.startTimecode.find(';') != std::string::npos;
+        for (FrameTime f = din; f < dout; ++f) {
+            char name[4096];
+            if (av_get_frame_filename2(name, sizeof name, outPath.c_str(), s.startNumber + int(f - din), 0) < 0) break;
+            h.fileName = QFileInfo(QString::fromUtf8(name)).fileName().toStdString();
+            h.framePosition = s.startNumber + (f - din);
+            h.timecode = formatTimecode(start + (f - din), dseq.fps, dropFrame);
+            std::string e;
+            if (QFile::exists(QString::fromUtf8(name)) && !writeDpxHeader(name, h, &e)) return fail(e);
+        }
+    }
     if (o.av2) {
         // (an MP4 states the light levels as measured, its movie box being written last)
         if (pq && measured.frames > 0) {

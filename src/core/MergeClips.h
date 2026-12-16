@@ -1,6 +1,5 @@
 // Montage — dual-system sound: picture from a camera and sound from a separate
-// recorder joined into one clip (Premiere's Merge Clips, Final Cut's
-// Synchronize Clips, Resolve's Auto Sync Audio, Avid's AutoSync). A merged
+// recorder joined into one clip. A merged
 // clip is a nested sequence like a compound clip: the camera's picture on V1,
 // each recorder file on its own audio track where its sound lines up, and the
 // camera's own (scratch) sound below them, muted, when kept. The recorder's

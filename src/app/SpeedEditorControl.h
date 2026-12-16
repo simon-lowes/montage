@@ -1,4 +1,4 @@
-// Montage — the Blackmagic Speed Editor and DaVinci Resolve Editor Keyboard (control/SpeedEditor.h) as Resolve uses
+// Montage — the Blackmagic Speed Editor and DaVinci Resolve Editor Keyboard (control/SpeedEditor.h) as their maker's software uses
 // them, over USB or Bluetooth: found when plugged in or paired (looked for every few seconds), authenticated and kept
 // so, then
 //
@@ -13,6 +13,12 @@
 //   CAM 1-9           the multicam clip's angle in the bank of nine they reach (cut at the playhead while playing, or with
 //                     LIVE O/WR lit); LIVE O/WR held with CAM 1-3 picks the bank (angles 1-9, 10-18, 19-25)
 //   VIDEO ONLY, AUDIO ONLY, SNAP   switches, lit while on
+//   TIME CODE         timecode entry: digits typed (on the keyboard, 00 on its key) fill a timecode from the right
+//                     ("1000" is 00:00:10:00), + or - first makes it a move by that much; DUR ENTER (or Enter) goes
+//                     there, or in Trim mode trims the edit by a +/- length; Esc or TIME CODE again cancels it
+//   F/TC              the readouts in timecode, or in feet and frames
+//   CAM, DATE TIME, CLIP NAME   the media bin's clips in order of camera, date recorded or name
+//   SHTL in Trim mode the edit trimmed as it plays at the shuttle's speed (dynamic trimming); back to the middle keeps it
 //   the rest          the menu commands of the same name (source edits, In and Out, Ripple Delete, Split...); pressed
 //                     twice, keys do what their brackets say (IN [CLR], ESC [UNDO], AUDIO LEVEL [MARK], TRANS [TITLE])
 //
@@ -56,6 +62,8 @@ public:
         std::function<int()> angle;                       // the current multicam clip's (-1: none)
         std::function<int()> bank;                        // the bank of nine angles the CAM keys reach
         std::function<bool(int bank)> setBank;
+        std::function<bool(double speed)> shuttleTrim;     // the selected edit trimmed as it plays (0: stopped, kept)
+        std::function<bool(const QString& field)> sortBin; // the media bin's clips in order of a field (core/MediaLog.h)
     };
     SpeedEditorControl(EditorState* state, QWidget* window, Hooks hooks, QObject* parent = nullptr);
     ~SpeedEditorControl() override;
@@ -96,12 +104,24 @@ public:
     uint8_t jogLeds() const { return jogLedsSent_; }
     bool liveOverwrite() const { return liveOverwrite_; }
     void refreshLeds();
+    // Timecode entry (TIME CODE): what has been typed ("" while not entering) and whether it is under way.
+    bool enteringTimecode() const { return entering_; }
+    QString timecodeEntry() const { return entry_; }
+    // What the typed entry means: a frame to go to, or (relative) a move by that many frames. False when nothing usable.
+    static bool readTimecodeEntry(const QString& entry, Rational fps, FrameTime& frames, bool& relative);
 
 signals:
     void connectionChanged();
     void batteryChanged();
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    void startEntry();
+    void typeEntry(const QString& text);
+    void endEntry(bool go);
+    void showEntry();
     void poll();
     void lost();
     void keyDown(speed::Key k);
@@ -164,6 +184,9 @@ private:
     uint32_t ledsSent_ = 0;
     uint8_t jogLedsSent_ = 0;
     bool ledsKnown_ = false;
+    bool entering_ = false;
+    QString entry_;
+    double trimShuttleSent_ = 0;  // the speed the shuttle trims at (0: not trimming)
 };
 
 }  // namespace montage

@@ -129,6 +129,8 @@ std::string acesInputSpace(const std::string& transformId, bool* exact) {
     }
     if (has("SLog3") && has("SGamut3Cine")) return has("Venice") ? near("slog3-sgamut3cine") : std::string("slog3-sgamut3cine");
     if (has("SLog3") && has("SGamut3")) return has("Venice") ? near("slog3-sgamut3") : std::string("slog3-sgamut3");
+    // (S-Log2's ACES transforms carry a camera's own daylight or tungsten matrix, so S-Gamut's is near.)
+    if (has("SLog2") && has("SGamut")) return near("slog2-sgamut");
     if (has("VLog_VGamut")) return "vlog-vgamut";
     if ((has("CLog3") || has("CanonLog3")) && (has("CGamut") || has("CinemaGamut"))) return "clog3-cinemagamut";
     if (has("Log3G10")) return "log3g10-rwg";

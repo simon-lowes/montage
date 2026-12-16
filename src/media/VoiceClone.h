@@ -1,5 +1,5 @@
-// Montage — speech in a voice cloned from a few seconds of someone speaking (DaVinci Resolve 21's Speech Generator,
-// Descript's Overdub), in 23 languages, with Chatterbox Multilingual (Resemble AI, MIT) on ONNX Runtime. The
+// Montage — speech in a voice cloned from a few seconds of someone speaking, in 23
+// languages, with Chatterbox Multilingual (Resemble AI, MIT) on ONNX Runtime. The
 // reference recording is turned into a speaker's conditioning once; the text, tagged with its language, is read by a
 // Llama-style model into speech tokens, which a flow-matching decoder and vocoder turn into 24 kHz sound in that
 // voice. Everything runs on this computer. Cloning someone's voice needs their consent: the app asks for it.
@@ -87,7 +87,7 @@ bool voiceSampleFrom(const std::string& path, double from, double to, std::vecto
 bool voiceSoundFrom(const std::string& path, double from, double to, std::vector<float>& mono, std::string* error = nullptr,
                     const std::vector<int>& channels = {}, int rate = 48000);
 
-// Speech said again in another voice (speech to speech, as Resolve's Voice Convert, for ADR in the actor's voice): the
+// Speech said again in another voice (speech to speech, for ADR in the actor's voice): the
 // words, timing and delivery of `speech` (mono at `speechRate`) in the voice of `reference` (a few seconds of one person
 // speaking, as for cloneSpeech). Mono at kCloneSampleRate, exactly as long as the speech, so it stays in sync. The
 // speech is converted a piece of at most about ten seconds at a time (voiceConversionCuts).

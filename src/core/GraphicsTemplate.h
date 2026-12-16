@@ -1,5 +1,4 @@
-// Montage — editable graphics templates (Premiere's motion graphics templates and Essential Graphics panel, Final
-// Cut's published parameters, Resolve's macros). A graphic is a sequence (titles, shapes, images...) whose designer
+// Montage — editable graphics templates. A graphic is a sequence (titles, shapes, images...) whose designer
 // publishes some of its clips' settings as fields: a title's text, a colour, a size, a switch, a choice, an image to
 // swap. Every clip playing that sequence then sets those fields for itself (Clip::fields) and shows them, so one
 // lower third serves every name in a film. Templates are kept in a library folder, each a project of its own with the
@@ -46,7 +45,7 @@ bool fieldRange(const Sequence& tpl, const TemplateField& f, double& min, double
 // `tpl` with `values` (by field id) put in: what a clip with those values shows. Values that are not valid are left out.
 Sequence withFieldValues(const Project& p, const Sequence& tpl, const std::map<std::string, std::string>& values);
 
-// Fills graphics from a table (Premiere's data-driven graphics): the header names fields by id, else label (any case);
+// Fills graphics from a table: the header names fields by id, else label (any case);
 // the first row sets graphic `clip`, each further row a copy of it straight after the one before, on its track where
 // that is free, else on the track above (added if needed). `made` gets the clips (`clip` first), `unmatched` the
 // columns that name no field. Rows with a value that cannot be one fail the whole fill.

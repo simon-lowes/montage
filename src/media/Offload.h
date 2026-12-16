@@ -1,4 +1,4 @@
-// Montage — card offload (Resolve's Clone tool, Silverstack, ShotPut Pro, Hedge): a camera card copied to one or more
+// Montage — card offload: a camera card copied to one or more
 // destinations, each file read once and written to all of them while it is hashed, every copy read back and compared,
 // and an ASC MHL generation (the ASC's Media Hash List v2.0, XXH64) written into each copy so the files can be checked
 // again at any later stage by any tool that reads ASC MHL. A folder can also be verified against its ASC MHL history,

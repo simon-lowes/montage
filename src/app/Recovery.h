@@ -9,7 +9,7 @@
 // belongs to a session that crashed (or was killed).
 //
 // Snapshots: every few minutes of editing, a timestamped copy goes to
-// snapshots/<project>/, keeping the newest N, like Premiere's Auto-Save folder.
+// snapshots/<project>/, keeping the newest N.
 #pragma once
 
 #include <QDateTime>

@@ -1,5 +1,4 @@
-// Montage — drawn masks (Premiere's free-draw Bézier, Resolve's curve
-// window, Final Cut's Draw Mask): mask.shape 5 is a closed Bézier path.
+// Montage — drawn masks: mask.shape 5 is a closed Bézier path.
 //
 // The path lives in the mask's box (mask.x / mask.y centre, mask.w / mask.h
 // size, mask.rotation), in box units: (-0.5, -0.5) is the box's top left

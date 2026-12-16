@@ -1,6 +1,6 @@
 // Montage — third-party audio plugins (CLAP, VST3, LV2, Audio Units).
 //
-// Scanning follows what DAWs and Resolve/Premiere do: plugins are found in
+// Scanning: plugins are found in
 // the standard per-OS folders, and each new or changed plugin file is loaded
 // in a separate process (montage-plugin-probe) so a plugin that crashes or
 // hangs cannot take the editor down. Results are cached by path, size and

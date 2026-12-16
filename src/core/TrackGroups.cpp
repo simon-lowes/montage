@@ -20,7 +20,45 @@ std::string lower(std::string s) {
     return s;
 }
 
-bool switchOn(const TrackGroup& g, GroupSwitch sw) {
+// A switch's group setting by its kind of track: a picture track's mute is its output (show).
+GroupSwitch forKind(GroupSwitch sw, TrackKind kind) { return sw == GroupSwitch::Mute && kind == TrackKind::Video ? GroupSwitch::Show : sw; }
+
+constexpr GroupSwitch kSwitches[] = {GroupSwitch::Editing, GroupSwitch::Mute,   GroupSwitch::Volume, GroupSwitch::Pan,  GroupSwitch::Automation,
+                                     GroupSwitch::Record,  GroupSwitch::Comp,   GroupSwitch::Solo,   GroupSwitch::Lock, GroupSwitch::Show};
+
+}  // namespace
+
+const char* groupSwitchName(GroupSwitch sw) {
+    switch (sw) {
+    case GroupSwitch::Editing: return "editing";
+    case GroupSwitch::Mute: return "mute";
+    case GroupSwitch::Volume: return "volume";
+    case GroupSwitch::Pan: return "pan";
+    case GroupSwitch::Automation: return "automation";
+    case GroupSwitch::Record: return "record";
+    case GroupSwitch::Comp: return "comp";
+    case GroupSwitch::Solo: return "solo";
+    case GroupSwitch::Lock: return "lock";
+    case GroupSwitch::Show: return "show";
+    }
+    return "";
+}
+
+bool groupSwitchFromName(const std::string& name, GroupSwitch& sw) {
+    for (GroupSwitch k : kSwitches)
+        if (name == groupSwitchName(k)) {
+            sw = k;
+            return true;
+        }
+    return false;
+}
+
+bool isGroupSwitchName(const std::string& name) {
+    GroupSwitch sw;
+    return groupSwitchFromName(name, sw);
+}
+
+bool groupSwitchOn(const TrackGroup& g, GroupSwitch sw) {
     switch (sw) {
     case GroupSwitch::Editing: return g.editing;
     case GroupSwitch::Mute: return g.mute;
@@ -29,11 +67,27 @@ bool switchOn(const TrackGroup& g, GroupSwitch sw) {
     case GroupSwitch::Automation: return g.automation;
     case GroupSwitch::Record: return g.record;
     case GroupSwitch::Comp: return g.comp;
+    case GroupSwitch::Solo: return g.solo;
+    case GroupSwitch::Lock: return g.lock;
+    case GroupSwitch::Show: return g.show;
     }
     return false;
 }
 
-}  // namespace
+bool groupSwitchOn(const TrackGroup& g, const Track& t, GroupSwitch sw) {
+    const auto own = t.groupSwitches.find(groupSwitchName(sw));
+    return own != t.groupSwitches.end() ? own->second : groupSwitchOn(g, sw);
+}
+
+std::string groupFolderKey(TrackKind kind, const std::string& folder) { return (kind == TrackKind::Video ? "V/" : "A/") + folder; }
+
+Id trackGroupOf(const Sequence& s, const Track& t) {
+    if (t.group || t.folder.empty()) return t.group;
+    const std::string key = groupFolderKey(t.kind, t.folder);
+    for (const TrackGroup& g : s.trackGroups)
+        if (std::find(g.folders.begin(), g.folders.end(), key) != g.folders.end()) return g.id;
+    return 0;
+}
 
 const TrackGroup* findTrackGroup(const Sequence& s, Id group) {
     if (!group) return nullptr;
@@ -53,15 +107,15 @@ const TrackGroup* findTrackGroup(const Sequence& s, const std::string& name) {
 
 const TrackGroup* activeGroup(const Sequence& s, const Track& t, GroupSwitch sw) {
     if (s.groupsSuspended) return nullptr;
-    const TrackGroup* g = findTrackGroup(s, t.group);
-    return g && !g->suspended && switchOn(*g, sw) ? g : nullptr;
+    const TrackGroup* g = findTrackGroup(s, trackGroupOf(s, t));
+    return g && !g->suspended && groupSwitchOn(*g, t, sw) ? g : nullptr;
 }
 
 std::vector<TrackRef> groupMembers(const Sequence& s, Id group) {
     std::vector<TrackRef> out;
     if (!group) return out;
     for (TrackRef r : allTracks(s))
-        if (trackAt(s, r)->group == group) out.push_back(r);
+        if (trackGroupOf(s, *trackAt(s, r)) == group) out.push_back(r);
     return out;
 }
 
@@ -69,9 +123,10 @@ std::vector<TrackRef> groupTracks(const Sequence& s, TrackRef track, GroupSwitch
     const Track* t = trackAt(s, track);
     if (!t) return {};
     std::vector<TrackRef> out{track};
-    if (const TrackGroup* g = activeGroup(s, *t, sw))
+    // (a mute reaches each grouped track by its own kind's switch: a sound track's mute, a picture track's show)
+    if (const TrackGroup* g = activeGroup(s, *t, forKind(sw, track.kind)))
         for (TrackRef r : groupMembers(s, g->id))
-            if (!(r == track)) out.push_back(r);
+            if (!(r == track) && activeGroup(s, *trackAt(s, r), forKind(sw, r.kind))) out.push_back(r);
     return out;
 }
 
@@ -159,17 +214,25 @@ std::vector<Id> groupEdgeMates(const Sequence& s, Id clip, Edge edge) {
     return out;
 }
 
-Result createTrackGroup(Project& p, Sequence& s, const std::string& name, const std::vector<TrackRef>& tracks) {
+Result createTrackGroup(Project& p, Sequence& s, const std::string& name, const std::vector<TrackRef>& tracks,
+                        const std::vector<std::pair<TrackKind, std::string>>& folders) {
     if (name.empty()) return Result::fail("A group needs a name");
     if (findTrackGroup(s, name)) return Result::fail("There is already a group called " + name);
-    if (tracks.empty()) return Result::fail("Choose the tracks to group");
+    if (tracks.empty() && folders.empty()) return Result::fail("Choose the tracks to group");
     for (TrackRef r : tracks)
         if (!trackAt(s, r)) return Result::fail("No such track");
+    for (const auto& [kind, folder] : folders)
+        if (folder.empty() || folderTracks(s, kind, folder).empty()) return Result::fail("No such track folder");
     TrackGroup g;
     g.id = p.newId();
     g.name = name;
     s.trackGroups.push_back(g);
-    for (TrackRef r : tracks) trackAt(s, r)->group = g.id;
+    for (const auto& [kind, folder] : folders) setGroupFolder(s, g.id, kind, folder, true);
+    for (TrackRef r : tracks) {
+        Track* t = trackAt(s, r);
+        if (trackGroupOf(s, *t) != g.id) t->groupSwitches.clear();
+        t->group = g.id;
+    }
     Result r;
     r.created.push_back(g.id);
     return r;
@@ -182,7 +245,9 @@ Result setTrackGroup(Sequence& s, const std::vector<TrackRef>& tracks, Id group)
     for (TrackRef r : tracks) {
         Track* t = trackAt(s, r);
         if (!t) return Result::fail("No such track");
-        changed |= t->group != group;
+        if (t->group == group) continue;
+        changed = true;
+        if (trackGroupOf(s, *t) != group) t->groupSwitches.clear();  // (its own settings were for the group it leaves)
         t->group = group;
     }
     return changed ? Result{} : Result::fail("");
@@ -200,7 +265,10 @@ Result renameTrackGroup(Sequence& s, Id group, const std::string& name) {
 Result removeTrackGroup(Sequence& s, Id group) {
     if (!findTrackGroup(s, group)) return Result::fail("No such group");
     for (TrackRef r : allTracks(s))
-        if (Track* t = trackAt(s, r); t->group == group) t->group = 0;
+        if (Track* t = trackAt(s, r); trackGroupOf(s, *t) == group) {
+            t->group = 0;
+            t->groupSwitches.clear();
+        }
     std::erase_if(s.trackGroups, [&](const TrackGroup& g) { return g.id == group; });
     return {};
 }
@@ -211,6 +279,7 @@ Result setTrackGroupSwitches(Sequence& s, Id group, const TrackGroup& settings) 
     TrackGroup next = settings;
     next.id = g->id;
     next.name = g->name;
+    next.folders = g->folders;
     if (next == *g) return Result::fail("");
     *g = next;
     return {};
@@ -251,6 +320,35 @@ Result setTrackColorClips(Sequence& s, const std::vector<TrackRef>& tracks, bool
     return changed ? Result{} : Result::fail("");
 }
 
+Result setGroupFolder(Sequence& s, Id group, TrackKind kind, const std::string& folder, bool in) {
+    TrackGroup* g = findTrackGroup(s, group);
+    if (!g) return Result::fail("No such group");
+    if (folder.empty() || folderTracks(s, kind, folder).empty()) return Result::fail("No such track folder");
+    const std::string key = groupFolderKey(kind, folder);
+    const bool there = std::find(g->folders.begin(), g->folders.end(), key) != g->folders.end();
+    if (there == in) return Result::fail("");
+    // (a folder is in one group at a time)
+    for (TrackGroup& other : s.trackGroups) std::erase(other.folders, key);
+    if (in) g->folders.push_back(key);
+    return {};
+}
+
+Result setTrackGroupSwitch(Sequence& s, TrackRef track, GroupSwitch sw, std::optional<bool> on) {
+    Track* t = trackAt(s, track);
+    if (!t) return Result::fail("No such track");
+    if (!findTrackGroup(s, trackGroupOf(s, *t))) return Result::fail("The track is in no group");
+    const std::string name = groupSwitchName(sw);
+    const auto it = t->groupSwitches.find(name);
+    if (!on) {
+        if (it == t->groupSwitches.end()) return Result::fail("");
+        t->groupSwitches.erase(it);
+        return {};
+    }
+    if (it != t->groupSwitches.end() && it->second == *on) return Result::fail("");
+    t->groupSwitches[name] = *on;
+    return {};
+}
+
 Result setTrackMuted(Sequence& s, TrackRef track, bool muted) {
     bool changed = false;
     for (TrackRef r : groupTracks(s, track, GroupSwitch::Mute)) {
@@ -263,10 +361,20 @@ Result setTrackMuted(Sequence& s, TrackRef track, bool muted) {
 
 Result setTrackSoloed(Sequence& s, TrackRef track, bool soloed) {
     bool changed = false;
-    for (TrackRef r : groupTracks(s, track, GroupSwitch::Mute)) {
+    for (TrackRef r : groupTracks(s, track, GroupSwitch::Solo)) {
         Track* t = trackAt(s, r);
         changed |= t->solo != soloed;
         t->solo = soloed;
+    }
+    return changed ? Result{} : Result::fail("");
+}
+
+Result setTrackLocked(Sequence& s, TrackRef track, bool locked) {
+    bool changed = false;
+    for (TrackRef r : groupTracks(s, track, GroupSwitch::Lock)) {
+        Track* t = trackAt(s, r);
+        changed |= t->locked != locked;
+        t->locked = locked;
     }
     return changed ? Result{} : Result::fail("");
 }

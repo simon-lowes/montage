@@ -518,11 +518,17 @@ ImportResult importOtio(Project& p, const std::string& json, const MediaProber& 
                     made.volume = o.value("volume").toBool(true), made.pan = o.value("pan").toBool(true);
                     made.automation = o.value("automation").toBool(true), made.record = o.value("record").toBool(true);
                     made.comp = o.value("comp").toBool(true), made.suspended = o.value("suspended").toBool(false);
+                    // (written before solo, lock and show were switches of their own: as mute, and lock off)
+                    made.solo = o.value("solo").toBool(made.mute), made.show = o.value("show").toBool(made.mute);
+                    made.lock = o.value("lock").toBool(false);
                 }
                 seq.trackGroups.push_back(made);
                 g = &seq.trackGroups.back();
             }
             track->group = g->id;
+            const QJsonObject sw = own.value("group_switches").toObject();
+            for (auto it = sw.begin(); it != sw.end(); ++it)
+                if (it.value().isBool() && isGroupSwitchName(it.key().toStdString())) track->groupSwitches[it.key().toStdString()] = it.value().toBool();
         }
     }
     for (const auto& mv : stack.value("markers").toArray()) b.sequence().markers.push_back(otioMarker(mv.toObject(), rate));

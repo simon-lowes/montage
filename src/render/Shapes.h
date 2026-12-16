@@ -1,7 +1,7 @@
 // Montage — shape layers: the "shape" generator's rectangle, ellipse,
 // polygon, star, line or arrow, with a solid or gradient fill, a stroke that
 // can be dashed, and trim paths (Trim Start / End / Offset, keyframed to draw
-// the outline on). Like After Effects' shape layers, everything animates.
+// the outline on). Everything animates.
 #pragma once
 
 #include <QPainterPath>

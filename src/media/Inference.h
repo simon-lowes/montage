@@ -1,5 +1,4 @@
-// Montage — where the on-device models run (Premiere's, Resolve's and Final Cut's GPU and Neural Engine inference):
-// every model is opened through ONNX Runtime's own choice of device: the GPU or NPU when there is one it can use
+// Montage — where the on-device models run: every model is opened through ONNX Runtime's own choice of device: the GPU or NPU when there is one it can use
 // (CoreML on a Mac, DirectML or Windows ML on Windows, CUDA or OpenVINO where the runtime has them, and any
 // execution-provider library registered), the processor otherwise, and the processor again whenever a device will
 // not take a model. Tools › AI Models Run On chooses Automatic (the GPU first), Power Saving (an NPU first) or the

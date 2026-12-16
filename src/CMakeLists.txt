@@ -110,6 +110,8 @@ add_library(montage_engine STATIC
   media/DngOpcodes.h media/DngOpcodes.cpp
   media/ProResRaw.h media/ProResRaw.cpp
   media/ProResEncoder.h media/ProResEncoder.cpp
+  media/Lzma.h media/Lzma.cpp
+  media/DpxHeader.h media/DpxHeader.cpp
   media/Mlv.h media/Mlv.cpp
   media/SuperScale.h media/SuperScale.cpp
   media/MotionDeblur.h media/MotionDeblur.cpp
@@ -122,6 +124,7 @@ add_library(montage_engine STATIC
   media/Matting.h media/Matting.cpp
   media/TextToSpeech.h media/TextToSpeech.cpp
   media/VoiceClone.h media/VoiceClone.cpp
+  media/WordAlign.h media/WordAlign.cpp
   media/ContentCredentials.h media/ContentCredentials.cpp
   media/SoundSearch.h media/SoundSearch.cpp
   media/SoundLibrary.h media/SoundLibrary.cpp
@@ -167,6 +170,7 @@ add_library(montage_engine STATIC
   media/CameraSolve.h media/CameraSolve.cpp
   media/Reframe.h media/Reframe.cpp
   media/Capture.h media/Capture.cpp
+  media/Tether.h media/Tether.cpp
   media/WhipEndpoint.h media/WhipEndpoint.cpp
   media/ModelFiles.h media/ModelFiles.cpp
   media/Sofa.h media/Sofa.cpp

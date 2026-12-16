@@ -1,9 +1,8 @@
-// Montage — on-screen transform in the Program monitor (Premiere's direct manipulation, Resolve's transform
-// overlay, Final Cut's Transform tool): the selected picture clip's box is drawn over the picture. Drag inside it
+// Montage — on-screen transform in the Program monitor: the selected picture clip's box is drawn over the picture. Drag inside it
 // to move the clip, a corner to scale it, an edge to stretch it, just outside a corner to turn it (Shift: 15°
 // steps). Moving snaps the box's centre and edges to the frame's centre and edges, with guides (Ctrl/Cmd: no
 // snapping). Clicking a clip's picture selects it (the one on top). Animated settings are keyed at the playhead.
-// An animated position shows its motion path (After Effects' and Premiere's): a dot a frame, so their spacing shows
+// An animated position shows its motion path: a dot a frame, so their spacing shows
 // the speed, and a square at each position keyframe, which can be dragged to move that keyframe.
 // One undo step a drag. Mask and Corner Pin handles (MaskOverlay) come first.
 #pragma once

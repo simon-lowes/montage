@@ -1,6 +1,5 @@
 // Montage — the Program monitor's picture alone, full screen on a chosen
-// display (Premiere's Mercury Transmit, Resolve's Video Clean Feed, Final
-// Cut's A/V Output, Avid's Full Screen Playback): for a client watching on a
+// display: for a client watching on a
 // second screen or the TV, or for judging the picture without the interface.
 // No overlays, black around the frame; Esc or a double-click closes it.
 #pragma once

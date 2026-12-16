@@ -1,4 +1,4 @@
-// Montage — the Assistant (Premiere 26's AI Assistant panel, Avid's Gemini panel, Descript's Underlord): the editor
+// Montage — the Assistant: the editor
 // asks in words ("cut the ums from the interview", "add a lower third for Jane at 10 seconds", "make a 30-second
 // version") and a language model does it with Montage's MCP tools on the open project, through the agent link
 // (app/LiveLink.h), so each change is an undo step "Assistant: …". Montage brings no model: it talks to Anthropic's

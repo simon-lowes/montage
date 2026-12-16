@@ -1,4 +1,4 @@
-// Montage — Face Refinement (like Resolve Studio's): the faces in a frame
+// Montage — Face Refinement: the faces in a frame
 // (media/Faces.h) found again each frame and touched up within a soft mask
 // from their box and landmarks: skin smoothed where it is skin-coloured and
 // the change is small (blemishes and texture, not edges), eyes brightened
@@ -21,7 +21,7 @@ struct FaceRefineSettings {
 // Touches up each face in `img` (premultiplied) in place; nothing without faces.
 void refineFaces(Image& img, const std::vector<FaceBox>& faces, const FaceRefineSettings& s);
 
-// Blemish Remover (like Resolve 21's): small spots on the skin of each face, darker or redder than
+// Blemish Remover: small spots on the skin of each face, darker or redder than
 // the skin round them and no bigger than `maxSize` of the face's width, healed from that skin.
 // Eyebrows, eyes, lips, hair and the face's edges are left alone.
 struct BlemishSettings {

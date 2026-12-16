@@ -1,12 +1,12 @@
-// Montage — track fader automation, written live from the mixer as in Premiere's Audio Track Mixer, Pro Tools and
-// Fairlight. Each audio track has a volume (dB) and a pan lane (and, in surround, x, y and z lanes for its position),
+// Montage — track fader automation, written live from the mixer.
+// Each audio track has a volume (dB) and a pan lane (and, in surround, x, y and z lanes for its position),
 // keyed in timeline frames, and a mode:
 //  - Off: the fader as set; the lanes are kept but not heard.
 //  - Read: the lanes play (when they have keys) and the fader follows them.
 //  - Write: from the moment playback starts until it stops, the fader is recorded.
 //  - Latch: like Read until the fader is first moved, then recorded until playback stops.
 //  - Touch: recorded while the fader is held; on letting go it glides back to what was there.
-//  - Trim Write, Trim Latch and Trim Touch (Pro Tools' Trim modes): the faders (a track's, its sends', a bus's) write a
+//  - Trim Write, Trim Latch and Trim Touch: the faders (a track's, its sends', a bus's) write a
 //    trim lane instead, an offset in dB played on top of the volume lane, which plays on as in Read. What cannot be
 //    trimmed (pan, mute, the surround position, inserts) is written as in Write, Latch or Touch. coalesceTrim() folds
 //    the trim into the volume lane.
@@ -82,7 +82,7 @@ bool hasTrim(const Track& t);
 bool hasTrim(const Bus& b);
 
 // ---- Values over a range ----
-// Where Write To writes the value a pass ended on (Pro Tools' Write To Start, End, Punch, All and Next).
+// Where Write To writes the value a pass ended on (Write To Start, End, Punch, All and Next).
 enum class WriteTo { Start, End, InOut, All, Next };
 // The frames a Write To covers, `to` -1 for "to the end": Start from 0 to the pass's end, End from its start on, InOut
 // the In to Out range ({-1, -1} without one), All the whole lane, Next from the pass's start to the lane's next point after its end (that
@@ -115,7 +115,7 @@ std::vector<std::string> trackLaneNames(const Track& t);
 std::vector<std::string> busLaneNames(const Bus& b);
 
 // ---- Capture ----
-// A snapshot of every control on some tracks and buses at one frame (Pro Tools' Capture): each lane's value there.
+// A snapshot of every control on some tracks and buses at one frame: each lane's value there.
 struct MixSnapshot {
     struct Strip {
         Id id = 0;

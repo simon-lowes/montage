@@ -1,4 +1,4 @@
-// Montage — the bin's Board view (core/Storyboard.h; Premiere's Freeform view, Avid's Frame view): the shown media as
+// Montage — the bin's Board view (core/Storyboard.h): the shown media as
 // thumbnails placed anywhere, where each was left (MediaItem::board, saved with the project). Selections drag out, and
 // assemble, in storyboard order: rows top to bottom, left to right.
 #pragma once

@@ -609,7 +609,7 @@ void KeyframePanel::paintEvent(QPaintEvent*) {
                               : k.interp == Interp::Bezier ? QColor(255, 170, 90)
                                                            : QColor(220, 220, 220)));
             if (k.interp == Interp::Bezier) {
-                p.drawEllipse(at, 5.5, 5.5);  // a circle, as in After Effects
+                p.drawEllipse(at, 5.5, 5.5);  // a circle
                 continue;
             }
             if (k.interp == Interp::Hold) d << at + QPointF(-4, -5) << at + QPointF(4, -5) << at + QPointF(4, 5) << at + QPointF(-4, 5);

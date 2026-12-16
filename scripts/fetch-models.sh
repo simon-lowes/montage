@@ -26,8 +26,12 @@
 #   <dir>/bwe            Bandwidth Extension (MONTAGE_BWE_MODELS; AP-BWE's seven checkpoints, 119 MB each, only with
 #                                           --bwe; --bwe-test fetches the 8-to-16 and 8-to-48 kHz ones the tests use)
 #   <dir>/sadie-ku100    binaural ambisonics (MONTAGE_HRTF_DIR; SADIE II's KU100 HRIRs, Apache-2.0; only with --hrtf)
+#   <dir>/translate      Translate Captions and Transcript (MONTAGE_TRANSLATION_MODELS; Opus-MT, CC-BY-4.0: English to
+#                                           German and back, 270 MB each, only with --translation; other pairs download
+#                                           on first use, pinned in src/media/TranslationModels.inc)
 #
-#   scripts/fetch-models.sh [dir] [--voice-clone] [--stems] [--dme|--dme-all] [--hrtf] [--lipsync] [--bwe|--bwe-test]   (default: ./models)
+#   scripts/fetch-models.sh [dir] [--voice-clone] [--stems] [--dme|--dme-all] [--hrtf] [--lipsync] [--bwe|--bwe-test]
+#                           [--translation]   (default: ./models)
 set -euo pipefail
 VOICE_CLONE=0
 ALL_STEMS=0
@@ -35,9 +39,10 @@ DME=0
 HRTF=0
 LIPSYNC=0
 BWE=0
+TRANSLATION=0
 ARGS=()
 for a in "$@"; do
-  if [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; else ARGS+=("$a"); fi
+  if [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; elif [ "$a" = "--translation" ]; then TRANSLATION=1; else ARGS+=("$a"); fi
 done
 DIR=${ARGS[0]:-models}
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -266,6 +271,25 @@ slr-ussr.xml 1fd6acc8a8f40373379bea2899ffd96fc34b22d9b044d0474dabd4c89af44efb
 slr-vivitar.xml c5c67e3fe38e8fa19044acadc7730047690435f66aac563f55ffe04997a88111
 slr-zeiss.xml 49aa211a41fd5fe391d26af5fa65bdf9428d60863ffff15d3916fa1c520dc101
 LENSES
+if [ "$TRANSLATION" = 1 ]; then
+  # Opus-MT (Jörg Tiedemann and Santhosh Thottingal, University of Helsinki, CC-BY-4.0) in Xenova's ONNX exports with
+  # 4-bit weights, at the revisions src/media/TranslationModels.inc pins; one folder per direction, as the app keeps them.
+  opus() {  # from, to, revision, encoder, decoder, source.spm, vocab.json and config.json SHA-256s
+    local d="translate/translate-$1-$2" u="https://huggingface.co/Xenova/opus-mt-$1-$2/resolve/$3"
+    fetch "$d" encoder.onnx "$u/onnx/encoder_model_q4.onnx" "$4" 900
+    fetch "$d" decoder.onnx "$u/onnx/decoder_model_q4.onnx" "$5" 900
+    fetch "$d" source.spm "$u/source.spm" "$6"
+    fetch "$d" vocab.json "$u/vocab.json" "$7"
+    fetch "$d" config.json "$u/config.json" "$8"
+  }
+  opus en de 1ca130c44c4c5441ef16d48aae521a424ab644f7 fb72dacf6473499d8b2ba94ccd448d0fc4d52d73679174b9d2377384a80e4dc1 \
+    681bd089d557bf652b1a40ceed20afd2609077ac6b8aea8f8c348d35143acc0b 678f2a1177d8389f67b66299762dcc4fc567e89b07e212ba91b0c56daecf47ce \
+    d5acea957b265a78554999144459c5e391e0df525864edc8287bc090290baa44 517955ebf66cd6523f9982851dd41771b74fb2d9c00b4933ba2922ac7a63336f
+  opus de en 399dfd68706739fffd503f876093e455ae268a06 7efef0b87af0e3a44a626b627cbf39fb46a47c75a921c25dea284c1c5caad736 \
+    64fc295f689ed834934848d48f4077e87bb5672fab89a7ad273fd5a7ece673bf bbd1f495eea99c8e21ae086d9146e0fa7b096c3dfdd9ba07ab8b631889df5c9b \
+    d5acea957b265a78554999144459c5e391e0df525864edc8287bc090290baa44 6754743ec4754957d8552dad869d1314f3af6626b67446ec4cebe5e2fbaa0fc4
+  echo "Translation models: MONTAGE_TRANSLATION_MODELS=$DIR/translate"
+fi
 # SADIE II's KU100 dummy head (University of York, zenodo.org/records/12092466; media/Sofa.cpp names the same file).
 if [ "$HRTF" = 1 ]; then
   fetch sadie-ku100 D1_HRIR_SOFA.zip "https://zenodo.org/records/12092466/files/D1_HRIR_SOFA.zip?download=1" 366321fa78f211bacc0ec6bea96701625b196a5db54ec16748b0eab0b9705f75

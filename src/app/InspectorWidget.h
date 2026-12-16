@@ -43,7 +43,7 @@ private:
         Id owner = 0;  // the clip, track, bus or sequence whose chain holds the effect
         Id publishClip = 0;  // a picture clip of the open sequence: its settings can be published to the graphic it is part of
     };
-    // The other selected clips a change to `target` also goes to (Resolve's multi-clip Inspector), and applying
+    // The other selected clips a change to `target` also goes to, and applying
     // `fn` to their matching effects at their own times, inside an edit.
     std::vector<Id> otherSelected(const Target& target) const;
     // Whether `target` is one of its clip's own settings an expression can drive (its Transform, generator, sound or an

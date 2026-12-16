@@ -76,7 +76,7 @@ struct Keyframe {
 // The handles key i actually uses (its own, or the automatic ones).
 void keyHandles(const std::vector<Keyframe>& keys, size_t i, double& inDt, double& inDv, double& outDt, double& outDv);
 
-// What an animation does after its last keyframe (After Effects' loopOut, Resolve 21's keyframe loop and ping pong).
+// What an animation does after its last keyframe (loop, ping pong).
 enum class Repeat { Hold, Loop, PingPong, Offset };
 
 struct Param {
@@ -198,7 +198,7 @@ struct MediaItem {
     // Clip::channels counts across them. Empty: one stream of `channels`.
     std::vector<int> audioStreams;
     // How new clips take its channels (core/AudioChannels.h): "" the main stream mixed to stereo, "mono" a clip per
-    // channel, "pairs" a stereo clip per pair (Premiere's Modify > Audio Channels on a project item).
+    // channel, "pairs" a stereo clip per pair.
     std::string audioChannelMode;
     std::string videoCodec;
     std::string audioCodec;
@@ -257,7 +257,7 @@ struct MediaItem {
     // that item (with this range), so only bins, logging and search see it.
     Id subclipOf = 0;
     double subclipIn = 0, subclipOut = 0;  // seconds of the parent media
-    // Where it sits on its bin's storyboard (core/Storyboard.h: Premiere's Freeform view), in thumbnail cells.
+    // Where it sits on its bin's storyboard (core/Storyboard.h), in thumbnail cells.
     struct BoardSpot {
         double x = 0, y = 0;
         bool placed = false;
@@ -352,7 +352,7 @@ struct AdrCue {
     bool operator==(const AdrCue&) const = default;
 };
 
-// One take of an audition (Final Cut's auditions, Resolve's take selector): a piece of media, starting `offset`
+// One take of an audition: a piece of media, starting `offset`
 // sequence frames from the clip's own in-point, so trims and splits of the clip carry its takes along. Its sound plays
 // `channels` (Clip::channels) when it is the pick.
 struct Take {
@@ -363,7 +363,7 @@ struct Take {
     bool operator==(const Take&) const = default;
 };
 
-// A clip's node graph (Resolve's nodes; core/GradeGraph.h): correctors and mixers joined by links. A corrector holds
+// A clip's node graph (core/GradeGraph.h): correctors and mixers joined by links. A corrector holds
 // the effects marked with its key (Effect::node), or a shared node's; its window, qualifier, mix and key settings are
 // a "grade_node" effect of its own. Links run from a node's output (picture and key) to an input: a corrector's
 // picture (0) or key (1) input, a mixer's inputs in order. Node 0 is the clip's picture (as a link's `from`) and the
@@ -449,7 +449,7 @@ struct TrimTarget {
     std::string toneMapping;
     bool operator==(const TrimTarget&) const = default;
 };
-// A grade node's effects shared by clips (Resolve's shared nodes): edited once, seen on each clip using it. Its id is
+// A grade node's effects shared by clips: edited once, seen on each clip using it. Its id is
 // the owner of its effects (edit::effectChain).
 struct SharedNode {
     Id id = 0;
@@ -502,7 +502,7 @@ struct Clip {
     bool enabled = true;
     Id linkGroup = 0;            // clips sharing a non-zero link group act as one
     int colorLabel = 0;
-    // Audio role (Final Cut's roles, Premiere's clip types): "Dialogue", "Music", "Effects" or the editor's own; ""
+    // Audio role: "Dialogue", "Music", "Effects" or the editor's own; ""
     // = none. A sequence can mute a role, and stems can be split by role.
     std::string role;
     std::string blendMode = "normal";
@@ -514,7 +514,7 @@ struct Clip {
     std::string unrendered;      // after Render and Replace: the clip as it was (JSON), for Restore
     int angle = 0;               // multicam video clip: the angle shown (video track of the multicam sequence)
     int audioAngle = -1;         // multicam audio clip: the audio track played, -1 = all of them
-    // Source channels played (Premiere's Modify > Audio Channels): indexes into every channel of the file's audio
+    // Source channels played: indexes into every channel of the file's audio
     // streams, in order (MediaItem::audioStreams). Empty = the main audio stream mixed to stereo. One channel plays
     // in the centre, two as left and right; with more, the first, third... go left and the others right.
     std::vector<int> channels;
@@ -540,7 +540,7 @@ struct Clip {
     double sourceOffset(double local) const;
     // The clip-local time showing source position `source` (sequence frames).
     double localForSource(double source) const;
-    // Clip markers (Premiere's and Final Cut's): on the clip's source, in source frames like sourceIn, so they stay
+    // Clip markers: on the clip's source, in source frames like sourceIn, so they stay
     // on the same moment of the media through moves, trims and splits. Shown where that moment is in the clip.
     std::vector<Marker> markers;
     // Where marker m falls on the timeline, or -1 when the clip does not show that moment.
@@ -570,8 +570,7 @@ struct Clip {
     bool operator==(const Clip&) const = default;
 };
 
-// A setting a graphic's designer publishes (Premiere's Essential Graphics properties, Final Cut's published parameters;
-// core/GraphicsTemplate.h): a parameter of one of the sequence's clips that each clip playing the sequence can set
+// A setting a graphic's designer publishes (core/GraphicsTemplate.h): a parameter of one of the sequence's clips that each clip playing the sequence can set
 // for itself in the Inspector.
 struct TemplateField {
     std::string id;     // unique in the sequence
@@ -583,7 +582,7 @@ struct TemplateField {
     bool operator==(const TemplateField&) const = default;
 };
 
-// A colour group (Resolve's groups, core/ColorGroups.h): clips graded together. Its pre-clip grade runs on each member
+// A colour group (core/ColorGroups.h): clips graded together. Its pre-clip grade runs on each member
 // before the clip's own effects (to match the shots), its post-clip grade after them (the group's look). Keyframes in
 // either are timed from each clip's start.
 // One scene of HDR10+ dynamic metadata (SMPTE ST 2094-40): what an HDR10+ display needs to tone map it, measured on
@@ -646,7 +645,7 @@ struct SurroundPan {
     bool operator==(const SurroundPan&) const = default;
 };
 
-// An aux send (Pro Tools', Fairlight's and Premiere's sends): a copy of an audio track's sound fed to a bus, an effects
+// An aux send: a copy of an audio track's sound fed to a bus, an effects
 // return such as a shared reverb, at its own level. Post-fader (the usual) it follows the track's fader, pan and mute;
 // pre-fader it is taken after the inserts, before the fader, for a level of its own (a foldback or a stem).
 struct Send {
@@ -659,7 +658,7 @@ struct Send {
     bool operator==(const Send&) const = default;
 };
 
-// A take lane (Pro Tools' playlists, Logic's take folders, Nuendo's lanes; core/TakeLanes.h): one pass of a loop
+// A take lane (core/TakeLanes.h): one pass of a loop
 // recording, or any take kept with a track, its sound starting at timeline frame `start`. The track plays a comp of
 // its lanes as ordinary clips.
 struct TakeLane {
@@ -675,7 +674,7 @@ struct TakeLane {
     bool operator==(const TakeLane&) const = default;
 };
 
-// A track version (Pro Tools' playlists, Resolve's track layers kept aside; core/TakeLanes.h): a whole other edit
+// A track version (core/TakeLanes.h): a whole other edit
 // of a track's clips, switched to in one step.
 struct TrackVersion {
     std::string name;
@@ -764,7 +763,7 @@ struct Track {
     Param muteAuto;
     int automation = 1;
     std::vector<Send> sends;  // audio: aux sends to buses
-    // Track folder (Resolve's Fairlight folders): tracks of a kind with the same folder, next to each other, show under
+    // Track folder: tracks of a kind with the same folder, next to each other, show under
     // one header that can collapse them and mute, solo or hide them together. "" = none.
     std::string folder;
     // Take lanes under the track (shown or folded away) and its versions: empty for a track with one version, else
@@ -779,6 +778,9 @@ struct Track {
     Id group = 0;
     std::string color;
     bool colorClips = false;
+    // Its own setting of its group's switches, by name ("editing", "mute", "solo", "lock", "show", "volume", "pan",
+    // "automation", "record", "comp"), kept when the group's changes; a switch not named follows the group.
+    std::map<std::string, bool> groupSwitches;
     bool operator==(const Track&) const = default;
 };
 
@@ -812,7 +814,15 @@ struct TrackGroup {
     bool automation = true;  // automation modes and the lanes written in a pass
     bool record = true;      // record arming: recording onto one records onto all
     bool comp = true;        // comping, auditions, ratings and Best Take
+    // Projects saved before these were switches of their own took solo and a picture track's output with mute, and
+    // left locking alone; they open so.
+    bool solo = true;        // solo
+    bool lock = true;        // locking
+    bool show = true;        // a picture track's output, shown or not
     bool suspended = false;
+    // Whole track folders in the group ("V/name" or "A/name", as Sequence::collapsedFolders): every track in one is in
+    // the group, those put in the folder later too, unless the track is in a group of its own (Track::group).
+    std::vector<std::string> folders;
     bool operator==(const TrackGroup&) const = default;
 };
 
@@ -890,11 +900,23 @@ struct ScriptReading {
     double score = 0;
     bool operator==(const ScriptReading&) const = default;
 };
+// A revision of the script (core/ScriptCut.h startScriptRevision): its name and the colour of the pages it is issued on.
+struct ScriptRevision {
+    std::string name;   // "Blue"
+    std::string color;  // "#rrggbb"
+    std::string date;   // the day it was started (ISO 8601), "" = not said
+    bool operator==(const ScriptRevision&) const = default;
+};
 struct ProjectScript {
     std::string name;    // the file it was read from, or what it was called ("" for none)
     std::string format;  // "fountain", "fdx" or "text"
     std::string text;    // "" when the project has no script
     std::vector<std::vector<ScriptReading>> readings;  // per line; empty until matched
+    std::vector<ScriptRevision> revisions;  // in the order issued; changes are marked with the last
+    // Per block (in the order readScreenplay gives them): the revision it was last changed in (an index into
+    // `revisions`), -1 for the first draft. Empty: all the first draft.
+    std::vector<int> blockRevisions;
+    std::map<int, std::string> notes;  // per line (readScreenplay's): the script supervisor's note
     bool operator==(const ProjectScript&) const = default;
 };
 

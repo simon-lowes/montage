@@ -468,7 +468,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
                 return true;
             });
         });
-        // Grade versions (Resolve's local versions): which grade is shown, and new ones.
+        // Grade versions: which grade is shown, and new ones.
         auto* gradeRow = new QWidget(content_);
         auto* gh = new QHBoxLayout(gradeRow);
         gh->setContentsMargins(0, 0, 0, 0);
@@ -638,7 +638,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
             QFormLayout* t = addSection(tr("Transform"), reset);
             addParamRows(t, *info, target(clip.motion.id));
             // Follow: the clip moves with what is under its position in the footage beneath
-            // (a title on a moving car, a blur on a face), like Final Cut's object tracker.
+            // (a title on a moving car, a blur on a face).
             auto* row = new QWidget(content_);
             auto* rh = new QHBoxLayout(row);
             rh->setContentsMargins(0, 0, 0, 0);
@@ -688,7 +688,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
                 });
             });
         }
-        // Animation presets (CapCut's In / Out / Combo): a kind and how long it lasts, for each.
+        // Animation presets: a kind and how long it lasts, for each.
         QFormLayout* an = addSection(tr("Animation"), nullptr, !hasClipAnimation(clip));
         const struct {
             AnimationSlot slot;
@@ -1146,18 +1146,21 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
                 // Camera Gyro is offered once the analysis has found the camera's motion data and lined it up.
                 std::string source;
                 double focal = 0;
-                const bool gyro = gyroPathSummary(e.s("gyro"), source, focal);
+                GyroLens lens;
+                const bool gyro = gyroPathSummary(e.s("gyro"), source, focal, &lens);
                 if (gyro)
-                    status->setText(status->text() + tr("; camera motion data: %1, %2° lens")
+                    status->setText(status->text() + (lens.empty() ? tr("; camera motion data: %1, %2° lens")
+                                                                   : tr("; camera motion data: %1, %2° lens, its distortion known"))
                                                          .arg(QString::fromStdString(source))
-                                                         .arg(2 * std::atan(0.5 / focal) * 180 / M_PI, 0, 'f', 0));
+                                                         .arg(gyroFieldOfView(focal, lens), 0, 'f', 0));
                 if (QWidget* section = f->parentWidget())
                     if (auto* method = section->findChild<QComboBox*>(QStringLiteral("choice_method")))
                         if (auto* model = qobject_cast<QStandardItemModel*>(method->model()))
                             if (QStandardItem* item = model->item(3)) {
                                 item->setEnabled(gyro);
                                 item->setToolTip(gyro ? tr("Turn each frame by the camera's own motion data")
-                                                      : tr("Analyze a clip with camera motion data (a GoPro GPMF or CAMM track, or a .gcsv log beside it) first"));
+                                                      : tr("Analyze a clip with camera motion data first (GoPro, Sony, DJI, Insta360, Canon or Blackmagic RAW "
+                                                              "files, a CAMM track, or a .gcsv log beside the clip)"));
                             }
             }
             auto* analyze = new QPushButton(tr("Analyze"), row);
@@ -1821,7 +1824,7 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
                 };
                 status->setText(read());
                 refreshers_.push_back([status, read] { status->setText(read()); });
-                // Several objects in one mask (Premiere's and Resolve's): the one being clicked and tracked, others added
+                // Several objects in one mask: the one being clicked and tracked, others added
                 // to the mask or cut out of it.
                 auto* objects = new QWidget(content_);
                 auto* oh = new QHBoxLayout(objects);

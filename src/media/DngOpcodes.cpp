@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <type_traits>
 
 namespace montage {
 
@@ -57,26 +58,33 @@ void putU32(std::vector<uint8_t>& out, uint32_t v) {
 // ---- Warps ------------------------------------------------------------------------------------------------------
 
 struct WarpParams {
-    bool fisheye = false;
-    std::vector<std::array<double, 6>> sets;  // kr0..kr3, kt0, kt1 (fisheye: no tangential terms)
+    uint32_t kind = kWarpRectilinear;
+    // WarpRectilinear: kr0..kr3, kt0, kt1. WarpFisheye: kr0..kr3. WarpRectilinear2: kr0..kr14, kt0, kt1, and the radii
+    // its polynomial holds between (min, max).
+    std::vector<std::array<double, 19>> sets;
     double cx = 0.5, cy = 0.5;
+    bool reciprocal = false;  // (WarpRectilinear2: the radius divided by its polynomial, not multiplied)
 };
 bool readWarp(const DngOpcode& op, WarpParams& w) {
-    if (op.id != kWarpRectilinear && op.id != kWarpFisheye) return false;
+    if (op.id != kWarpRectilinear && op.id != kWarpFisheye && op.id != kWarpRectilinear2) return false;
     Reader r{op.params.data(), op.params.size()};
     const uint32_t n = r.u32();
     if (n < 1 || n > 4) return false;
-    w.fisheye = op.id == kWarpFisheye;
+    w.kind = op.id;
+    const int count = op.id == kWarpRectilinear2 ? 19 : op.id == kWarpFisheye ? 4 : 6;
     for (uint32_t i = 0; i < n; ++i) {
-        std::array<double, 6> k{};
-        for (int j = 0; j < (w.fisheye ? 4 : 6); ++j) k[size_t(j)] = r.f64();
+        std::array<double, 19> k{};
+        for (int j = 0; j < count; ++j) k[size_t(j)] = r.f64();
         w.sets.push_back(k);
     }
     w.cx = r.f64();
     w.cy = r.f64();
-    for (const auto& k : w.sets)
+    if (op.id == kWarpRectilinear2) w.reciprocal = r.u32() != 0;
+    for (const auto& k : w.sets) {
         for (double v : k)
             if (!std::isfinite(v) || std::fabs(v) > 1e6) return false;
+        if (op.id == kWarpRectilinear2 && !(k[17] >= 0 && k[17] < k[18] && k[18] <= 1)) return false;  // (0 <= min < max <= 1)
+    }
     return r.ok && std::isfinite(w.cx) && std::isfinite(w.cy) && std::fabs(w.cx) <= 1e3 && std::fabs(w.cy) <= 1e3;
 }
 
@@ -90,7 +98,7 @@ bool warpSource(const WarpParams& w, int plane, double x, double y, int width, i
     if (m <= 0) return false;
     const double dx = (x - cx) / m, dy = (y - cy) / m;
     const double r2 = dx * dx + dy * dy;
-    if (w.fisheye) {
+    if (w.kind == kWarpFisheye) {
         const double r = std::sqrt(r2);
         double f = k[0];  // (the limit as r goes to 0)
         if (r > 1e-12) {
@@ -101,9 +109,23 @@ bool warpSource(const WarpParams& w, int plane, double x, double y, int width, i
         sy = cy + m * f * dy;
         return true;
     }
-    const double f = k[0] + k[1] * r2 + k[2] * r2 * r2 + k[3] * r2 * r2 * r2;
-    const double xt = k[4] * (2 * dx * dy) + k[5] * (r2 + 2 * dx * dx);
-    const double yt = k[5] * (2 * dx * dy) + k[4] * (r2 + 2 * dy * dy);
+    double f, kt0, kt1;
+    if (w.kind == kWarpRectilinear2) {
+        // Odd and even powers of the radius to the 14th, the radius held between the valid ones; multiplied, or divided.
+        const double r = std::clamp(std::sqrt(r2), k[17], k[18]);
+        f = 0;
+        for (int p = 14; p >= 0; --p) f = f * r + k[size_t(p)];
+        if (w.reciprocal) {
+            if (std::fabs(f) < 1e-12) return false;
+            f = 1 / f;
+        }
+        kt0 = k[15], kt1 = k[16];
+    } else {
+        f = k[0] + k[1] * r2 + k[2] * r2 * r2 + k[3] * r2 * r2 * r2;
+        kt0 = k[4], kt1 = k[5];
+    }
+    const double xt = kt0 * (2 * dx * dy) + kt1 * (r2 + 2 * dx * dx);
+    const double yt = kt1 * (2 * dx * dy) + kt0 * (r2 + 2 * dy * dy);
     sx = cx + m * (f * dx + xt);
     sy = cy + m * (f * dy + yt);
     return true;
@@ -256,6 +278,300 @@ double gainMapPasses(const GainMap& g, int width, int height) {
     return std::max(0.05, std::max(0.0, rows) * std::max(0.0, cols) * std::max(1u, g.planes) / std::max(1.0, double(width) * height));
 }
 
+// Pixels marked bad in a picture of planes (a linear DNG's, or one demosaiced): each marked value replaced by the mean
+// of the unmarked values of its plane nearest it (the ring of eight around it, else the rings two and three away).
+// `bad` has a mark for each value (pixel by pixel, plane by plane).
+template <class T>
+void patchPlanes(T* data, int width, int height, int planes, int pixelStride, size_t stride, const std::vector<uint8_t>& bad,
+                 const std::atomic<bool>* cancel) {
+    auto isBad = [&](int y, int x, int p) { return bad[(size_t(y) * size_t(width) + size_t(x)) * size_t(planes) + size_t(p)] != 0; };
+    auto at = [&](int y, int x, int p) -> T& { return data[size_t(y) * stride + size_t(x) * size_t(pixelStride) + size_t(p)]; };
+    std::vector<std::vector<std::pair<size_t, double>>> rows(static_cast<size_t>(height));
+    parallelRows(height, [&](int y0, int y1) {
+        for (int y = y0; y < y1 && !stopped(cancel); ++y)
+            for (int x = 0; x < width; ++x)
+                for (int p = 0; p < planes; ++p) {
+                    if (!isBad(y, x, p)) continue;
+                    for (int ring = 1; ring <= 3; ++ring) {
+                        double sum = 0;
+                        int n = 0;
+                        for (int dy = -ring; dy <= ring; ++dy)
+                            for (int dx = -ring; dx <= ring; ++dx) {
+                                if (std::max(std::abs(dx), std::abs(dy)) != ring) continue;
+                                const int yy = y + dy, xx = x + dx;
+                                if (yy < 0 || xx < 0 || yy >= height || xx >= width || isBad(yy, xx, p)) continue;
+                                sum += double(at(yy, xx, p));
+                                ++n;
+                            }
+                        if (n == 0) continue;
+                        rows[size_t(y)].push_back({size_t(y) * stride + size_t(x) * size_t(pixelStride) + size_t(p), sum / n});
+                        break;
+                    }
+                }
+    });
+    if (stopped(cancel)) return;
+    for (const auto& fixes : rows)
+        for (const auto& [i, v] : fixes) {
+            if constexpr (std::is_integral_v<T>) data[i] = T(std::clamp(std::lround(v), 0L, 65535L));
+            else data[i] = T(v);
+        }
+}
+
+// FixBadPixelsList's marks: each listed point and rectangle (`planes` values a pixel, all marked); false when the list
+// runs past its parameters. Rectangles covering more than four pictures between them are left out (bounded work).
+bool badPixelList(const DngOpcode& op, int width, int height, int planes, uint32_t& phase, std::vector<uint8_t>& bad) {
+    Reader r{op.params.data(), op.params.size()};
+    phase = r.u32();
+    const uint32_t points = r.u32(), rects = r.u32();
+    if (!r.ok || uint64_t(points) * 8 + uint64_t(rects) * 16 > op.params.size() || rects > 4096) return false;
+    bad.assign(size_t(width) * size_t(height) * size_t(planes), 0);
+    auto mark = [&](uint32_t y, uint32_t x) {
+        for (int p = 0; p < planes; ++p) bad[(size_t(y) * size_t(width) + x) * size_t(planes) + size_t(p)] = 1;
+    };
+    for (uint32_t i = 0; i < points; ++i) {
+        const uint32_t row = r.u32(), col = r.u32();
+        if (row < uint32_t(height) && col < uint32_t(width)) mark(row, col);
+    }
+    uint64_t area = 0;
+    for (uint32_t i = 0; i < rects; ++i) {
+        const uint32_t t = r.u32(), l = r.u32(), b = std::min<uint32_t>(r.u32(), uint32_t(height)), rt = std::min<uint32_t>(r.u32(), uint32_t(width));
+        if (t < b && l < rt) area += uint64_t(b - t) * (rt - l);
+        if (area > 4 * uint64_t(width) * uint64_t(height)) break;
+        for (uint32_t y = t; y < b; ++y)
+            for (uint32_t x = l; x < rt; ++x) mark(y, x);
+    }
+    return r.ok;
+}
+
+// ---- Areas: MapTable, MapPolynomial, DeltaPerRow and -Column, ScalePerRow and -Column ---------------------------
+
+// An opcode's area: a rectangle, `planes` planes from `plane`, and every rowPitch'th row and colPitch'th column from
+// its top left.
+struct Area {
+    uint32_t top = 0, left = 0, bottom = 0, right = 0, plane = 0, planes = 1, rowPitch = 1, colPitch = 1;
+    // (its rows and columns as the area gives them, whatever the picture's size)
+    uint32_t rows() const { return bottom > top ? (bottom - top + rowPitch - 1) / rowPitch : 0; }
+    uint32_t cols() const { return right > left ? (right - left + colPitch - 1) / colPitch : 0; }
+};
+bool readArea(Reader& r, Area& a) {
+    a.top = r.u32(), a.left = r.u32(), a.bottom = r.u32(), a.right = r.u32();
+    a.plane = r.u32(), a.planes = r.u32(), a.rowPitch = r.u32(), a.colPitch = r.u32();
+    return r.ok && a.planes > 0 && a.rowPitch > 0 && a.colPitch > 0 && a.rowPitch <= (1u << 20) && a.colPitch <= (1u << 20);
+}
+// Each value of an area (in the list's logical range as 0 to 1) taken to a new one.
+struct PointOp {
+    uint32_t id = 0;
+    Area area;
+    std::vector<uint16_t> table;  // MapTable's entries
+    std::vector<double> poly;     // MapPolynomial's coefficients, the constant first
+    std::vector<float> values;    // the deltas or scales, one for each row (or column) of the area
+};
+bool isPointOp(uint32_t id) { return id == kMapTable || id == kMapPolynomial || (id >= kDeltaPerRow && id <= kScalePerColumn); }
+bool readPointOp(const DngOpcode& op, PointOp& o) {
+    if (!isPointOp(op.id)) return false;
+    Reader r{op.params.data(), op.params.size()};
+    o.id = op.id;
+    if (!readArea(r, o.area)) return false;
+    const uint32_t n = r.u32();
+    if (!r.ok) return false;
+    if (op.id == kMapTable) {
+        if (n == 0 || n > 65536 || uint64_t(n) * 2 > op.params.size()) return false;
+        o.table.resize(n);
+        for (uint16_t& v : o.table) {
+            if (!r.need(2)) return false;
+            v = uint16_t(r.p[r.at] << 8 | r.p[r.at + 1]);
+            r.at += 2;
+        }
+    } else if (op.id == kMapPolynomial) {
+        if (n > 8) return false;  // (the specification's highest degree)
+        o.poly.resize(n + 1);
+        for (double& c : o.poly) {
+            c = r.f64();
+            if (!std::isfinite(c) || std::fabs(c) > 1e9) return false;
+        }
+    } else {
+        // (as many as the area has rows, or columns: the specification requires it)
+        const bool perRow = op.id == kDeltaPerRow || op.id == kScalePerRow;
+        if (n != (perRow ? o.area.rows() : o.area.cols()) || uint64_t(n) * 4 > op.params.size()) return false;
+        o.values.resize(n);
+        for (float& v : o.values) {
+            v = r.f32();
+            if (!std::isfinite(v)) return false;
+        }
+    }
+    return r.ok;
+}
+// A value's new value, at the area's `row`'th row and `col`'th column (the specification's arithmetic, before clipping).
+double pointValue(const PointOp& o, double v, uint32_t row, uint32_t col) {
+    switch (o.id) {
+        case kMapTable: {
+            // (16-bit codes through the table; past its end, its last entry)
+            const long i = std::clamp(std::lround(v * 65535), 0L, 65535L);
+            return o.table[std::min(size_t(i), o.table.size() - 1)] / 65535.0;
+        }
+        case kMapPolynomial: {
+            double out = 0;
+            for (size_t p = o.poly.size(); p-- > 0;) out = out * v + o.poly[p];
+            return out;
+        }
+        case kDeltaPerRow: return v + o.values[std::min<size_t>(row, o.values.size() - 1)];
+        case kDeltaPerColumn: return v + o.values[std::min<size_t>(col, o.values.size() - 1)];
+        case kScalePerRow: return v * o.values[std::min<size_t>(row, o.values.size() - 1)];
+        case kScalePerColumn: return v * o.values[std::min<size_t>(col, o.values.size() - 1)];
+        default: return v;
+    }
+}
+// How many whole-frame passes an area at its pitch comes to.
+double areaPasses(const Area& a, int width, int height, int planes) {
+    const double rows = std::max(0.0, std::min<double>(a.bottom, height) - std::min<double>(a.top, height)) / a.rowPitch;
+    const double cols = std::max(0.0, std::min<double>(a.right, width) - std::min<double>(a.left, width)) / a.colPitch;
+    const double p = std::clamp<double>(double(planes) - a.plane, 0.0, double(a.planes));
+    return std::max(0.05, rows * cols * p / std::max(1.0, double(width) * height * std::max(1, planes)));
+}
+// Each value of an area inside a picture (`width` x `height`, `planes` a pixel): f(y, x, plane, the area's row, its
+// column), the rows across the cores.
+template <class F>
+void forArea(const Area& a, int width, int height, int planes, const std::atomic<bool>* cancel, F&& f) {
+    if (a.top >= uint32_t(height) || a.left >= uint32_t(width) || a.plane >= uint32_t(planes)) return;
+    const uint32_t y1 = std::min(a.bottom, uint32_t(height)), x1 = std::min(a.right, uint32_t(width));
+    const int p1 = int(std::min<uint64_t>(uint64_t(a.plane) + a.planes, uint64_t(planes)));
+    const int rows = y1 > a.top ? int((y1 - a.top + a.rowPitch - 1) / a.rowPitch) : 0;
+    parallelRows(rows, [&](int r0, int r1) {
+        for (int r = r0; r < r1 && !stopped(cancel); ++r) {
+            const int y = int(a.top + uint32_t(r) * a.rowPitch);
+            uint32_t c = 0;
+            for (uint32_t x = a.left; x < x1; x += a.colPitch, ++c)
+                for (int p = int(a.plane); p < p1; ++p) f(y, int(x), p, uint32_t(r), c);
+        }
+    });
+}
+
+// ---- Raw values: lists 1 and 2 ----------------------------------------------------------------------------------
+
+// The raw values the lists work on: a Bayer mosaic (one plane) or a linear DNG's planes, with each value's black and
+// the top of the logical range. After a TrimBounds the view is the part kept (oy, ox its corner in the values given).
+struct RawView {
+    uint16_t* raw = nullptr;
+    int width = 0, height = 0, planes = 1, pixelStride = 1, stride = 0;
+    double flat = 0, top = 65535;
+    const double* pattern = nullptr;  // (a mosaic's black by position, repeating every pr rows and pc columns)
+    int pr = 0, pc = 0;
+    const double* planeBlack = nullptr;
+    int oy = 0, ox = 0;
+    bool bayer = true;
+    size_t index(int y, int x, int p) const {
+        return size_t(oy + y) * size_t(stride) + size_t(ox + x) * size_t(pixelStride) + size_t(p);
+    }
+    double black(int y, int x, int p) const {
+        double b = flat;
+        if (pattern) b += pattern[size_t((oy + y) % pr) * size_t(pc) + size_t((ox + x) % pc)];
+        if (planeBlack) b += planeBlack[p];
+        return b;
+    }
+};
+
+int applyRawOpcodes(const DngOpcodeList& list, RawView v, const std::atomic<bool>* cancel, const std::function<void(double)>& progress,
+                    DngBounds* trimmed) {
+    if (!v.raw || v.width <= 0 || v.height <= 0 || v.planes <= 0) return 0;
+    // An opcode's value at a position, normalised (0 at its black, 1 at the top), taken through `fn` and clipped to
+    // the logical range.
+    auto apply = [&](int y, int x, int p, auto&& fn) {
+        uint16_t& s = v.raw[v.index(y, x, p)];
+        const double b = v.black(y, x, p);
+        const double span = std::max(1.0, v.top - b);
+        const double n = fn((s - b) / span);
+        s = uint16_t(std::clamp(std::lround(b + std::clamp(n, 0.0, 1.0) * span), 0L, 65535L));
+    };
+    bool didTrim = false;
+    int applied = 0;
+    // The work a list may ask for, in whole-frame passes: a camera's needs a few; a crafted one of hundreds of
+    // full-frame opcodes would stall every frame of a sequence, so those past the budget are left out. Each opcode's
+    // pixels across the cores, and a cancel heard between opcodes and between rows.
+    double budget = kFramePassBudget;
+    for (size_t i = 0; i < list.size(); ++i) {
+        const DngOpcode& op = list[i];
+        if (budget <= 0 || stopped(cancel)) break;
+        switch (op.id) {
+            case kGainMap: {
+                GainMap g;
+                if (!readGainMap(op, g) || g.plane >= uint32_t(v.planes)) break;
+                budget -= gainMapPasses(g, v.width, v.height);
+                const Area a{g.top, g.left, g.bottom, g.right, g.plane, g.planes, g.rowPitch, g.colPitch};
+                forArea(a, v.width, v.height, v.planes, cancel, [&](int y, int x, int p, uint32_t, uint32_t) {
+                    const double gain = gainAt(g, int(std::min(uint32_t(p) - g.plane, g.mapPlanes - 1)), y, x, v.width, v.height);
+                    apply(y, x, p, [&](double n) { return n * gain; });
+                });
+                ++applied;
+                break;
+            }
+            case kFixVignetteRadial: {
+                Vignette vg;
+                if (!readVignette(op, vg)) break;
+                budget -= 1;
+                parallelRows(v.height, [&](int y0, int y1) {
+                    for (int y = y0; y < y1 && !stopped(cancel); ++y)
+                        for (int x = 0; x < v.width; ++x) {
+                            const double gain = vignetteGain(vg, x, y, v.width, v.height);
+                            for (int p = 0; p < v.planes; ++p) apply(y, x, p, [&](double n) { return n * gain; });
+                        }
+                });
+                ++applied;
+                break;
+            }
+            case kFixBadPixelsConstant: {
+                Reader r{op.params.data(), op.params.size()};
+                const uint32_t constant = r.u32(), phase = r.u32();
+                if (!r.ok) break;
+                budget -= 2;
+                std::vector<uint8_t> bad(size_t(v.width) * size_t(v.height) * size_t(v.planes));
+                parallelRows(v.height, [&](int y0, int y1) {
+                    for (int y = y0; y < y1; ++y)
+                        for (int x = 0; x < v.width; ++x)
+                            for (int p = 0; p < v.planes; ++p)
+                                bad[(size_t(y) * size_t(v.width) + size_t(x)) * size_t(v.planes) + size_t(p)] = v.raw[v.index(y, x, p)] == constant;
+                });
+                if (v.bayer) patchBadPixels(v.raw + v.index(0, 0, 0), v.width, v.height, v.stride, phase & 3, bad, cancel);
+                else patchPlanes(v.raw + v.index(0, 0, 0), v.width, v.height, v.planes, v.pixelStride, size_t(v.stride), bad, cancel);
+                ++applied;
+                break;
+            }
+            case kFixBadPixelsList: {
+                uint32_t phase = 0;
+                std::vector<uint8_t> bad;
+                if (!badPixelList(op, v.width, v.height, v.planes, phase, bad)) break;
+                budget -= 2;
+                if (v.bayer) patchBadPixels(v.raw + v.index(0, 0, 0), v.width, v.height, v.stride, phase & 3, bad, cancel);
+                else patchPlanes(v.raw + v.index(0, 0, 0), v.width, v.height, v.planes, v.pixelStride, size_t(v.stride), bad, cancel);
+                ++applied;
+                break;
+            }
+            case kTrimBounds: {
+                Reader r{op.params.data(), op.params.size()};
+                const uint32_t t = r.u32(), l = r.u32(), b = std::min(r.u32(), uint32_t(v.height)), rt = std::min(r.u32(), uint32_t(v.width));
+                if (!r.ok || t >= b || l >= rt) break;
+                v.oy += int(t), v.ox += int(l);
+                v.height = int(b - t), v.width = int(rt - l);
+                didTrim = true;
+                ++applied;
+                break;
+            }
+            default: {
+                PointOp o;
+                if (!readPointOp(op, o)) break;  // (warps belong to list 3)
+                budget -= areaPasses(o.area, v.width, v.height, v.planes);
+                forArea(o.area, v.width, v.height, v.planes, cancel, [&](int y, int x, int p, uint32_t row, uint32_t col) {
+                    apply(y, x, p, [&](double n) { return pointValue(o, n, row, col); });
+                });
+                ++applied;
+                break;
+            }
+        }
+        if (progress) progress(double(i + 1) / double(list.size()));
+    }
+    if (trimmed && didTrim) *trimmed = DngBounds{v.oy, v.ox, v.oy + v.height, v.ox + v.width};
+    return stopped(cancel) ? -1 : applied;
+}
+
 }  // namespace
 
 bool parseDngOpcodeList(const uint8_t* data, size_t size, DngOpcodeList& out) {
@@ -362,105 +678,40 @@ bool dngWarpSource(const DngOpcode& op, int plane, double x, double y, int width
 
 int applyDngMosaicOpcodes(const DngOpcodeList& list, int stage, uint16_t* raw, int width, int height, int stride, double black,
                           double white, const double* blackPattern, int patternRows, int patternCols, const std::atomic<bool>* cancel,
-                          const std::function<void(double)>& progress) {
-    if (!raw || width <= 0 || height <= 0) return 0;
-    const double top = stage == 1 ? 65535.0 : white;  // (the logical range: list 1's the stored values', list 2's 0..1)
-    const bool pattern = stage != 1 && blackPattern && patternRows > 0 && patternCols > 0;
-    const double flat = stage == 1 ? 0.0 : black;
-    // A gain scales the light above black: v = b + (v - b) * g, kept between black and white.
-    auto scaled = [&](uint16_t& v, int y, int x, double gain) {
-        const double b = pattern ? flat + blackPattern[size_t(y % patternRows) * size_t(patternCols) + size_t(x % patternCols)] : flat;
-        const double span = std::max(1.0, top - b);
-        const double l = (v - b) / span * gain;
-        v = uint16_t(std::clamp(std::lround(b + std::clamp(l, 0.0, 1.0) * span), 0L, 65535L));
-    };
-    int applied = 0;
-    // The work a list may ask for, in whole-frame passes: a camera's needs a few; a crafted one of hundreds of
-    // full-frame opcodes would stall every frame of a sequence, so those past the budget are left out. Each opcode's
-    // pixels across the cores, and a cancel heard between opcodes and between rows.
-    double budget = kFramePassBudget;
-    for (size_t i = 0; i < list.size(); ++i) {
-        const DngOpcode& op = list[i];
-        if (budget <= 0 || stopped(cancel)) break;
-        switch (op.id) {
-            case kGainMap: {
-                GainMap g;
-                if (!readGainMap(op, g) || g.plane != 0) break;  // (a mosaic has one plane)
-                budget -= gainMapPasses(g, width, height);
-                const int y0 = int(std::min<uint32_t>(g.top, uint32_t(height))), y1 = int(std::min<uint32_t>(g.bottom, uint32_t(height)));
-                const int x0 = int(std::min<uint32_t>(g.left, uint32_t(width))), x1 = int(std::min<uint32_t>(g.right, uint32_t(width)));
-                const int rows = y1 > y0 ? (y1 - y0 + int(g.rowPitch) - 1) / int(g.rowPitch) : 0;
-                parallelRows(rows, [&](int r0, int r1) {
-                    for (int r = r0; r < r1 && !stopped(cancel); ++r) {
-                        const int y = y0 + r * int(g.rowPitch);
-                        for (int x = x0; x < x1; x += int(g.colPitch))
-                            scaled(raw[size_t(y) * size_t(stride) + size_t(x)], y, x, gainAt(g, 0, y, x, width, height));
-                    }
-                });
-                ++applied;
-                break;
-            }
-            case kFixVignetteRadial: {
-                Vignette vg;
-                if (!readVignette(op, vg)) break;
-                budget -= 1;
-                parallelRows(height, [&](int y0, int y1) {
-                    for (int y = y0; y < y1 && !stopped(cancel); ++y)
-                        for (int x = 0; x < width; ++x) scaled(raw[size_t(y) * size_t(stride) + size_t(x)], y, x, vignetteGain(vg, x, y, width, height));
-                });
-                ++applied;
-                break;
-            }
-            case kFixBadPixelsConstant: {
-                Reader r{op.params.data(), op.params.size()};
-                const uint32_t constant = r.u32(), phase = r.u32();
-                if (!r.ok) break;
-                budget -= 2;
-                std::vector<uint8_t> bad(size_t(width) * size_t(height));
-                parallelRows(height, [&](int y0, int y1) {
-                    for (int y = y0; y < y1; ++y)
-                        for (int x = 0; x < width; ++x) bad[size_t(y) * size_t(width) + size_t(x)] = raw[size_t(y) * size_t(stride) + size_t(x)] == constant;
-                });
-                patchBadPixels(raw, width, height, stride, phase & 3, bad, cancel);
-                ++applied;
-                break;
-            }
-            case kFixBadPixelsList: {
-                Reader r{op.params.data(), op.params.size()};
-                const uint32_t phase = r.u32(), points = r.u32(), rects = r.u32();
-                if (!r.ok || uint64_t(points) * 8 + uint64_t(rects) * 16 > op.params.size() || rects > 4096) break;
-                budget -= 2;
-                std::vector<uint8_t> bad(size_t(width) * size_t(height));
-                for (uint32_t i = 0; i < points; ++i) {
-                    const uint32_t row = r.u32(), col = r.u32();
-                    if (row < uint32_t(height) && col < uint32_t(width)) bad[size_t(row) * size_t(width) + col] = 1;
-                }
-                uint64_t area = 0;  // (bounded: a crafted list of whole-frame rectangles would take hours)
-                for (uint32_t i = 0; i < rects && !stopped(cancel); ++i) {
-                    const uint32_t t = r.u32(), l = r.u32(), b = std::min<uint32_t>(r.u32(), uint32_t(height)), rt = std::min<uint32_t>(r.u32(), uint32_t(width));
-                    if (t < b && l < rt) area += uint64_t(b - t) * (rt - l);
-                    if (area > 4 * uint64_t(width) * uint64_t(height)) break;
-                    for (uint32_t y = t; y < b; ++y)
-                        for (uint32_t x = l; x < rt; ++x) bad[size_t(y) * size_t(width) + x] = 1;
-                }
-                if (!r.ok) break;
-                patchBadPixels(raw, width, height, stride, phase & 3, bad, cancel);
-                ++applied;
-                break;
-            }
-            default: break;  // (warps belong to list 3; the rest Montage does not apply)
-        }
-        if (progress) progress(double(i + 1) / double(list.size()));
-    }
-    return stopped(cancel) ? -1 : applied;
+                          const std::function<void(double)>& progress, DngBounds* trimmed) {
+    RawView v;
+    v.raw = raw, v.width = width, v.height = height, v.stride = stride;
+    v.top = stage == 1 ? 65535.0 : white;  // (the logical range: list 1's the stored values', list 2's 0..1)
+    v.flat = stage == 1 ? 0.0 : black;
+    if (stage != 1 && blackPattern && patternRows > 0 && patternCols > 0) v.pattern = blackPattern, v.pr = patternRows, v.pc = patternCols;
+    return applyRawOpcodes(list, v, cancel, progress, trimmed);
+}
+
+int applyDngLinearOpcodes(const DngOpcodeList& list, int stage, uint16_t* raw, int width, int height, int planes, int pixelStride, int stride,
+                          const double* black, double white, const std::atomic<bool>* cancel, const std::function<void(double)>& progress,
+                          DngBounds* trimmed) {
+    if (planes < 1 || planes > 4 || pixelStride < planes) return 0;
+    RawView v;
+    v.raw = raw, v.width = width, v.height = height, v.planes = planes, v.pixelStride = pixelStride, v.stride = stride;
+    v.top = stage == 1 ? 65535.0 : white;
+    v.planeBlack = stage == 1 ? nullptr : black;
+    v.bayer = false;
+    return applyRawOpcodes(list, v, cancel, progress, trimmed);
+}
+
+bool dngListTrims(const DngOpcodeList& list) {
+    return std::any_of(list.begin(), list.end(), [](const DngOpcode& op) { return op.id == kTrimBounds; });
 }
 
 int applyDngPictureOpcodes(const DngOpcodeList& list, float* pixels, int width, int height, int planes, int fullWidth, int fullHeight,
-                           const std::atomic<bool>* cancel, const std::function<void(double)>& progress) {
+                           const std::atomic<bool>* cancel, const std::function<void(double)>& progress, DngBounds* trimmed) {
     if (!pixels || width <= 0 || height <= 0 || planes <= 0) return 0;
-    // A gain map's area and pitch are in the full picture's pixels; a smaller one (half size) takes them scaled.
-    const double scaleY = fullHeight > 0 ? double(height) / fullHeight : 1.0, scaleX = fullWidth > 0 ? double(width) / fullWidth : 1.0;
+    // An area's place and pitch are in the full picture's pixels; a smaller one (half size) takes them scaled.
+    double scaleY = fullHeight > 0 ? double(height) / fullHeight : 1.0, scaleX = fullWidth > 0 ? double(width) / fullWidth : 1.0;
     auto scaled = [](uint32_t v, double s, int limit) { return int(std::min<double>(std::ceil(v * s - 1e-9), limit)); };
+    auto value = [&](int y, int x, int p) -> float& { return pixels[(size_t(y) * size_t(width) + size_t(x)) * size_t(planes) + size_t(p)]; };
+    int keptTop = 0, keptLeft = 0;  // (what a TrimBounds kept, in the picture as given)
+    bool didTrim = false;
     int applied = 0, warps = 0;
     bool skipWarp = false;
     double budget = kFramePassBudget;  // (as for the mosaic's lists)
@@ -471,11 +722,15 @@ int applyDngPictureOpcodes(const DngOpcodeList& list, float* pixels, int width, 
         skipWarp = false;
         switch (op.id) {
             case kWarpRectilinear:
-            case kWarpFisheye: {
+            case kWarpFisheye:
+            case kWarpRectilinear2: {
                 WarpParams w;
-                if (skip || ++warps > 4 || !readWarp(op, w)) break;  // (a camera writes one; each resamples the whole picture)
+                if ((skip && op.id != kWarpRectilinear2) || ++warps > 4 || !readWarp(op, w)) break;  // (a camera writes one or two)
                 budget -= 4;  // (a cubic resample of every plane: dearer than a gain)
                 applyWarp(w, pixels, width, height, planes, cancel);
+                // The skip rule: a WarpRectilinear or WarpFisheye straight after an optional WarpRectilinear2 is its
+                // stand-in for older readers.
+                skipWarp = op.id == kWarpRectilinear2 && (op.flags & 1);
                 ++applied;
                 break;
             }
@@ -510,7 +765,7 @@ int applyDngPictureOpcodes(const DngOpcodeList& list, float* pixels, int width, 
                                 const uint32_t p = g.plane + k;
                                 if (p >= uint32_t(planes)) break;
                                 const int mp = int(std::min(k, g.mapPlanes - 1));
-                                float& v = pixels[(size_t(y) * size_t(width) + size_t(x)) * size_t(planes) + p];
+                                float& v = value(y, x, int(p));
                                 v = std::clamp(float(v * gainAt(g, mp, y, x, width, height)), 0.0f, 1.0f);
                             }
                     }
@@ -518,13 +773,83 @@ int applyDngPictureOpcodes(const DngOpcodeList& list, float* pixels, int width, 
                 ++applied;
                 break;
             }
-            case kWarpRectilinear2:
-                // Not applied; the skip rule is for readers that do apply it, so a warp after it is applied here.
+            case kFixBadPixelsConstant:
+            case kFixBadPixelsList: {
+                // (on a demosaiced picture: from the nearest good pixels of each plane)
+                std::vector<uint8_t> bad;
+                uint32_t phase = 0;
+                if (op.id == kFixBadPixelsList) {
+                    if (!badPixelList(op, width, height, planes, phase, bad)) break;
+                } else {
+                    Reader r{op.params.data(), op.params.size()};
+                    const uint32_t constant = r.u32();
+                    if (!r.ok) break;
+                    bad.assign(size_t(width) * size_t(height) * size_t(planes), 0);
+                    const float c = float(constant / 65535.0);
+                    for (size_t k = 0; k < bad.size(); ++k) bad[k] = std::fabs(pixels[k] - c) < 0.5f / 65535;
+                }
+                budget -= 2;
+                patchPlanes(pixels, width, height, planes, planes, size_t(width) * size_t(planes), bad, cancel);
+                ++applied;
                 break;
-            default: break;
+            }
+            case kTrimBounds: {
+                Reader r{op.params.data(), op.params.size()};
+                const uint32_t ft = r.u32(), fl = r.u32(), fb = r.u32(), fr = r.u32();
+                const int t = scaled(ft, scaleY, height), l = scaled(fl, scaleX, width), b = scaled(fb, scaleY, height), rt = scaled(fr, scaleX, width);
+                if (!r.ok || t >= b || l >= rt) break;
+                // The rows kept moved up to the start, each cut to the columns kept.
+                const int nw = rt - l, nh = b - t;
+                for (int y = 0; y < nh; ++y)
+                    std::memmove(pixels + size_t(y) * size_t(nw) * size_t(planes), &value(t + y, l, 0), size_t(nw) * size_t(planes) * sizeof(float));
+                keptTop += t, keptLeft += l;
+                // (the full picture's size kept in step, for the areas of opcodes after it)
+                if (fullWidth > 0) fullWidth = int(std::min<uint32_t>(fr, uint32_t(fullWidth)) - std::min<uint32_t>(fl, uint32_t(fullWidth)));
+                if (fullHeight > 0) fullHeight = int(std::min<uint32_t>(fb, uint32_t(fullHeight)) - std::min<uint32_t>(ft, uint32_t(fullHeight)));
+                width = nw, height = nh;
+                scaleY = fullHeight > 0 ? double(height) / fullHeight : 1.0, scaleX = fullWidth > 0 ? double(width) / fullWidth : 1.0;
+                didTrim = true;
+                ++applied;
+                break;
+            }
+            default: {
+                PointOp o;
+                if (!readPointOp(op, o)) break;
+                budget -= areaPasses(o.area, int(std::lround(width / scaleX)), int(std::lround(height / scaleY)), planes);
+                if (scaleX == 1 && scaleY == 1) {
+                    forArea(o.area, width, height, planes, cancel, [&](int y, int x, int p, uint32_t row, uint32_t col) {
+                        float& v = value(y, x, p);
+                        v = float(std::clamp(pointValue(o, v, row, col), 0.0, 1.0));
+                    });
+                } else {
+                    // A smaller picture: its pixels in the area (scaled), each taking the row and column of the full
+                    // picture nearest its centre.
+                    const Area& a = o.area;
+                    const int y0 = scaled(a.top, scaleY, height), y1 = scaled(a.bottom, scaleY, height);
+                    const int x0 = scaled(a.left, scaleX, width), x1 = scaled(a.right, scaleX, width);
+                    const int p1 = int(std::min<uint64_t>(uint64_t(a.plane) + a.planes, uint64_t(planes)));
+                    parallelRows(std::max(0, y1 - y0), [&](int r0, int r1) {
+                        for (int y = y0 + r0; y < y0 + r1 && !stopped(cancel); ++y) {
+                            const double fy = (y + 0.5) / scaleY - 0.5 - a.top;
+                            const uint32_t row = uint32_t(std::clamp(std::lround(fy / a.rowPitch), 0L, long(std::max(1u, a.rows())) - 1));
+                            for (int x = x0; x < x1; ++x) {
+                                const double fx = (x + 0.5) / scaleX - 0.5 - a.left;
+                                const uint32_t col = uint32_t(std::clamp(std::lround(fx / a.colPitch), 0L, long(std::max(1u, a.cols())) - 1));
+                                for (int p = int(a.plane); p < p1; ++p) {
+                                    float& v = value(y, x, p);
+                                    v = float(std::clamp(pointValue(o, v, row, col), 0.0, 1.0));
+                                }
+                            }
+                        }
+                    });
+                }
+                ++applied;
+                break;
+            }
         }
         if (progress) progress(double(i + 1) / double(list.size()));
     }
+    if (trimmed && didTrim) *trimmed = DngBounds{keptTop, keptLeft, keptTop + height, keptLeft + width};
     return stopped(cancel) ? -1 : applied;
 }
 

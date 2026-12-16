@@ -1,4 +1,4 @@
-// Montage — removing mic bleed from multitrack talk (Auphonic's crossgate; "de-bleed" is Premiere's request #35): with
+// Montage — removing mic bleed from multitrack talk (a crossgate): with
 // a mic on each speaker, every mic also hears the others, more quietly, and the mix sounds roomy and phasey. Wherever a
 // track is not the one speaking (well below the loudest mic at that moment, or down at its own noise floor) its volume
 // dips, fading out after its speaker stops and back just before they start. Two people talking at once both stay up.

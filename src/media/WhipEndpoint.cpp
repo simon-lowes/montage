@@ -1321,7 +1321,11 @@ struct Endpoint::Impl {
             if (isVideo) {
                 auto d = std::make_unique<rtc::Description::Video>(media.mid(), rtc::Description::Direction::RecvOnly);
                 const char* name = codec == "h264" ? "H264" : codec == "vp8" ? "VP8" : codec == "vp9" ? "VP9" : "AV1";
-                d->addVideoCodec(pt, name, fmtp.empty() ? std::nullopt : std::optional<std::string>(fmtp));
+                // (a browser's sender starts its pictures at 250 kb/s and climbs from there only as its reports allow,
+                // a hardware encoder dropping most pictures meanwhile: one given a start rate in the answer's
+                // parameters begins at 2.5 Mb/s, and still comes down where the network takes less)
+                const std::string start = "x-google-start-bitrate=2500";
+                d->addVideoCodec(pt, name, fmtp.empty() ? start : fmtp + ";" + start);
                 answer = std::move(d);
             } else {
                 auto d = std::make_unique<rtc::Description::Audio>(media.mid(), rtc::Description::Direction::RecvOnly);

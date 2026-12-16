@@ -1054,6 +1054,10 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
         if (mode_ == Mode::Source && (!state_->sourceMedia() || liveShowing())) return;
         viewer_->setImage(img, t);
     });
+    // Conform Check's reference wiped beside the picture: each reference frame comes just before its own frame.
+    connect(controller_, &PlaybackController::referenceFrameRendered, viewer_, [this](const QImage& img, FrameTime) {
+        if (controller_->conformView().on() && controller_->conformView().mode == ConformViewMode::Wipe) viewer_->setCompare(img, tr("Reference"));
+    });
     connect(controller_, &PlaybackController::scopeFrameRendered, viewer_,
             [this](const QImage& img, FrameTime t, const QString& space, double) { viewer_->setSignal(img, t, space); });
     connect(controller_, &PlaybackController::hdrFrameRendered, viewer_, [this](HdrPicturePtr picture, FrameTime) {

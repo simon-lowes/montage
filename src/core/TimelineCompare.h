@@ -1,4 +1,4 @@
-// Montage — comparing two versions of a cut (Resolve 21.1's timeline comparison): the clips of the new version
+// Montage — comparing two versions of a cut: the clips of the new version
 // matched to the old one's by what they play, and what changed between them. A clip that only slid along with the
 // edits around it (a ripple) is not a change; one that changed places with its neighbours is.
 #pragma once

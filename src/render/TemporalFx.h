@@ -1,6 +1,6 @@
-// Montage — effects that look at the frames either side: Motion Blur (like
-// Resolve's, from optical flow: each pixel averaged along the path it moves
-// on while the shutter is open) and Deflicker (like Resolve's, for timelapse
+// Montage — effects that look at the frames either side: Motion Blur (from
+// optical flow: each pixel averaged along the path it moves
+// on while the shutter is open) and Deflicker (for timelapse
 // and lights that flicker: the brightness of each part of the frame brought
 // to its average over the neighbouring frames).
 #pragma once

@@ -793,6 +793,7 @@ const QStringList& remembered() {
         QStringLiteral("spelling/*"),
         QStringLiteral("stripSilence/*"),
         QStringLiteral("tangent/*"),
+        QStringLiteral("tether/*"),
         QStringLiteral("timeline/*"),
         QStringLiteral("transcribe/*"),
         QStringLiteral("transcript/*"),

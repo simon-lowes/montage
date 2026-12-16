@@ -32,7 +32,7 @@ bool hasVoiceIsolation();
 void reduceNoise(const AudioBuffer& in, AudioBuffer& out, double reductionDb, double sensitivity,
                  const std::atomic<bool>* cancel = nullptr);
 
-// De-reverb (like iZotope RX De-reverb, Premiere's Reduce Reverb, Fairlight's De-Reverb): the late reverberation
+// De-reverb: the late reverberation
 // of a room is estimated from the sound itself, as what was heard a little earlier decaying at the room's rate
 // (Lebart, Boucher and Denbigh's model), and taken out by spectral subtraction. `reverbTime` is the room's RT60 in
 // seconds (0: estimated from how fast the sound dies away after it stops); `amount` 0..100 mixes the result with

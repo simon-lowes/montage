@@ -1,10 +1,9 @@
 // Montage — the Keyframes panel: every animated parameter of the selected
-// clip as a row of keyframes over the clip's length, like the timeline in
-// Premiere's Effect Controls. Click or drag a box to select keys, drag them
+// clip as a row of keyframes over the clip's length. Click or drag a box to select keys, drag them
 // to retime (all selected rows move together), Delete removes them, the
 // context menu sets Linear, Hold, Smooth or Bezier and eases keys in and
 // out, double-click adds a key, and a click on the ruler moves the playhead.
-// Graph shows the values as curves instead (After Effects' value graph):
+// Graph shows the values as curves instead:
 // drag keys in time and value, and a Bezier key's handles to shape the
 // curve (Alt breaks the two handles apart).
 #pragma once

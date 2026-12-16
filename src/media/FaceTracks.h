@@ -1,6 +1,5 @@
 // Montage — faces followed through a clip, for Redact Faces: news, documentary and reality editors must hide the
-// faces of people who have not agreed to be shown (Resolve and Premiere do it with a mask drawn and tracked by hand
-// for each face; YouTube Studio's Blur Faces finds them). The clip is analysed once: YuNet finds the faces in every
+// faces of people who have not agreed to be shown. The clip is analysed once: YuNet finds the faces in every
 // frame, they are linked from frame to frame into tracks by where they are and who they are, and SFace's identity of
 // each track tells whose face it is, so the tracks of one person are grouped and can be left showing or hidden
 // together. A face the detector loses for a few frames (turned away, blurred by motion) stays covered: between two

@@ -8,11 +8,13 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <map>
 
 #include "Cea708.h"
 #include "History.h"
 #include "Model.h"
 #include "Transcript.h"
+#include "TextStats.h"
 #include "TranscriptEdit.h"
 
 namespace montage {
@@ -362,6 +364,41 @@ std::vector<Caption> captionsFromTranscripts(const Project& p, const Sequence& s
     }
     *speakers = std::move(who);
     return sorted;
+}
+
+CaptionTrack transcriptSentenceTrack(const Project& p, const Sequence& seq) {
+    CaptionTrack t;
+    t.name = "Transcript";
+    const double fps = seq.fpsValue() > 0 ? seq.fpsValue() : 30.0;
+    std::map<std::string, int> languages;
+    for (const auto* tracks : {&seq.audioTracks, &seq.videoTracks})
+        for (const Track& track : *tracks)
+            for (const Clip& c : track.clips)
+                if (const MediaItem* m = p.findMedia(c.mediaId); m && m->transcript && !m->transcript->language.empty())
+                    ++languages[m->transcript->language];
+    int most = 0;
+    for (const auto& [code, n] : languages)
+        if (n > most) most = n, t.language = code;
+    const std::vector<TranscriptWord> all = sequenceTranscriptWords(p, seq);
+    for (const auto& [a, b] : sentenceSpans(all)) {
+        Caption c;
+        c.start = FrameTime(std::floor(all[a].start * fps + 1e-6));
+        c.end = std::max(c.start + 1, FrameTime(std::ceil(all[b].end * fps - 1e-6)));
+        std::string text;
+        for (size_t i = a; i <= b; ++i) text += (i > a ? " " : "") + all[i].text;
+        c.text = wrapCaptionText(text, 42, 3);
+        const double len = double(c.end - c.start);
+        for (size_t i = a; i <= b; ++i) c.wordTimes.push_back(std::clamp((all[i].start * fps - double(c.start)) / len, 0.0, 0.999));
+        if (size_t(captionWords(c).size()) != c.wordTimes.size()) c.wordTimes.clear();
+        t.captions.push_back(std::move(c));
+    }
+    // Sentences said over each other (two clips at once) end where the next starts.
+    for (size_t i = 0; i + 1 < t.captions.size(); ++i)
+        if (t.captions[i].end > t.captions[i + 1].start) {
+            t.captions[i].end = std::max(t.captions[i].start + 1, t.captions[i + 1].start);
+            t.captions[i].wordTimes.clear();
+        }
+    return t;
 }
 
 namespace {

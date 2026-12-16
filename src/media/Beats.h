@@ -1,6 +1,5 @@
-// Montage — the beat of a piece of music, and re-editing music to a length
-// (like Final Cut's beat detection, Premiere's Remix and Resolve's music
-// editor). Plain signal processing, no model:
+// Montage — the beat of a piece of music, and re-editing music to a length.
+// Plain signal processing, no model:
 // - beats: an onset envelope (spectral flux of a log-mel spectrogram), the
 //   tempo from its autocorrelation (weighted towards 120 BPM), and Ellis'
 //   dynamic-programming beat tracker; bars start where bass onsets and

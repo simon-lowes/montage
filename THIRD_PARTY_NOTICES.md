@@ -44,7 +44,7 @@ licence Adobe offers with its Gain Map specification; its terms are Adobe's, as 
 | [libiamf](https://github.com/AOMediaCodec/libiamf) 1.1.0: the reference renderer's ambisonic decoders to stereo (coefficients) | `src/render/Iamf.cpp` | BSD-3-Clause-Clear | Copyright (c) 2022, Alliance for Open Media. [LICENSES/BSD-3-Clause-Clear-libiamf.txt](LICENSES/BSD-3-Clause-Clear-libiamf.txt) |
 | [libaom](https://aomedia.googlesource.com/aom/) v3.15.3: its film grain synthesis's Gaussian sequence (`gaussian_sequence` in `av1/decoder/grain_synthesis.c`, a table of 2048 values) | `src/render/Av1GrainTable.inc` | BSD-2-Clause | Copyright (c) 2016, Alliance for Open Media. All rights reserved. [LICENSES/BSD-2-Clause-libaom.txt](LICENSES/BSD-2-Clause-libaom.txt) |
 | [Universal Category System](https://universalcategorysystem.com) v8.2.1: its categories, subcategories, CatIDs, explanations and synonyms, and the script that converts its list | `scripts/gen-ucs.py`, `src/core/UcsCategories.inc` | Public domain | A public domain initiative by Tim Nielsen, Justin Drury and Kai Paquin |
-| [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) models: first machine drafts of the interface's translations, marked unfinished until a translator checks them | `translations/montage_*.ts` | CC-BY-4.0 (the models) | Jörg Tiedemann and Santhosh Thottingal, OPUS-MT, University of Helsinki. Drafts made with `montage-cli draft-interface` |
+| [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) models: first machine drafts of the interface's translations, marked unfinished until a translator checks them; and the models Translate Track and Translate Transcript run on the user's computer (downloaded there, or fetched ahead by `scripts/fetch-models.sh --translation`, English to and from German, pinned to their revisions and SHA-256s; never bundled) | `translations/montage_*.ts`; the models' names, revisions and SHA-256s in `src/media/TranslationModels.inc` | CC-BY-4.0 (the models) | Jörg Tiedemann and Santhosh Thottingal, OPUS-MT, University of Helsinki. Drafts made with `montage-cli draft-interface` |
 | [SCOWL](http://wordlist.aspell.net/) word lists | `src/resources/dict/` | SCOWL licence (permissive) | Copyright 2000-2018 Kevin Atkinson; the notice is kept at the top of each list |
 | The starter pack's music and sounds: *Bossa nova* by Joth, *Chill lofi* by omfgdude and *Happy lullaby* by cynicmusic ([OpenGameArt](https://opengameart.org)), *Door closing* from Kenney's [RPG Audio](https://kenney.nl/assets/rpg-audio) pack, and *Applause* by sandermotions ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:277021_sandermotions_applause-2.wav)), recordings made by people | `src/resources/starter/media/` | CC0-1.0 | Released into the public domain by their makers. `src/resources/starter/starter.json` lists each file's page, author, licence, what was changed (trimmed, faded, re-encoded) and its SHA-256 |
 
@@ -138,6 +138,11 @@ under a software licence, so they are downloaded from their authors' pages as th
   `e1ef95ab7a037950f3a606b9a56760cf94701d3d` (`pytorch_model.bin`, SHA-256
   `8d97f012f7b2f22bb79cb0d0983a7ba27a52c1796ee3f63cbf25b4d28630adce`). Trained on Libri2Mix's clean two-speaker mixtures,
   whose speech is LibriSpeech's (CC BY 4.0).
+
+Nor gphoto2: File › Tethered Capture runs the [gphoto2](http://www.gphoto.org) program installed on the computer (GPL-2.0-or-later, built on
+[libgphoto2](https://github.com/gphoto/libgphoto2), LGPL-2.1-or-later), or one the user names, as a separate program;
+Montage links nothing of it and its packages do not carry it. Its test runs a stand-in of Montage's own
+(`tests/tools/gphoto2_standin.cpp`) in its place.
 
 The streaming package test plays packages with [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0) and
 [dash.js](https://github.com/Dash-Industry-Forum/dash.js) (BSD-3-Clause), fetched from npm when the build is configured

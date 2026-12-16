@@ -1,5 +1,4 @@
-// Montage — a cut built from a script (like Resolve's IntelliScript, Premiere's
-// paper edit or Avid's ScriptSync): each line of the script is found in the
+// Montage — a cut built from a script: each line of the script is found in the
 // transcribed takes, the best reading of each goes on the timeline in script
 // order, and the other readings sit on the tracks above as alternates.
 #pragma once
@@ -121,5 +120,44 @@ int matchProjectScript(Project& p, const ScriptCutOptions& o = {});
 std::vector<int> scriptLinesInCut(const Project& p, const Sequence& s);
 // A take the script supervisor circled (the field recorder's "circled" note).
 bool isCircledTake(const MediaItem& m);
+
+// ---- Revisions, notes and takes found as they are transcribed (the Script panel)
+
+// The colours revised pages are issued on, in the order productions use them: White (the first draft), Blue, Pink,
+// Yellow, Green, Goldenrod, Buff, Salmon, Cherry; then the same again as Double White, Double Blue... Name and
+// "#rrggbb" for the k-th (0 is White).
+ScriptRevision revisionColour(int k);
+// The revision after the script's last (Blue after none).
+ScriptRevision nextScriptRevision(const ProjectScript& s);
+// Starts a revision: what changes in the script from now on is marked with it. False when the project has no script.
+bool startScriptRevision(Project& p, const ScriptRevision& r);
+// The revision a block of readScreenplay's was last changed in (an index into revisions), -1 for the first draft.
+int blockRevision(const ProjectScript& s, size_t block);
+// The script's text replaced by `text` (typed in the panel, or a new draft read in): blocks and lines found unchanged
+// keep their revision marks, their takes and their notes (the lines matched in order, as a diff matches lines); the
+// others are marked with the current revision (the last started; the first draft before any) and their lines looked
+// for in the takes. Final Draft text is kept as the Fountain it is edited as. An empty text takes the script away.
+// Returns how many lines have a reading.
+int reviseProjectScript(Project& p, const std::string& text, const ScriptCutOptions& o = {});
+// Looks for every line of the script in these takes only (after they were transcribed again): their old readings
+// replaced by what their transcripts say now, the others kept. Returns how many lines have a reading.
+int findScriptTakesIn(Project& p, const std::vector<Id>& media, const ScriptCutOptions& o = {});
+// The media whose transcripts differ between two states of a project (new, changed or taken away).
+std::vector<Id> transcriptsChanged(const Project& before, const Project& after);
+// Sets or clears (empty text) a script line's note. False for a line the script does not have.
+bool setScriptNote(Project& p, int line, const std::string& text);
+
+// What each line of Fountain text is, as the Script panel lays it out while it is typed: the rules parseFountain reads
+// by, except that a character cue on the last line counts as one before its speech is written.
+enum class TypedLine { Blank, Title, Heading, Action, Character, Parenthetical, Dialogue, Transition, Centered, Lyric,
+                       PageBreak, Section, Synopsis, Note, Boneyard };
+std::vector<TypedLine> fountainLineKinds(const std::string& text);
+
+// Two readings of a script line side by side (the two-up view): `out` becomes a copy of the project with a sequence
+// twice as wide as the takes' pictures, reading `first` (an index into p.script.readings[line]) on the left from its
+// start and `second` on the right from its start, both as long as the longer reading (and `handle` seconds either
+// side), the left one's sound heard (or the right one's). The sequence is sized like the active one's rate. Returns
+// its id, 0 when the line or a reading is not there.
+Id scriptTwoUp(const Project& p, int line, int first, int second, Project& out, bool rightSound = false, double handle = 0);
 
 }  // namespace montage

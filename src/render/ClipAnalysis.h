@@ -113,7 +113,7 @@ bool trackClipFollow(const Project& p, const Sequence& s, const Clip& c, FrameTi
 // models), replacing the keyframes in the tracked range.
 void applyFollow(Clip& c, const std::vector<FollowKey>& keys, MotionModel model);
 
-// ---- Panning that follows the picture (Resolve's IntelliTrack panning) ------------------
+// ---- Panning that follows the picture ------------------
 // The picture audio clip `a` plays with at timeline frame t. With a point (x, y in fractions of the sequence frame):
 // what is seen there, the topmost clip with a file whose frame covers it (titles and other generators are passed
 // over), null if that is not video that moves (a still, a nested sequence) or nothing is. Without one: a video clip

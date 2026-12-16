@@ -736,7 +736,7 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint& pos) const {
         FrameTime a, b;
         if (!edit::transitionRange(*t, tr, a, b)) continue;
         int xa = xForFrame(a), xb = xForFrame(b);
-        // Its edges drag its length (Premiere 26): a dissolve's either side, a fade's side away from the cut.
+        // Its edges drag its length: a dissolve's either side, a fade's side away from the cut.
         if (pos.y() >= row->y + row->h / 2 && xb - xa >= 8) {
             const bool left = tr.clipA != 0, right = tr.clipB != 0;  // a fade-out's cut is its end, a fade-in's its start
             if (left && std::abs(pos.x() - xa) <= 3) {
@@ -983,7 +983,7 @@ void TimelineWidget::paintCaptionLanes(QPainter& p) {
     p.setFont(f);
     // (not with shot changes Off in the captions' reading limits)
     const bool shotChangesShown = !s->captionTracks.empty() && appSettings().value("captions/shotZoneSeconds", 0.5).toDouble() > 0;
-    const std::vector<FrameTime> cuts = shotChangesShown ? captionShotChanges(*s) : std::vector<FrameTime>();
+    const std::vector<FrameTime> cuts = shotChangesShown ? captionShotChanges(*s, &state_->project()) : std::vector<FrameTime>();
     for (const CaptionTrack& ct : s->captionTracks) {
         p.fillRect(QRect(kHeaderW, y, W - kHeaderW, kCaptionH), theme::kPanel.darker(118));
         p.setPen(QColor(0, 0, 0, 90));
@@ -1066,7 +1066,7 @@ void TimelineWidget::paintClip(QPainter& p, const Row& row, const Clip& c, const
     }
     paintLane(p, c, row.ref.kind, r);
     if (isThroughEdit(c.id)) {
-        // A through edit (the picture or sound runs straight on): a small arrowhead into the cut, as Premiere marks it.
+        // A through edit (the picture or sound runs straight on): a small arrowhead into the cut.
         const int x = r.right() - 1, y = r.top() + kNameStrip + 2;
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(255, 255, 255, 210));
@@ -1115,7 +1115,7 @@ void TimelineWidget::paintClip(QPainter& p, const Row& row, const Clip& c, const
         }
     }
     if (const double off = syncOffsetOf(c.id); off != 0) {
-        // Out of sync: the frames it is off by in a red box at the head of the name, as Premiere and Avid mark it.
+        // Out of sync: the frames it is off by in a red box at the head of the name.
         const double a = std::fabs(off);
         const QString text = QStringLiteral("%1%2").arg(off > 0 ? "+" : "-").arg(a, 0, 'f', std::fabs(a - std::round(a)) < 0.05 ? 0 : 1);
         const int w = p.fontMetrics().horizontalAdvance(text) + 6;
@@ -2082,7 +2082,7 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
             QRect info(8, r.y + r.h - 16, kHeaderW - 16, 14);
             QString detail = video ? tr("Video") : (t->volumeDb != 0 ? tr("%1 dB").arg(t->volumeDb, 0, 'f', 1) : tr("Audio"));
             // Its group, dimmed while the group (or every group) is suspended.
-            if (const TrackGroup* g = findTrackGroup(*s, t->group)) {
+            if (const TrackGroup* g = findTrackGroup(*s, trackGroupOf(*s, *t))) {
                 const bool off = g->suspended || s->groupsSuspended;
                 detail += QStringLiteral(" · ") + QString::fromStdString(g->name) + (off ? tr(" (suspended)") : QString());
             }
@@ -2127,6 +2127,35 @@ void TimelineWidget::folderMenu(QMenu& menu, TrackKind kind, const std::string& 
             return edit::renameFolder(sq, kind, folder, to.trimmed().toStdString());
         });
     });
+    // The folder as a whole in a track group: every track in it acts with the group's other tracks.
+    {
+        QMenu* groups = menu.addMenu(tr("Group"));
+        groups->setObjectName(QStringLiteral("folderGroupMenu"));
+        const std::string key = groupFolderKey(kind, folder);
+        Id current = 0;
+        for (const TrackGroup& g : s->trackGroups)
+            if (std::find(g.folders.begin(), g.folders.end(), key) != g.folders.end()) current = g.id;
+        groups->addAction(tr("New Group of Folder..."), this, [this, kind, folder, name] {
+            bool ok = false;
+            const QString group = QInputDialog::getText(this, tr("New Track Group"), tr("Group name:"), QLineEdit::Normal, name, &ok);
+            if (ok && !group.trimmed().isEmpty())
+                state_->apply(tr("New Track Group"), [kind, folder, group](Project& p, Sequence& sq) {
+                    return edit::createTrackGroup(p, sq, group.trimmed().toStdString(), {}, {{kind, folder}});
+                });
+        });
+        for (const TrackGroup& g : s->trackGroups) {
+            if (g.id == current) continue;
+            const Id id = g.id;
+            groups->addAction(tr("Add Folder to %1").arg(QString::fromStdString(g.name)), this, [this, id, kind, folder] {
+                state_->apply(tr("Add Folder to Group"), [id, kind, folder](Project&, Sequence& sq) { return edit::setGroupFolder(sq, id, kind, folder, true); });
+            });
+        }
+        if (const TrackGroup* g = findTrackGroup(*s, current))
+            groups->addAction(tr("Remove Folder from %1").arg(QString::fromStdString(g->name)), this, [this, current, kind, folder] {
+                state_->apply(tr("Remove Folder from Group"),
+                              [current, kind, folder](Project&, Sequence& sq) { return edit::setGroupFolder(sq, current, kind, folder, false); });
+            });
+    }
     menu.addAction(tr("Remove Folder (Keep Tracks)"), this, [this, kind, folder] {
         state_->apply(tr("Remove Folder"), [kind, folder](Project&, Sequence& sq) {
             std::vector<TrackRef> refs;
@@ -2198,11 +2227,8 @@ void TimelineWidget::handleHeaderClick(const Hit& hit) {
             else state_->setTargetAudioTrack(ref.index);
             break;
         case HeaderButton::Lock:
-            state_->edit(tr("Lock Track"), [ref](Project&, Sequence& s) {
-                Track* t = trackAt(s, ref);
-                t->locked = !t->locked;
-                return true;
-            });
+            // (With its group's tracks, through the group's lock switch.)
+            state_->edit(tr("Lock Track"), [ref](Project&, Sequence& s) { return edit::setTrackLocked(s, ref, !trackAt(s, ref)->locked).ok; });
             break;
         case HeaderButton::Visible:
         case HeaderButton::Mute:
@@ -2559,7 +2585,7 @@ void TimelineWidget::updateDrag(QMouseEvent* e) {
                     const int gap = std::max(0, appSettings().value("captions/minGapFrames", 2).toInt());
                     std::vector<FrameTime> ins, outs;
                     const bool shotChangesOn = appSettings().value("captions/shotZoneSeconds", 0.5).toDouble() > 0;
-                    for (FrameTime cut : shotChangesOn ? captionShotChanges(*base) : std::vector<FrameTime>()) {
+                    for (FrameTime cut : shotChangesOn ? captionShotChanges(*base, &state_->project()) : std::vector<FrameTime>()) {
                         ins.push_back(cut);
                         outs.push_back(cut - gap);
                         outs.push_back(cut);
@@ -3045,7 +3071,7 @@ void TimelineWidget::contextMenuEvent(QContextMenuEvent* e) {
             QMenu* groups = menu.addMenu(tr("Group"));
             groups->setObjectName(QStringLiteral("trackGroupMenu"));
             const Sequence* s = state_->sequence();
-            const Id current = trackAt(*s, ref)->group;
+            const Id current = trackGroupOf(*s, *trackAt(*s, ref));
             groups->addAction(tr("New Group..."), this, [this, ref] {
                 bool ok = false;
                 const QString name = QInputDialog::getText(this, tr("New Track Group"), tr("Group name:"), QLineEdit::Normal,
@@ -3074,6 +3100,31 @@ void TimelineWidget::contextMenuEvent(QContextMenuEvent* e) {
                     state_->apply(on ? tr("Suspend Track Group") : tr("Resume Track Group"),
                                   [current, on](Project&, Sequence& sq) { return edit::suspendTrackGroup(sq, current, on); });
                 });
+                // The group's switches as this track has them: ticked where it acts with the others. Setting one as the
+                // group has it follows the group again; otherwise the track keeps its own when the group's changes.
+                QMenu* own = groups->addMenu(tr("This Track's Switches"));
+                own->setObjectName(QStringLiteral("trackGroupSwitchMenu"));
+                const Track& t = *trackAt(*s, ref);
+                const std::pair<GroupSwitch, QString> names[] = {
+                    {GroupSwitch::Editing, tr("Selection and Editing")}, {GroupSwitch::Mute, tr("Mute")},
+                    {GroupSwitch::Solo, tr("Solo")},                     {GroupSwitch::Lock, tr("Lock")},
+                    {GroupSwitch::Show, tr("Show")},                     {GroupSwitch::Volume, tr("Volume")},
+                    {GroupSwitch::Pan, tr("Pan")},                       {GroupSwitch::Automation, tr("Automation")},
+                    {GroupSwitch::Record, tr("Record Arming")},          {GroupSwitch::Comp, tr("Comping")},
+                };
+                for (const auto& [sw, label] : names) {
+                    const bool mine = t.groupSwitches.count(groupSwitchName(sw)) > 0;
+                    QAction* a = own->addAction(mine ? tr("%1 (its own)").arg(label) : label);
+                    a->setObjectName(QStringLiteral("trackGroupSwitch_") + QString::fromLatin1(groupSwitchName(sw)));
+                    a->setCheckable(true);
+                    a->setChecked(groupSwitchOn(*g, t, sw));
+                    const bool group = groupSwitchOn(*g, sw);
+                    connect(a, &QAction::toggled, this, [this, ref, sw, group](bool on) {
+                        state_->apply(tr("Track's Group Switch"), [ref, sw, on, group](Project&, Sequence& sq) {
+                            return edit::setTrackGroupSwitch(sq, ref, sw, on == group ? std::nullopt : std::optional<bool>(on));
+                        });
+                    });
+                }
             }
             groups->addSeparator();
             groups->addAction(tr("Track Groups..."), this, [this] { emit trackGroupsRequested(); });

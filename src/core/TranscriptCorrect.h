@@ -1,5 +1,4 @@
-// Montage — correcting transcripts (Premiere's transcript editing, Avid's corrections with the original kept,
-// Descript's Correct): speech-to-text misspells names and jargon, and the errors reach captions, search, script cuts
+// Montage — correcting transcripts: speech-to-text misspells names and jargon, and the errors reach captions, search, script cuts
 // and B-roll matching. Words are fixed in place, keeping their timing and what was heard; a phrase can be replaced in
 // every transcript of the project; and the project's vocabulary both prompts speech-to-text and finds near misses.
 #pragma once

@@ -1,4 +1,4 @@
-// Montage — 3D camera tracking (Resolve Fusion's Camera Tracker, After Effects' 3D Camera Tracker): the camera that
+// Montage — 3D camera tracking: the camera that
 // filmed a shot, solved from the footage alone. Features are followed through the frames (Shi–Tomasi corners and
 // pyramidal Lucas–Kanade, media/Tracking.h, topped up as they leave); two keyframes far enough apart give the first
 // cameras (the essential matrix from the eight-point algorithm under RANSAC) and points (triangulated); each further

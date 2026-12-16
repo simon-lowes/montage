@@ -1,4 +1,4 @@
-// Montage — HDR and SDR trim passes (Resolve's MultiMaster Trim, the per-shot trims of Dolby Vision and HDR10+, kept
+// Montage — HDR and SDR trim passes (the per-shot trims of Dolby Vision and HDR10+, kept
 // as open metadata of Montage's own): a cut graded once (usually in HDR) is delivered to several displays, SDR Rec.709
 // at 100 nits, HDR10 at 1000, 600 or 300 nits, HLG, each a trim target of the sequence (Sequence::trimTargets). A
 // target maps the master to its space and peak (HDR into SDR as Montage tone maps it; PQ above the target's peak rolled

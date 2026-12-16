@@ -1,4 +1,4 @@
-// Montage — scripts (Resolve's Lua and Python scripting, Premiere's UXP scripts, Avid's scripting): Lua 5.4 programs (or Python
+// Montage — scripts: Lua 5.4 programs (or Python
 // ones, automation/PythonHost.h) that drive Montage through the same tools as its MCP server and AI agents. In a script `montage.add_title{text =
 // "Hello", at = 2}` calls montage_add_title (any tool by its name without "montage_", or montage.call("montage_...",
 // args)); arguments are tables, results come back as tables (a tool's structured result, else {text = ...}; JSON null in

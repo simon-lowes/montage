@@ -1,5 +1,5 @@
-// Montage — removing letterbox and pillarbox bars (Descript's automatic crop; Premiere's and Resolve's editors do it by
-// hand with crop and scale): footage that arrives with black bars baked in (a 2.39:1 film in a 16:9 file, 4:3 in 16:9,
+// Montage — removing letterbox and pillarbox bars (by hand it is a crop and a
+// scale): footage that arrives with black bars baked in (a 2.39:1 film in a 16:9 file, 4:3 in 16:9,
 // a phone recording framed in a landscape video) has them found over several frames, cropped off, and the picture
 // left scaled to fill the frame.
 #pragma once

@@ -19,6 +19,7 @@
 #include "core/Model.h"
 #include "media/StereoAnalysis.h"
 #include "render/Compositor.h"
+#include "render/ConformCheck.h"
 #include "render/HdrView.h"
 #include "render/MonitorSection.h"
 
@@ -76,6 +77,11 @@ public:
     // The trim pass shown (render/TrimPasses.h: one of the sequence's targets), "" = the master.
     const std::string& trimTarget() const { return trimTarget_; }
     void setTrimTarget(const std::string& id);
+    // Conform Check's reference in step with the picture (render/ConformCheck.h): each frame of the sequence it is laid
+    // against comes with the reference's frame for it (referenceFrameRendered, just before it: shown as a wipe), or is
+    // shown as their difference. Off: as it was.
+    void setConformView(const ConformView& v);
+    const ConformView& conformView() const { return conform_; }
     // The scopes read the working space's values of a sequence graded scene-referred (rendered when paused).
     void setScopesReadWorking(bool on);
     // Grain as Decoded (render/Av1GrainExport.h): the sequence shown cleaned of its grain with its AV1 grain parameters
@@ -103,7 +109,7 @@ public:
     std::shared_ptr<output::Scheduler> reviewOutput() const { return review_; }
 
     bool isPlaying() const { return speed_ != 0; }
-    // Global Mute (as in Premiere): playback and scrubbing are silent; clips, tracks and exports are untouched.
+    // Global Mute: playback and scrubbing are silent; clips, tracks and exports are untouched.
     void setGlobalMute(bool on);
     bool globalMute() const { return globalMute_; }
     // How an ambisonic sequence is heard (playing and scrubbing): binaurally for headphones, or as stereo for speakers.
@@ -190,6 +196,8 @@ public slots:
 signals:
     void positionChanged(montage::FrameTime t);
     void frameRendered(const QImage& image, montage::FrameTime t);
+    // The conform reference's frame for frame `t` (with a wipe set by setConformView), just before that frame.
+    void referenceFrameRendered(const QImage& image, montage::FrameTime t);
     // The same frame for the scopes: as delivered (code values in `space`, 16-bit for sequences outside Rec.709,
     // whose frameRendered pictures are their SDR previews), with the sequence's mastering peak.
     void scopeFrameRendered(const QImage& image, montage::FrameTime t, const QString& space, double peakNits);
@@ -252,6 +260,7 @@ private:
     bool showCaptions_ = false;
     StereoView stereoView_ = StereoView::Left;
     std::string trimTarget_;
+    ConformView conform_;
     bool scopesWorking_ = false;
     std::shared_ptr<const GrainAsDecoded> grain_;
     bool hdrOutput_ = false;

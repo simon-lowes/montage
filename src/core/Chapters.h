@@ -1,5 +1,4 @@
-// Montage — chapters from chapter markers (as Premiere, Resolve and Final Cut
-// make them): written into exported MP4, MOV and MKV files, and listed as
+// Montage — chapters from chapter markers: written into exported MP4, MOV and MKV files, and listed as
 // YouTube reads them in a video's description ("0:00 Intro").
 #pragma once
 

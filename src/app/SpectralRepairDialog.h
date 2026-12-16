@@ -1,4 +1,4 @@
-// Montage — the Spectral Repair editor (Audition's Spectral Frequency Display, iZotope RX's spectrogram): an audio
+// Montage — the Spectral Repair editor: an audio
 // clip's sound as a spectrogram (time across, frequency up on a log scale, level as colour), where a box drawn
 // around an unwanted sound is healed or turned down (audio/SpectralRepair.h). Each change is one undo step on the
 // clip's Spectral Repair effect, and the picture shows the repaired sound.

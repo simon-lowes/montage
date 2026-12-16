@@ -1,5 +1,4 @@
-// Montage — re-conforming to a new cut (Avid's Change List tool, the Conformalizer and Matchbox that sound and VFX
-// departments use, Resolve's conform from a change EDL). The picture of the new version of a cut is matched frame by
+// Montage — re-conforming to a new cut (the change lists sound and VFX departments work from). The picture of the new version of a cut is matched frame by
 // frame to the old one's: the stretches of the old cut it still plays and where (in the same order, or moved), what it
 // adds (new shots, or more of a shot) and what it drops (whole shots, or part of one). A sequence laid out against the
 // old cut (the sound mix, the grade, the effects and titles over it) is then rebuilt to play against the new one, the

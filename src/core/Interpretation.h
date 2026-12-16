@@ -1,5 +1,4 @@
-// Montage — Interpret Footage (Premiere's Interpret Footage, Resolve's Clip Attributes, Avid's Source Settings, Final
-// Cut's Conform Speed and anamorphic override): how a video file is read, set once on the media item for every clip
+// Montage — Interpret Footage: how a video file is read, set once on the media item for every clip
 // made from it.
 //  - Frame rate: each of the file's frames is shown for 1/fps of a second, so high-frame-rate footage plays as smooth
 //    slow motion and 25 fps material conforms to 23.976; its sound conforms with it (varispeed, or pitch kept).
@@ -11,7 +10,7 @@
 //    back into the original frames (media/Pulldown.h), so it plays at 23.976 or 24 with no combing and no repeats.
 //    The cadence is given stretch by stretch (a video edit made after the pulldown breaks it and starts another).
 //  - Camera RAW (stills and CinemaDNG runs): exposure in stops, white balance as the light's temperature and tint
-//    (or as shot), highlight recovery and a half-size decode for speed, as Resolve's Camera RAW panel and Lightroom
+//    (or as shot), highlight recovery and a half-size decode for speed, as a camera RAW panel and a photo developer
 //    develop them.
 //  - Chroma siting: where a subsampled picture's colour samples sit, when the file does not say or says wrongly:
 //    "left" (beside the left luma sample of each pair, as Rec. 601 and 709 site 4:2:2 and MPEG-2 and H.264 site

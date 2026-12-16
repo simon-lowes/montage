@@ -6,6 +6,8 @@
 #pragma once
 
 #include <QWidget>
+#include <map>
+#include <memory>
 
 #include "core/CaptionTools.h"
 #include "core/Captions.h"
@@ -31,6 +33,7 @@ class CaptionsPanel : public QWidget {
     Q_OBJECT
 public:
     explicit CaptionsPanel(EditorState* state, QWidget* parent = nullptr);
+    ~CaptionsPanel() override;
 
     // The track shown in the panel (0 if the sequence has none).
     Id currentTrack() const { return track_; }
@@ -46,7 +49,7 @@ public:
     // Subtitle pictures (.sup, .idx, Matroska, MPEG-TS, IMSC Image) are read by OCR (render/ImageSubtitles.h), and
     // written as pictures by extension, or as `pictures` says ("pgs", "dvb", "vobsub", "imsc_image").
     bool importFile(const QString& path, QString* error = nullptr);
-    // `format` "ebu-tt-d" writes EBU-TT-D (whatever the extension).
+    // `pictures` "ebu-tt-d" writes EBU-TT-D and "imsc-1.3" IMSC 1.3 text (whatever the extension).
     bool exportFile(const QString& path, QString* error = nullptr, const QString& pictures = {}) const;
     // The words the last subtitles read from pictures were unsure of.
     const std::vector<OcrReview>& lastReview() const { return lastReview_; }
@@ -80,8 +83,15 @@ public:
     CaptionLimits limits() const;
     void setLimits(const CaptionLimits& limits);
     std::vector<unsigned> issues() const;
-    // The sequence's shot changes the check and Fix Timing keep captions clear of (none when the limits do not).
+    // The sequence's shot changes the check and Fix Timing keep captions clear of (none when the limits do not): its
+    // cuts, shot-change markers and the shot changes found inside its clips' footage.
     std::vector<FrameTime> shotChanges() const;
+    // Looks for shot changes inside the sequence's picture clips whose footage has not been looked at yet (scene
+    // detection in the background, as the check runs; what is found is kept with the project, core/StoredAnalysis.h,
+    // without an undo step). With `wait`, waits for every look behind a progress dialog (Fix Timing does). Returns how
+    // many looks are still running.
+    int lookForShotChanges(bool wait);
+    int shotChangeLooks() const { return int(looking_.size()); }
     std::vector<size_t> selectedCaptions() const;
     // Each one undo step on the current track: Fix Timing (how many changed), shifting the selected captions (or
     // all), syncing so the first and last of the selection (or the track) start at `first` and `last`, and find and
@@ -133,6 +143,8 @@ private:
     void mergeWithNext();
     void splitAtPlayhead();
     bool importPictures(const QString& path, QString* error);
+    struct ShotLook;
+    void shotLookFinished(Id media, const std::shared_ptr<ShotLook>& look);
 
     EditorState* state_;
     Id track_ = 0;
@@ -142,6 +154,7 @@ private:
     QLabel* summary_ = nullptr;  // how many captions break the reading limits
     bool rebuilding_ = false;
     std::vector<OcrReview> lastReview_;
+    std::map<Id, std::shared_ptr<ShotLook>> looking_;  // footage being looked at for shot changes
 };
 
 }  // namespace montage

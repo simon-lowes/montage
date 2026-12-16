@@ -1,5 +1,4 @@
-// Montage — camera RAW stills (as Resolve 21's Photo page, Premiere and Final
-// Cut take them): Canon CR2 / CR3, Nikon NEF, Sony ARW, Fujifilm RAF,
+// Montage — camera RAW stills: Canon CR2 / CR3, Nikon NEF, Sony ARW, Fujifilm RAF,
 // Panasonic RW2, Olympus ORF, Pentax PEF, Leica, Hasselblad, Adobe DNG and the
 // other formats LibRaw (LGPL-2.1 / CDDL-1.0) reads. Each is developed once,
 // with the camera's white balance, demosaiced (AHD) and turned upright, into

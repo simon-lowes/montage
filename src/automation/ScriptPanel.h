@@ -1,4 +1,4 @@
-// Montage — a script's own panel (Resolve's Workflow Integrations, Premiere's UXP panels): what montage.panel{...}
+// Montage — a script's own panel: what montage.panel{...}
 // describes (automation/ScriptHost.h), checked, and the values its controls hold. The app builds the panel from this
 // (app/ScriptPanelWidget.h), and montage-cli prints it or answers it from the command line.
 //

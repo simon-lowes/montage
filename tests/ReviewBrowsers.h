@@ -509,6 +509,12 @@ public:
         options.offline = false;
         options.extraArgs = QStringList{"--ignore-certificate-errors", "--autoplay-policy=no-user-gesture-required",
                                         "--disable-features=WebRtcHideLocalIpsWithMdns"} + more;
+#ifdef __APPLE__
+        // (pictures a page sends are encoded in software, as on the other runners: on a Mac runner, which has no
+        // graphics processor, the system's encoder gave out one picture in six, 19 of 127 in 15 s, whatever rate it
+        // was allowed)
+        options.extraArgs << QStringLiteral("--disable-accelerated-video-encode");
+#endif
         browser_ = std::make_unique<HeadlessBrowser>();
         if (browser_->start(exe(), 800, 600, sandbox, why, options)) return true;
         if (!sandbox) return false;
@@ -546,6 +552,22 @@ public:
     bool call(const QString& method, const QJsonObject& params, std::string* why) {
         QJsonObject r;
         return browser_ && browser_->call(method, params, &r, why);
+    }
+    // What the page's WHIP sender says of its pictures, for a test that finds none sent: the pictures its source gave,
+    // the codec and the encoder, how many it encoded and sent, and what held it back; with the browser's last lines.
+    std::string whipVideoStats() {
+        const QString stats = js(QStringLiteral(
+            "(async () => { const pc = window.__montageWhip && __montageWhip.pc; if (!pc) return 'no connection';"
+            " const r = await pc.getStats(), out = [];"
+            " r.forEach(s => {"
+            "   if (s.type === 'media-source' && s.kind === 'video') out.push('source: ' + s.frames + ' pictures at ' + s.width + 'x' + s.height);"
+            "   if (s.type === 'outbound-rtp' && s.kind === 'video')"
+            "     out.push((r.get(s.codecId) || {}).mimeType + ' by ' + s.encoderImplementation + ': ' + s.framesEncoded + ' encoded, '"
+            "              + s.framesSent + ' sent at ' + Math.round((s.targetBitrate || 0) / 1000) + ' kb/s, held back by '"
+            "              + s.qualityLimitationReason);"
+            " });"
+            " return __montageWhip.stage + '; ' + (out.join('; ') || 'no video sender'); })()")).toString();
+        return stats.toStdString() + "\n" + log().right(1500).toStdString();
     }
 
 private:

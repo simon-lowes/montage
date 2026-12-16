@@ -815,7 +815,7 @@ std::vector<std::string> MixerPanel::audioFolders() const {
     return out;
 }
 
-// A folder's fader: a VCA adding its level to every track in the folder, as Fairlight's and Pro Tools' VCAs do.
+// A folder's fader: a VCA adding its level to every track in the folder.
 MixerPanel::FolderStrip MixerPanel::makeFolderStrip(const std::string& folder) {
     FolderStrip f;
     f.folder = folder;

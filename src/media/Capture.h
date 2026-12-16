@@ -1,4 +1,4 @@
-// Montage — recording a live feed (Resolve's Media page capture, Media Composer's Capture tool), through FFmpeg:
+// Montage — recording a live feed, through FFmpeg:
 // a network stream (SRT, RIST, UDP or RTP MPEG-TS, RTMP, HLS or any URL FFmpeg opens), an Open Media Transport source
 // (media/Omt.h: omt://host:port or its announced name, with its timecode and colour when Montage sent it), a feed sent
 // over WebRTC by a browser, a phone or an encoder to Montage as a WHIP endpoint (media/WhipEndpoint.h:

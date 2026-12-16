@@ -1,4 +1,4 @@
-// Montage — the colour gallery (Resolve's Gallery, Baselight's stills): stills of the Program monitor, each with the
+// Montage — the colour gallery: stills of the Program monitor, each with the
 // grade of the clip it shows, kept in albums. A still can be wiped against the picture (the Program monitor's compare
 // divider) and its grade applied to other clips. Stills are files, beside the project in "Gallery/<project>/<album>":
 // the picture as a PNG (as the viewer shows it, Rec.709) and the grade as JSON (its effects, where they sat among the

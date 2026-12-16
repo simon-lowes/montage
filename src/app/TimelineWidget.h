@@ -71,7 +71,7 @@ public:
     void setTrimEdit(Id outgoing, Id incoming, int side);
     void clearTrimEdit();
     bool trimEditShown() const { return trimSide_ >= 0; }
-    // Each clip's duration in its name strip (Resolve 21.1's view option).
+    // Each clip's duration in its name strip.
     void setShowClipDurations(bool on);
     bool showClipDurations() const { return showDurations_; }
     // Resolve 21.1's independent waveform scaling: each audio clip's waveform drawn to the full height of the clip
@@ -89,7 +89,7 @@ public:
     // viewport pixels).
     double elasticSecondsAtX(const Clip& c, double x) const;
     double xForElasticSeconds(const Clip& c, double u) const;
-    // Duplicate frame markers (Premiere's): a coloured stripe under video frames that another clip also shows.
+    // Duplicate frame markers: a coloured stripe under video frames that another clip also shows.
     void setShowDuplicateFrames(bool on);
     bool showDuplicateFrames() const { return showDuplicates_; }
     const std::vector<edit::DuplicateSpan>& duplicateSpans(Id clip) const;  // as drawn
@@ -97,7 +97,7 @@ public:
     // arrow does.
     QRect folderHeaderRect(TrackKind kind, const QString& folder) const;
     void toggleFolder(TrackKind kind, const QString& folder);
-    // Gaps (Premiere's and Resolve's): a click on the empty stretch between two clips selects it, and Delete closes
+    // Gaps: a click on the empty stretch between two clips selects it, and Delete closes
     // it, rippling what follows. The selected gap's track and frames [from, to), if any.
     struct Gap {
         TrackRef track;
@@ -108,7 +108,7 @@ public:
     void clearGap();
     // Whether a track's row is shown (not inside a collapsed folder).
     bool trackShown(TrackRef ref) const;
-    // Pinned tracks (Pro Tools' track pin): drawn, in their usual order, in a band under the ruler that stays put
+    // Pinned tracks: drawn, in their usual order, in a band under the ruler that stays put
     // while the other tracks scroll under it; saved with the sequence (Track::pinned). One undo step.
     void setTrackPinned(TrackRef ref, bool pinned);
     int pinnedHeight() const;  // the band's height (0 when nothing is pinned)

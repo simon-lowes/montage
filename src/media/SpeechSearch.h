@@ -1,4 +1,4 @@
-// Montage — searching what is said by meaning (Premiere 26's media intelligence search, Descript's search by topic):
+// Montage — searching what is said by meaning:
 // transcripts' passages and a query are embedded by multi-qa-MiniLM-L6-cos-v1 (sentence-transformers, Apache-2.0;
 // trained for questions and the passages that answer them; 4-bit ONNX export) and the nearest passages are the
 // moments, with a little extra for the query's own words. Runs locally on ONNX Runtime; the model (55 MB) is

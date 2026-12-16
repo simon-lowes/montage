@@ -62,8 +62,8 @@ std::vector<TrackRef> rippleTracks(const Sequence& s, const std::vector<TrackRef
 // ---- Edits -------------------------------------------------------------------
 Result overwrite(Project& p, Sequence& s, TrackRef t, Clip clip);
 Result insert(Project& p, Sequence& s, TrackRef t, Clip clip);
-// Places a media item on the timeline (video and/or linked audio; only what `useVideo` and `useAudio` allow, as
-// Resolve's Video Only and Audio Only).
+// Places a media item on the timeline (video and/or linked audio; only what `useVideo` and `useAudio` allow:
+// Video Only and Audio Only).
 // srcIn / srcOut are in sequence frames; srcOut < 0 means "to the end".
 Result placeMedia(Project& p, Sequence& s, Id mediaId, FrameTime at, double srcIn, double srcOut,
                   TrackRef videoTrack, TrackRef audioTrack, bool insertMode, bool useVideo = true, bool useAudio = true);
@@ -91,7 +91,7 @@ int setClipRole(Sequence& s, const std::vector<Id>& clips, const std::string& ro
 int lipSyncToTrack(Project& p, Sequence& s, int audioTrack);
 bool roleMuted(const Sequence& s, const std::string& role);
 void setRoleMuted(Sequence& s, const std::string& role, bool muted);
-// Reverse Match Frame (Premiere's): where the timeline shows a source frame (in sequence frames of the media) of a
+// Reverse Match Frame: where the timeline shows a source frame (in sequence frames of the media) of a
 // media item: per enabled clip playing it, on any track, the timeline frame nearest it; by time, then track.
 struct FrameUse {
     Id clip = 0;
@@ -99,7 +99,7 @@ struct FrameUse {
     FrameTime at = 0;
 };
 std::vector<FrameUse> sourceFrameUses(const Sequence& s, Id mediaId, double srcFrame);
-// Match Frame through nested sequences and multicam clips (Resolve 21): the file shown at frame t of the sequence
+// Match Frame through nested sequences and multicam clips: the file shown at frame t of the sequence
 // and its frame (in `s`'s frames, as the Source monitor takes them), from the topmost visible video clip that is
 // not a generator, descending into a nested sequence's own topmost clip there (a multicam into its angle).
 struct SourceMatch {
@@ -113,7 +113,7 @@ FrameTime nearestEdit(const Sequence& s, TrackRef t, FrameTime frame);
 Result razor(Project& p, Sequence& s, TrackRef t, FrameTime frame);
 Result razorAll(Project& p, Sequence& s, FrameTime frame);
 Result removeClips(Project& p, Sequence& s, const std::vector<Id>& ids, bool ripple);
-// Strip Silence (Pro Tools'): each clip keyed in `keep` cut to those ranges of sequence frames (what lies between them
+// Strip Silence: each clip keyed in `keep` cut to those ranges of sequence frames (what lies between them
 // in the clip removed, leaving gaps), and with `withLinked` its linked clips cut alike where they run with it (pieces
 // of a pair linked to each other again). `applied` is the number of pieces removed.
 Result stripSilence(Project& p, Sequence& s, const std::map<Id, std::vector<std::pair<FrameTime, FrameTime>>>& keep, bool withLinked);
@@ -121,7 +121,7 @@ Result moveClips(Project& p, Sequence& s, const std::vector<Id>& ids, FrameTime 
                  int audioTrackDelta, bool insertMode = false);
 Result trim(Project& p, Sequence& s, Id clipId, Edge edge, FrameTime delta, TrimMode mode, bool includeLinked = true);
 Result roll(Project& p, Sequence& s, Id leftClip, Id rightClip, FrameTime delta);
-// Extend Edit (Premiere's and Resolve's E, Final Cut's Extend Edit, Avid's Extend): the clip's edge nearest `target`
+// Extend Edit: the clip's edge nearest `target`
 // (the one on that side when `target` is beyond it) moved to `target`: rolled with the clip that meets it there,
 // else trimmed into the gap or back. Linked clips follow; `applied` says how far it went (media can end sooner).
 Result extendEdit(Project& p, Sequence& s, Id clip, FrameTime target);
@@ -133,15 +133,15 @@ Result setSpeed(Project& p, Sequence& s, Id clipId, double speed, bool ripple, b
 // False if nothing changed (or no such clip).
 bool setMaintainPitch(Project& p, Sequence& s, Id clipId, bool on);
 Result closeGap(Project& p, Sequence& s, TrackRef t, FrameTime frame);
-// Pasting a copied gap (Resolve 21.1): `length` frames of empty space opened at `at` on the track, splitting a
+// Pasting a copied gap: `length` frames of empty space opened at `at` on the track, splitting a
 // clip there and pushing what follows (and the same on sync-locked tracks), as an insert edit does.
 Result insertGap(Project& p, Sequence& s, TrackRef t, FrameTime at, FrameTime length);
-// Delete Gaps (Resolve's Edit > Delete Gaps, Premiere's Close Gap on a whole sequence): every stretch where no track
+// Delete Gaps: every stretch where no track
 // has anything is closed, so nothing slips out of sync; what follows moves up, with the captions, sequence markers and
 // track automation after it. The empty start of the cut too when `leading`. A gap is left when a locked track has
 // clips after it (they could not move with the rest). `closed` receives how many gaps went and `frames` their total.
 Result deleteGaps(Project& p, Sequence& s, bool leading = false, int* closed = nullptr, FrameTime* frames = nullptr);
-// Clear Solo (Resolve 21.1): the soloed tracks (as track ids), and all of them soloed again.
+// Clear Solo: the soloed tracks (as track ids), and all of them soloed again.
 std::vector<Id> soloedTracks(const Sequence& s);
 Result setSoloedTracks(Sequence& s, const std::vector<Id>& tracks);
 Result liftRange(Project& p, Sequence& s, FrameTime a, FrameTime b, const std::vector<TrackRef>& tracks);
@@ -172,7 +172,7 @@ SequenceRange copySequenceClips(const Sequence& s, const std::vector<Id>& ids);
 // `video` and `audio` (tracks added above as needed), links and transitions kept; with `insert` the target tracks
 // (and the sync-locked others) open up first.
 Result pasteRange(Project& p, Sequence& s, const SequenceRange& r, FrameTime at, int video, int audio, bool insert);
-// Premiere's "insert and overwrite sequences as individual clips", Avid's editing from a source sequence: `source`'s
+// A sequence edited in as its own clips: `source`'s
 // clips from `in` to `out` (exclusive; -1 = its end) edited into `s` at `at` as themselves, not as one nested clip.
 // Fails for `s` itself or a sequence that nests it, and for one at another frame rate (nest that). Only its picture or
 // only its sound without `useAudio` or `useVideo`.
@@ -183,7 +183,7 @@ bool sequenceUses(const Project& p, Id seq, Id target);
 
 // ---- Transitions -----------------------------------------------------------------
 Result addTransition(Project& p, Sequence& s, Id clipId, Edge edge, const std::string& type, FrameTime duration);
-// Premiere's Apply Default Transitions to Selection, Final Cut's Add Transition on several clips: a transition at both
+// Default transitions on a selection: a transition at both
 // ends of each clip (one per edit point where two meet, a fade where a clip meets a gap), `videoType` on picture
 // clips and `audioType` on sound. Clips on locked tracks are left. The transitions are in `created`.
 Result addTransitionsToClips(Project& p, Sequence& s, const std::vector<Id>& clips, const std::string& videoType,
@@ -192,7 +192,7 @@ Result removeTransition(Sequence& s, Id transitionId);
 Transition* transitionById(Sequence& s, Id id, TrackRef* where = nullptr);
 // Timeline range covered by a transition on a track.
 bool transitionRange(const Track& t, const Transition& tr, FrameTime& from, FrameTime& to);
-// A transition's length (Premiere 26's transition handles on the timeline): at least 2 frames; a dissolve between
+// A transition's length: at least 2 frames; a dissolve between
 // two clips stays centred on the edit and inside both, a fade inside its clip. Result::applied is the length set.
 Result setTransitionDuration(Sequence& s, Id transitionId, FrameTime duration);
 
@@ -201,7 +201,7 @@ Result setTransitionDuration(Sequence& s, Id transitionId, FrameTime duration);
 // `frame`; -1 when there is none.
 FrameTime previousClipEdge(const Sequence& s, FrameTime frame);
 FrameTime nextClipEdge(const Sequence& s, FrameTime frame);
-// Premiere's Q and W: ripple-deletes from the previous edit to `frame`
+// Ripple trim to the playhead (Q and W): ripple-deletes from the previous edit to `frame`
 // (previous) or from `frame` to the next edit, on every unlocked track.
 Result rippleTrimToPlayhead(Project& p, Sequence& s, FrameTime frame, bool previous);
 
@@ -228,7 +228,7 @@ Result removeAttributes(Project& p, Sequence& s, const std::vector<Id>& ids, uns
 // Freezes video clip `clipId` from `frame` on: it is split there and the rest
 // holds that frame (0 % Time Remapping). Returns the held part's id.
 Result addFrameHold(Project& p, Sequence& s, Id clipId, FrameTime frame);
-// Speed ramp presets (CapCut's speed curves, Final Cut's ramps): the clip's Time Remapping curve given a shape,
+// Speed ramp presets: the clip's Time Remapping curve given a shape,
 // eased between its points and scaled so the clip still plays the same stretch of footage in the same length
 // (and so never runs past it); its linked clips of the same length follow. "none" takes the ramp away.
 struct SpeedRampPreset {
@@ -252,14 +252,23 @@ Result replaceSources(Project& p, Sequence& s, const std::vector<Id>& ids, Id me
 Result fitToFill(Project& p, Sequence& s, Id mediaId, double srcIn, double srcOut, FrameTime tlIn, FrameTime tlOut,
                  TrackRef videoTrack, TrackRef audioTrack);
 
-// Swap with Previous / Next Clip (Resolve's swap, Final Cut's reorder): the clip
+// Swap with Previous / Next Clip: the clip
 // and its neighbour on the track change places within the span they share
 // (any gap between them stays between them); clips linked to each move with
 // it. A transition between the two moves to their new edit; others on their
 // edges are removed.
 Result swapClip(Project& p, Sequence& s, Id clipId, bool withNext);
 
-// ---- Duplicate frames (Premiere's duplicate frame markers) ---------------------
+// Sort (the Timeline's Sort): the clips of a track, or the chosen ones on it (next to each other, nothing between them),
+// put in order by name (numbers in names read as numbers), by source timecode, by reel (then timecode) or by scene and
+// take (then timecode), and laid back to back from where the first of them started. Clips linked to each move with
+// it; what follows them on their tracks (and on the tracks a ripple moves with them) moves by the gaps closed between
+// them. A transition stays where its two clips are still neighbours in the same order. Equal keys keep their order.
+// Fails with nothing changed when a track is locked or a clip would land on another.
+enum class SortKey { Name, Timecode, Reel, Take };
+Result sortClips(Project& p, Sequence& s, TrackRef track, const std::vector<Id>& clips, SortKey key, bool descending = false);
+
+// ---- Duplicate frames ---------------------
 // Where a video clip shows source frames that another video clip in the sequence also shows: timeline frames
 // [from, to) of the clip, and a group number per media (the same group for every repeat of one file's frames).
 struct DuplicateSpan {
@@ -269,13 +278,13 @@ struct DuplicateSpan {
 };
 std::map<Id, std::vector<DuplicateSpan>> duplicateFrames(const Sequence& s);
 
-// ---- Close Up (Resolve's Cut page) -------------------------------------------------
+// ---- Close Up -------------------------------------------------
 // A punched-in copy of a video clip over [from, to) on the track above it (added if needed), scaled `zoom` times
 // its own size and moved so the point (u, v) of the media (fractions, e.g. a face) sits near the middle of the
 // frame, a little above it, without uncovering the frame's edges. Video only; its effects come with it.
 Result closeUp(Project& p, Sequence& s, Id clipId, FrameTime from, FrameTime to, double zoom, double u, double v);
 
-// ---- Video layouts (CapCut's layouts, Resolve's Video Collage, split-screen templates) -------------------------
+// ---- Video layouts (split-screen templates) -------------------------------------------------------------------
 // Sets the video clips' size, position and crop so they share the frame. The clips are taken from the lowest track
 // up (and by start on a track). Side by side, top and bottom, three across and the 2 x 2 grid fill their cells,
 // cropping what spills over (centred); picture in picture leaves the lowest clip full frame and puts each other one,
@@ -297,7 +306,7 @@ struct Cell {
 std::vector<Cell> layoutCells(Layout layout, int n, int width, int height, const LayoutOptions& o);
 Result arrangeLayout(const Project& p, Sequence& s, const std::vector<Id>& clips, Layout layout, const LayoutOptions& o = {});
 
-// ---- Track folders (Resolve's Fairlight folders) -----------------------------------
+// ---- Track folders -----------------------------------
 // Puts tracks in a folder ("" takes them out). Fails for no tracks or a folder name with a slash.
 Result setTrackFolder(Sequence& s, const std::vector<TrackRef>& tracks, const std::string& folder);
 // The tracks of a kind in the folder, by index.
@@ -316,7 +325,7 @@ Result removeSend(Sequence& s, int audioTrack, Id bus);
 // Renames a folder (its tracks follow); fails if the new name is taken or empty.
 Result renameFolder(Sequence& s, TrackKind kind, const std::string& from, const std::string& to);
 
-// ---- Through edits (Premiere's through edit indicators and Join Through Edits) ----
+// ---- Through edits (their indicators, and joining them) ----
 // An edit the picture or sound runs straight through: the next clip starts where this one ends and plays the same
 // media at the same speed from exactly where this one leaves off, with the same kind of effects and no transition
 // between them (what a razor cut leaves). The outgoing clips' ids, on every track.
@@ -327,7 +336,7 @@ Result joinThroughEdit(Project& p, Sequence& s, Id clipId);
 // Joins every through edit touching these clips (all of them when empty); how many were joined.
 int joinThroughEdits(Project& p, Sequence& s, const std::vector<Id>& ids = {});
 
-// ---- Auditions (Final Cut's auditions, Resolve's take selector) ----------------
+// ---- Auditions ----------------
 // Adds media as alternative takes of a clip, each from a source in-point (sequence frames), the clip staying the
 // pick. Takes must have what the track plays (pictures on a video track, sound on an audio track).
 Result addTakes(Project& p, Sequence& s, Id clipId, const std::vector<std::pair<Id, double>>& media);
@@ -338,7 +347,7 @@ Result pickTake(Project& p, Sequence& s, Id clipId, int index, bool linked = tru
 Result cycleTake(Project& p, Sequence& s, Id clipId, int step);  // the next (+1) or previous (-1) take, round
 Result finalizeAudition(Project& p, Sequence& s, Id clipId);     // keeps the pick, forgets the other takes
 
-// Sync (Premiere's out-of-sync indicators, Avid's sync-break numbers): a linked clip playing the same media as its
+// Sync: a linked clip playing the same media as its
 // link group's picture (its first video clip; with none, its first clip) is out of sync when it starts somewhere other
 // than where the picture shows the same moment: `frames` later (negative: earlier), more than half a frame either way.
 // The reference is the group's first video clip of the same media (else its first such sound clip); clips of other
@@ -404,17 +413,25 @@ Result restoreUnrendered(Sequence& s, Id clip);
 
 Result makeCompound(Project& p, Sequence& s, const std::vector<Id>& ids, const std::string& name);
 // Nest In to Out: each unlocked track of `tracks` cut at frames `a` and `b`, and what lies between (linked sound with
-// its picture) moved into a new sequence of the same tracks, gaps kept, and replaced by one compound clip from `a`
-// on the lowest video and audio tracks that had any (a range of sound alone nests as sound). Its picture and sound
-// are the range's as they were, or it is refused before anything is cut:
+// its picture) moved into a new sequence of the same tracks, gaps kept, and replaced by one compound clip from `a` to
+// `b` on the lowest video and audio tracks that had any (a range of sound alone nests as sound; one ending in an empty
+// stretch is as long all the same). Its picture and sound are the range's as they were, or it is refused before
+// anything is cut:
 //  - a muted track, or an audio track silenced by another's solo, takes no part (its clips would be seen or heard
 //    inside the compound), as a locked one takes none;
-//  - a transition across In or Out, or a video track that stays between two that are nested, is refused;
-//  - several audio tracks are nested together only when they are mixed alike (no inserts or sends, the same pan,
-//    output and automation); their faders may differ, each track's difference going into the nested sequence.
+//  - a transition across In or Out goes in whole: the nest starts where it starts (or ends where it ends) on every
+//    track taking part, the frames outside In and Out it mixes carried in, and the compound is cut at In and Out, its
+//    pieces either side playing them as before (created: the clips from In to Out first, then those pieces);
+//  - a video track that stays (locked or left out) with a picture between two that are nested keeps its place: the
+//    tracks below and above it are nested apart, a compound each (the second named `name` 2, and so on), linked;
+//  - several audio tracks mixed alike (no inserts or sends, the same pan, output and automation) play through the
+//    lowest one's mix, each track's fader (and folder fader) difference going into the nested sequence; mixed apart,
+//    each track's own fader, pan, inserts and automation go into the nested sequence with it, and the compound's sound
+//    goes on a track whose mix changes nothing (one of theirs, another free over the range, else a new one). Tracks
+//    mixed apart that send to buses, feed different buses or are in a surround mix are refused.
 Result nestRange(Project& p, Sequence& s, FrameTime a, FrameTime b, const std::vector<TrackRef>& tracks, const std::string& name);
 // The locked tracks among `tracks` with clips in [a, b): nestRange leaves their clips where they are (above or below
-// the compound; one between two tracks that are nested is refused), which a user is told before anything is cut.
+// the compound, or between two), which a user is told before anything is cut.
 std::vector<TrackRef> nestRangeStays(const Sequence& s, FrameTime a, FrameTime b, const std::vector<TrackRef>& tracks);
 
 // ---- Sound to the sample ------------------------------------------------------------------

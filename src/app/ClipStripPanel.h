@@ -1,5 +1,4 @@
-// Montage — the colour page's clip strip and lightbox (Resolve's thumbnail timeline and Lightbox, Premiere's Colour
-// Mode clip grid): every picture clip of the sequence in timeline order as a graded thumbnail (its own track alone, at
+// Montage — the colour page's clip strip and lightbox: every picture clip of the sequence in timeline order as a graded thumbnail (its own track alone, at
 // its middle frame), numbered, with its timecode and name. Clicking one selects it and parks on it; the clip under the
 // playhead is marked. Lightbox shows them as a grid of larger thumbnails to judge a scene's grades together. Groups
 // shows the colour groups as rows (core/ColorGroups.h: scene groups holding angle groups holding clips): Group Shots
