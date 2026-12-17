@@ -122,6 +122,8 @@ private:
     QDoubleSpinBox* st2110Bpp_;
     QCheckBox* st2110Slices_;
     QCheckBox* st2110Aes3_;
+    QCheckBox* st2110Narrow_;
+    QCheckBox* st2110Bypass_;
     QCheckBox* st2110Meta_;      // (ST 2110-41)
     QLineEdit* st2110MetaTo_;
     QCheckBox* nmos_;

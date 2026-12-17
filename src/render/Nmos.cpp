@@ -721,7 +721,7 @@ QJsonObject Node::senderResource(int stream) const {
     if (jxs) {
         // (BCP-006-01: the bandwidth its SDP's b=AS gives, its ST 2110-21 type and RFC 9134's packetization mode)
         out["bit_rate"] = qint64(video_.bandwidthKbps);
-        out["st2110_21_sender_type"] = "2110TPW";
+        out["st2110_21_sender_type"] = video_.narrow ? "2110TPN" : "2110TPW";
         out["packet_transmission_mode"] = video_.packetMode == 1 ? "slice_sequential" : "codestream";
     }
     return out;

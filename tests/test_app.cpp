@@ -37347,6 +37347,7 @@ print("added " + ui["name"])
         QVERIFY(videoAt->isVisibleTo(dlg) && dlg->findChild<QCheckBox*>("outputCaptions")->isEnabled());
         QVERIFY(dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg));
         QVERIFY(dlg->findChild<QCheckBox*>("outputSt2110Redundant")->isVisibleTo(dlg));
+        QVERIFY(dlg->findChild<QCheckBox*>("outputSt2110Narrow")->isVisibleTo(dlg) && dlg->findChild<QCheckBox*>("outputSt2110KernelBypass")->isVisibleTo(dlg));
         backend->setCurrentIndex(backend->findData(QStringLiteral("DeckLink")));
         QVERIFY(!videoAt->isVisibleTo(dlg) && !dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg));
         dlg->close();
@@ -37418,6 +37419,21 @@ print("added " + ui["name"])
         r = call({{"action", "status"}});
         QVERIFY(r.value("structuredContent").toObject().value("sdp").toObject().value("audio").toString().contains("L24/48000/"));
         QVERIFY(!ReferenceOutputController::loadSt2110().aes3);
+        // ST 2110-21's narrow sender, its SDP saying so, and kernel bypass asked for: where the system
+        // does not allow it (or on the loopback), the output still starts through the system's sockets. Kept in the
+        // settings, then wide again.
+        r = call({{"action", "start"}, {"st2110", QJsonObject{{"narrow", true}, {"kernel_bypass", true}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        r = call({{"action", "status"}});
+        QVERIFY2(r.value("structuredContent").toObject().value("sdp").toObject().value("video").toString().contains("TP=2110TPN"),
+                 QJsonDocument(r).toJson().constData());
+        QVERIFY(controller->running() && controller->nmosNode());
+        QVERIFY(ReferenceOutputController::loadSt2110().narrow && ReferenceOutputController::loadSt2110().kernelBypass);
+        r = call({{"action", "start"}, {"st2110", QJsonObject{{"narrow", false}, {"kernel_bypass", false}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        r = call({{"action", "status"}});
+        QVERIFY(r.value("structuredContent").toObject().value("sdp").toObject().value("video").toString().contains("TP=2110TPW"));
+        QVERIFY(!ReferenceOutputController::loadSt2110().narrow && !ReferenceOutputController::loadSt2110().kernelBypass);
         r = call({{"action", "start"}, {"st2110", QJsonObject{{"video", "not an address"}}}});
         QVERIFY(r.value("isError").toBool());
         call({{"action", "stop"}});

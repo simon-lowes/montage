@@ -2,13 +2,15 @@
 // send it.
 //  - ST 2110-20 video: RFC 4175 pixel groups, YCbCr 4:2:2 or 4:4:4 or RGB at 8, 10 or 12 bits, progressive or
 //    interlaced (each field on its own), one sample row range per packet (the general packing mode), sent spread over
-//    each frame's time (wide pacing).
+//    each frame's time: wide pacing (ST 2110-21's TPW), or narrow (TPN: each packet at its own time, the receiver's
+//    buffer kept within the narrow sender's bounds; measurePacing() checks a run of send times against them).
 //  - ST 2110-30 audio: AES67's L24 or L16, 1 ms or 125 µs packets, up to 8 channels at 48 kHz.
 //  - ST 2110-31 AES3 transparent audio: each AES3 subframe whole (its 24 bits, validity, user and channel status bits)
 //    in an AM824 word, so a payload that is not PCM (an ST 337 data burst) goes through bit for bit.
 //  - ST 2110-22 constant bit-rate compressed video: JPEG XS (media/JpegXs.h, through SVT-JPEG-XS) as RFC 9134
 //    carries it, in its codestream or slice packetisation mode, each frame the same number of bytes in the same number
-//    of packets, paced evenly over the frame as ST 2110-21's wide senders send.
+//    of packets, paced evenly over the frame as ST 2110-21's wide senders send (or narrow ones). Received in either
+//    mode and in either order (sequential, or slices out of order: transmode 0).
 //  - ST 2110-41 fast metadata (as its 2026 edition has it): data items (a 22-bit type, its K bit and contents in 32-bit
 //    words) with each frame, and objects too big for a packet in segments (its Annex A).
 //  - ST 2022-7: each stream sent on two paths at once (and merged again by RTP sequence number where received).
@@ -17,7 +19,9 @@
 //  - An SDP file for each stream, with the parameters ST 2110-20, -30 and -40 require.
 // Timing: RTP timestamps are taken from PTP time (ST 2059-1's epoch, TAI), read from the system clock as linuxptp
 // (ptp4l and phc2sys) or the operating system keeps it in step with the grandmaster: Linux's TAI clock, else UTC plus
-// the leap seconds. Packets go through the operating system's UDP sockets, unicast or multicast.
+// the leap seconds. Packets go through the operating system's UDP sockets, unicast or multicast, or on Linux where
+// the system allows it (CAP_NET_RAW) straight to the network card's queue (AF_XDP: render/St2110Bypass.h), the
+// sockets taking over where it does not.
 #pragma once
 
 #include <algorithm>
@@ -70,10 +74,14 @@ struct VideoFormat {
     std::string codec = "raw";
     double bpp = 5;          // (jxsv) bits a pixel, so each frame's bytes: width x height x bpp / 8
     int packetMode = 0;      // (jxsv) RFC 9134's packetization mode: 0 codestream, 1 slice
+    bool sequential = true;  // (jxsv) RFC 9134's transmode: 1 sent in order, 0 in any order (slice mode only)
     // (jxsv) the codestream's profile, level and sublevel as RFC 9134's SDP names them, and the stream's bandwidth
     // (ST 2110-22's b=AS: its IP packets' kilobits a second); a sender finds them when it opens, a receiver from the SDP
     std::string profile, level, sublevel;
     int64_t bandwidthKbps = 0;
+    // ST 2110-21's sender type: narrow (2110TPN, each packet in its own slot through the frame's active time, the
+    // packets of the vertical blanking's lines left out: the gapped model) or wide (2110TPW, the default)
+    bool narrow = false;
     bool jpegXs() const { return codec == "jxsv"; }
 };
 struct AudioFormat {
@@ -219,6 +227,13 @@ private:
     std::vector<size_t> prevSlices_;
     size_t prevBoxes_ = 0, unit_ = 0;
     std::vector<uint8_t> done_;
+    // RFC 9134's out-of-order transmission (T 0, slice mode only): the frame's packets put in order by their units
+    // (the header segment's, then each slice's, by SEP) and their P counters, and the frame ended once every unit has
+    // come whole (each counted to its last packet), not by the marker, which may come before others.
+    bool ordered_ = true;
+    std::map<int, std::pair<int, int>> unitCounts_;  // (by SEP: packets come, and the last's P plus one; 0 not yet)
+    int unitsWhole_ = 0, slicesExpected_ = -1;
+    bool outOfOrderWhole();
     bool finish();
 };
 
@@ -400,7 +415,35 @@ struct SenderOptions {
     // (for tests: a packet of stream 0 video, 1 audio, 2 ancillary data or 3 fast metadata, numbered from 0 as sent, left unsent on
     // path 0 or 1 when this says so)
     std::function<bool(int stream, int path, uint64_t index)> drop;
+    // ST 2110-21's narrow sender (VideoFormat::narrow): each video packet sent at its own time, one every TRS through
+    // the frame's active lines, rather than in bursts spread over the frame (wide).
+    bool narrow = false;
+    // Kernel bypass: packets written straight onto the interface's transmit queue (AF_XDP, Linux), past the system's
+    // IP and UDP layers, where the system allows it (CAP_NET_RAW); otherwise, and elsewhere, through the system's
+    // sockets as before (Sender::kernelBypassNote says why).
+    bool kernelBypass = false;
+    // The address written as the packets' source when they bypass the kernel ("" the interface's own; it is also the
+    // SDP's source filter).
+    std::string bypassSource;
 };
+
+// ST 2110-21's timing models, measured from when each of a frame's (or field's) video packets arrived: the network
+// compatibility model (a bucket drained every TFRAME / NPACKETS / 1.1, at most CMAX packets in it) and the virtual
+// receiver buffer (drained every TRS from the first packet's slot, at most VRX_FULL in it and never empty when a
+// packet is due). CMAX and VRX_FULL are the type's: narrow max(4, NPACKETS / (43200 RACTIVE TFRAME)) and
+// max(8, NPACKETS / (27000 TFRAME)); wide max(16, NPACKETS / (21600 RACTIVE TFRAME)) and
+// max(720, NPACKETS / (300 TFRAME)).
+struct PacingMeasure {
+    int packets = 0;
+    int cinstMax = 0, cmax = 0;  // the most in the network model's bucket, and its limit
+    int vrxMax = 0, vrxFull = 0; // the most in the receiver's buffer, and its limit
+    double meanGapUs = 0, worstGapUs = 0, trsUs = 0;  // between packets, and the type's TRS
+    bool fits() const { return packets > 0 && cinstMax <= cmax && vrxMax <= vrxFull; }
+};
+// RACTIVE: the share of a frame's lines that are active (1080 of 1125, 720 of 750, 576 of 625, 486 or 480 of 525).
+double activeShare(const VideoFormat& f);
+// A frame's (or a field's) packets' arrival times in nanoseconds, in order, against type `narrow` or wide.
+PacingMeasure measurePacing(const std::vector<int64_t>& arrivalsNs, const VideoFormat& f, bool narrow);
 // Options the reference output's ST 2110 backend uses when it opens (the app's settings or MCP set them).
 void setOutputOptions(const SenderOptions& o);
 SenderOptions outputOptions();
@@ -446,8 +489,15 @@ public:
     // Packets path 0 or 1 could not send (its network down, say); with ST 2022-7 the other path goes on, and `send`
     // fails only when both do.
     int64_t sendErrors(int path) const;
+    // Kernel bypass (SenderOptions::kernelBypass): whether the packets go round the kernel, and if not, why not
+    // ("" when not asked for).
+    bool kernelBypassing() const;
+    std::string kernelBypassNote() const { return bypassNote_; }
+    // Narrow pacing: packets that went out more than two slots late (held up: those after them caught up).
+    int64_t pacingSlips() const { return slips_; }
 
 private:
+    void openBypass(const SenderOptions& o);
     bool sendFrame(const std::function<bool(int field, uint32_t ts, const PacketSink& keep)>& pack, const float* audio, int audioFrames,
                    const output::Timecode* timecode, const std::vector<AncPacket>& anc, const std::atomic<bool>* stop);
     struct Sockets;
@@ -473,6 +523,9 @@ private:
     bool sendJxs(const Raster& picture, const float* audio, int audioFrames, const output::Timecode* timecode,
                  const std::vector<AncPacket>& anc, const std::atomic<bool>* stop);
     std::string clock_, source_, source2_;
+    std::string bypassNote_;
+    int64_t slips_ = 0;
+    int64_t sleepMargin_ = 200000;  // (narrow pacing: how far ahead of a slot a sleep may end, in ns)
     int64_t frames_ = 0;
     std::atomic<int64_t> skipped_{0};
 };
