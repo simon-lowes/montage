@@ -18694,6 +18694,24 @@ colorspaces:
         QVERIFY(embeddedFdl(plain).empty());
         MediaItem none;
         QVERIFY(probeMedia(plain, none, &err) && none.fdl.empty());
+        // Crafted (nightly 17 Dec): a megabyte of "{" before "contexts", named a thousand times, looked through in time
+        // linear in its size (the first 64 places it is named tried, each in one pass), nothing taken for an FDL.
+        {
+            QByteArray crafted(1 << 20, '{');
+            for (int k = 0; k < 1000; ++k) crafted += "\"contexts\":";
+            crafted += QByteArray::fromStdString(json);
+            const QString file = dir.filePath("crafted.bin");
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(crafted);
+            f.close();
+            QElapsedTimer clock;
+            clock.start();
+            const std::string found = embeddedFdl(file.toStdString());
+            qInfo("a crafted 1 MB file looked through for an FDL in %lld ms", qint64(clock.elapsed()));
+            QVERIFY2(clock.elapsed() < 30000, qPrintable(QString::number(clock.elapsed())));  // (before: some 1e12 steps)
+            QVERIFY(found.empty());
+        }
 #endif
     }
 

@@ -10,6 +10,7 @@
 #include <QPainterPath>
 #include <QUuid>
 #include <algorithm>
+#include <vector>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -298,28 +299,36 @@ bool attachContext(MediaItem& m, const FdlDocument& doc, const QJsonObject& root
     return true;
 }
 
-// The JSON object holding the key at `key` in `text` (from the nearest brace before it whose object runs past it),
-// or "" if there is none.
+// The JSON object holding the key at `key` in `text` (the innermost whose braces are open there, looked for from at
+// most 1 MB before it), or "" if there is none. One pass over the text, its braces' places held as it goes: crafted
+// text (a megabyte of "{" before the key) costs no more than any other.
 std::string enclosingObject(const QByteArray& text, qsizetype key) {
-    for (qsizetype start = key; (start = text.lastIndexOf('{', start - 1)) >= 0 && key - start < (1 << 20);) {
-        int depth = 0;
-        bool inString = false, escaped = false;
-        for (qsizetype i = start; i < text.size() && i - start < (8 << 20); ++i) {
-            const char c = text[i];
-            if (inString) {
-                if (escaped) escaped = false;
-                else if (c == '\\') escaped = true;
-                else if (c == '"') inString = false;
-                continue;
-            }
-            if (c == '"') inString = true;
-            else if (c == '{') ++depth;
-            else if (c == '}' && --depth == 0) {
-                if (i > key) return text.mid(start, i - start + 1).toStdString();
-                break;  // (closed before the key: an object inside the one holding it)
-            }
+    const qsizetype from = text.indexOf('{', std::max<qsizetype>(0, key - (1 << 20)));
+    if (from < 0 || from >= key) return {};
+    std::vector<qsizetype> open;
+    size_t holding = 0;  // (the braces open at the key, the last of them the object holding it; 0 before the key)
+    bool inString = false, escaped = false;
+    for (qsizetype i = from; i < text.size() && i - from < (9 << 20); ++i) {
+        if (i == key) {
+            if (open.empty() || inString) return {};
+            holding = open.size();
         }
-        if (start == 0) break;
+        const char c = text[i];
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (c == '\\') escaped = true;
+            else if (c == '"') inString = false;
+            continue;
+        }
+        if (c == '"') {
+            inString = true;
+        } else if (c == '{') {
+            open.push_back(i);
+        } else if (c == '}' && !open.empty()) {
+            const qsizetype start = open.back();
+            open.pop_back();
+            if (holding && open.size() < holding) return text.mid(start, i - start + 1).toStdString();
+        }
     }
     return {};
 }
@@ -328,7 +337,9 @@ std::string enclosingObject(const QByteArray& text, qsizetype key) {
 std::string fdlIn(QByteArray text) {
     if (text.contains("&quot;contexts&quot;"))
         text.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&apos;", "'").replace("&amp;", "&");
-    for (qsizetype at = 0; (at = text.indexOf("\"contexts\"", at)) >= 0; ++at) {
+    // (the first 64 places it is named: crafted text naming it everywhere is not read through again for each)
+    int tries = 0;
+    for (qsizetype at = 0; tries++ < 64 && (at = text.indexOf("\"contexts\"", at)) >= 0; ++at) {
         const std::string json = enclosingObject(text, at);
         FdlDocument doc;
         if (!json.empty() && parseFdl(json, doc) && !doc.contexts.empty()) return json;

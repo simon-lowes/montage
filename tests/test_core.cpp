@@ -7583,6 +7583,15 @@ private slots:
             QVERIFY2(tr.ok, tr.error.c_str());
             const Id seq = f.s().id;
             {
+                // A locked track with a clip only over the dissolve's frames before In (nightly 17 Dec) is named among
+                // those that stay, as the nest takes those frames in.
+                Fixture g = f;
+                g.put(V3, 26, 2);
+                trackAt(g.s(), V3)->locked = true;
+                QCOMPARE(nestRangeStays(g.s(), 30, 50, allTracks(g.s())), std::vector<TrackRef>{V3});
+                QVERIFY(nestRangeStays(g.s(), 40, 50, allTracks(g.s())).empty());
+            }
+            {
                 Fixture g = f;
                 const Result r = nestRange(g.p, g.s(), 30, 50, allTracks(g.s()), "Range");
                 QVERIFY2(r.ok, r.error.c_str());
@@ -18189,6 +18198,32 @@ private slots:
         QVERIFY(other.ok);
         QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1}));
         QVERIFY(edit::setTrackGroup(s, {a2}, 0).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        // A track grouped through its folder is taken out of the group (it was in it before, through its folder, and
+        // stayed in), and stays out when saved and opened again; put in a group, or its folder put in the group again,
+        // it is in.
+        QVERIFY(edit::setTrackGroup(s, {a2}, 0).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1}));
+        QCOMPARE(trackGroupOf(s, *trackAt(s, a2)), Id(0));
+        QVERIFY(!edit::setTrackGroup(s, {a2}, 0).ok);  // (no change)
+        {
+            Project again;
+            std::string err;
+            QVERIFY2(projectFromJson(projectToJson(p), again, &err), err.c_str());
+            QCOMPARE(groupMembers(*again.active(), group), (std::vector<TrackRef>{v1, a1}));
+        }
+        QVERIFY(edit::setTrackGroup(s, {a2}, group).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        QVERIFY(edit::setTrackGroup(s, {a2}, 0).ok);  // (its own group is its folder's: out of both)
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1}));
+        QVERIFY(edit::setGroupFolder(s, group, TrackKind::Audio, "Dialogue", false).ok);
+        QVERIFY(edit::setGroupFolder(s, group, TrackKind::Audio, "Dialogue", true).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        // Moved to a folder outside the group, a track leaves its own setting of the group's switches behind.
+        QVERIFY(edit::setTrackGroupSwitch(s, a2, GroupSwitch::Mute, false).ok);
+        QVERIFY(edit::setTrackFolder(s, {a2}, "Music").ok);
+        QVERIFY(trackAt(s, a2)->groupSwitches.empty());
+        QVERIFY(edit::setTrackFolder(s, {a2}, "Dialogue").ok);
         QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
         // Lock, solo and show are switches of their own.
         QVERIFY(edit::setTrackLocked(s, a2, true).ok);

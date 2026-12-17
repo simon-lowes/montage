@@ -4283,6 +4283,7 @@ private slots:
             int videoClass = 0;  // (0: as the spec says)
             int firstNumber = 0;  // the first frame's number
             int rawiWidth = 0;    // (0: W)
+            int rawiHeight = 0;   // (0: H)
             int wbMode = -1, wbKelvin = 0;  // (-1: no WBAL)
             bool anamorphic = false;  // RAWC: 1x3 binning
             uint64_t guid = 0xC0FFEE;  // the recording's
@@ -4303,7 +4304,7 @@ private slots:
             }
             Le& first = files[0];
             Le rawi;
-            rawi.u16(sp.rawiWidth ? sp.rawiWidth : W), rawi.u16(H);
+            rawi.u16(sp.rawiWidth ? sp.rawiWidth : W), rawi.u16(sp.rawiHeight ? sp.rawiHeight : H);
             const int rw = sp.rawWidth ? sp.rawWidth : W, rh = sp.rawHeight ? sp.rawHeight : H;
             rawi.u32(1), rawi.u32(0), rawi.u32(uint32_t(rh)), rawi.u32(uint32_t(rw)), rawi.u32(uint32_t(rw * sp.bpp / 8)),
                 rawi.u32(uint32_t(rw * rh * sp.bpp / 8));
@@ -4587,6 +4588,12 @@ private slots:
             write(p, sp);
             MlvReader r;
             QVERIFY(!r.open(p, &err));
+            // (each side a sensor's, but more pixels than any: 16,000 x 16,000, refused before a frame's buffer is made)
+            Spec big;
+            big.rawiWidth = big.rawiHeight = 16000;
+            write(path("big.mlv"), big);
+            QVERIFY(!r.open(path("big.mlv"), &err));
+            QVERIFY2(err.find("RAW frame description") != std::string::npos, err.c_str());
             std::string jpeg{char(0xFF), char(0xD8), char(0xFF), char(0xC4), char(0x01), char(0x12), char(0x00), char(0xFF)};
             jpeg += std::string(15, '\0') + std::string(255, '\x01');
             std::vector<uint16_t> out;
@@ -4650,6 +4657,28 @@ private slots:
                 // (its metadata says how it was compressed)
                 const bool l = (sp.videoClass & 0x80) != 0, d = (sp.videoClass & 0x40) != 0;
                 QCOMPARE(probed.metadata["compression"], std::string(l && d ? "LZMA, delta" : l ? "LZMA" : "delta"));
+            }
+            // A long delta clip (nightly 17 Dec): a step back decodes from a frame kept on the way, not from the first,
+            // and gives the same mosaic as the file uncompressed.
+            {
+                Spec longPlain = plain, longDelta = delta;
+                longPlain.frames = longDelta.frames = 100;
+                write(path("pattern-long.mlv"), longPlain);
+                std::fill(before.begin(), before.end(), uint16_t(0));
+                write(path("delta-long.mlv"), longDelta);
+                MlvReader plainLong, deltaLong;
+                QVERIFY2(plainLong.open(path("pattern-long.mlv"), &err), err.c_str());
+                QVERIFY2(deltaLong.open(path("delta-long.mlv"), &err), err.c_str());
+                std::vector<uint16_t> got, ref;
+                QVERIFY2(deltaLong.readMosaic(99, got, &err), err.c_str());
+                QVERIFY(plainLong.readMosaic(99, ref, &err) && got == ref);
+                for (int f : {95, 90, 50, 3, 60}) {
+                    const int64_t was = deltaLong.framesDecoded();
+                    QVERIFY2(deltaLong.readMosaic(f, got, &err), err.c_str());
+                    QVERIFY(plainLong.readMosaic(f, ref, &err));
+                    QVERIFY2(got == ref, qPrintable(QString("frame %1").arg(f)));
+                    QVERIFY2(deltaLong.framesDecoded() - was <= 8, qPrintable(QString("frame %1: %2 decoded").arg(f).arg(deltaLong.framesDecoded() - was)));
+                }
             }
             // The sound decompressed: the sawtooth on the left, its inverse on the right.
             MlvReader r;
@@ -9989,6 +10018,39 @@ private slots:
             some.timecode = "10:00:00:00", some.slate = "Scene 13";
             QVERIFY2(writeDpxHeader(file, some, &err), err.c_str());
             QVERIFY(readDpxHeader(file, got) && got.timecode == "10:00:00:00" && got.slate == "Scene 13" && got.project == "Feature");
+            QVERIFY(picture(file) == before);
+        }
+        // With no industry headers but user data after the file's headers (1000 bytes, the picture at 4096 or right after
+        // them; 200 bytes, the picture before 2048): the headers put in before the user data, which is kept byte for
+        // byte, as is the picture.
+        for (int imageAt : {4096, 2664, 1864}) {
+            const std::string file = path("header-user.dpx");
+            QVERIFY(makeDpx(file, false));
+            const std::vector<uint16_t> before = picture(file);
+            QFile f(QString::fromStdString(file));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray plain = f.readAll();
+            f.close();
+            QByteArray user(std::min(1000, imageAt - 1664), 0);
+            for (int i = 0; i < user.size(); ++i) user[i] = char((i * 7 + 3) & 0xFF);
+            QByteArray made = plain.left(1664) + user + QByteArray(imageAt - 1664 - user.size(), '\0') + plain.mid(1664);
+            auto put32 = [&](int at, uint32_t v) {
+                for (int i = 0; i < 4; ++i) made[at + i] = char(v >> (8 * i));
+            };
+            put32(4, uint32_t(imageAt)), put32(16, uint32_t(made.size())), put32(32, uint32_t(user.size())), put32(808, uint32_t(imageAt));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(f.write(made), made.size());
+            f.close();
+            QVERIFY(picture(file) == before);
+            std::string err;
+            QVERIFY2(writeDpxHeader(file, all, &err), err.c_str());
+            DpxHeader got;
+            QVERIFY(readDpxHeader(file, got));
+            QVERIFY(got.timecode == all.timecode && got.slate == all.slate && got.framePosition == 1001 && got.project == all.project);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray written = f.readAll();
+            f.close();
+            QCOMPARE(written.mid(2048, user.size()), user);
             QVERIFY(picture(file) == before);
         }
 
@@ -39830,6 +39892,17 @@ private slots:
             MediaItem unknownField;
             QVERIFY(probeMedia(unknown, unknownField));
             QCOMPARE(unknownField.ambisonic, 0);
+            // Relinked from the N3D file to one whose box says SN3D, the item is in SN3D (AmbiX), and back again.
+            {
+                Project rp = makeDefaultProject();
+                MediaItem item = n3d;
+                item.id = rp.newId();
+                rp.media.push_back(item);
+                QVERIFY2(relinkMedia(rp, item.id, path("hoa5.mov"), RelinkCheck::Strict, &err), err.c_str());
+                QCOMPARE(rp.findMedia(item.id)->ambisonicNorm, std::string());
+                QVERIFY2(relinkMedia(rp, item.id, other, RelinkCheck::Strict, &err), err.c_str());
+                QCOMPARE(rp.findMedia(item.id)->ambisonicNorm, std::string("n3d"));
+            }
             IamfSettings ist;
             ist.codec = "lpcm";
             IamfResult r;
@@ -43842,6 +43915,19 @@ private slots:
               "playhead at most %d frames behind the wall clock",
               int(seen.size()), qint64(stats.late), worst, qint64(slowestDraw.load()), behind);
         QVERIFY(!ografCached(job));
+        {
+            // Five graphics on screen at once (nightly 17 Dec: past three, one was let go and started again each
+            // frame): each keeps its own browser from frame to frame, and the first still draws its frames exactly.
+            plugins::RenderModeScope live(true);
+            std::vector<Effect> five(5, g);
+            for (int k = 1; k < 5; ++k) five[size_t(k)].params["out"] = Param(0.2 * k);
+            for (int i = 0; i < 3; ++i)
+                for (const Effect& e : five) {
+                    const QImage q = asImage(ografFrame(e, i, 160, 90, 160, 90, 50, 25));
+                    if (&e == &five[0]) QVERIFY2(q == cached(i), qPrintable(QString::number(i)));
+                }
+            QCOMPARE(ografLivePlayers(), 5);
+        }
     }
 
     // ---- Phase 22: packaged Lottie, Lottie text in installed fonts, layered vector artwork ----------------------
@@ -46079,6 +46165,21 @@ private slots:
             QFile f(ebu);
             QVERIFY(f.open(QIODevice::ReadOnly));
             QVERIFY(f.readAll().contains("urn:ebu:tt:distribution:2018-04"));
+            // Its metadata checked (nightly 17 Dec): an aspect ratio of two whole numbers, an AFD code of four binary
+            // digits, bar data in pairs; given so, written.
+            for (const QJsonObject& bad : {QJsonObject{{"aspect_ratio", "wide"}}, QJsonObject{{"aspect_ratio", "16:0"}},
+                                           QJsonObject{{"active_format", "8"}}, QJsonObject{{"active_format", "10102"}},
+                                           QJsonObject{{"top_bar_end", 60}}, QJsonObject{{"right_bar_start", 1800}}})
+                QVERIFY2(call({{"project", project}, {"export", ebu}, {"format", "ebu-tt-d"}, {"ebu_metadata", bad}}).value("isError").toBool(),
+                         QJsonDocument(bad).toJson().constData());
+            r = call({{"project", project}, {"export", ebu}, {"format", "ebu-tt-d"},
+                      {"ebu_metadata", QJsonObject{{"aspect_ratio", "4:3"}, {"active_format", "1001"}, {"top_bar_end", 60}, {"bottom_bar_start", 1019}}}});
+            QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            f.close();
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            EbuTtDMetadata written;
+            QVERIFY(readEbuTtDMetadata(f.readAll().toStdString(), written));
+            QVERIFY(written.aspectRatio == "4:3" && written.activeFormat == "1001" && written.topBarEnd == 60 && written.bottomBarStart == 1019);
         }
         QVERIFY(edit({{"project", project}, {"action", "spin"}}).value("isError").toBool());
         QVERIFY(edit({{"project", project}, {"action", "replace"}, {"find", "zebra"}, {"replace", "x"}}).value("isError").toBool());
@@ -54517,6 +54618,41 @@ private slots:
                 QVERIFY2(same(a, b, 1e-5), "their version 2 sample read here as they read it");
             }
         }
+    }
+
+    void splatShadowWorkBounded() {
+        // Splats drawn into a 2048 x 2048 shadow map (nightly 17 Dec): 10,000 thin ones laid across the whole map, each
+        // reaching every texel of its box, are drawn in bounded time (the nearest first, at most 64 maps' worth of
+        // texels looked at, a row or band no longer looked at once covered), and the nearest splat, a small round one in
+        // front of them all, still gives the map its depth where it is.
+        SplatCloud cloud;
+        auto add = [&](float x, float y, float z, float sx, float sy, float qz, float qw, float opacity) {
+            cloud.positions.insert(cloud.positions.end(), {x, y, z});
+            cloud.scales.insert(cloud.scales.end(), {sx, sy, 0.0005f});
+            cloud.rotations.insert(cloud.rotations.end(), {0.0f, 0.0f, qz, qw});
+            cloud.opacities.push_back(opacity);
+            cloud.colors.insert(cloud.colors.end(), {0.0f, 0.0f, 0.0f});
+            ++cloud.count;
+        };
+        const float turn = float(std::sin(M_PI / 8)), keep = float(std::cos(M_PI / 8));  // (45° about the map's forward)
+        for (int i = 0; i < 10000; ++i) {
+            const float t = -0.9f + 1.8f * float(i) / 10000;
+            add(t, -t, 1 + i * 1e-4f, 2.0f, 0.0005f, turn, keep, 0.9f);
+        }
+        add(0.1f, 0.1f, 0.5f, 0.02f, 0.02f, 0.0f, 1.0f, 0.99f);
+        ModelShadowView view;
+        view.extent = 1;
+        view.size = 2048;
+        std::vector<float> depth(size_t(view.size) * size_t(view.size), std::numeric_limits<float>::infinity());
+        QElapsedTimer clock;
+        clock.start();
+        splatShadowDepth(cloud, identity4(), {}, view, depth);
+        const qint64 ms = clock.elapsed();
+        qInfo("10,000 splats across a 2048 x 2048 shadow map drawn in %lld ms", ms);
+        QVERIFY2(ms < 60000, qPrintable(QString::number(ms)));  // (unbounded: some 4e10 texels, many minutes)
+        // (the round splat at (0.1, 0.1): map texel 1024 + 0.1 x 1024 across, 1024 - 0.1 x 1024 down)
+        const int x = 1024 + 102, y = 1024 - 102;
+        QCOMPARE(depth[size_t(y) * size_t(view.size) + size_t(x)], 0.5f);
     }
 
     void splatsLitShadowedExported() {

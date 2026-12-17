@@ -11168,6 +11168,16 @@ void McpServer::Impl::addTools() {
                 ebuMeta.leftBarEnd = e.value("left_bar_end").toInt(-1), ebuMeta.rightBarStart = e.value("right_bar_start").toInt(-1);
                 if ((ebuMeta.topBarEnd >= 0 || ebuMeta.bottomBarStart >= 0) && (ebuMeta.leftBarEnd >= 0 || ebuMeta.rightBarStart >= 0))
                     throw ArgError{"Bar data is top and bottom bars or left and right ones, not both"};
+                // (bar data in pairs, each a line or pixel from 0; an aspect ratio of two whole numbers; an AFD code of
+                // four binary digits)
+                if ((ebuMeta.topBarEnd >= 0) != (ebuMeta.bottomBarStart >= 0) || (ebuMeta.leftBarEnd >= 0) != (ebuMeta.rightBarStart >= 0))
+                    throw ArgError{"Bar data gives both bars: top_bar_end with bottom_bar_start, or left_bar_end with right_bar_start"};
+                if (!ebuMeta.aspectRatio.empty() &&
+                    !QRegularExpression(QStringLiteral("^[1-9][0-9]{0,4}:[1-9][0-9]{0,4}$")).match(QString::fromStdString(ebuMeta.aspectRatio)).hasMatch())
+                    throw ArgError{"\"aspect_ratio\" is width:height in whole numbers, e.g. 16:9"};
+                if (!ebuMeta.activeFormat.empty() &&
+                    !QRegularExpression(QStringLiteral("^[01]{4}$")).match(QString::fromStdString(ebuMeta.activeFormat)).hasMatch())
+                    throw ArgError{"\"active_format\" is the AFD code as four binary digits, e.g. 1000"};
             }
             if (pictures) {
                 std::string err;
@@ -11181,7 +11191,8 @@ void McpServer::Impl::addTools() {
                                       {"colours", r.colours}, {"files", files}});
             }
             if (!captionFormatKnown(ext))
-                throw ArgError{QStringLiteral("Unknown caption format \"%1\": use .srt, .vtt, .scc, .mcc, .ttml, .stl or .ass")
+                throw ArgError{QStringLiteral("Unknown caption format \"%1\": use .srt, .vtt, .scc, .mcc, .ttml, .stl or .ass, or an .xml file "
+                                              "with \"format\" ebu-tt-d or imsc-1.3")
                                    .arg(QString::fromStdString(ext))};
             const std::string data = exportCaptions(*t, s, ext, &ebuMeta);
             QFile o(path);

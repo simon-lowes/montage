@@ -3018,13 +3018,50 @@ bool mixesNothing(const Sequence& s, const Track& t, Id output) {
 }
 }  // namespace
 
+namespace {
+// The tracks among `given` taking part in nesting [lo, hi) (unlocked, seen or heard, with clips there), and that range
+// widened to take in whole each transition across either end, on every track taking part (found again as it grows).
+// Stops at a range starting before the sequence (lo < 0).
+std::vector<TrackRef> nestBounds(const Sequence& s, const std::vector<TrackRef>& given, FrameTime& lo, FrameTime& hi) {
+    auto takingPart = [&] {
+        std::vector<TrackRef> out;
+        for (TrackRef r : given) {
+            const Track* t = trackAt(s, r);
+            if (!editable(t) || !trackPlays(s, r) || std::find(out.begin(), out.end(), r) != out.end()) continue;
+            if (overlapsRange(*t, lo, hi)) out.push_back(r);
+        }
+        return out;
+    };
+    std::vector<TrackRef> tracks = takingPart();
+    for (bool grew = !tracks.empty(); grew;) {
+        grew = false;
+        for (TrackRef r : tracks) {
+            const Track& t = *trackAt(s, r);
+            for (const Transition& tr : t.transitions) {
+                FrameTime from = 0, to = 0;
+                if (!transitionRange(t, tr, from, to)) continue;
+                if (from < lo && to > lo) lo = from, grew = true;
+                if (from < hi && to > hi) hi = to, grew = true;
+            }
+        }
+        if (lo < 0) break;
+        if (grew) tracks = takingPart();
+    }
+    return tracks;
+}
+}  // namespace
+
 std::vector<TrackRef> nestRangeStays(const Sequence& s, FrameTime a, FrameTime b, const std::vector<TrackRef>& given) {
     std::vector<TrackRef> stays;
+    // (over the range nestRange nests: In to Out, widened by the transitions across either)
+    b = std::min(b, s.duration());
     if (b <= a) return stays;
+    FrameTime lo = a, hi = b;
+    nestBounds(s, given, lo, hi);
     for (TrackRef r : given) {
         const Track* t = trackAt(s, r);
         if (!t || !t->locked || std::find(stays.begin(), stays.end(), r) != stays.end()) continue;
-        if (overlapsRange(*t, a, b)) stays.push_back(r);
+        if (overlapsRange(*t, lo, hi)) stays.push_back(r);
     }
     return stays;
 }
@@ -3037,37 +3074,15 @@ Result nestRange(Project& p, Sequence& s, FrameTime a, FrameTime b, const std::v
     // The tracks taking part: unlocked, and seen or heard (a muted track's clips, or those silenced by another track's
     // solo, would be seen or heard once inside the compound: they stay where they are, as a locked track's do), with
     // clips over [lo, hi).
-    FrameTime lo = a, hi = b;
-    auto takingPart = [&] {
-        std::vector<TrackRef> out;
-        for (TrackRef r : given) {
-            const Track* t = trackAt(s, r);
-            if (!editable(t) || !trackPlays(s, r) || std::find(out.begin(), out.end(), r) != out.end()) continue;
-            if (overlapsRange(*t, lo, hi)) out.push_back(r);
-        }
-        return out;
-    };
-    std::vector<TrackRef> tracks = takingPart();
-    if (tracks.empty()) return Result::fail("Nothing between In and Out to nest");
     // Everything that would change the picture or the sound is kept, or refused before anything is cut.
     // A transition across In or Out goes in whole, with the frames on the far side of In or Out that it mixes: the nest
     // starts where the first such transition starts and ends where the last ends, on every track taking part (so what
     // lies over those frames on other tracks keeps its place above or below them). The compound is cut at In and Out
     // after, so its clip between them is the range asked for, with its pieces either side playing on as before.
-    for (bool grew = true; grew;) {
-        grew = false;
-        for (TrackRef r : tracks) {
-            const Track& t = *trackAt(s, r);
-            for (const Transition& tr : t.transitions) {
-                FrameTime from = 0, to = 0;
-                if (!transitionRange(t, tr, from, to)) continue;
-                if (from < lo && to > lo) lo = from, grew = true;
-                if (from < hi && to > hi) hi = to, grew = true;
-            }
-        }
-        if (lo < 0) return Result::fail("A transition across In starts before the sequence does: move In clear of it");
-        if (grew) tracks = takingPart();
-    }
+    FrameTime lo = a, hi = b;
+    std::vector<TrackRef> tracks = nestBounds(s, given, lo, hi);
+    if (tracks.empty()) return Result::fail("Nothing between In and Out to nest");
+    if (lo < 0) return Result::fail("A transition across In starts before the sequence does: move In clear of it");
     // A video track that stays (locked or left out) with a picture in the range between two that go keeps its place:
     // the tracks below it and those above it are nested apart, a compound each, one above the other. The sound goes
     // with the lowest.
@@ -3463,7 +3478,14 @@ Result setTrackFolder(Sequence& s, const std::vector<TrackRef>& tracks, const st
     if (folder.find('/') != std::string::npos) return Result::fail("Folder names cannot have a slash");
     for (TrackRef r : tracks)
         if (!trackAt(s, r)) return Result::fail("No such track");
-    for (TrackRef r : tracks) trackAt(s, r)->folder = folder;
+    for (TrackRef r : tracks) {
+        Track* t = trackAt(s, r);
+        if (t->folder == folder) continue;
+        const Id before = trackGroupOf(s, *t);
+        t->folder = folder;
+        t->outOfGroup = false;  // (taken out of its old folder's group; its new folder's group takes it)
+        if (trackGroupOf(s, *t) != before) t->groupSwitches.clear();  // (its own settings were for the group it left)
+    }
     // Forget the settings of folders that no longer have tracks.
     auto gone = [&](const std::string& key) {
         const TrackKind kind = key.rfind("V/", 0) == 0 ? TrackKind::Video : TrackKind::Audio;

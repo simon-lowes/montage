@@ -787,6 +787,9 @@ struct Track {
     // Track groups (core/TrackGroups.h): the group it is in (TrackGroup::id; 0 = none), and its label colour
     // ("#rrggbb", "" = none), drawn on its header and, with colorClips, on its clips that have no label of their own.
     Id group = 0;
+    // Taken out of the group its folder is in (Remove from Group on a track grouped through its folder): in no group
+    // until it is put in one, or its folder is put in a group again.
+    bool outOfGroup = false;
     std::string color;
     bool colorClips = false;
     // Its own setting of its group's switches, by name ("editing", "mute", "solo", "lock", "show", "volume", "pan",

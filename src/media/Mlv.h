@@ -23,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ProResRaw.h"
@@ -89,6 +90,9 @@ public:
     // PCM's in the top bits); false if a read failed (or `sink` returned false, to stop).
     bool readSound(int64_t from, const std::function<bool(const int32_t* samples, size_t frames)>& sink, std::string* error = nullptr);
 
+    // How many frames' data this reader has decoded (a delta frame needs those before it: what a step back costs).
+    int64_t framesDecoded() const { return decoded_; }
+
 private:
     bool readBlock(int chunk, int64_t offset, int64_t size, std::string* error);
     bool loadMosaic(int n, std::string* error);
@@ -102,6 +106,9 @@ private:
     std::vector<uint8_t> unpacked_;     // (an LZMA frame decompressed)
     std::vector<uint16_t> deltaFrame_;  // (delta frames: the last frame decoded, before its focus pixels or dual ISO, and its number)
     int deltaAt_ = -1;
+    // (delta frames: frames kept every few on the way, so going back starts from the nearest before, not the first)
+    std::vector<std::pair<int, std::vector<uint16_t>>> deltaKeys_;
+    int64_t decoded_ = 0;
     std::vector<int32_t> sound_;
 };
 
