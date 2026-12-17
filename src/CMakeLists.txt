@@ -105,6 +105,7 @@ add_library(montage_engine STATIC
   media/Exr.h media/Exr.cpp
   media/Jxl.h media/Jxl.cpp
   media/Av2.h media/Av2.cpp
+  media/CodecSupport.h media/CodecSupport.cpp
   media/JpegXs.h media/JpegXs.cpp
   media/Vector.h media/Vector.cpp media/LottieDocument.h media/LottieDocument.cpp media/VectorLayers.h media/VectorLayers.cpp
   media/Pdf.h media/Pdf.cpp
