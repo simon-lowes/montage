@@ -1523,6 +1523,11 @@ struct BrowserReviewBackend::Impl {
                 auto v = wv.lock();
                 if (const std::string* s = std::get_if<std::string>(&data); v && s) message(v, *s);
             });
+            // (the page's channel closes when the page closes its connection, as it does when it is left: the viewer
+            // has gone, without waiting the half minute their connection's checks take to fail)
+            dc->onClosed([wv] {
+                if (auto v = wv.lock()) v->gone = true;
+            });
             if (dc->isOpen()) hello(*v);
         });
         {

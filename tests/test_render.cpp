@@ -29626,6 +29626,34 @@ colorspaces:
         checkFollowing(ReviewPage{[&](const QString& e) { return tab.js(e); }}, rig);
     }
 
+    // Phase 25 #13: a browser that copies nothing onto a plain canvas from its WebRTC video (as the Mac's browser did on the
+    // runners: the frame held showed nothing). Chrome is made to: the page finds its copies blank, copies onto
+    // canvases kept for reading instead, and holding a frame shows that frame (reviewtest::checkFollowing).
+    void browserReviewWhereCopiesComeBlank() {
+        using namespace montage::output;
+        using namespace montage::reviewtest;
+        if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
+        std::string why;
+        if (!BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
+        ReviewRig rig;
+        rig.settings.codec = "h264";
+        rig.picture = reviewRamp;
+        QVERIFY2(rig.start(320, 180, "rec709", &why), why.c_str());
+        ChromeTab tab;
+        QVERIFY2(tab.start(&why), why.c_str());
+        QVERIFY2(tab.open(rig.page(), &why), why.c_str());
+        QVERIFY(tab.js("(() => { const draw = CanvasRenderingContext2D.prototype.drawImage;"
+                       " CanvasRenderingContext2D.prototype.drawImage = function (from, ...rest) {"
+                       "   if (from instanceof HTMLVideoElement && !this.getContextAttributes().willReadFrequently) return;"
+                       "   return draw.call(this, from, ...rest); };"
+                       " return true; })()")
+                    .toBool());
+        checkFollowing(ReviewPage{[&](const QString& e) { return tab.js(e); }}, rig);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(tab.js("JSON.stringify(__montage.capture)").toString(),
+                 QStringLiteral(R"({"how":"readable","proven":true,"blank":0,"tried":["canvas"]})"));
+    }
+
     // Phase 25 #13: the review on a phone, as Chrome emulates one (390 by 844 at three device pixels to each, touch):
     // the page laid out within the screen standing and lying, nothing past its width, nothing clipped and every button
     // big enough for a finger; a swipe across the picture holds a frame a few back, a tap brings it back to the live
@@ -29874,6 +29902,10 @@ colorspaces:
                 QCOMPARE(viewer().hdr, reported.contains("vp9"));
             }
             QCOMPARE(tab.js("__montage.fallbacks.length").toInt(), 0);
+            // The reviewer leaves the page (another opened in its place): Montage lets them go at once, not when the
+            // closed connection's checks fail half a minute later.
+            QVERIFY2(tab.call("Page.navigate", {{"url", "about:blank"}}, &why), why.c_str());
+            QVERIFY(waitFor([&] { return rig.review->stats().watchers.empty(); }, 15));
         }
         QVERIFY(waitFor([&] { return rig.review->stats().watchers.empty(); }, 15));
 
@@ -29923,6 +29955,10 @@ colorspaces:
             QVERIFY(waitFor([&] { const auto w = rig.review->stats().watchers; return w.size() == 1 && w[0].codec == "vp9" && w[0].hdr; }, 10));
             QCOMPARE(rig.review->stats().hdrViewers, 1);
             QCOMPARE(tab.js("__montage.fallbacks.length").toInt(), 1);
+            // The reviewer leaves the page (another opened in its place): Montage lets them go at once, not when the
+            // closed connection's checks fail half a minute later.
+            QVERIFY2(tab.call("Page.navigate", {{"url", "about:blank"}}, &why), why.c_str());
+            QVERIFY(waitFor([&] { return rig.review->stats().watchers.empty(); }, 15));
         }
         QVERIFY(waitFor([&] { return rig.review->stats().watchers.empty(); }, 15));
 

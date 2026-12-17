@@ -374,13 +374,57 @@ const char* browserReviewScript() {
     if (!e) {
       const most = Math.max(2, Math.min(60, Math.round(2 * state.fps[0] / state.fps[1])));
       while (h.length >= most) spare.push(h.shift().c);
-      e = { tag: t || null, rtp, c: spare.pop() || document.createElement('canvas') };
+      e = { tag: t || null, rtp, c: spare.pop() || picture() };
       h.push(e);
     }
     const s = Math.min(1, 640 / v.videoWidth);
-    const w = Math.max(2, Math.round(v.videoWidth * s)), hh = Math.max(2, Math.round(v.videoHeight * s));
-    if (e.c.width !== w || e.c.height !== hh) { e.c.width = w; e.c.height = hh; }
-    try { e.c.getContext('2d').drawImage(v, 0, 0, w, hh); } catch (err) { /* not drawable yet */ }
+    grab(e.c, v, Math.max(2, Math.round(v.videoWidth * s)), Math.max(2, Math.round(v.videoHeight * s)));
+  }
+  // How a picture is copied off the video: onto a plain canvas, else onto one kept in memory for reading, else through
+  // an image bitmap; the first that copies pictures is kept to. (A browser has copied nothing onto a plain canvas from a
+  // WebRTC video: its frames kept were blank.) A copy is proven by a pixel drawn at its middle; three blank ones move on
+  // to the next way, the frames kept so far let go.
+  const copies = ['canvas', 'readable', 'bitmap'];
+  state.capture = { how: copies[0], proven: false, blank: 0, tried: [] };
+  function picture() {
+    const c = document.createElement('canvas');
+    c.how = state.capture.how;
+    c.g = c.getContext('2d', c.how === 'canvas' ? undefined : { willReadFrequently: true });
+    return c;
+  }
+  function nextCopy() {
+    const k = state.capture;
+    const i = copies.indexOf(k.how);
+    k.tried.push(k.how);
+    if (i + 1 >= copies.length) { k.proven = true; k.failed = true; return; }  // (none copies: kept as they are)
+    k.how = copies[i + 1]; k.blank = 0;
+    state.history.length = 0; spare.length = 0;
+  }
+  // Copies the video's picture onto `c` at w x h (`then` once it is there: at once, or when a bitmap comes).
+  function grab(c, v, w, h, then) {
+    if (c.how !== state.capture.how) return;  // (a canvas of a way given up)
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const proof = () => {
+      const k = state.capture;
+      if (k.proven || c.how !== k.how) return;
+      let drawn = false;
+      try { drawn = c.g.getImageData(w >> 1, h >> 1, 1, 1).data[3] > 0; } catch (e) { /* not readable */ }
+      if (drawn) k.proven = true;
+      else if (++k.blank >= 3) nextCopy();
+    };
+    if (c.how === 'bitmap') {
+      if (!window.createImageBitmap) { nextCopy(); return; }
+      createImageBitmap(v).then((b) => {
+        c.g.drawImage(b, 0, 0, w, h);
+        if (b.close) b.close();
+        proof();
+        if (then) then();
+      }, proof);
+      return;
+    }
+    try { c.g.drawImage(v, 0, 0, w, h); } catch (e) { /* not drawable yet */ }
+    proof();
+    if (then) then();
   }
   // (a kept frame's tag, which may have come after it)
   const tagOf = (e) => e.tag || (e.rtp !== null ? state.tags.get(e.rtp) : undefined);
@@ -393,8 +437,9 @@ const char* browserReviewScript() {
       // (the frame on screen now, at its full size, newest of those to step through)
       const now = state.frame >= 0 ? { f: state.frame, tc: state.tc, seq: state.shownSequence || state.sequence } : null;
       if (!now) return false;
-      const c = document.createElement('canvas');
-      if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; try { c.getContext('2d').drawImage(v, 0, 0); } catch (e) { /* not drawable */ } }
+      const c = picture();
+      // (shown again once it is there, should it come later)
+      if (v.videoWidth) grab(c, v, v.videoWidth, v.videoHeight, () => { const h = state.held; if (h && h.list[h.i] && h.list[h.i].c === c) shownHeld(); });
       // (each frame once: a picture kept before its tag came may name the frame of the one after it)
       const list = [];
       for (const e of state.history) {
@@ -651,8 +696,11 @@ const char* browserReviewScript() {
     if (!s.requestFullscreen) { if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); return; }
     (document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen()).catch(() => {});
   });
+  // Left (the tab closed, another page opened): Montage is told at once, by the session's end and by the connection
+  // closing (its channel closes with it), whichever gets there while the page still can.
   window.addEventListener('pagehide', () => {
     if (state.session) fetch(state.session, { method: 'DELETE', headers: { Authorization: 'Bearer ' + state.pass }, keepalive: true }).catch(() => {});
+    if (state.pc) { try { state.pc.close(); } catch (e) { /* closed */ } }
   });
 })();
 )js";

@@ -812,10 +812,14 @@ inline void checkFollowing(const ReviewPage& page, ReviewRig& rig) {
     QVERIFY(waitFor([&] { const Watcher w = first(); return !w.following && w.notFollowing == "held" && w.heldFrame == heldFrame; }, 10));
     QCOMPARE(QString::fromStdString(first().heldTimecode), tc(heldFrame));
     QCOMPARE(page.js("__montage.following").toBool(), false);
+    // (a way of copying pictures off the video that gives them, in whichever browser)
+    QVERIFY2(page.js("__montage.capture.proven && !__montage.capture.failed").toBool(), qPrintable(page.js("JSON.stringify(__montage.capture)").toString()));
     // The picture shown is that frame (its burnt-in frame code, within the two frames a picture's tag may be from it
     // while playing), and stays on it while the live picture plays on underneath.
     const int code = page.js(heldFrameCodeScript()).toInt();
-    QVERIFY2(std::abs(code - heldFrame) <= 2, qPrintable(QStringLiteral("%1 shown for %2").arg(code).arg(heldFrame)));
+    // (with how the page copied its pictures off the video, should it show another or none)
+    QVERIFY2(std::abs(code - heldFrame) <= 2,
+             qPrintable(QStringLiteral("%1 shown for %2; copied by %3").arg(code).arg(heldFrame).arg(page.js("JSON.stringify(__montage.capture)").toString())));
     QCOMPARE(page.js("document.getElementById('tc').textContent").toString(), tc(heldFrame));
     const int liveThen = page.js("__montage.frame").toInt();
     QThread::msleep(600);
