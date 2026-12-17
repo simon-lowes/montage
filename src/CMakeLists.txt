@@ -271,6 +271,7 @@ add_library(montage_engine STATIC
   render/Spherical.h render/Spherical.cpp
   render/SelfTest.h render/SelfTest.cpp
   render/PerfBudget.h render/PerfBudget.cpp
+  render/FrameSpread.h render/FrameSpread.cpp
   render/Stereo.h render/Stereo.cpp
   render/SpatialVideo.h render/SpatialVideo.cpp
   render/ClipPlacement.h render/ClipPlacement.cpp

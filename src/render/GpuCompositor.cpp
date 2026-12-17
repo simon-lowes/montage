@@ -19,6 +19,7 @@ namespace {
 
 std::mutex gStatsMutex;
 Stats gStats;
+thread_local int tDevice = 0;  // (DeviceScope)
 long gCopiesBefore = 0;  // (media/HwAccel's count of hardware frames copied back, at resetStats)
 
 bool logFallbacks() {
@@ -61,6 +62,10 @@ void countSplatsOnCpu(const std::string& why) {
     if (logFallbacks()) std::fprintf(stderr, "montage gpu: splats drawn on the CPU: %s\n", why.c_str());
 }
 
+DeviceScope::DeviceScope(int device) : previous_(tDevice) { tDevice = std::max(0, device); }
+DeviceScope::~DeviceScope() { tDevice = previous_; }
+int currentDevice() { return tDevice; }
+
 void countLayer(bool onGpu, const std::string& how) {
     {
         std::lock_guard lock(gStatsMutex);
@@ -95,6 +100,12 @@ bool takesSplats(std::string* why) {
 void setSplatsForTesting(bool) {}
 size_t textureBudget() { return 0; }
 void shutdown() {}
+int openDevices(int, std::string* why) {
+    if (why) *why = kNoGpu;
+    return 0;
+}
+int deviceCount() { return 0; }
+std::string deviceName(int) { return {}; }
 bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
 void loseDeviceForTesting() {}
@@ -232,6 +243,10 @@ public:
     ~Device() { stop(); }
 
     bool start(std::string* why);
+    // A further device (openDevices), numbered `number`: the first's backend, sharing nothing with decoders or plug-ins;
+    // on Vulkan on a GPU the first is not on, while there is one.
+    bool startFurther(const Device& first, int number, std::string* why);
+    int number() const { return number_; }
     void stop();
     bool ready() const { return ready_; }
     const std::string& problem() const { return problem_; }
@@ -312,6 +327,9 @@ private:
     bool create();  // on the GPU's thread
     void announceMapped();
     void destroy();
+#ifdef MONTAGE_GPU_VULKAN
+    VkPhysicalDevice furtherGpu();  // (a further device's GPU: those no device is on first, then each in turn)
+#endif
 
     struct Target {
         QRhiTexture* tex = nullptr;
@@ -400,6 +418,9 @@ private:
     QSurfaceFormat glFormat_;                // (OpenGL 3.3: float and 3D textures; the surface may not say so)
     QRhi::Implementation backend_ = QRhi::OpenGLES2;
     bool software_ = false;
+    int number_ = 0;              // (0 the first device; further ones: openDevices)
+    QRhiDriverInfo driver_;       // (the GPU it is on)
+    QRhiDriverInfo firstDriver_;  // (a further device's: the first's)
     bool ready_ = false;
     std::string problem_, name_;
     int maxTexture_ = 0;
@@ -545,6 +566,43 @@ bool Device::start(std::string* why) {
     if (why && !ok) *why = problem_;
     return ok;
 }
+
+bool Device::startFurther(const Device& first, int number, std::string* why) {
+    number_ = number;
+    backend_ = first.backend_;
+    software_ = first.software_;
+    firstDriver_ = first.driver_;
+    shareVulkan_ = shareD3D11_ = false;
+    if (backend_ == QRhi::OpenGLES2 && (!qGuiApp || QThread::currentThread() != qGuiApp->thread())) {
+        if (why) *why = "a further OpenGL device is opened from the GUI thread";
+        return false;
+    }
+    ready_ = launch();
+    if (why && !ready_) *why = problem_;
+    return ready_;
+}
+
+#ifdef MONTAGE_GPU_VULKAN
+VkPhysicalDevice Device::furtherGpu() {
+    QVulkanFunctions* f = vulkan_ ? vulkan_->functions() : nullptr;
+    uint32_t n = 0;
+    if (!f || f->vkEnumeratePhysicalDevices(vulkan_->vkInstance(), &n, nullptr) != VK_SUCCESS || n == 0) return VK_NULL_HANDLE;
+    std::vector<VkPhysicalDevice> all(n);
+    if (f->vkEnumeratePhysicalDevices(vulkan_->vkInstance(), &n, all.data()) < 0 || n == 0) return VK_NULL_HANDLE;
+    all.resize(n);
+    // (the GPUs the first device is not on first, then its own; one each in turn)
+    std::vector<VkPhysicalDevice> others, its;
+    for (VkPhysicalDevice pd : all) {
+        VkPhysicalDeviceProperties props;
+        f->vkGetPhysicalDeviceProperties(pd, &props);
+        const bool same = props.vendorID == firstDriver_.vendorId && props.deviceID == firstDriver_.deviceId &&
+                          QByteArray(props.deviceName) == firstDriver_.deviceName;
+        (same ? its : others).push_back(pd);
+    }
+    others.insert(others.end(), its.begin(), its.end());
+    return others[size_t(std::max(0, number_ - 1)) % others.size()];
+}
+#endif
 
 bool Device::launch() {
     if (backend_ == QRhi::Vulkan) {
@@ -745,7 +803,7 @@ bool Device::create() {
             params.format = glFormat_;
             // Its textures shared with the OpenFX plug-ins' context (render/OfxGl.h): made sharing with that one where
             // it exists already (on its own, as before, where the two cannot share), and offered to it otherwise.
-            const bool share = prefs::toggle(QStringLiteral("playback/gpuShare"));
+            const bool share = number_ == 0 && prefs::toggle(QStringLiteral("playback/gpuShare"));
             params.shareContext = share ? ofx::gl::context() : nullptr;
             rhi_ = QRhi::create(QRhi::OpenGLES2, &params, flags);
             if (!rhi_ && params.shareContext) {
@@ -766,7 +824,10 @@ bool Device::create() {
         case QRhi::Vulkan: {
             QRhiVulkanInitParams params;
             params.inst = vulkan_;
-            rhi_ = QRhi::create(QRhi::Vulkan, &params, flags, shared_ ? &vulkanImport_ : nullptr);
+            // (a further device on the GPU chosen for it: its physical device alone imported, its device made here)
+            QRhiVulkanNativeHandles further;
+            if (!shared_ && number_ > 0) further.physDev = furtherGpu();
+            rhi_ = QRhi::create(QRhi::Vulkan, &params, flags, shared_ ? &vulkanImport_ : further.physDev ? &further : nullptr);
             break;
         }
 #endif
@@ -812,6 +873,7 @@ bool Device::create() {
     planes_ = rhi_->isTextureFormatSupported(T::R8) && rhi_->isTextureFormatSupported(T::RG8) && rhi_->isTextureFormatSupported(T::R16) &&
               rhi_->isTextureFormatSupported(T::RG16);
     name_ = std::string(rhi_->backendName()) + ", " + rhi_->driverInfo().deviceName.toStdString();
+    driver_ = rhi_->driverInfo();
     sampler_ = rhi_->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None, QRhiSampler::ClampToEdge,
                                 QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge);
     sampler_->create();
@@ -2727,6 +2789,14 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
 // Frames hold it shared while they draw, so shutdown() waits for them.
 std::shared_mutex gDeviceMutex;
 std::unique_ptr<Device> gDevice;
+std::vector<std::unique_ptr<Device>> gFurther;  // (devices 1 and on: openDevices)
+
+// The device this thread's DeviceScope names, where it is open; else the first. (gDeviceMutex held.)
+Device* scoped() {
+    const int k = tDevice;
+    if (k > 0 && size_t(k - 1) < gFurther.size() && gFurther[size_t(k - 1)]->ready()) return gFurther[size_t(k - 1)].get();
+    return gDevice.get();
+}
 
 // The device held shared. (A thread running a texture step for the GPU's thread holds it already, in execute(): what it
 // asks meanwhile does not wait for the lock a second time, behind a shutdown that waits for the frame.)
@@ -2745,81 +2815,131 @@ bool waitedFor(const Device& d) { return tServingDevice || (ofx::gl::servingOpen
 }  // namespace
 
 bool initialize(std::string* why) {
-    std::unique_lock lock(gDeviceMutex);
-    if (!gDevice) {
-        gDevice = std::make_unique<Device>();
-        // Gone before the application is (an OpenGL context outliving it crashes at exit).
-        static bool once = [] {
-            qAddPostRoutine(shutdown);
-            return true;
-        }();
-        (void)once;
+    bool ok;
+    {
+        std::unique_lock lock(gDeviceMutex);
+        if (!gDevice) {
+            gDevice = std::make_unique<Device>();
+            // Gone before the application is (an OpenGL context outliving it crashes at exit).
+            static bool once = [] {
+                qAddPostRoutine(shutdown);
+                return true;
+            }();
+            (void)once;
+        }
+        ok = gDevice->start(why);
     }
-    return gDevice->start(why);
+    // (and the further devices the setting asks for, once)
+    static std::atomic<bool> furtherOpened{false};
+    if (ok && !furtherOpened.exchange(true)) {
+        const int wanted = prefs::whole(QStringLiteral("playback/gpuDevices"));
+        if (wanted > 1) {
+            std::string whyNot;
+            if (openDevices(wanted, &whyNot) < wanted && logFallbacks())
+                std::fprintf(stderr, "montage gpu: %d devices asked for, %d open: %s\n", wanted, deviceCount(), whyNot.c_str());
+        }
+    }
+    return ok;
+}
+
+int openDevices(int count, std::string* why) {
+    std::unique_lock lock(gDeviceMutex);
+    if (!gDevice || !gDevice->ready()) {
+        if (why) *why = gDevice && !gDevice->problem().empty() ? gDevice->problem() : "not set up";
+        return 0;
+    }
+    count = std::clamp(count, 1, 16);
+    while (int(gFurther.size()) + 1 > count) gFurther.pop_back();
+    while (int(gFurther.size()) + 1 < count) {
+        auto d = std::make_unique<Device>();
+        if (!d->startFurther(*gDevice, int(gFurther.size()) + 1, why)) break;
+        gFurther.push_back(std::move(d));
+    }
+    return 1 + int(gFurther.size());
+}
+
+int deviceCount() {
+    DeviceLock lock;
+    return gDevice && gDevice->ready() ? 1 + int(gFurther.size()) : 0;
+}
+
+std::string deviceName(int device) {
+    DeviceLock lock;
+    if (!gDevice || !gDevice->ready() || device < 0 || size_t(device) > gFurther.size()) return {};
+    return device == 0 ? gDevice->name() : gFurther[size_t(device - 1)]->name();
 }
 
 bool available(std::string* why) {
     DeviceLock lock;
-    if (gDevice && gDevice->ready()) {
-        if (!waitedFor(*gDevice)) return true;
+    Device* d = scoped();
+    if (d && d->ready()) {
+        if (!waitedFor(*d)) return true;
         if (why) *why = "busy with the frame this picture is for";
         return false;
     }
-    if (why) *why = gDevice && !gDevice->problem().empty() ? gDevice->problem() : "not set up";
+    if (why) *why = d && !d->problem().empty() ? d->problem() : "not set up";
     return false;
 }
 
 std::string deviceName() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() ? gDevice->name() : std::string();
+    Device* d = scoped();
+    return d && d->ready() ? d->name() : std::string();
 }
 
 int maxTextureSize() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() ? gDevice->maxTextureSize() : 0;
+    Device* d = scoped();
+    return d && d->ready() ? d->maxTextureSize() : 0;
 }
 
 bool takesPlanes() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() && gDevice->takesPlanes();
+    Device* d = scoped();
+    return d && d->ready() && d->takesPlanes();
 }
 
 bool takesShaders(const std::string& key) {
     DeviceLock lock;
-    return gDevice && gDevice->ready() && gDevice->takesShaders(key);
+    Device* d = scoped();
+    return d && d->ready() && d->takesShaders(key);
 }
 
 bool sharesOpenGl() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() && gDevice->sharesOpenGl();
+    Device* d = scoped();
+    return d && d->ready() && d->sharesOpenGl();
 }
 
 bool takesSplats(std::string* why) {
     DeviceLock lock;
-    if (!gDevice || !gDevice->ready()) {
-        if (why) *why = gDevice && !gDevice->problem().empty() ? gDevice->problem() : "no GPU compositor";
+    Device* d = scoped();
+    if (!d || !d->ready()) {
+        if (why) *why = d && !d->problem().empty() ? d->problem() : "no GPU compositor";
         return false;
     }
-    return gDevice->takesSplats(why);
+    return d->takesSplats(why);
 }
 
 void setSplatsForTesting(bool take) { gRefuseSplats = !take; }
 
 size_t textureBudget() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() ? gDevice->textureBudget() : 0;
+    Device* d = scoped();
+    return d && d->ready() ? d->textureBudget() : 0;
 }
 
 void shutdown() {
     std::unique_lock lock(gDeviceMutex);
+    gFurther.clear();
     gDevice.reset();
 }
 
 bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {
     const stages::Scope stage("gpu");  // (core/StageTimes.h: the GPU's part of the frame, waited for)
     DeviceLock lock;
-    if (!gDevice || !gDevice->ready() || waitedFor(*gDevice)) return false;
-    Device* d = gDevice.get();
+    Device* d = scoped();
+    if (!d || !d->ready() || waitedFor(*d)) return false;
     long filters = 0, mixes = 0, mapped = 0, copied = 0, imported = 0, builds = 0, shapes = 0, steps = 0, made = 0, readBacks = 0;
     long splatLayers = 0, splats = 0, splatBatches = 0, blurred = 0, placements = 0;
     size_t held = 0, peak = 0, tables = 0;
@@ -2843,7 +2963,11 @@ bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {
     gStats.textureBytesPeak = std::max(gStats.textureBytesPeak, peak);
     if (!ok && !overBudget.empty()) ++gStats.overBudget;
     if (ok) {
-        if (!frame.part) ++gStats.gpuFrames;
+        if (!frame.part) {
+            ++gStats.gpuFrames;
+            if (gStats.deviceFrames.size() <= size_t(d->number())) gStats.deviceFrames.resize(size_t(d->number()) + 1);
+            ++gStats.deviceFrames[size_t(d->number())];
+        }
         gStats.filterPasses += filters;
         gStats.mixPasses += mixes;
         gStats.shapeLayers += shapes;
@@ -2863,7 +2987,8 @@ bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {
 
 std::string mappedHardware() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() ? gDevice->mapped() : std::string();
+    Device* d = scoped();
+    return d && d->ready() ? d->mapped() : std::string();
 }
 
 void loseDeviceForTesting() {

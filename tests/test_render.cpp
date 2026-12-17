@@ -124,6 +124,7 @@
 #include "render/Exporter.h"
 #include "render/PerfBudget.h"
 #include "render/FollowFocus.h"
+#include "render/FrameSpread.h"
 #include "media/Interpret.h"
 #include "core/StageTimes.h"
 #include "render/EncodeCompare.h"
@@ -37536,6 +37537,128 @@ colorspaces:
             QCOMPARE(gpu::stats().cpuLayers, layers);
         }
     }
+    // Frames drawn on two GPU devices at once (render/FrameSpread.h): on two GPUs where Vulkan has two (each device on
+    // a GPU of its own), else two devices on the one (two contexts). Both draw frames; the frames come back in order and
+    // the same as one device's: exactly where the two devices are on the same kind of GPU, within 1/1023 where they are
+    // not. An export spread over them writes the frames one device writes. And where the frames' making allows (here a
+    // stand-in taking 40 ms a frame, as a GPU's work does while the CPU waits), two make them in about half the time.
+    void gpuFramesAcrossDevices() {
+        std::string why;
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        const auto backToOne = qScopeGuard([] { gpu::openDevices(1); });
+        QVERIFY2(gpu::openDevices(2, &why) == 2, why.c_str());
+        QCOMPARE(gpu::deviceCount(), 2);
+        const std::string first = gpu::deviceName(0), second = gpu::deviceName(1);
+        qInfo("devices: %s; %s", first.c_str(), second.c_str());
+        QVERIFY(!second.empty());
+        {
+            const gpu::DeviceScope scope(1);
+            QCOMPARE(gpu::currentDevice(), 1);
+            QCOMPARE(gpu::deviceName(), second);
+        }
+        QCOMPARE(gpu::deviceName(), first);
+        const bool sameKind = first == second;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 160, s.height = 90;
+        Clip under = colorClip(p, 0.8f, 0.4f, 0.2f, 0, 12);
+        Effect blur = makeEffect(p, "gaussian_blur");
+        blur.params["radius"] = 3.0;
+        Effect cc = makeEffect(p, "color_correct");
+        cc.params["saturation"] = 1.3, cc.params["exposure"] = 0.2;
+        under.effects = {cc, blur};
+        under.motion.params["scale"] = 60.0;
+        under.motion.params["pos_x"] = Param(0.0);
+        under.motion.params["pos_x"].addKey(0, -40.0);
+        under.motion.params["pos_x"].addKey(11, 40.0);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, under).ok);
+        Clip over = colorClip(p, 0.1f, 0.5f, 0.9f, 0, 12);
+        over.motion.params["scale"] = 40.0, over.motion.params["opacity"] = 70.0;
+        over.motion.params["rotation"] = Param(0.0);
+        over.motion.params["rotation"].addKey(0, 0.0);
+        over.motion.params["rotation"].addKey(11, 60.0);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 1}, over).ok);
+        auto draw = [&](FrameTime f) {
+            RenderOptions o;
+            o.gpu = true;
+            return renderProgramFrame(p, s, f, o);
+        };
+        // One device's frames.
+        std::vector<Image> one;
+        const long before = gpu::stats().gpuFrames;
+        for (FrameTime f = 0; f < 12; ++f) one.push_back(draw(f));
+        QVERIFY2(gpu::stats().gpuFrames == before + 12, gpu::stats().lastFallback.c_str());
+        // Spread over two.
+        const gpu::Stats was = gpu::stats();
+        std::vector<int> on;
+        {
+            FrameSpread spread(0, 12, 2, draw);
+            for (FrameTime f = 0; f < 12; ++f) {
+                const Image img = spread.take(f);
+                on.push_back(spread.deviceOf(f));
+                QCOMPARE(img.width, one[size_t(f)].width);
+                QCOMPARE(img.height, one[size_t(f)].height);
+                double worst = 0;
+                for (size_t i = 0; i < img.px.size(); ++i) worst = std::max(worst, double(std::fabs(img.px[i] - one[size_t(f)].px[i])));
+                if (sameKind) QVERIFY2(worst == 0, qPrintable(QString("frame %1 differs by %2 on device %3").arg(f).arg(worst).arg(on.back())));
+                else QVERIFY2(worst <= 1.0 / 1023, qPrintable(QString("frame %1 differs by %2 on device %3").arg(f).arg(worst).arg(on.back())));
+            }
+        }
+        const gpu::Stats now = gpu::stats();
+        QVERIFY2(now.gpuFrames == was.gpuFrames + 12, now.lastFallback.c_str());
+        auto drawnOn = [](const gpu::Stats& st, size_t d) { return d < st.deviceFrames.size() ? st.deviceFrames[d] : 0L; };
+        QVERIFY(drawnOn(now, 0) > drawnOn(was, 0) && drawnOn(now, 1) > drawnOn(was, 1));
+        QVERIFY(std::count(on.begin(), on.end(), 0) > 0 && std::count(on.begin(), on.end(), 1) > 0);
+        QCOMPARE(int(std::count(on.begin(), on.end(), 0) + std::count(on.begin(), on.end(), 1)), 12);
+
+        // An export over both devices writes what one writes.
+        QTemporaryDir dir;
+        auto exportOn = [&](int devices, const QString& name) {
+            gpu::openDevices(devices);
+            ExportSettings st;
+            st.path = dir.filePath(name).toStdString();
+            st.videoCodec = "ffv1";
+            st.pixFmt = "gbrp16le";
+            st.audioCodec = "none";
+            st.gpu = true;
+            std::string err;
+            return exportSequence(p, s, st, nullptr, nullptr, &err) ? st.path : std::string();
+        };
+        const std::string alone = exportOn(1, "one.mkv");
+        const gpu::Stats beforeTwo = gpu::stats();
+        const std::string both = exportOn(2, "two.mkv");
+        QVERIFY(!alone.empty() && !both.empty());
+        QVERIFY(drawnOn(gpu::stats(), 1) > drawnOn(beforeTwo, 1));
+        for (int f = 0; f < 12; ++f) {
+            const Frame16Ptr a = MediaPool::instance().videoFrame(alone, (f + 0.5) / 25.0, 0, 0, true);
+            const Frame16Ptr b = MediaPool::instance().videoFrame(both, (f + 0.5) / 25.0, 0, 0, true);
+            QVERIFY(a && b);
+            const Image ia = toImage(*a), ib = toImage(*b);
+            QCOMPARE(ia.width, ib.width);
+            double worst = 0;
+            for (size_t i = 0; i < ia.px.size(); ++i) worst = std::max(worst, double(std::fabs(ia.px[i] - ib.px[i])));
+            if (sameKind) QVERIFY2(worst == 0, qPrintable(QString("exported frame %1 differs by %2").arg(f).arg(worst)));
+            else QVERIFY2(worst <= 1.0 / 1023, qPrintable(QString("exported frame %1 differs by %2").arg(f).arg(worst)));
+        }
+
+        // Faster where the work allows: frames that take 40 ms each to make (the time a GPU takes while the CPU waits).
+        auto timed = [](int devices) {
+            QElapsedTimer t;
+            t.start();
+            FrameSpread spread(0, 12, devices, [](FrameTime) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                return Image(4, 4);
+            });
+            for (FrameTime f = 0; f < 12; ++f)
+                if (spread.take(f).width != 4) return -1.0;
+            return double(t.elapsed());
+        };
+        const double single = timed(1), pair = timed(2);
+        qInfo("12 frames of 40 ms: %.0f ms on one device, %.0f ms on two", single, pair);
+        QVERIFY(single >= 12 * 40 - 1);
+        QVERIFY2(pair > 0 && pair < single * 0.75, qPrintable(QString("%1 ms on two, %2 on one").arg(pair).arg(single)));
+    }
+
     // The depth effects (Lens Blur (Depth) among them: round and bladed, with highlights, a point racked, squeezed with a
     // cat's eye and breathing, and through a mask) and masks and object masks on the GPU, once their models have run: a video clip with its depth
     // analysed (made here from each frame's brightness, in the model's place) and an object segmented on every frame,

@@ -187,6 +187,12 @@ std::vector<Setting> build() {
                                 "card's memory."),
               0, 0, 1048576, QT_TRANSLATE_NOOP("montage::Preferences", "MB"), "MONTAGE_GPU_MEMORY")));
     v.push_back(restarting(
+        whole("playback/gpuDevices", playback, QT_TRANSLATE_NOOP("montage::Preferences", "Graphics devices"),
+              QT_TRANSLATE_NOOP("montage::Preferences",
+                                "How many graphics devices draw frames at once when rendering: each graphics card "
+                                "one, and further ones share the cards there are."),
+              1, 1, 16, nullptr, "MONTAGE_GPU_DEVICES")));
+    v.push_back(restarting(
         toggle("playback/gpuShare", playback, QT_TRANSLATE_NOOP("montage::Preferences", "Share the GPU with effects"),
                QT_TRANSLATE_NOOP("montage::Preferences",
                                  "Plug-in effects that draw on the graphics card share its frames with the "

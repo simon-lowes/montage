@@ -49,6 +49,29 @@ bool takesSplats(std::string* why = nullptr);  // it sorts and blends Gaussian s
 size_t textureBudget();    // the most texture memory a frame may hold, bytes (0: no budget known, nothing is refused)
 void shutdown();           // (before the application goes; initialize() again is allowed)
 
+// Several devices drawing at once (render/FrameSpread.h: an export's frames made on each in turn). The first is
+// initialize()'s, which opens as many more as the playback/gpuDevices setting asks; openDevices opens or closes them to
+// `count` in all: on Vulkan each on a GPU of its own while there is one no device is on yet, then further devices on
+// each in turn; elsewhere further devices on the same GPU (one context more, on OpenGL opened from the GUI thread). The
+// further ones share nothing with decoders or plug-ins: hardware frames are copied to them and plug-ins that draw with
+// OpenGL draw their frames on the CPU there. Returns how many are open (0 without a GPU compositor).
+int openDevices(int count, std::string* why = nullptr);
+int deviceCount();
+std::string deviceName(int device);
+// What this thread asks of the GPU (frames, and what it can take) goes to `device` while this lives (0 the first; one
+// not open: the first).
+class DeviceScope {
+public:
+    explicit DeviceScope(int device);
+    ~DeviceScope();
+    DeviceScope(const DeviceScope&) = delete;
+    DeviceScope& operator=(const DeviceScope&) = delete;
+
+private:
+    int previous_;
+};
+int currentDevice();
+
 // A colour step written in GLSL at run time (render/Ocio's OpenColorIO transforms, from OCIO's own GPU shaders):
 // GLSL 4.40 declaring its textures from binding 2 up, in `textures`' order, and `vec4 function(vec4)` on straight
 // colour. Compiled once a key.
@@ -241,6 +264,7 @@ bool execute(const Frame& frame, Image* out, QImage* out8 = nullptr, std::string
 
 struct Stats {
     long gpuFrames = 0, cpuFrames = 0;  // frames asked of the GPU path: drawn there, or fallen back
+    std::vector<long> deviceFrames;     // of those drawn there, how many each device drew (by its number: openDevices)
     long gpuLayers = 0, cpuLayers = 0;  // their layers: drawn from the source, or made on the CPU and uploaded
     long filterPasses = 0, mixPasses = 0;  // passes of filters (gpufilter.frag) and of transitions and mattes (gpumix.frag)
     long shaderBuilds = 0;                 // shader steps built (ShaderStep, once a key), since resetStats

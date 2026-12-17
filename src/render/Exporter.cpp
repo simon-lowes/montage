@@ -1,6 +1,7 @@
 #include "Exporter.h"
 #include "TrimPasses.h"
 #include "core/StageTimes.h"
+#include "render/FrameSpread.h"
 #include "media/SpatialAudio.h"
 #include "media/FieldRecorder.h"
 #include "render/SpatialVideo.h"
@@ -2676,6 +2677,12 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             };
         }
     }
+    // On several GPUs (render/FrameSpread.h): the programme's frames made on each at once, ahead of the encoder, taken
+    // in order; where frames are copied from the source rather than made, or made from others (a conversion), one at a
+    // time as before.
+    std::unique_ptr<FrameSpread> spread;
+    if (const int devices = exportDevices(ro.gpu); devices > 1 && wantVideo && !conv.active() && !longGop && !smart)
+        spread = std::make_unique<FrameSpread>(din, dout, devices, [&](FrameTime f) { return programmeFrame(f); });
     // Pulldown's second fields: the frame they come from, in the encoder's format.
     AVFrame* secondField = nullptr;
     struct FreeFrame {
@@ -2700,7 +2707,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             Image img;
             {
                 const stages::Scope stage("composite");  // (core/StageTimes.h: what the frame's render costs, beyond its own stages)
-                img = deliveredFrame(f);
+                img = spread ? spread->take(f) : deliveredFrame(f);
             }
             if (issues.incomplete) return fail(cancel && cancel->load() ? std::string("Export cancelled") : issues.reason());
             if (measure) meter.add(img, f, measured);
