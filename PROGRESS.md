@@ -4031,18 +4031,523 @@ The fifth of the seven phases in `docs/research/phase19-25-roadmap.md` (approved
 
 The sixth of the seven phases in `docs/research/phase19-25-roadmap.md` (approved by the owner on 27 November 2026): delivery, interchange and sound handover. Each item closes a "Not done" line an earlier phase left, or a delivery or handover format professional work needs.
 
-- [ ] 1. IMF with several segments: a composition of more than one segment (reels or acts), written and read back, with supplemental packages that replace one segment. Test: a two-segment composition plays in order and passes the IMF checks; a supplemental package swapping the second segment plays with the new pictures and the first segment's original files.
-- [ ] 2. Interop DCPs and 4K stereoscopic DCPs: the older Interop packaging beside SMPTE, and left and right eyes at 4K. Test: an Interop DCP's files carry Interop's labels and read back frame for frame; a 4K stereo DCP holds both eyes in order and each eye decodes to its source within the codec's error.
-- [ ] 3. More pulldown cadences (2:3:3:2, 2:2:2:4, Euro 2:2 at 25 from 24) and interlaced deliveries with the field order flagged; burn-ins and captions placed at the delivered rate. Test: each cadence's fields repeat in the stated pattern and remove back to the original frames; a burn-in and a caption land on the delivered frames that carry their source frames.
-- [ ] 4. IAMF with picture in the same file, Opus and AAC coding, and demixing parameters. Test: an MP4 holding video and IAMF reads back both, in step; Opus and AAC substreams decode to the source within their codecs' error; demixing parameters written are read back and applied by the reference decoder where present.
-- [ ] 5. Expressions and easings carried through interchange: keyframes with their easing and the values an expression produces written into the timeline exchange files and read back. Test: an eased keyframe pair and an expression-driven value survive export and import with values at every frame within a stated error.
-- [ ] 6. ADM import in full: frame-wrapped and multi-track files, compressed serial ADM, and every programme in a file offered. Test: each kind of file imports its objects, beds and programmes; a file with two programmes offers both and imports the chosen one with its own objects.
-- [ ] 7. Open DAW project exchange, both ways: a sequence's sound written as an open DAW session (tracks, clips with fades and gains, markers) and read back after edits there. Test: a written session reads back clip for clip; a session with a moved clip and a changed gain imports those changes onto the sequence in one undo step.
-- [ ] 8. Camera RAW video in IMF, and lossy HTJ2K with rate control. Test: a RAW clip delivered in IMF decodes to its developed picture within a stated error; lossy HTJ2K at a set rate lands within a stated margin of that rate and above a stated quality.
-- [ ] 9. Broadcaster ingest profiles for long-GOP joins: a sequence delivered as long-GOP files that join cleanly at their edits to a broadcaster's ingest profile (GOP structure, closed GOPs at joins, bitrate and buffer). Test: each profile's files pass its structure checks; two files joined at an edit decode with no broken pictures across the join.
-- [ ] 10. HDR quality scoring and per-shot live ladders: an HDR-aware quality score for encodes, and live ladders whose rungs follow each shot's difficulty. Test: the HDR score ranks known impairments in order and agrees with the SDR score on SDR material; a live ladder gives a harder shot more bits at the same rung.
-- [ ] 11. VVC encoding and xHE-AAC decoding (flag: encoder licence; no dependency that is not GPL-compatible). Test: a VVC encode decodes back within a stated error; an xHE-AAC file decodes to its source within a stated error, or the item reports why a licence stops it.
-- [ ] 12. ST 2094-60 dynamic HDR metadata and ST 2120-1/2134 time labels written and read. Test: metadata written for a sequence reads back per frame; time labels round-trip through an export and an import.
-- [ ] 13. One plug-in host per plug-in instance, and sidechain keys for every plug-in format. Test: two instances crash or hang separately without taking the other down; a sidechain key reaches a plug-in of each format and changes its output as the key does.
-- [ ] 14. Montage's own leftovers: Not-done lines from Phase 23 and the nightly reviews that can be closed here, including the installer workflow's failure re-run for the two parts of the app tests.
-- [ ] 15. Several sound devices at once, and a sampler's per-slot outputs and clock sources. Test: two devices play and record together in step within a stated drift; each sampler slot reaches its own output; a slot following a clock source starts on its beat.
+- [x] 1. IMF with several segments: a composition of more than one segment (reels or acts), written and read back, with supplemental packages that replace one segment **Done.**
+  - Segments (`exportImf`, `ImfSettings::segments` as frames with names, `segmentsAtChapters`): each chapter marker inside what is exported, or each frame asked for, starts a segment named after it (its Annotation). The first frame always starts the first segment. Every virtual track (pictures, each sound, timed text, timed events, IAB, S-ADM, ADM) gets one sequence in every segment. Each track's resources are cut where a segment starts (the same track file, by entry point). A cut that falls inside an edit unit is refused, and so is a segment where a track plays nothing. At 29.97 and 59.94 fps a segment must start a multiple of five frames from the first, so the sound splits into whole samples (refused otherwise). Starts outside what is exported are refused; chapter markers outside it are skipped. `ImfResult::segmentStarts` gives where each segment starts.
+  - Replacing a segment (`replaceSegment`, needs `supplementOf`): the sequence holds the whole programme with the new version of that segment in its place, longer or shorter. The segments before it are the first frames and the ones after it follow the new segment. Those frames play the earlier packages' files and are spot-checked against them as in any supplemental, and their sound is reused block by block. Only the new segment's pictures, and any sound and text that changed, are coded. The earlier composition's segment starts and names are kept, shifted after the replaced one. Refused: no earlier package, a segment the earlier composition does not have, `originalSequence` (the segments say where things are), segments asked for (they come from the earlier composition), earlier segments that do not add up to its picture, and a new segment of no length. A supplemental with nothing replaced keeps the earlier segments, mapped through the cut. A segmented earlier text track still counts as one document played whole, so an unchanged subtitle is not written again.
+  - Reading (`readImfComposition`): `ImfComposition::segments` (id, annotation, start and duration in the picture's edit units, each track's resource range, sequences repeated). Check IMF (`verifyImf`) holds compositions to ST 2067-3: at least one segment; one sequence per track per segment; every segment has a picture and a sequence of every track; all of a segment's sequences last as long as its picture. Import IMF Package puts a chapter marker at each segment start (named by its annotation, else "Segment n") unless one is already there, so exporting again at the chapter markers gives the same segments.
+  - UI and automation: Export IMF Master… › Segments (One / At the chapter markers), and Replace segment (a spin box, enabled for supplementals; "Mastered from" is off while it is set). MCP `montage_export_imf` `segments_at_chapters`, `segment_starts` ([{frame, name}]), `replace_segment`; the result gives `segment_starts` and `replaced_segment`. Render farm jobs carry the segments.
+  - Tests: render `exportsImfSegments` covers:
+    - Two acts at 24 fps with chapter markers "Act 1" and "Act 2", a 1 kHz tone and a subtitle across both, exported in two segments: Montage's checker and Photon pass (Photon when installed); each track is split at frame 12; a red frame in act 1 and a blue one in act 2 decode as they should.
+    - Opened again, the acts come back as chapter markers and every frame renders as the cut.
+    - An unchanged supplemental keeps both segments and writes no track files.
+    - A supplemental replacing segment 2 with a 16-frame act (660 Hz) codes 16 frames and 32,000 samples, keeps starts 0 and 12, and plays segment 1's original picture and sound files. Imported, every frame matches.
+    - Replacing segment 1 of that supplemental with 8 grey frames gives 24 frames, 8 coded, starts 0 and 8; segment 2 is the previous supplemental's act-2 file.
+    - Refusals: segment 3 of a two-segment composition, replace without an earlier package, a start out of range, and 29.97 at frame 7. 29.97 at frame 10 works (starts 0 and 10).
+  - Not done:
+    - Photon is not installed here or in CI, so only Montage's checker ran.
+    - A replaced segment always takes the earlier composition's segment layout (no new cut points in the same supplemental).
+    - The farm's JSON round trip of the segment settings has no test of its own (those functions are internal).
+    - Segments are cut at whole frames of the composition. Sound or text that would need a cut inside an edit unit is refused, not moved.
+- [x] 2. Interop DCPs and 4K stereoscopic DCPs: the older Interop packaging beside SMPTE, and left and right eyes at 4K **Done.**
+  - `render/Dcp` `DcpSettings::standard` ("smpte", the default, or "interop"): `exportDcp` makes the older Interop
+    package. Track files (`render/DcpMxf` `TrackFileWriter::useInteropLabels()`) carry MXF Interop's labels: its
+    OP-Atom label and its SubDescriptors label, the essence in the header partition (two partitions, no body
+    partition), no ST 429-10 stereoscopic sub-descriptor (an Interop 3D file says so by its codestreams' rate, twice
+    the edit rate), sound without channel assignment or multichannel labels. The composition, packing list and asset
+    map are in Interop's namespaces (the Interop stereo namespace for 3D), the packing list's types are Interop's,
+    there is no SMPTE composition metadata, ASSETMAP and VOLINDEX have no extension, and the name says IOP.
+    Subtitles are a DCSubtitle XML file (`core/Captions` `captionsToInteropSubtitle`, 4 ms ticks, its SubtitleID the
+    asset's) in a folder of their own beside the font it loads (closed captions likewise, as MainClosedCaption). Interop plays at 24, 25 or 48 fps and is unencrypted,
+    with no IAB (each refused with a message otherwise).
+  - `TrackFileReader::interop()` tells the label sets apart (and reads a 3D Interop file's eyes from its descriptor's
+    rate); `verifyDcp` reads Interop folders (ASSETMAP, Interop namespaces, DCSubtitle) and reports a track file whose
+    labels are not its composition's standard. `DcpResult::interop`.
+  - 4K stereoscopic 3D: the 2K-only limit is gone; a 4K package (Flat, Scope or Full) holds both eyes in one track
+    file, left then right each edit unit, each eye coded at 4K.
+  - File › Export DCP…: Standard (SMPTE, or Interop for older servers; remembered as `dcp/standard`), which turns off
+    encryption, immersive sound and 30 fps when Interop is chosen; the 3D box stays on at 4K. Render farm jobs carry
+    the standard.
+  - MCP `montage_export_dcp` `standard` (smpte or interop), `stereo` at 2K or 4K; the result says which standard.
+  - Tests:
+    - render `exportsInteropDcp`: the same cut as an SMPTE and an Interop package; the Interop one checks out as a
+      server would read it; its XML carries Interop's namespaces and types, ASSETMAP and VOLINDEX without an
+      extension, no SMPTE metadata; its MXF files carry Interop's OP-Atom and SubDescriptors labels and none of
+      SMPTE's, in two partitions (the SMPTE package's the other way round); frame for frame the same codestreams as
+      the SMPTE package's, each grey where the cut puts it, and the same sound edit unit for edit unit; its subtitles
+      are DCSubtitle XML beside their font and read back to the captions; an SMPTE track file put in the Interop
+      composition is caught by its labels; 30 fps, encryption and immersive sound are refused; an Interop 3D package
+      holds both eyes told apart by the descriptor's doubled rate under the Interop stereo namespace.
+    - render `exportsFourKStereoDcp`: a 4K stereoscopic DCP holds both eyes in order; each eye at the start, middle
+      and end decodes to the sequence rendered for that eye within the codec's error, and is closest to its own eye
+      and frame.
+    - app `exportCadencesAndDcpStandard` (the DCP dialog part): Interop turns off encryption, immersive sound and 30
+      fps; 3D stays on at 4K.
+  - Not done: Interop encryption (its older key and KDM formats) and signed Interop compositions; Interop at 30 fps or
+    HFR other than 48; MXF-wrapped Interop timed text (Interop subtitles and closed captions are XML beside their font,
+    as servers read them).
+- [x] 3. More pulldown cadences (2:3:3:2, 2:2:2:4, Euro 2:2 at 25 from 24) and interlaced deliveries with the field order flagged; burn-ins and captions placed at the delivered rate **Done.**
+  - `core/Interpretation` `PulldownCadence` (TwoThree, TwoThreeThreeTwo, TwoTwoTwoFour, Euro): each a cycle of field
+    counts (`pulldownFieldCounts`: 2:3 [2,3,2,3], 2:3:3:2 [2,3,3,2], 2:2:2:4 [2,2,2,4], Euro 11 x 2, 3, 11 x 2, 3),
+    four pictures to five frames, Euro 24 pictures to 25 frames. An Interpretation's pulldown stretch names its
+    cadence after its place (":2332", ":2224", ":euro"), so existing 2:3 values read as before; a file's stretches
+    are all Euro or none.
+  - Removal (`media/Pulldown`): every picture woven back from the fields that hold it, Euro's twelfth and
+    twenty-fourth pictures from their third fields; video with no pulldown keeps time by leaving out one frame a
+    cycle. A Euro file plays at 24 from 25 (`pulldownRate`, `PulldownMap::ratio`). `detectPulldown` finds the cadence,
+    its place and field order among all four (a 2:2:2:4 stretch, whose frames never mix two pictures, takes the
+    file's own field order).
+  - Delivery (`render/RateConversion`, `ExportSettings::cadence`): a 23.976 or 24 sequence with 2:3:3:2 or 2:2:2:4
+    pulldown at 29.97 or 30, a 24 one with Euro pulldown at 25 interlaced or 50 repeated frames.
+    `ExportSettings::bottomFieldFirst`: interlaced output (and pulldown into fields) coded bottom field first: the
+    stream's and container's field order (BB), the frames' flags, ProRes's field order and the weave of each
+    delivered frame all follow it. Burn-ins (their timecode non-drop at the delivered rate) and captions land on the
+    delivered frames that carry their source frames.
+  - Interpret Footage lists 2:3:3:2, 2:2:2:4 and Euro pulldown beside 2:3; Export lists 2:3:3:2 beside 2:3 and
+    2:2:2:4 and, for a 24 frame sequence, "25 interlaced, Euro pulldown" and "50, Euro pulldown", and a Bottom field
+    first box (remembered as `export/bottomFieldFirst`) for interlaced deliveries and pulldown into fields.
+  - MCP `montage_interpret_media` `remove_pulldown` 2:3:3:2, 2:2:2:4 or euro (the cadence reported back in the
+    interpretation); `montage_render` `pulldown_cadence` 2:3:3:2 and euro beside 2:3 and 2:2:2:4, and
+    `bottom_field_first`. Render farm jobs carry the field order.
+  - Tests:
+    - media `morePulldownCadences`: each cadence's field pattern and frames a cycle; interpretation values (a fourth
+      part names any cadence but 2:3, Euro's places count its 25 frames, Euro does not mix with the others); the
+      pictures each cadence's frames give back, including cuts into a cadence (2:3:3:2 from its C C frame, Euro from
+      its 13th frame) and video with no pulldown; each cadence made by FFmpeg's telecine is found and removed, every
+      picture back exactly; on export each delivered frame's fields are the pictures the pattern says, top or bottom
+      first as asked and flagged so, and found again and removed back to the frames exported at the sequence's own
+      rate; over MCP a cadence named to remove and Euro pulldown delivered bottom field first.
+    - media `burnInsAndCaptionsWithNewCadences`: with 2:3:3:2, 2:2:2:4 and Euro pulldown, each delivered frame's
+      fields are its source frames', its burnt-in timecode is the delivered frame's own, and a caption lands on
+      exactly the delivered frames that carry its source frames.
+    - app `exportCadencesAndDcpStandard` (the Export part): the new entries, the bottom-field-first box enabled for
+      interlaced output and pulldown into fields but not repeated frames, remembered for the next export.
+  - Not done: cadences beyond these four; a drop-frame timecode burn-in on 29.97 pulldown deliveries (they burn
+    non-drop, as 2:3 did before).
+- [x] 4. IAMF with picture in the same file, Opus and AAC coding, and demixing parameters **Done.** (in part: see Not done)
+  - Opus and AAC-LC substreams besides FLAC and LPCM (`IamfSettings::codec` "opus", "aac"; `bitrate`), through
+    FFmpeg's libopus and aac encoders, a substream for each mono or coupled pair as IAMF lays them out. The codec's
+    delay (Opus's pre-skip, AAC's priming) is trimmed at the start of the first frames and by the MP4's edit list, and
+    the last frame at the end, so the sound is where it was and as long as it was. Codec configs carry the
+    audio_roll_distance IAMF gives each codec (Opus −4, AAC −1) and Opus's pre-skip; AAC's
+    AudioSpecificConfig is stereo, as IAMF requires. `IamfResult::codecDelay`.
+  - Scalable channel layouts (`IamfSettings::layers`, lowest first: stereo, 3.1.2, 5.1, 5.1.2, 5.1.4, 7.1.2 under
+    the bed's layout, refused where they cannot sit, `iamfLayersValid`): each layer the downmix of the one above by
+    IAMF's rules, written as the substreams that layer adds, with an output gain on the channels a layer carries
+    downmixed (`outputGainDb` per layer, and the flags for them). Demixing parameters (`demixMode` 0–2 or 4–6, IAMF's dmixp_mode,
+    `iamfDemixFactors`) in the audio element (default mode and w) and as a parameter block every frame; the
+    decoder here (`decodeIamf` with a layer) takes the top layer back apart with them, or plays any layer the file
+    holds.
+  - The picture in the same MP4 (`IamfSettings::picture`): the sequence's video (H.264 through FFmpeg) and the IAMF
+    track muxed together, in step, each as long as the sequence. The bare `.iamf` stream refuses it. `readIamfInfo`
+    reads the picture track's codec, size, frames and length beside the IAMF track's, and the layers, output gains,
+    demixing parameters and codec details.
+  - File › Export Immersive Audio (IAMF)…: Codec (FLAC, PCM, Opus, AAC, as the encoders are there) with a Bitrate
+    a channel, Layers below the bed with their Downmix (surrounds at full level, −3 dB or −1.25 dB, overhead weighted
+    or not), and The picture in the same MP4 with its Picture codec (H.264, HEVC, AV1, VP9 as the encoders are
+    there). MCP `montage_export_iamf` `codec` opus/aac, `bitrate`, `layers`, `demix_mode`, `picture` and
+    `picture_preset`; the result has `codec_delay`, `layers` (with `output_gain_db`), `demix_modes` and `picture`.
+  - Tests:
+    - media `iamfLayersCodecsAndPicture`: a 5.1.2 bed of tones as Opus and as AAC in MP4: substreams and coupling,
+      codec config (roll distance, pre-skip; AAC object type 2, stereo), the delay trimmed at the start and end and by
+      the edit list, the length to the sample; each decodes to the mix at better than 20 dB signal to error; with
+      MONTAGE_TEST_IAMFDEC the reference decoder (libiamf) plays each the same way, as long and in the same place,
+      also above 20 dB. A scalable 7.1.4 bed over stereo, 5.1 and 5.1.2 (FLAC, demixing mode 1), MP4 and bare: the
+      layers, their substreams, output gains and gain flags, the demixing mode in every frame and its defaults, the
+      loudness in each layer's layout; each layer decoded is the mix as IAMF downmixes it (within 3e-4), the top
+      layer the mix itself; with MONTAGE_TEST_IAMFDEC the reference decoder's output for every layer is the layer
+      decoded here (within 1e-4, and within 1.4 % in the first eighth of each frame, where libiamf smooths a demixed
+      channel by a recon gain of 1 even when the stream has none). Layers refused where they cannot sit. Over MCP:
+      Opus over stereo and 5.1. The picture: a white frame at one second and a burst of sound at the same moment in
+      a 2 s sequence: both tracks there and 2 s long, the white frame decoded at frame 25, the burst at 1 s within
+      2 ms; the bare stream refuses the picture.
+  - Not done:
+    - Recon gain is not written (the layers carry none; the reference decoder plays them as the test describes).
+    - The MP4 with a picture is not played through the reference decoder: its MP4 reader takes a file of sound alone
+      (it reads every track's sample tables as the sound's and fails on the video track). The picture file is
+      checked by FFmpeg's reader and the decoder here.
+    - FFmpeg's IAMF demuxer checks still need FFmpeg 7.1 or newer, as before.
+- [x] 5. Expressions and easings carried through interchange **Done.**
+  - `core/InterchangeCurves` (new): `interchangeCurve(values, keys, length, interps, relErr)` writes a setting (one or
+    several components) as the points a format can hold. It starts from Montage's own keys with the easings the format
+    has (`CurveInterps` maps each easing to the format's own or to none), plays the points back as a reader will
+    (`curveParams`), and where a stretch misses the curve at any whole frame, the end or a key (an easing the format
+    lacks, an expression, a key between frames) it makes that stretch linear and adds points sampled along the curve,
+    thinned by Douglas–Peucker, until every frame is within `kInterchangeCurveError` (1e-4 of each component's range).
+    `curveKeys` takes the union of several settings' keys; `interchangeCurveError` measures a set of points.
+  - FCPXML (1.15 and 1.10): keyframes come from the curve writer in the clip's expression scope (`varies()` now counts an
+    expression, so a constant value with an expression is keyed too). Linear, ease, ease in and ease out are kept as the
+    format's own, hold and bezier too from 1.15; every other easing (bounce, elastic, back, expo and the rest) and every
+    expression is written as linear keys along the curve. The old 1.10 hold workaround (a key a hair before the next) is
+    replaced by the same curve.
+  - OpenTimelineIO: each clip's (and nested stack's) transform, volume, time remapping and effects go out as `Effect`
+    entries (name, `effect_name` the Montage type, `enabled`), each only when it differs from the default. Their
+    `metadata.montage` carries the effect itself (keys, easings, Bezier handles, repeat, expression, its seed and range)
+    and, for other readers, `keyframes`: each setting as `[time, value]` points (with "hold" where it holds) within
+    1e-4. The reader puts each effect back by its slot with new ids, and a time-remapped clip's speed with it.
+  - AAF: a clip gain or pan with an expression is written as its curve over the whole clip (the keys and anchors at the
+    clip's ends, every frame between them checked against AAF's 0.003 dB and pan bands), in the clip's expression scope;
+    track pans with expressions count as moving.
+  - Tests:
+    - core `interchangeEasingsAndExpressions`: a picture clip with position bouncing, opacity smoothed, rotation
+      springing (elastic) and scale eased with an expression on top, and a sound clip with an eased gain under a
+      `wiggle` expression and an elastic pan. Through FCPXML 1.15 and 1.10 every setting is within 1e-4 of its range at
+      every frame, opacity comes back as its two smooth keys, the bounce as linear keys, and no expression comes back;
+      through OpenTimelineIO the keys, easings, expressions, seeds and ranges come back exactly, and each `keyframes`
+      lane is within 1e-4 at every frame.
+    - media `aafCarriesExpressionDrivenLevels`: a clip 12 frames into the sequence with an expo-eased gain and a
+      sine-eased pan, each under an expression: through AAF the gain is within 0.005 dB and the pan within 0.0005 of
+      what the clip played, at every frame.
+  - Not done:
+    - FCPXML and AAF carry an expression's values, not the expression, and the names of easings they lack (Montage's own
+      OpenTimelineIO metadata carries both). A file read back from them has linear keys there.
+    - Final Cut Pro 7 XML (xmeml) and EDL carry no clip settings, so nothing changes for them. AAF still carries only
+      sound levels and pans, no picture settings.
+    - OpenFX interchange (named in Phase 7 #14) has no file format of its own to carry them in.
+- [x] 6. ADM import in full: frame-wrapped and multi-track files, compressed serial ADM, and every programme in a file offered **Done.** (in part: see Not done)
+  - IMF ADM and S-ADM track files read however their sound is wrapped: clip-wrapped as before, or frame-wrapped (an
+    element each edit unit; the wave container label for frame wrapping), and in several sound tracks, each track's
+    channels found from the wave descriptor linked to it (LinkedTrackID, under a multiple descriptor) and numbered on
+    from the track before. `ImfTrackReader::soundTracks`, `frameWrapped`, and `pcm` reading across tracks and element
+    edges; the IAB and MGA frames are found in every element of every run.
+  - Compressed serial ADM: MGA S-ADM frames whose payload is gzip (format 1) are unpacked (`core/Zip` gunzip) and read
+    like plain ones.
+  - Every programme in a file: `parseAdm` lists every audioProgramme (`AdmScene::programmes`, ID and name) and reads
+    the one asked for (`AdmScene::programme`), its own contents, objects and beds only; asked for none, the first,
+    with a warning when there are several. `immersiveTrackScene(..., programme)`, `imfAdmProgrammes(path)` lists a
+    package's, and `importImf(..., admProgramme)` brings in the chosen one.
+  - File › Import of an IMF package whose ADM has more than one programme asks which to bring in (a list of their
+    names and IDs). MCP `montage_import_timeline` takes `programme` (an audioProgrammeID; an unknown one is refused)
+    and lists them all under `adm_programmes`.
+  - For the tests (and any later export option): `ImfAdmWriter::frameWrap(rate, tracks)` writes the sound
+    frame-wrapped, in one track or split across several (a multiple descriptor of wave descriptors, CBR index with
+    delta entries, the extra tracks in the material and file packages), and `ImfMgaSadmWriter` can gzip each frame's
+    S-ADM (`compressSadm`).
+  - Tests:
+    - render `admImportInFull`: a 5.1.4 bed and a moving object exported as an IMF package with ADM audio; a second
+      programme (the bed alone) put ahead of the first in its ADM; the file rewritten frame-wrapped in two sound tracks
+      (ten channels and one) and in one: two tracks found, frame-wrapped, every sample read back the same, across
+      element edges too, and the scene the same as the clip-wrapped file's. `imfAdmProgrammes` lists both in order;
+      imported without a choice: the first (the bed alone, no objects) with a warning naming two programmes; asked for
+      the other: its ten bed channels and its object, positions and mix within 1e-3; asked for the bed alone: no
+      objects. Over MCP: the programme chosen, `adm_programmes` 2, an unknown programme refused. An S-ADM package
+      rewritten with every frame's S-ADM gzipped: no plain XML left in the file, each frame's XML read back the same,
+      the scene and every sample the same.
+  - Not done:
+    - Export still writes clip-wrapped single-track files; frame wrapping and several tracks are written only by the
+      tests (and are there for an export option).
+    - The import dialog's programme choice is not driven by an app test (the choice itself is tested through
+      `importImf` and MCP).
+    - Not checked with the EBU ADM renderer here (no MONTAGE_TEST_EAR on this machine); the ADM read is the one the
+      existing ear checks cover.
+- [x] 7. Open DAW project exchange, both ways **Done.**
+  - The format is DAWproject 1.0. It is open: a ZIP holding `project.xml` and `metadata.xml`, with its XML Schema and
+    documents published under the MIT licence, and several current DAWs read and write it. It holds what the item needs:
+    tracks with fader, pan and mute; clips with fades, gain and pan envelopes, and warps; automation lanes; markers;
+    seconds or beats. AES31-3 (ADL) was the other candidate, but it is an AES standard sold to non-members, holds no
+    envelopes beyond simple gain, and fewer current applications write it back. No new dependency: the ZIP goes through
+    Montage's own ZipWriter and ZipReader, and the XML through Qt.
+  - `core/DawProject` (new):
+    - `dawSessionOf` and `dawProjectXml` write the session. Every audio track becomes a track, empty ones too, keeping
+      their order; its Channel has the fader in decibels, the pan normalised and the mute, with its volume and pan
+      automation as Points on the channel's parameters as it plays. Each clip with sound is written to the sample:
+      its file (referenced, `external`), `playStart` in it, its length and its fades. A constant speed is written as
+      Warps. A crossfade is written as the two clips overlapping, each with a fade. The clip's gain and pan become
+      envelopes (Points with a gain or pan target) inside the clip; their linear and hold keys are kept, and other
+      easings and expressions become points within 1e-4 (the curve writer of item 5). A master channel and the
+      markers are written too. `exportDawProject` saves it atomically, with metadata (title, comment).
+    - `readDawProjectXml` and `readDawProject` read it back:
+      - folder tracks are flattened, and times in beats are taken at the session's tempo;
+      - clips inside clips are read as windows on their content;
+      - Audio and Warps content (source and speed), fades, envelopes in decibels, linear amplitude, normalised or
+        percent;
+      - track faders, pans, mutes and their automation, and markers;
+      - media embedded in the ZIP is unpacked into "<name> Media" beside the file.
+    - `importDawProject` makes a new sequence (TimelineBuilder). Times are snapped to samples. Overlapping clips with
+      fades become a crossfade centred on the overlap; overlapping clips without fades trim the earlier clip, with a
+      warning. Head and tail come from sub-frame positions, and fades become fade transitions.
+    - `updateFromDawSession` and `updateFromDawProject` take a session written from a sequence and edited in a DAW back
+      onto that sequence:
+      - each clip in the session is matched to the clip it was written from, by file and track and by where it sits in
+        the file and on the timeline;
+      - changes are applied: moves (to another track too), trims, gain and pan envelopes (replaced only where the lane
+        differs), fades and crossfades (an existing transition keeps its type for the same pair), clips added or
+        removed, track names, levels, pans, mutes and automation, and markers (matched by name and nearest time);
+      - `DawUpdateResult` counts each kind of change, and an unchanged session changes nothing.
+  - App:
+    - File › Export DAW Session… writes the session and lists what it could not carry.
+    - File › Import Timeline… opens `.dawproject` files as a new sequence.
+    - File › Update Sequence from DAW Session… applies a session's edits to the open sequence as one undo step
+      ("Update from DAW Session") and says what changed, or that nothing did.
+  - Tests:
+    - core `dawSessionBothWays`. The sequence has:
+      - on one track, two dialogue clips with a linear crossfade, a sine-eased gain, a pan, a sub-frame head and a fade
+        out;
+      - on another track, music with a fixed gain and a fade in;
+      - track names, levels, pans, a mute and expo-eased volume automation;
+      - two markers, one between frames with a comment.
+
+      The checks:
+      - The written ZIP holds a project.xml with a Track per audio track plus the master, three Audio, and three Clip
+        elements. The crossfade is written as the overlap (55/25 s and 45/25 s), with fades of 0.4 s and 12/25 s and
+        `playStart` 25.25/25 s.
+      - Imported, it reads back clip for clip: start, length, head, tail, source and file. Gain and pan are within 1e-4
+        of their range at every frame. Every transition covers the same range, and the volume automation, marker times
+        and sub-frame positions and comments come back.
+      - Taken back unchanged, nothing changes.
+      - With the music moved 2 s later and its gain set to -8 dB in the session's XML, the update counts one move and
+        one gain and nothing else. The sequence then equals the original with just those two changes, and one undo
+        restores it exactly.
+  - Not done:
+    - Media is referenced, not embedded, on export (embedded media is read).
+    - The format has no fade shapes: imported fades are Montage's equal-power crossfade, and a crossfade written as
+      linear comes back equal-power.
+    - Reversed and speed-ramped clips are written forwards at their average speed (with a warning). Nested sequences'
+      sound is left out (with a warning); render it first.
+    - Not carried: tempo automation (a beat session is read at its first tempo), mute automation, sends and plug-ins
+      on channels.
+    - A sound clip moved in the DAW moves alone: its linked picture does not follow.
+    - No MCP tool or `montage-cli` command yet; the File menu items are the way in.
+  - CI needs nothing new: no new dependency, and the tests write their own files.
+- [x] 8. Camera RAW video in IMF, and lossy HTJ2K with rate control **Done.**
+  - Lossy HTJ2K (render/Jpeg2000, `encodeHtj2k` with `maxBytes` and `qstep`):
+    - OpenJPH has no rate control, so each frame is coded with the irreversible 9-7 wavelet and component transform at a quantisation step found by search.
+    - The search starts from the step the worker's previous frame took. It brackets the target from above and below, then takes log-log secant steps inside the bracket (a geometric mean where the secant fails), up to 24 tries.
+    - It stops when the codestream lands between 92 % (`kHtj2kFill`) and 100 % of the frame's share of the rate. It is never above that share: a picture too simple to fill it gets the finest step, and one that cannot fit at the coarsest step fails.
+    - `j2kReversible` reads a codestream's COD marker. A supplemental of an HTJ2K package keeps its coding, lossless or lossy, from the earlier pictures.
+    - Check IMF holds the CAP marker's wavelet flag (OpenJPH's HTIRV bit) to the COD marker's transform.
+    - Export IMF Master… › JPEG 2000 has "Lossy, High-Throughput (HTJ2K), 800/400/200 Mbit/s". MCP `htj2k` with `lossless` false and `megabits_per_second`.
+  - Camera RAW in IMF:
+    - No IMF application carries RAW essence, so a RAW clip (Magic Lantern Video, ProRes RAW, CinemaDNG and the other camera RAW formats) is delivered developed, as its Interpret Footage RAW settings develop it.
+    - An Application #5 archival master of a sequence graded scene-referred holds the developed scene light in ACES 2065-1, highlights above white included.
+    - New: an ungraded Application #5 master of a display-referred sequence is rendered scene-referred (ACEScct working, through the filmic output transform the master names). Camera RAW and other scene-referred clips go in as developed, while pictures made for a display come back through the transform as before.
+    - Before this change those masters went through the display picture and back. For a highlight developed at 3.4, the display route gives 11.1.
+  - Tests: render `exportsImfLossyHtj2k` covers:
+    - Three 1920 x 1080 pictures with grain at 24 fps (lossless HTJ2K needs more than 1.5 MB a frame), exported at 200 and 100 Mbit/s.
+    - Every frame is between 92 % and 100 % of its share; the mean rate is in the same window (198.3 and 94.4 Mbit/s seen).
+    - The coding is irreversible with the CAP bit set; Montage's checker passes (and Photon when installed).
+    - The worst frame's PSNR is at least 50 dB at 200 Mbit/s and 40 dB at 100 (54.7 and 43.8 seen), higher at the higher rate.
+    - A supplemental of the lossy package codes nothing and stays lossy.
+    - `encodeHtj2k` alone at a cap lands in the window and returns its step; a flat grey picture stays under the cap and decodes within one code.
+    - `exportsImfMaster` no longer expects lossy HTJ2K to be refused.
+  - Tests: render `exportsImfCameraRaw` covers:
+    - Four frames of 14-bit uncompressed Magic Lantern Video written as the camera writes it (320 x 180, 24 fps), developed two stops up: a grey card, a highlight at 85 % of the sensor (3.4 once developed) and a red.
+    - Masters graded scene-referred in ACEScct, and ungraded from a display-referred Rec.709 sequence. Every frame of both decodes to the developed picture (the decoder's ACEScct taken to ACES 2065-1 by ACES's own formulas in the test) within 0.1 % of the value (0.04 % seen), the highlight above 2.5.
+    - A colour matte after the clip comes out the same in the ungraded and graded masters.
+    - The graded master of the display-referred sequence differs from the camera's light by more than half (the display route).
+  - Not done:
+    - RAW essence itself in IMF: no published IMF application or plug-in carries it (RDD 45 leaves ProRes RAW out), so RAW clips are delivered developed.
+    - A graded Application #5 master of a display-referred sequence still goes through the display picture (its grade was made there).
+    - Lossy HTJ2K rate control is per frame (a constant cap each frame, as the JPEG 2000 IMF profiles ask), not spread over a GOP or a buffer.
+    - Photon was not run on the lossy HTJ2K packages here.
+    - Supplementals of ungraded display-referred Application #5 masters made before this change are compared frame by frame against what is rendered now. The new rendering can differ slightly, so such frames would be coded again rather than reused.
+- [x] 9. Broadcaster ingest profiles for long-GOP joins **Done.**
+  - `render/IngestProfile`: three profiles (`ingestProfiles()`): `mpeg2-422-hd` (MPEG-2 4:2:2P@HL long GOP, 50 Mb/s CBR
+    in MXF, N 12 at 25/50 and 15 at 30/60, M 3, RDD 9's 17,825,792-bit buffer), `h264-hd-cbr` (H.264 High long GOP HD,
+    20 Mb/s CBR in MPEG-TS, N 24/30, M 3) and `hevc-uhd-cbr` (HEVC Main 10 long GOP UHD, 40 Mb/s CBR in MPEG-TS, N
+    24/32, M 4), each with a second's buffer and every GOP closed.
+  - `ingestExportSettings(profile, base, fps)`: the export settings that code the profile: codec, size, sampling, GOP,
+    B-pictures, closed GOPs and the stated HRD at the profile's rate and buffer. Exports gain `closedGop` (a fixed GOP
+    of `gop` pictures, no keyframe at a scene change: MPEG-2 with strict GOPs, x264 and x265 with scenecut, open-gop and
+    b-adapt off) and `bFrames` (B-pictures between anchors).
+  - `deliverIngest(project, sequence, profile, base, edits, folder, name, out)`: the range as one file per part between
+    the edits (`name_01.mxf` …), each its own encode starting on a closed GOP, each later file's buffer starting where
+    the one before left it (its `vbvInit` set from the earlier file's join delay), so the files played one after another
+    are one stream that keeps the buffer model, with no picture referring across a join.
+  - `checkIngest(path, profile)`: reads the coded pictures (MPEG-2 GOP and picture headers; H.264 and HEVC NAL units and
+    slice headers) and holds them to the profile: codec, profile, sampling and size; each GOP's length (N) and the
+    anchor spacing (M); every GOP closed, no picture shown before the first I-picture; the stated rate and buffer; and
+    the buffer model itself (render/HrdCheck), with the delay the file starts with and the one it leaves for the next
+    file (`startDelay`, `joinDelay`). "A GOP is open" for a file whose later GOPs refer back.
+  - `joinIngestFiles(files, out)`: the files' video as one elementary stream, as a playout server joins them: MPEG-2
+    pictures as they are; H.264 and HEVC access units through `HrdSplicer` with their picture timing counted on across
+    each join and each file's buffering period kept where it meets the buffer, nothing padded.
+  - Tests:
+    - render `ingestProfilesJoinAtEdits`: a sequence of two shots (an edit at frame 30) is delivered in each profile as
+      two files; each passes its checks (GOPs N long, anchors M apart, every GOP closed, CBR at the stated rate and
+      buffer, the buffer model kept); the second file starts with the delay the first leaves (within 40 ms); the two
+      joined decode with no errors to exactly the first file's 30 pictures then the second's, and the joined stream
+      keeps the buffer model over its 60 pictures; an MPEG-2 export with open GOPs is refused ("A GOP is open").
+  - Not done: MPEG-2's closed GOPs end IBBPBBPBBPBP (FFmpeg's MPEG-2 encoder cannot code backward-only B-pictures at the
+    start of a closed GOP, so the last anchor comes sooner instead); no UI or MCP for ingest deliveries yet (the engine
+    API only); the profiles are Montage's three, not a broadcaster's published list.
+- [x] 10. HDR quality scoring and per-shot live ladders **Done.**
+  - The flag: an HDR scoring model with a redistributable licence exists. libvmaf's HDR v1 model (hdr_vmaf_v1.1.8,
+    BSD-2-Clause-Patent like the rest of libvmaf's repository) is in libvmaf's repository (commit 74f930d) but
+    in no release yet, so Montage carries it: CMakeLists.txt fetches its four forms (3d0h, 3d0h_2160, 5d0h, 1d5h_2160)
+    from that commit at configure time, checks each by SHA-256 and embeds them as libvmaf embeds its own;
+    `vmafCarriedModels()`, `vmafModelJson()`, `vmafModelBuiltIn()` know them.
+  - The model was trained on pictures in its conversion target (PQ, BT.2020, ICtCp, limited range, 4:2:0, 16 bits, the
+    shorter side at 1080 or 2160), which libvmaf 3.2.1 cannot make: `render/VmafConvert` (`vmafTargetFromJson`,
+    `vmafDisplaySize`, `vmafConvertPicture`) makes both pictures of each pair into it from their own tags by the
+    published formulas (BT.2100's ICtCp, PQ, BT.2020 primaries; SDR white at 100 cd/m²), scaled to the model's display
+    size, before VmafMeter hands them to libvmaf. Compare Encode now scores PQ and HLG files with it.
+  - Live rungs set per shot (`LiveSettings::perShot`, render/LiveShots `LiveShotMeter`): a shot starts where the picture
+    changes all at once (render/Analysis's scene-cut rule, no sooner than a second after the last); its difficulty is
+    what a small H.264 encoder at one CRF spends on its pictures, against the feed's over the last minutes. Each shot
+    starts on a keyframe on every rung; H.264 and HEVC rungs code it at their rate times the shot's difficulty over the
+    feed's (clamped 0.5–1.5), their encoders restarted at the shot with the decoder's buffer carried over (x264
+    rc_initial_buffer_occupancy, x265 vbv-init), H.264 rungs following the difficulty as it is measured within the shot;
+    the rungs' peaks stay 1.5 times their rates with a second of buffer, so the playlists and MPD still hold.
+    `LiveStatus` gains `shots`, `shotList` (frame, time, difficulty, scale) and `rungRates`.
+  - Tests:
+    - render `hdrQualityScore`: the conversion keeps a grey's PQ signal as its I with Ct and Cp neutral and takes SDR
+      white to 100 cd/m²; the converted pictures' scores equal libvmaf's own vmaf program's frame for frame; the HDR
+      score ranks three known impairments of an HDR clip in order (100 / 88.4 / 67.1 / 45.3); on SDR material it ranks
+      them as the SDR v1 model does, within a few points (97.2/97.5, 90.8/93.8, 84.5/90.1); Compare Encode scores an HDR
+      file with the HDR model and no note.
+    - render `livePerShotRates`: a feed of four two-second shots, easy and hard in turn, packaged per shot and not:
+      every shot found where it starts and starting on a keyframe; scales 1.0/1.5/0.5/1.5; H.264 and HEVC give the hard
+      shots more bits than the easy ones and the easy shot after a hard one is not starved as without; every second
+      within the rung's peak and buffer; AV1 rungs unchanged; every rendition decodes whole.
+    - render `vmafMatchesItsTool`'s note updated (HDR goes to the HDR model).
+  - Not done: AV1 live rungs keep their rate (SVT-AV1 in low delay holds no peak, so a raised rate could pass it); the
+    per-shot gain with x264 is modest next to x265's; no UI or MCP switch for per-shot rungs yet (LiveSettings only). CI
+    needs network access to raw.githubusercontent.com at configure time for the HDR models (a configured build keeps
+    them and does not fetch again).
+- [x] 11. VVC encoding and xHE-AAC decoding **Done.** (in part: the round trips run only where FFmpeg has the codecs; see Not done)
+  - Licences checked first. VVC encoding through VVenC (BSD-3-Clause-Clear: GPL-compatible),
+    reached through FFmpeg's `libvvenc` encoder (FFmpeg 7.1 and later, LGPL). VVC decoding by FFmpeg's own decoder
+    (FFmpeg 7.1 and later; VVdeC, also BSD-3-Clause-Clear, is not needed). xHE-AAC (USAC) decoding by FFmpeg's own AAC
+    decoder, which reads USAC from libavcodec 61.19.100 (FFmpeg 7.1). Rejected: the FDK AAC library (its
+    licence is not GPL-compatible, and FFmpeg marks it non-free). libxaac (Apache-2.0, GPLv3-compatible) would also do,
+    but is not needed while FFmpeg decodes USAC itself. No new dependency is linked into Montage.
+  - `media/CodecSupport`: `vvcEncoderAvailable()`, `vvcDecoderAvailable()`, `usacDecoderAvailable()`, `aacObjectType()`
+    (the AudioSpecificConfig's object type, escape 31 read), `missingDecoderReason(codecpar)` and `vvcEncoderReason()`:
+    where this FFmpeg lacks a codec, the error says which FFmpeg has it ("VVC (H.266) video needs FFmpeg 7.1 or later,
+    whose own decoder reads it; this FFmpeg (6.1.1) has none"; "xHE-AAC (USAC) sound needs FFmpeg 7.1 or later, whose
+    AAC decoder reads it"; "VVC (H.266) is written through VVenC: it needs FFmpeg 7.1 or later built with it
+    (--enable-libvvenc)"). The video decoder's and sound decoder's open errors use them.
+  - Export preset "VVC / H.266 10-bit" (MP4, VVenC, AAC, QP 32, preset fast, 4:2:0 10-bit, VVenC's only format), listed
+    where FFmpeg has `libvvenc`; the quality control is VVC's QP (0-63), a bitrate replaces it; up to 16 threads. The
+    Export dialog names it "VVC 10-bit" and shows ", QP n".
+  - Tests:
+    - media `vvcWrittenAndReadBack`: colour bars with a title and sound, 320 x 176, written at QP 32 and QP 22 and read
+      back against a lossless reference in the same 4:2:0 10-bit: above 34 dB and 38 dB, QP 22 the better, codec vvc,
+      yuv420p10le, AAC, the last frame decodes. Where FFmpeg lacks VVenC: no VVC preset, and an export asking for it
+      fails naming VVenC and --enable-libvvenc; where it lacks the decoder, a raw VVC stream's error names FFmpeg 7.1;
+      the round trip is then skipped, saying why.
+    - media `xheAacReadOrSaysWhy`: the object type read from AudioSpecificConfigs (2, 5, 29, 42 through the escape);
+      where FFmpeg lacks USAC, an MP4 holding an xHE-AAC track's config fails with the FFmpeg 7.1 reason; where it has
+      it, an xHE-AAC encoding of tests/data/jfk.wav (`MONTAGE_TEST_XHE_AAC`) decodes to its source below 3.5 kHz above
+      12 dB SNR and within 1.5 dB of its level, aligned for the codec's delay.
+  - Not done: neither round trip ran here (this machine's FFmpeg is 6.1.1: no VVC decoder, no libvvenc, no USAC); the
+    packaged FFmpeg (scripts/build-ffmpeg.sh) is not built with VVenC, so the packages have the VVC decoder and USAC but
+    not the VVC preset. CI would need: VVenC (a pinned release, BSD-3-Clause-Clear, its licence file in the package's
+    share folder and a THIRD_PARTY_NOTICES row) built into scripts/build-ffmpeg.sh with --enable-libvvenc; a Linux CI
+    FFmpeg of 7.1 or later for the decode paths; and an xHE-AAC fixture (made once with an Apache-2.0 libxaac encoder)
+    for `MONTAGE_TEST_XHE_AAC`. No CI workflow was edited.
+- [x] 12. ST 2094-60 dynamic HDR metadata and ST 2120-1/2134 time labels, written and read **Done.**
+  - `render/Dmcvt`: ST 2094-60's application (HDR/SDR reference levels) as ST 2094-2 carries it. `HdrSdrLevels` (time
+    interval, processing window, targeted display, transfer and range, and the anchors: diffuse whites, reference
+    levels, the HDR level for SDR's nominal maximum, extended range anchors); `hdrSdrLevelsSet` / `parseHdrSdrLevelsSet`
+    (the DMCVT Application 6 set, local tags 36.xx); `hdrSdrLevelsProblems` (clause 6's ranges and 6.5's constraints).
+  - `hdrSdrLevelsOf(adaptiveHdr, out, peak, w, h)`: a scene's levels from its ST 2094-50 analysis (the gain curve to its
+    SDR rendition): HDR diffuse white at the reference white, reference grey at 26 cd/m² (BT.2408), the HDR levels where
+    SDR's nominal and extended maxima land, SDR codes by BT.1886. `hdrSdrLevelsForRange` scene by scene.
+  - `writeDmcvtMxf` / `readDmcvtMxf`: an OP1a MXF track file (ST 2094-2 frame wrapping): a data track with the Generic
+    Data Essence Descriptor, the DMCVT target sub-descriptor, one element per frame holding the sets that cover it, an
+    index, and, with labels, a DMS-TLC track (ST 2134: TLCTrack, sequence, segments, labels with TLCMediaCount,
+    TLCSourceName, TLCSourceIdentifier and TLCBasicTimecode). FFmpeg reads it as one data stream.
+  - `render/TimeLabels`: ST 2120-1 time labels with ST 2134's items. `sequenceTimeLabels` labels each frame of an export
+    with the topmost clip's tape (or media name), file name and source timecode, sparse (one label for a run whose
+    timecode advances a frame a frame); `timeLabelAt` infers a frame's label; `deliveredTimeLabels` relabels a delivery
+    at another rate; `timeLabelsJson` / `parseTimeLabelsJson` (ST 2120-1's JSON, unknown items kept, rates as records or
+    "30000/1001"); `readTimeLabels` (a `.tlx.json` beside a file, else an MXF's DMS-TLC track, header only).
+  - Export: `ExportSettings::hdrSdrLevels` (PQ and HLG) writes `name.dmcvt.mxf`, each scene's levels from the adaptive
+    HDR analysis carried in the video or made now; `ExportSettings::timeLabels` writes `name.tlx.json` and puts the
+    labels in that MXF too. Import (`probeMedia`): a file's labels are kept in its metadata (`time_labels`); without its
+    own timecode it takes its first frame's source timecode, without a tape its first frame's source; a clip of it
+    passes its labels on, so a delivery cut from a delivery still names the first source.
+  - Tests:
+    - render `hdrSdrLevelsSetEncoding`: ST 2094-2's informative ST 2094-60 example encodes to exactly its items' bytes
+      (its values; the example's own hex has two typos and a wrong length) and reads back; the checker flags an SDR
+      diffuse white at 940 without the HDR one at the SDR maximum's level, falling anchors and extended anchors in full
+      range; a set without optional anchors reads back.
+    - render `hdrSdrLevelsAndTimeLabels`: an HDR sequence of a timecoded camera file (tape REEL7, within SDR's range)
+      and bars two stops up is exported with both; the MXF holds one set on each of its 30 frames, its scene's (0–15,
+      15–30), each within the rules, the camera scene's SDR maximum at HDR reference white, the bright scene's higher up
+      the HDR range; FFmpeg reads 30 data elements; the labels (REEL7 at 10:00:00:05 for 15 frames, then Bars) read back
+      from the JSON and from the MXF; a frame between is inferred (10:00:00:12); the import takes 10:00:00:05 and REEL7,
+      and a new cut from it labels REEL7 at 10:00:00:08; an SDR export writes neither.
+  - Not done: the informative example in ST 2094-2 (Table B.5) is not consistent with itself: it states a set length of
+    151 bytes where its items come to 243, and its bytes for HDRDiffuseWhite (021D) and HDRLevelForSDRExtendedRangeMax
+    (03FB) are not its stated values 721 and 1007 (Montage writes the true length and the values). ST 2134's assertion
+    that each segment starts strictly after the one before ends is not met by contiguous labels (Montage's segments
+    abut, as its labels do). ST 2120-1 asks for attribute names unique across a label's items; ST 2134's ItemDuration
+    appears in two items, and Montage keeps ST 2134's names. An index of more than 5,957 frames (one segment) is
+    refused. No UI or MCP options yet (ExportSettings only); the DMCVT file is a sidecar, not muxed into the delivery's
+    own MXF. FFmpeg's MXF reader does not know ST 2134's TLCTrack class and warns that it cannot resolve that
+    material track (it reads the data track all the same).
+- [x] 13. One plug-in host per plug-in instance, and sidechain keys for every plug-in format **Done.**
+  - One host per instance was there since Phase 21 (`PluginHost` Isolation::PerInstance); now tested for hangs and
+    crashes of single instances in every format. Audio Units hear a key: an AU with a second input bus takes it as its
+    key (`AuHost`: the bus set stereo, else mono, with a render callback handing it what `setSidechain()` gave, a stereo
+    key to a mono bus as its mid, silence without one). CLAP, VST3 and LV2 had keys already.
+  - Tests:
+    - plugins `sidechainKeyReachesEveryFormat`: CLAP, VST3 and LV2 in Montage's process and each in a host of its own,
+      and on macOS an Audio Unit registered in the test's process (tests/plugins/test_au_ducker.cpp): silence, steady
+      keys and a ramp change the output as the key does, sample for sample.
+    - plugins `instancesHangAndCrashApart`: three instances of one plug-in, each in its own host: one hangs, one later
+      crashes, each is bypassed alone while the others play their gain; CLAP, VST3 and LV2.
+  - Not done: Isolation::PerInstance is not made the default (one shared host stays the default); ARA plug-ins stay in
+    Montage's process; the Audio Unit test builds and runs only on macOS (not run here).
+- [x] 14. Montage's own leftovers **Done.** (in part: see Not done)
+  - The installer workflow's failure re-run (1d899b0): it runs each test program that failed under ctest again to show
+    its lines, and test_app now runs as two ctest tests, so a failed test_app runs again as its first half and
+    test_app_second as its second half, as test_render's two parts already did.
+  - Dynamic EQ with a key holding a sample that is not a number (nightly 13 Dec): the detector takes it as silence and a
+    filter state that is not finite is cleared (`Biquad::flushTiny`), so one bad sample no longer silences the band for
+    good.
+  - Azimuth on every channel of a large file (nightly 13 Dec): the tracks are held only up to 2^29 samples (2 GB) in all,
+    and running out of memory is caught; past either the effect works on the mix, as on a stereo file, instead of
+    ending Montage.
+  - The measuring program's output (nightly 13 Dec): lines are taken as they end (a flood no longer costs time
+    quadratic in its size), a line that never ends is held to its first 4 KB, and decimal commas ("95,047") are
+    refused instead of read as more numbers.
+  - Tests:
+    - render `dynamicEqBands`: a key with a NaN sample; the band still works on what follows, no NaN out.
+    - render `probeCalibration`: decimal commas refused; 200,000 lines in one read taken in well under 2 s; a 64 MB line
+      without an end held to 4 KB, a reading after it still read.
+  - Not done: speech wow detection still takes time proportional to the square of the voiced length (nightly 13 Dec,
+    TapeRepair.cpp); the Y′CbCr splitter switched off and Phase 23's untested Import Layers as Sequence menu item are
+    left as they were; no test feeds `alignedTracks` a file past its budget (it would need a 2 GB file).
+- [x] 15. Several sound devices at once, and a sampler's per-slot outputs and clock sources **Done.**
+  - Several devices: `DeviceSettings::more` lists further devices (each with its outputs, inputs and clock source); the
+    engine sees one device whose channels are the first's and then each other's (`audio/AggregateDevice.cpp`). The
+    first device is the clock; each other device's callback only copies through rings of its own, and the first
+    device's callback resamples to and from it (windowed sinc, 16 taps, Kaiser window) at a ratio set from the two
+    clocks' rates and a proportional and integral term on where it is. A clock is followed by its callbacks' times less
+    their frames, the least of them each quarter of a second (a callback can be late, never early), and its slope from
+    one quarter to the next, so a late callback moves nothing. Every path is made as long as the longest, so sound
+    leaves and arrives in step and recordings land as on one device. A gap of more than 64 frames (a device that ran
+    dry or was held up) is closed at once and counted. Status lists each other device: rate, channels, where they
+    start, the rate it is followed at, underruns, overruns, gaps closed. Monitoring panel: a With row (device, Out,
+    In); MCP `montage_audio_device` takes and shows `outputs` and `more`. Talkback, deck chase and voice-over count
+    every device's inputs. A second test device, Loopback B, can run fast or slow by parts per million.
+  - Sampler slots on their own outputs: `SamplerSlot::deviceOutput` (the first of a pair of device outputs, counted from
+    1 across all the devices; 0 through its track): the slot plays live straight there, past the mixer, while stopped
+    and while playing (the device opened wide enough); passes record as before. Sampler panel: a Device Out column
+    (Mix, Out 3-4, ...).
+  - Clock sources: `SamplerSettings::clock` ("" none, "tempo" with `bpm`, "midi" for MIDI clock) and
+    `SamplerSlot::syncBeats`: a slot's notes start on the clock's next multiple of that many beats (On the Beat: As
+    Played, 1/16, 1/8, Beat, 2 Beats, Bar of 4); a note let go before its beat still sounds from the beat. Tempo beats
+    count from the sequence's start while it plays; MIDI clock (24 pulses a beat, the period smoothed, a Start resetting
+    the count) from the sampler's MIDI input. Saved with the project; MCP `montage_sampler` shows and loads
+    `device_output`, `sync_beats`, `clock` and `bpm`.
+  - Tests:
+    - plugins `severalDevicesPlayAndRecordInStep`: Loopback and Loopback B (B 300 ppm fast, other latencies and buffer):
+      pulses played on outputs of both and recorded through both land within 1 sample of where they were played and of
+      each other over 6 s (0.56 to 0.79 here in nine runs, 0.90 under valgrind), B followed within 60 ppm of 300.
+    - core `samplerSlotsOwnOutputsAndClock`: a slot's own device output gets its sound and the mix none; a tempo of 120
+      starts a note on the next beat, a half-beat slot on the half beat, from the tempo's origin; a note let go before
+      its beat sounds from the beat; MIDI clock pulses place notes on their beat and half beat, and before any clock a
+      note plays as hit.
+    - app `samplerSlotsOnTheirOwnDeviceOutputs`: Loopback and Loopback B as one device, a slot set to Out 3-4 in the
+      panel is heard on outputs 3 and 4 only and a slot through the mix on 1 and 2 only, stopped and playing.
+  - Not done: other devices must be of the first one's driver (one host); the rate a device is followed at comes from
+    callback times, not hardware timestamps, so the alignment is as good as the computer's timer (within a sample
+    here); a sampler slot's device output is not taken by the monitoring section's own processing (it bypasses it).
+
+Nightly fixes (17 December review): tethered capture no longer writes each shot over the last or deletes the camera's copy (each capture lands in a staging folder and is moved in under its own name; gphoto2 runs with `--keep`), and the agent link can no longer choose the program tethered capture runs (`program` is refused over the link and left out of the tool's schema; a link session saves neither program nor folder); shutter speeds of 0.5 to 0.95 s read as seconds, not "1/1". Crafted files are read safely: USD composition finds a prim again by its path after each class is settled (a settled class could move it), inherit and specialize chains stop at 32 classes with a note, and relocates whose paths end in "/" or hold "//", or whose source is not a child of its parent, are refused; a DNG opcode's area is counted in 64 bits and an n of 0 refused; QuickTime repair refuses a reference track with a time scale of 0; a PDF's page work, forms and form bytes are budgeted, each object-stream object is read from its own slice with its offsets increasing, and an image needs its bytes and at most 2^27 pixels; an MXF file's AES3 clip-wrapped label is told from a BWF one. The shader node refuses code nested deeper than 64 or joining more than 512 operations in one expression, with a message, and a negative number to a power gives whole powers signed and others 0, on the CPU and the GPU alike. Sort Clips moves each linked clip with the sorted clip it overlaps most; the export commands renamed in the File menu keep the keys and control-surface mappings saved under their old names; `montage_add_model`'s `surface` is among the tool's properties; caption exports leave out control characters XML does not allow. **Tests:** app `tetheredCaptureKeepsEveryShot`, `tetheredCaptureProgramNotFromAgentLink`, `tetheredCapture` (slow shutters) and `renamedCommandsKeepTheirKeys`; media `usdCraftedChainsAndRelocates`, `dngCraftedOpcodeAreas`, `recoverMoreRecordingKinds` (a time scale of 0, the AES3 label), `pdfCraftedArtworkBounded` and `mcpServerEditsProjects` (every schema key); core `shaderProgramDeepCode` (compiled on a 512 KB thread), `shaderPowOfNegatives`, `sortClipsLinkedToEachOther` and `captionsWithControlCharacters`. Not fixed: a shader loop's cost per CPU frame (bounding it needs cancellation carried into the shader run and the render path); Lip Sync on every face deleting the first track (the fix could not be shown by a test here: the test project's clip has no media and there are no models, so the effect returns before it either way); the Y′CbCr splitter switched off (it needs a decision on what a switched-off splitter or combiner gives); the review's other findings were not taken in this phase. The 13 December review's leftovers are under item 14.
+
+The new texts of this phase are in the seven .ts files unfinished, for drafting (f5e3970).
