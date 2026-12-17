@@ -604,8 +604,10 @@ struct LivePackager::State {
             const auto it = svt.find(preset);
             av_dict_set(&opts, "preset", it != svt.end() ? std::to_string(it->second).c_str() : preset.c_str(), 0);
             // (low delay: each picture coded as it comes, referring only back; a new encoder each segment starts it
-            // on a keyframe, as SVT-AV1 takes no keyframe on request)
-            av_dict_set(&opts, "svtav1-params", "pred-struct=1:scd=0", 0);
+            // on a keyframe, as SVT-AV1 takes no keyframe on request. At a constant rate (rc=2), set after FFmpeg's own
+            // choice, as the browser review does: FFmpeg asks for VBR whenever the peak rate is not the rate, and later
+            // SVT-AV1 releases (4.x) refuse VBR in low delay, where 1.x let it pass.)
+            av_dict_set(&opts, "svtav1-params", "pred-struct=1:scd=0:rc=2", 0);
             e->flags |= AV_CODEC_FLAG_CLOSED_GOP;
         } else {
             av_dict_set(&opts, "preset", preset.c_str(), 0);
