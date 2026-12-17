@@ -64,6 +64,7 @@
 #include "core/History.h"
 #include "core/Interchange.h"
 #include "core/InterchangeCurves.h"
+#include "core/DawProject.h"
 #include "core/Expression.h"
 #include "render/Expressions.h"
 #include "render/XmlCanonical.h"
@@ -16296,6 +16297,208 @@ private slots:
     // and of the automation within a ten-thousandth of its span, the faders, mute and markers). Taken back onto the
     // sequence unchanged, it changes nothing; with the music moved two seconds later and its gain lowered to -8 dB in
     // the session, those two changes and nothing else come onto the sequence, and one undo step puts it back.
+    void dawSessionBothWays() {
+        // Two dialogue clips with a crossfade, a gain curve, a pan and a fade out on one track, music faded in on
+        // another, the tracks' levels, pans, mute and volume automation, and two markers: written as a DAW session, the
+        // session reads back clip for clip. Taken back unchanged it changes nothing; with the music moved and its gain
+        // changed in the session, the update makes those two changes and nothing else, in one undo step.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.sampleRate = 48000;
+        auto addMedia = [&](const char* name, double seconds) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = MediaKind::Audio;
+            m.name = name;
+            m.path = std::string("/nonexistent/") + name;
+            m.duration = seconds;
+            m.hasAudio = true;
+            m.channels = 2;
+            m.sampleRate = 48000;
+            p.media.push_back(m);
+            return p.media.back();
+        };
+        const MediaItem dialogue = addMedia("dialogue.wav", 30), music = addMedia("music.wav", 60);
+        while (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+        auto place = [&](int track, const MediaItem& m, FrameTime at, FrameTime len, double in) -> Clip& {
+            Clip c = makeClip(p, m, TrackKind::Audio, s);
+            c.start = at, c.duration = len, c.sourceIn = in;
+            s.audioTracks[size_t(track)].clips.push_back(c);
+            return s.audioTracks[size_t(track)].clips.back();
+        };
+        Id a = 0, b = 0, mu = 0;
+        {
+            Clip& c = place(0, dialogue, 0, 50, 25);
+            c.head = 0.25;  // (480 samples)
+            c.audio.params["gain_db"].addKey(0, -6, Interp::SineIn);
+            c.audio.params["gain_db"].addKey(40, 0);
+            a = c.id;
+        }
+        {
+            Clip& c = place(0, dialogue, 50, 60, 150);
+            c.audio.params["pan"] = Param(0.3);
+            b = c.id;
+        }
+        {
+            Clip& c = place(1, music, 20, 100, 0);
+            c.audio.params["gain_db"] = Param(-3.5);
+            mu = c.id;
+        }
+        auto transition = [&](int track, Id from, Id to, FrameTime len, const char* type) {
+            Transition t;
+            t.id = p.newId();
+            t.type = type;
+            t.clipA = from, t.clipB = to, t.duration = len;
+            s.audioTracks[size_t(track)].transitions.push_back(t);
+        };
+        transition(0, a, b, 10, "crossfade_linear");
+        transition(0, b, 0, 12, "crossfade");
+        transition(1, 0, mu, 15, "crossfade");
+        s.audioTracks[0].name = "Dialogue";
+        s.audioTracks[0].volumeDb = -2;
+        s.audioTracks[0].pan = -0.2;
+        s.audioTracks[1].name = "Music";
+        s.audioTracks[1].muted = true;
+        s.audioTracks[1].volumeAuto.addKey(0, 0, Interp::ExpoOut);
+        s.audioTracks[1].volumeAuto.addKey(100, -10);
+        s.audioTracks[1].automation = int(AutomationMode::Read);
+        Marker scene;
+        scene.t = 30, scene.name = "Scene 2";
+        Marker hit;
+        hit.t = 77, hit.sub = 0.5, hit.name = "Hit", hit.comment = "door";
+        s.markers = {scene, hit};
+        const Sequence original = s;
+        const Project before = p;
+
+        const std::string path = dir.filePath("reel.dawproject").toStdString();
+        DawExportResult ex;
+        std::string err;
+        QVERIFY2(exportDawProject(p, s, path, &ex, &err), err.c_str());
+        const int trackCount = int(s.audioTracks.size());  // (every audio track, the empty ones too, keeping their order)
+        QCOMPARE(ex.tracks, trackCount);
+        QCOMPARE(ex.clips, 3);
+        QCOMPARE(ex.crossfades, 1);
+        ZipReader zip;
+        QVERIFY(zip.openFile(path));
+        std::string xml, meta;
+        QVERIFY(zip.read("project.xml", xml) && zip.read("metadata.xml", meta));
+        QDomDocument doc;
+        QVERIFY(doc.setContent(QByteArray::fromStdString(xml)));
+        QCOMPARE(doc.documentElement().tagName(), QString("Project"));
+        QCOMPARE(doc.elementsByTagName("Track").count(), trackCount + 1);  // (and the master)
+        QCOMPARE(doc.elementsByTagName("Audio").count(), 3);
+        // The crossfade as an overlap: the first dialogue clip runs on 5 frames past the cut, the second starts 5 before.
+        const QDomNodeList clips = doc.elementsByTagName("Clip");
+        QCOMPARE(clips.count(), 3);
+        const QDomElement first = clips.at(0).toElement(), second = clips.at(1).toElement();
+        QVERIFY(std::fabs(first.attribute("time").toDouble() - 0.25 / 25) < 1e-12);
+        QVERIFY(std::fabs(first.attribute("time").toDouble() + first.attribute("duration").toDouble() - 55.0 / 25) < 1e-12);
+        QVERIFY(std::fabs(second.attribute("time").toDouble() - 45.0 / 25) < 1e-12);
+        QVERIFY(std::fabs(first.attribute("fadeOutTime").toDouble() - 0.4) < 1e-12 && std::fabs(second.attribute("fadeInTime").toDouble() - 0.4) < 1e-12);
+        QVERIFY(std::fabs(second.attribute("fadeOutTime").toDouble() - 12.0 / 25) < 1e-12);
+        QVERIFY(std::fabs(first.attribute("playStart").toDouble() - 25.25 / 25) < 1e-12);
+
+        // Read back as a new sequence: clip for clip.
+        ImportResult r = importDawProject(p, path, {25, 1});
+        QVERIFY2(r.ok, r.error.c_str());
+        const Sequence& back = *p.findSequence(r.sequence);
+        QVERIFY(back.audioTracks.size() >= 2);
+        for (size_t ti = 0; ti < 2; ++ti) {
+            const Track& want = original.audioTracks[ti];
+            const Track& got = back.audioTracks[ti];
+            QCOMPARE(got.name, want.name);
+            QVERIFY(std::fabs(got.volumeDb - want.volumeDb) < 1e-9 && std::fabs(got.pan - want.pan) < 1e-9);
+            QCOMPARE(got.muted, want.muted);
+            QCOMPARE(got.clips.size(), want.clips.size());
+            for (size_t i = 0; i < want.clips.size(); ++i) {
+                const Clip& w = want.clips[i];
+                const Clip& g = got.clips[i];
+                QCOMPARE(g.start, w.start);
+                QCOMPARE(g.duration, w.duration);
+                QVERIFY2(std::fabs(g.head - w.head) < 1e-9 && std::fabs(g.tail - w.tail) < 1e-9, w.name.c_str());
+                QVERIFY2(std::fabs(g.sourceIn - w.sourceIn) < 1e-6, qPrintable(QString("%1: %2 %3").arg(w.name.c_str()).arg(g.sourceIn).arg(w.sourceIn)));
+                QCOMPARE(p.findMedia(g.mediaId)->path, p.findMedia(w.mediaId)->path);
+                for (const char* n : {"gain_db", "pan"}) {
+                    std::vector<double> truth;
+                    for (FrameTime f = 0; f <= w.duration; ++f) truth.push_back(w.audio.pAt(n, double(f)));
+                    const auto [lo, hi] = std::minmax_element(truth.begin(), truth.end());
+                    for (FrameTime f = 0; f <= w.duration; ++f)
+                        QVERIFY2(std::fabs(g.audio.pAt(n, double(f)) - truth[size_t(f)]) <= 1e-4 * (*hi - *lo) + 1e-9,
+                                 qPrintable(QString("%1 %2 at %3").arg(w.name.c_str(), n).arg(f)));
+                }
+            }
+            QCOMPARE(got.transitions.size(), want.transitions.size());
+            for (const Transition& wt : want.transitions) {
+                FrameTime wa = 0, wb = 0;
+                QVERIFY(edit::transitionRange(want, wt, wa, wb));
+                bool found = false;
+                for (const Transition& gt : got.transitions) {
+                    FrameTime ga = 0, gb = 0;
+                    if (edit::transitionRange(got, gt, ga, gb) && ga == wa && gb == wb && (gt.clipA != 0) == (wt.clipA != 0) && (gt.clipB != 0) == (wt.clipB != 0))
+                        found = true;
+                }
+                QVERIFY2(found, qPrintable(QString("transition %1..%2 on track %3").arg(wa).arg(wb).arg(ti)));
+            }
+        }
+        for (FrameTime f = 0; f <= 120; ++f)
+            QVERIFY(std::fabs(back.audioTracks[1].volumeAuto.atTime(double(f)) - original.audioTracks[1].volumeAuto.atTime(double(f))) <= 1e-4 * 10 + 1e-9);
+        QCOMPARE(back.markers.size(), size_t(2));
+        QCOMPARE(back.markers[1].t, FrameTime(77));
+        QVERIFY(std::fabs(back.markers[1].sub - 0.5) < 1e-9);
+        QCOMPARE(back.markers[1].comment, std::string("door"));
+
+        // Taken back unchanged: nothing changes.
+        Sequence& seq = *p.findSequence(original.id);
+        DawUpdateResult same = updateFromDawProject(p, seq, path);
+        QVERIFY2(same.ok, same.error.c_str());
+        QVERIFY(!same.changed());
+        QVERIFY(*p.findSequence(original.id) == original);
+
+        // Edited in the session: the music two seconds later, its gain -8 dB.
+        for (int i = 0; i < clips.count(); ++i) {
+            QDomElement c = clips.at(i).toElement();
+            if (c.attribute("name") != "music.wav") continue;
+            c.setAttribute("time", QString::number(c.attribute("time").toDouble() + 2, 'g', 17));
+            QDomElement gain = c.firstChildElement("Lanes").firstChildElement("Points").firstChildElement("RealPoint");
+            QVERIFY(!gain.isNull());
+            gain.setAttribute("value", "-8");
+        }
+        {
+            ZipWriter out;
+            out.add("project.xml", doc.toString().toStdString());
+            out.add("metadata.xml", meta);
+            QFile f(QString::fromStdString(path));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const std::string bytes = out.finish();
+            f.write(bytes.data(), qint64(bytes.size()));
+        }
+        Project beforeUpdate = p;
+        History history;
+        DawUpdateResult upd = updateFromDawProject(p, *p.findSequence(original.id), path);
+        history.push("Update from DAW Session", beforeUpdate);
+        QVERIFY2(upd.ok, upd.error.c_str());
+        QCOMPARE(upd.moved, 1);
+        QCOMPARE(upd.gains, 1);
+        QCOMPARE(upd.trimmed + upd.pans + upd.fades + upd.added + upd.removed + upd.tracks + upd.markers, 0);
+        const Sequence& now = *p.findSequence(original.id);
+        const Clip* m2 = edit::clipById(now, mu);
+        QVERIFY(m2);
+        QCOMPARE(m2->start, FrameTime(70));
+        QCOMPARE(m2->duration, FrameTime(100));
+        QVERIFY(std::fabs(m2->audio.p("gain_db", 0) + 8) < 1e-9);
+        // Everything else as it was (the music's fade in moved with it).
+        Sequence expect = original;
+        Clip* m1 = edit::clipById(expect, mu);
+        m1->start = 70;
+        m1->audio.params["gain_db"] = Param(-8);
+        QVERIFY(now == expect);
+        QVERIFY(history.undo(p));
+        QVERIFY(*p.findSequence(original.id) == original);
+        Q_UNUSED(before);
+    }
+
     void fcpxml115CarriedThrough() {
         // A 1.15 file with natural motion blur, a semantic mask and the flags attribute reads with motion blur on, and
         // writes back the mask and the flags equal in canonical XML; the report names the filter Montage did not use, by

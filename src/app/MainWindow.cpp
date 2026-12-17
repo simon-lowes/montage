@@ -170,6 +170,7 @@ extern "C" {
 #include "DeckControl.h"
 #include "ProductionPanel.h"
 #include "core/AafImport.h"
+#include "core/DawProject.h"
 #include "core/AvidBinImport.h"
 #include "core/Production.h"
 #include "core/ProjectLock.h"
@@ -1663,6 +1664,58 @@ void MainWindow::buildMenus() {
         ->setObjectName(QStringLiteral("exportAafSound"));
     add(file, QT_TR_NOOP("Export AAF with Media…"), QKeySequence(), [this] { exportAafWithMediaDialog(); })
         ->setObjectName(QStringLiteral("exportAafAvid"));
+    add(file, QT_TR_NOOP("Export DAW Session…"), QKeySequence(), [this] {
+        // The sequence's sound as an open DAW session (DAWproject): its tracks, clips with fades and gains, markers.
+        const Sequence* sq = state_->sequence();
+        if (!sq) return;
+        QSettings st = appSettings();
+        QString path = QFileDialog::getSaveFileName(this, tr("Export DAW Session"),
+                                                    st.value("lastExportDir").toString() + "/" + QString::fromStdString(sq->name) + ".dawproject",
+                                                    tr("DAW sessions (*.dawproject)"));
+        if (path.isEmpty()) return;
+        if (!path.endsWith(QLatin1String(".dawproject"), Qt::CaseInsensitive)) path += QStringLiteral(".dawproject");
+        st.setValue("lastExportDir", QFileInfo(path).absolutePath());
+        DawExportResult res;
+        std::string err;
+        if (!exportDawProject(state_->project(), *sq, path.toStdString(), &res, &err)) {
+            QMessageBox::warning(this, tr("Export DAW Session"), QString::fromStdString(err));
+            return;
+        }
+        QStringList notes;
+        for (const std::string& w : res.warnings) notes << QString::fromStdString(w);
+        if (!notes.isEmpty()) QMessageBox::information(this, tr("Export DAW Session"), notes.join('\n'));
+        statusBar()->showMessage(tr("Exported %n clip(s) to %1", "", res.clips).arg(QFileInfo(path).fileName()), 10000);
+    })->setObjectName(QStringLiteral("exportDawSession"));
+    add(file, QT_TR_NOOP("Update Sequence from DAW Session…"), QKeySequence(), [this] {
+        // A session written from this sequence and edited in a DAW: its moves, trims, gains, pans, fades and markers
+        // taken back onto the sequence, in one undo step.
+        if (!state_->sequence()) return;
+        QSettings st = appSettings();
+        const QString path = QFileDialog::getOpenFileName(this, tr("Update Sequence from DAW Session"), st.value("lastImportTimelineDir").toString(),
+                                                          tr("DAW sessions (*.dawproject)"));
+        if (path.isEmpty()) return;
+        st.setValue("lastImportTimelineDir", QFileInfo(path).absolutePath());
+        const MediaProber prober = [](const std::string& f, MediaItem& m) { return probeMedia(f, m, nullptr); };
+        DawUpdateResult r;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        state_->edit(tr("Update from DAW Session"), [&](Project& p, Sequence& s) {
+            r = updateFromDawProject(p, s, path.toStdString(), prober);
+            return r.ok && r.changed();
+        });
+        QApplication::restoreOverrideCursor();
+        if (!r.ok) {
+            QMessageBox::warning(this, tr("Update Sequence from DAW Session"), QString::fromStdString(r.error));
+            return;
+        }
+        QStringList notes;
+        for (const std::string& w : r.warnings) notes << QString::fromStdString(w);
+        if (!notes.isEmpty()) QMessageBox::information(this, tr("Update Sequence from DAW Session"), notes.join('\n'));
+        statusBar()->showMessage(r.changed() ? tr("Updated from %1: %2 moved, %3 trimmed, %4 gain(s), %5 pan(s), %6 fade(s), %7 added, %8 removed")
+                                                   .arg(QFileInfo(path).fileName())
+                                                   .arg(r.moved).arg(r.trimmed).arg(r.gains).arg(r.pans).arg(r.fades).arg(r.added).arg(r.removed)
+                                             : tr("%1 has no changes for this sequence").arg(QFileInfo(path).fileName()),
+                                 10000);
+    })->setObjectName(QStringLiteral("updateFromDawSession"));
     add(file, QT_TR_NOOP("Export Film &Lists…"), QKeySequence(), [this] {
         // Cut, optical, dupe and pull lists, and (from an earlier version picked here) the change list.
         const Sequence* now = state_->sequence();
@@ -11916,9 +11969,9 @@ void MainWindow::exportAafWithMediaDialog() {
 void MainWindow::importTimeline() {
     QSettings st = appSettings();
     QString path = QFileDialog::getOpenFileName(this, tr("Import Timeline"), st.value("lastImportTimelineDir").toString(),
-                                                tr("Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;"
+                                                tr("Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb *.dawproject);;Final Cut Pro 7 XML (*.xml);;"
                                                    "FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;"
-                                                   "AAF (*.aaf);;Media Composer bin (*.avb);;"
+                                                   "AAF (*.aaf);;Media Composer bin (*.avb);;DAW session (*.dawproject);;"
                                                    "IMF composition (CPL*.xml ASSETMAP.xml)"));
     if (path.isEmpty()) return;
     importTimelineFrom(path);
@@ -11947,7 +12000,7 @@ void MainWindow::importTimelineFrom(QString path) {
     }
     st.setValue("lastImportTimelineDir", QFileInfo(path).absolutePath());
     const QString suffix = QFileInfo(path).suffix().toLower();
-    const std::string text = suffix == QLatin1String("aaf") || suffix == QLatin1String("avb") || imf ? std::string() : f.readAll().toStdString();
+    const std::string text = suffix == QLatin1String("aaf") || suffix == QLatin1String("avb") || suffix == QLatin1String("dawproject") || imf ? std::string() : f.readAll().toStdString();
     const MediaProber prober = [](const std::string& file, MediaItem& m) { return probeMedia(file, m, nullptr); };
     const QString ext = QFileInfo(path).suffix().toLower();
     // EDLs do not say their rate: take the open sequence's.
@@ -11969,6 +12022,7 @@ void MainWindow::importTimelineFrom(QString path) {
         r = imf                               ? importImf(p, path.toStdString(), prober)
             : ext == "aaf"                    ? importAaf(p, path.toStdString(), prober)
             : ext == "avb"                    ? importBin(p)
+            : ext == "dawproject"             ? importDawProject(p, path.toStdString(), fps, prober)
             : ext == "edl"                    ? importEdl(p, text, fps, prober, dir)
             : ext == "xml" || ext == "fcpxml" ? importXmlTimeline(p, text, prober)
                                               : importOtio(p, text, prober);
