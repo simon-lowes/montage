@@ -10860,10 +10860,19 @@ void McpServer::Impl::addTools() {
         "with any audio objects rendered into it; an ambisonic one (first to third order; a higher order's first "
         "three) a scene, a substream per "
         "component. The mix presentation carries the loudness measured in the layout and in stereo (BS.1770 integrated, "
-        "sample and true peak) and plays binaurally on headphones unless `binaural` is false. FLAC (lossless) or 24-bit "
-        "PCM, 48 kHz. Returns what the file holds, read back.",
+        "sample and true peak) and plays binaurally on headphones unless `binaural` is false. FLAC (lossless), 24-bit "
+        "PCM, Opus or AAC-LC (`bitrate` a channel), 48 kHz. A bed can be scalable: `layers` lists lower layouts carried "
+        "below it (lowest first: stereo, 3.1.2, 5.1, 5.1.2, 5.1.4, 7.1, 7.1.2), each a downmix by IAMF's rules with the "
+        "demixing parameters (`demix_mode`) a decoder takes the upper ones back apart by, so a player plays the layer "
+        "its speakers have; the loudness is given for each. `picture` puts the sequence's picture in the same MP4, coded "
+        "by an export preset (`picture_preset`, H.264, H.265, AV1 or VP9). Returns what the file holds, read back.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The .mp4, .m4a or .iamf to write"},
-            "codec":{"type":"string","enum":["flac","lpcm"],"default":"flac"},
+            "codec":{"type":"string","enum":["flac","lpcm","opus","aac"],"default":"flac"},
+            "bitrate":{"type":"integer","minimum":0,"default":0,"description":"Opus and AAC: bits a second for each channel (0: 64000 for Opus, 96000 for AAC)"},
+            "layers":{"type":"array","items":{"type":"string","enum":["stereo","3.1.2","5.1","5.1.2","5.1.4","7.1","7.1.2"]},"description":"A scalable bed's lower layers, lowest first"},
+            "demix_mode":{"type":"integer","enum":[0,1,2,4,5,6],"default":0,"description":"How the lower layers are downmixed (IAMF's demixing mode)"},
+            "picture":{"type":"boolean","default":false,"description":"The sequence's picture in the same MP4"},
+            "picture_preset":{"type":"string","default":"H.264 - High Quality","description":"The export preset the picture is coded by (montage_list_presets)"},
             "binaural":{"type":"boolean","default":true,"description":"On headphones: rendered binaurally (false: as stereo)"},
             "title":{"type":"string"},"in_out":{"type":"boolean","default":false,"description":"Only In to Out"}},
             "required":["project","path"]})json",
@@ -10872,7 +10881,19 @@ void McpServer::Impl::addTools() {
             const Sequence& s = l.seq();
             IamfSettings st;
             st.codec = str(a, "codec", "flac").toStdString();
-            if (st.codec != "flac" && st.codec != "lpcm") throw ArgError{"\"codec\" must be \"flac\" or \"lpcm\""};
+            if (st.codec != "flac" && st.codec != "lpcm" && st.codec != "opus" && st.codec != "aac")
+                throw ArgError{"\"codec\" must be \"flac\", \"lpcm\", \"opus\" or \"aac\""};
+            st.bitrate = std::max(0, a.value("bitrate").toInt());
+            for (const QJsonValue v : a.value("layers").toArray()) st.layers.push_back(v.toString().toStdString());
+            st.demixMode = a.value("demix_mode").toInt(0);
+            if (IamfDemixFactors f; !iamfDemixFactors(st.demixMode, f)) throw ArgError{"\"demix_mode\" is 0, 1, 2, 4, 5 or 6"};
+            if (std::string why; !st.layers.empty() && !iamfLayersValid(st.layers, s.audioLayout, &why)) throw ArgError{QString::fromStdString(why)};
+            st.picture = a.value("picture").toBool();
+            if (st.picture) {
+                const ExportPreset* pr = findExportPreset(str(a, "picture_preset", "H.264 - High Quality").toStdString());
+                if (!pr) throw ArgError{"Unknown picture_preset (see montage_list_presets)"};
+                st.video = pr->settings;
+            }
             st.binaural = a.value("binaural").toBool(true);
             st.title = str(a, "title", QString::fromStdString(s.name)).toStdString();
             st.inOut = a.value("in_out").toBool();
@@ -10883,6 +10904,14 @@ void McpServer::Impl::addTools() {
                 return fail(QString::fromStdString(err));
             IamfInfo info;
             if (!readIamfInfo(r.path, info, &err)) return fail(QString::fromStdString(err));
+            QJsonArray layers;
+            for (const IamfInfo::Layer& ly : info.layers)
+                layers.append(QJsonObject{{"layout", QString::fromStdString(iamfLayoutName(ly.loudspeakerLayout))}, {"substreams", ly.substreams},
+                                          {"output_gain_db", ly.outputGainDb}});
+            QJsonObject picture;
+            if (!info.videoCodec.empty())
+                picture = QJsonObject{{"codec", QString::fromStdString(info.videoCodec)}, {"width", info.videoWidth}, {"height", info.videoHeight},
+                                      {"frames", double(info.videoFrames)}, {"seconds", info.videoSeconds}};
             QJsonArray loudness;
             for (const IamfLoudness& m : info.loudness)
                 loudness.append(QJsonObject{{"layout", QString::fromStdString(m.layout)}, {"integrated_lufs", m.integrated},
@@ -10891,7 +10920,9 @@ void McpServer::Impl::addTools() {
                       QJsonObject{{"path", path}, {"layout", QString::fromStdString(r.layout)}, {"codec", QString::fromStdString(r.codec)},
                                   {"scene_based", info.sceneBased}, {"channels", r.channels}, {"substreams", info.substreams},
                                   {"coupled", info.coupled}, {"seconds", double(r.samples) / 48000.0}, {"frames", info.frames},
-                                  {"binaural", info.headphonesMode == 1}, {"loudness", loudness}});
+                                  {"binaural", info.headphonesMode == 1}, {"loudness", loudness}, {"layers", layers},
+                                  {"codec_delay", r.codecDelay}, {"demix_modes", int(info.demixModes.size())},
+                                  {"picture", picture}});
         });
 
     add("montage_super_scale", "Super Scale a file",

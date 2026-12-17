@@ -19716,10 +19716,312 @@ private slots:
         // Stopping leaves no file; a layout IAMF has none for, or another codec, is refused.
         QVERIFY(!exportIamf(p, s, st, path("stopped.mp4"), nullptr, [](double) { return false; }, &err));
         QVERIFY(!QFileInfo::exists(QString::fromStdString(path("stopped.mp4"))));
-        st.codec = "aac";
-        QVERIFY(!exportIamf(p, s, st, path("aac.mp4"), nullptr, {}, &err));
+        st.codec = "mp3";
+        QVERIFY(!exportIamf(p, s, st, path("mp3.mp4"), nullptr, {}, &err));
         QCOMPARE(iamfLoudspeakerLayout("9.1.6"), -1);
         QCOMPARE(iamfSubstreams("5.1"), (std::vector<std::vector<int>>{{0, 1}, {4, 5}, {2}, {3}}));
+    }
+
+    void iamfLayersCodecsAndPicture() {
+        // A bed with a tone on each speaker (100 Hz apart in Montage's channel order, 60 Hz to the LFE), as the IAMF test
+        // above makes it.
+        const int rate = 48000;
+        auto toneBed = [&](Project& p, Sequence& s, const char* layout, const char* tag) {
+            s.fps = Rational{25, 1};
+            s.audioLayout = layout;
+            const std::vector<Speaker>& speakers = layoutSpeakers(layout);
+            for (int c = 0; c < int(speakers.size()); ++c) {
+                const double hz = speakers[size_t(c)].lfe ? 60.0 : 200.0 + 100.0 * c;
+                std::vector<float> x(size_t(rate) * 2);
+                for (size_t i = 0; i < x.size(); ++i) x[i] = float(0.25 * std::sin(2 * M_PI * hz * double(i) / rate));
+                const std::string f = path((std::string(tag) + std::to_string(c) + ".wav").c_str());
+                if (!writeMonoWav(f, x, rate)) return false;
+                p.media.push_back(probeOrFail(p, f));
+                while (int(s.audioTracks.size()) <= c) edit::addTrack(p, s, TrackKind::Audio);
+                if (!edit::placeMedia(p, s, p.media.back().id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, c}, false).ok) return false;
+                SurroundPan& pan = s.audioTracks[size_t(c)].surround;
+                const double a = speakers[size_t(c)].angle * M_PI / 180;
+                pan.x = std::sin(a), pan.y = std::cos(a), pan.z = speakers[size_t(c)].elevation > 0 ? 1 : 0, pan.width = 0;
+                if (speakers[size_t(c)].lfe) pan.lfeDb = 10;
+            }
+            return true;
+        };
+        auto mixOf = [&](const Project& p, const Sequence& s, int64_t total) {
+            std::vector<float> mix(size_t(total) * size_t(layoutChannels(s.audioLayout)));
+            Sequence at48 = s;
+            at48.sampleRate = rate;
+            AudioMixer mixer;
+            mixer.mixLayout(p, at48, 0, int(total), mix.data());
+            return mix;
+        };
+        // How far `b` is from `ref` on each channel (dB of the error to the signal), away from the ends.
+        auto worstSnr = [&](const std::vector<float>& b, const std::vector<float>& ref, int chs) {
+            double worst = 1e9;
+            const size_t n = std::min(b.size(), ref.size()) / size_t(chs);
+            for (int c = 0; c < chs; ++c) {
+                double sig = 0, err = 0;
+                for (size_t i = 2400; i + 2400 < n; ++i) {
+                    const double r = ref[i * size_t(chs) + size_t(c)], e = b[i * size_t(chs) + size_t(c)] - r;
+                    sig += r * r, err += e * e;
+                }
+                worst = std::min(worst, 10 * std::log10(sig / std::max(err, 1e-20)));
+            }
+            return worst;
+        };
+        auto maxError = [](const std::vector<float>& b, const std::vector<float>& ref) {
+            double m = b.size() == ref.size() ? 0 : 1e9;
+            for (size_t i = 0; i < std::min(b.size(), ref.size()); ++i) m = std::max(m, double(std::fabs(b[i] - ref[i])));
+            return m;
+        };
+        const QByteArray iamfdec = qgetenv("MONTAGE_TEST_IAMFDEC");
+        auto decodeWith = [&](const std::string& in, const char* system, int& chs, std::vector<float>& out) {
+            QProcess run;
+            const std::string wav = in + system + ".wav";
+            const bool isMp4 = QString::fromStdString(in).endsWith(".mp4");
+            run.start(QString::fromLocal8Bit(iamfdec), {isMp4 ? "-i1" : "-i0", "-o3", QString::fromStdString(wav), system, "-d", "24",
+                                                        "-disable_limiter", QString::fromStdString(in)});
+            if (!run.waitForFinished(120000) || run.exitCode() != 0) return QString::fromLocal8Bit(run.readAllStandardError() + run.readAllStandardOutput());
+            out = readPcmWav(wav, chs);
+            return QString();
+        };
+        std::string err;
+
+        // Opus and AAC: each substream decodes to the mix within the codec's error, the codec's delay trimmed (at the
+        // start of the first frames and by the MP4's edit) so the sound is where it was, as long as it was.
+        {
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            QVERIFY(toneBed(p, s, "5.1.2", "iamf512-"));
+            const int64_t total = std::llround(double(s.duration()) * rate / s.fpsValue());
+            const std::vector<float> mix = mixOf(p, s, total);
+            for (const char* codec : {"opus", "aac"}) {
+                const bool opus = std::string(codec) == "opus";
+                IamfSettings st;
+                st.codec = codec;
+                IamfResult r;
+                const std::string mp4 = path((std::string("tones512-") + codec + ".mp4").c_str());
+                QVERIFY2(exportIamf(p, s, st, mp4, &r, {}, &err), err.c_str());
+                const int n = opus ? 960 : 1024;
+                QVERIFY(r.substreams == 5 && r.coupled == 3 && r.codecDelay > 0 && r.codecDelay < 2 * n);
+                QCOMPARE(r.frames, int((total + r.codecDelay + n - 1) / n));
+                IamfInfo info;
+                QVERIFY2(readIamfInfo(mp4, info, &err), err.c_str());
+                QCOMPARE(info.codec, std::string(opus ? "Opus" : "mp4a"));
+                QVERIFY(info.samplesPerFrame == n && info.sampleRate == rate && info.rollDistance == (opus ? -4 : -1));
+                if (opus) QCOMPARE(info.preSkip, r.codecDelay);
+                else QVERIFY(info.aacObjectType == 2 && info.aacChannelConfiguration == 2);
+                QCOMPARE(info.trimmedAtStart, int64_t(r.codecDelay));
+                QCOMPARE(info.trimmedAtEnd, int64_t(r.frames) * n - total - r.codecDelay);
+                QCOMPARE(info.editMediaTime, int64_t(r.codecDelay));
+                QVERIFY(std::fabs(info.audioSeconds - double(total) / rate) < 1e-3);
+                IamfDecoded dec;
+                QVERIFY2(decodeIamf(mp4, dec, {}, &err), err.c_str());
+                QVERIFY(dec.layout == "5.1.2" && dec.channels == 8);
+                QCOMPARE(int64_t(dec.samples.size() / 8), total);
+                const double snr = worstSnr(dec.samples, mix, 8);
+                QVERIFY2(snr > 20, qPrintable(QString("%1: %2 dB").arg(codec).arg(snr)));
+                if (!iamfdec.isEmpty()) {
+                    // The reference decoder: the same sound, as long, in the same place (5.1.2's order is Montage's).
+                    int chs = 0;
+                    std::vector<float> ref;
+                    const QString failed = decodeWith(mp4, "-s2", chs, ref);
+                    QVERIFY2(failed.isEmpty(), qPrintable(failed));
+                    QCOMPARE(chs, 8);
+                    QCOMPARE(int64_t(ref.size() / 8), total);
+                    const double refSnr = worstSnr(ref, mix, 8);
+                    QVERIFY2(refSnr > 20, qPrintable(QString("iamfdec %1: %2 dB").arg(codec).arg(refSnr)));
+                }
+            }
+        }
+
+        // A scalable 7.1.4 bed over stereo, 5.1 and 5.1.2 (FLAC, demixing mode 1: the surrounds folded in at -3 dB): each
+        // layer the downmix IAMF's rules make, the demixing mode in every frame, the top layer taken back apart exactly.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        QVERIFY(toneBed(p, s, "7.1.4", "iamf714s-"));
+        const int64_t total = std::llround(double(s.duration()) * rate / s.fpsValue());
+        const std::vector<float> mix = mixOf(p, s, total);
+        IamfSettings st;
+        st.layers = {"stereo", "5.1", "5.1.2"};
+        st.demixMode = 1;
+        IamfResult r;
+        const std::string scalable = path("scalable714.mp4"), scalableBare = path("scalable714.iamf");
+        QVERIFY2(exportIamf(p, s, st, scalable, &r, {}, &err), err.c_str());
+        QVERIFY2(exportIamf(p, s, st, scalableBare, nullptr, {}, &err), err.c_str());
+        QCOMPARE(r.layers, (std::vector<std::string>{"stereo", "5.1", "5.1.2", "7.1.4"}));
+        // (an output gain on the stereo pair and 5.1.2's overhead pair, the downmixes those layers carry; 5.1 adds the
+        // top layout's own front pair, centre and LFE)
+        {
+            QString gains;
+            for (const double g : r.outputGainDb) gains += QString::number(g) + " ";
+            QVERIFY2(r.substreams == 7 && r.outputGainDb.size() == 4 && r.outputGainDb[0] > 0 && r.outputGainDb[1] == 0 && r.outputGainDb[2] > 0 &&
+                         r.outputGainDb[3] == 0,
+                     qPrintable(QStringLiteral("%1 substreams, gains %2").arg(r.substreams).arg(gains)));
+        }
+        // The loudness in each layer's layout, the top first.
+        QCOMPARE(r.loudness.size(), size_t(4));
+        QVERIFY(r.loudness[0].layout == "7.1.4" && r.loudness[1].layout == "5.1.2" && r.loudness[2].layout == "5.1" && r.loudness[3].layout == "stereo");
+        for (const std::string& f : {scalable, scalableBare}) {
+            IamfInfo info;
+            QVERIFY2(readIamfInfo(f, info, &err), err.c_str());
+            QCOMPARE(info.layers.size(), size_t(4));
+            const int codes[4] = {1, 2, 3, 7}, subs[4] = {1, 3, 1, 2};
+            for (size_t l = 0; l < 4; ++l) {
+                QCOMPARE(info.layers[l].loudspeakerLayout, codes[l]);
+                QCOMPARE(info.layers[l].substreams, subs[l]);
+                QVERIFY(std::fabs(info.layers[l].outputGainDb - r.outputGainDb[l]) < 1e-9);
+            }
+            QVERIFY(info.loudspeakerLayout == 7 && info.substreams == 7);
+            QCOMPARE(info.layers[0].outputGainFlags, 0x30);  // L and R
+            QCOMPARE(info.layers[1].outputGainFlags, 0);
+            QCOMPARE(info.layers[2].outputGainFlags, 0x03);  // Ltf and Rtf
+            QVERIFY(info.demixParameterId >= 0 && info.demixRate == rate && info.demixDuration == 960);
+            QVERIFY(info.defaultDemixMode == 1 && info.defaultW == 0);
+            QCOMPARE(int(info.demixModes.size()), r.frames);
+            QVERIFY(std::all_of(info.demixModes.begin(), info.demixModes.end(), [](int m) { return m == 1; }));
+            QCOMPARE(info.loudnessSoundSystems, (std::vector<int>{9, 2, 1, 0}));
+        }
+        // Decoded: the top layer is the mix; each one below the mix as IAMF downmixes it, with mode 1's factors
+        // (alpha = beta = gamma = delta = 0.707). Montage's 7.1.4: L R C LFE Lb Rb Ls Rs Ltf Rtf Ltr Rtr.
+        const size_t frames = size_t(total);
+        std::vector<float> want51(frames * 6), want512(frames * 8), want20(frames * 2);
+        for (size_t i = 0; i < frames; ++i) {
+            const float* m = &mix[i * 12];
+            const float k = 0.707f;
+            const float sl = k * m[6] + k * m[4], sr = k * m[7] + k * m[5];
+            const float l3 = m[0] + k * sl, r3 = m[1] + k * sr;
+            const float five[6] = {m[0], m[1], m[2], m[3], sl, sr};
+            std::copy(five, five + 6, &want51[i * 6]);
+            std::copy(five, five + 6, &want512[i * 8]);
+            want512[i * 8 + 6] = m[8] + k * m[10], want512[i * 8 + 7] = m[9] + k * m[11];
+            want20[i * 2] = l3 + k * m[2], want20[i * 2 + 1] = r3 + k * m[2];
+        }
+        std::map<std::string, std::vector<float>> decoded;
+        for (const std::string& f : {scalable, scalableBare})
+            for (const auto& [layer, want] : std::vector<std::pair<std::string, const std::vector<float>*>>{
+                     {"", &mix}, {"5.1.2", &want512}, {"5.1", &want51}, {"stereo", &want20}}) {
+                IamfDecoded dec;
+                QVERIFY2(decodeIamf(f, dec, layer, &err), err.c_str());
+                QCOMPARE(dec.layout, layer.empty() ? std::string("7.1.4") : layer);
+                const double e = maxError(dec.samples, *want);
+                QVERIFY2(e < 3e-4, qPrintable(QString("%1 %2: %3").arg(QString::fromStdString(f), QString::fromStdString(layer)).arg(e)));
+                decoded[layer] = dec.samples;
+            }
+        IamfDecoded none;
+        QVERIFY(!decodeIamf(scalable, none, "7.1", &err));
+        if (!iamfdec.isEmpty()) {
+            // The reference decoder reads the layers, their output gain and the demixing parameters as they were meant:
+            // each layout it plays is the layer decoded here.
+            const int toMontage[12] = {0, 1, 2, 3, 6, 7, 4, 5, 8, 9, 10, 11};
+            for (const auto& [system, layer] : std::vector<std::pair<const char*, std::string>>{{"-s9", ""}, {"-s2", "5.1.2"}, {"-s1", "5.1"}, {"-s0", "stereo"}}) {
+                int chs = 0;
+                std::vector<float> ref;
+                const QString failed = decodeWith(scalable, system, chs, ref);
+                QVERIFY2(failed.isEmpty(), qPrintable(failed));
+                std::vector<float> ours = ref;
+                if (chs == 12)
+                    for (size_t i = 0; i < ref.size() / 12; ++i)
+                        for (int c = 0; c < 12; ++c) ours[i * 12 + size_t(toMontage[c])] = ref[i * 12 + size_t(c)];
+                QCOMPARE(chs, int(decoded[layer].size() / frames));
+                // (libiamf's decoder smooths each channel it demixes into the next frame over the first eighth of
+                // every 960-sample frame, by a recon gain of 1 when the stream has none: its symmetric Hann windows
+                // there sum to within 1.4 % of 1, so those samples are held to that.)
+                double steady = 0, overlap = 0;
+                for (size_t i = 0; i < ours.size(); ++i) {
+                    const double d = std::fabs(double(ours[i]) - double(decoded[layer][i]));
+                    if ((i / size_t(chs)) % 960 >= 120) steady = std::max(steady, d);
+                    else overlap = std::max(overlap, d - 0.014 * std::fabs(double(decoded[layer][i])));
+                }
+                QVERIFY2(steady < 1e-4 && overlap < 1e-4, qPrintable(QString("iamfdec %1: %2, %3 where it smooths").arg(system).arg(steady).arg(overlap)));
+            }
+        }
+        // Layers are refused where they cannot sit: above the bed, out of order, 3.1.2 over anything but stereo.
+        QVERIFY(!iamfLayersValid({"7.1.4"}, "7.1.4"));
+        QVERIFY(!iamfLayersValid({"5.1.2", "5.1"}, "7.1.4"));
+        QVERIFY(!iamfLayersValid({"5.1", "3.1.2"}, "7.1.4"));
+        QVERIFY(!iamfLayersValid({"7.1"}, "5.1.4"));
+        QVERIFY(iamfLayersValid({"stereo", "3.1.2", "5.1.2"}, "7.1.4"));
+        st.demixMode = 3;
+        QVERIFY(!exportIamf(p, s, st, path("mode3.mp4"), nullptr, {}, &err));
+
+        // Over MCP: Opus, the bed over stereo and 5.1.
+        {
+            const QString project = QString::fromStdString(path("iamf-layers.montage"));
+            QVERIFY(saveProject(p, project.toStdString()));
+            McpServer server;
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_export_iamf"},
+                                                         {"arguments", QJsonObject{{"project", project}, {"path", QString::fromStdString(path("mcp-layers.mp4"))},
+                                                                                   {"codec", "opus"}, {"layers", QJsonArray{"stereo", "5.1"}}, {"demix_mode", 4}}},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            const QJsonObject res = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());
+            const QJsonObject out = res.value("structuredContent").toObject();
+            QVERIFY(out.value("codec").toString() == "opus" && out.value("layers").toArray().size() == 3 && out.value("codec_delay").toInt() > 0);
+            QCOMPARE(out.value("demix_modes").toInt(), out.value("frames").toInt());
+        }
+
+        // The picture in the same MP4: a white frame at one second and a burst of sound at the same moment, both there,
+        // in step, as long as each other.
+        {
+            Project q = makeDefaultProject();
+            Sequence& v = *q.active();
+            v.fps = Rational{25, 1};
+            v.width = 320, v.height = 180;
+            QImage white(320, 180, QImage::Format_RGB32);
+            white.fill(Qt::white);
+            QVERIFY(white.save(QString::fromStdString(path("iamf-flash.png"))));
+            std::vector<float> x(size_t(rate) * 2);
+            for (size_t i = size_t(rate); i < size_t(rate) * 6 / 5; ++i) x[i] = float(0.5 * std::sin(2 * M_PI * 1000 * double(i) / rate));
+            QVERIFY(writeMonoWav(path("iamf-burst.wav"), x, rate));
+            q.media.push_back(probeOrFail(q, path("iamf-burst.wav")));
+            QVERIFY(edit::placeMedia(q, v, q.media.back().id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+            q.media.push_back(probeOrFail(q, path("iamf-flash.png")));
+            QVERIFY(edit::placeMedia(q, v, q.media.back().id, 25, 0, 1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false, true, false).ok);
+            QCOMPARE(v.duration(), FrameTime(50));
+            IamfSettings ps;
+            ps.codec = "aac";
+            ps.picture = true;
+            ps.video.videoCodec = "libx264";
+            IamfResult pr;
+            const std::string both = path("picture-iamf.mp4");
+            QVERIFY2(exportIamf(q, v, ps, both, &pr, {}, &err), err.c_str());
+            QVERIFY(pr.videoCodec == "libx264" && pr.videoFrames == 50);
+            QVERIFY(!QFileInfo::exists(QString::fromStdString(both + ".picture.mp4")));
+            IamfInfo info;
+            QVERIFY2(readIamfInfo(both, info, &err), err.c_str());
+            QVERIFY(info.videoCodec == "avc1" && info.videoWidth == 320 && info.videoHeight == 180 && info.videoFrames == 50);
+            QVERIFY2(std::fabs(info.videoSeconds - 2) < 0.041 && std::fabs(info.audioSeconds - 2) < 1e-3,
+                     qPrintable(QString("%1 %2").arg(info.videoSeconds).arg(info.audioSeconds)));
+            // The white frame where it was put.
+            VideoDecoder dec;
+            QVERIFY(dec.open(both));
+            int brightest = -1;
+            float most = -1;
+            for (int k = 0; k < 50; ++k) {
+                const Frame16Ptr f = dec.frameAt((k + 0.5) / 25.0);
+                QVERIFY(f);
+                const float y = toImage(*f).at(160, 90)[1];
+                if (y > most) most = y, brightest = k;
+            }
+            QVERIFY(brightest == 25 && most > 0.9f);
+            // The burst at one second, in the decoded sound and as the reference decoder plays it.
+            auto onset = [](const std::vector<float>& b, int chs) {
+                for (size_t i = 0; i < b.size() / size_t(chs); ++i)
+                    if (std::fabs(b[i * size_t(chs)]) > 0.1f) return double(i) / 48000;
+                return -1.0;
+            };
+            IamfDecoded sound;
+            QVERIFY2(decodeIamf(both, sound, {}, &err), err.c_str());
+            QCOMPARE(int64_t(sound.samples.size() / 2), int64_t(rate) * 2);
+            QVERIFY2(std::fabs(onset(sound.samples, 2) - 1.0) < 0.002, qPrintable(QString::number(onset(sound.samples, 2))));
+            // (Not through the reference decoder: its MP4 reader takes a file of sound alone, reading every track's
+            // sample tables as the sound's.)
+            // The bare stream has no room for a picture.
+            QVERIFY(!exportIamf(q, v, ps, path("picture.iamf"), nullptr, {}, &err));
+        }
     }
 
     void surroundMixExportAndStems() {

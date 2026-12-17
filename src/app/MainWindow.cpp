@@ -8845,7 +8845,60 @@ void MainWindow::exportIamfDialog() {
     auto* codec = new QComboBox;
     codec->addItem(tr("FLAC (lossless)"), QStringLiteral("flac"));
     codec->addItem(tr("PCM, 24-bit"), QStringLiteral("lpcm"));
+    if (avcodec_find_encoder_by_name("libopus") || avcodec_find_encoder(AV_CODEC_ID_OPUS)) codec->addItem(tr("Opus"), QStringLiteral("opus"));
+    if (avcodec_find_encoder(AV_CODEC_ID_AAC)) codec->addItem(tr("AAC"), QStringLiteral("aac"));
+    codec->setObjectName(QStringLiteral("iamfCodec"));
     form->addRow(tr("Codec:"), codec);
+    auto* bitrate = new QSpinBox;
+    bitrate->setObjectName(QStringLiteral("iamfBitrate"));
+    bitrate->setRange(16, 320);
+    bitrate->setSuffix(tr(" kb/s a channel"));
+    auto syncBitrate = [codec, bitrate] {
+        const QString c = codec->currentData().toString();
+        bitrate->setEnabled(c == QLatin1String("opus") || c == QLatin1String("aac"));
+        bitrate->setValue(c == QLatin1String("aac") ? 96 : 64);
+    };
+    syncBitrate();
+    connect(codec, &QComboBox::currentIndexChanged, &dlg, syncBitrate);
+    form->addRow(tr("Bitrate:"), bitrate);
+    // A bed's lower layers, each a layout a player with fewer speakers plays.
+    std::vector<QCheckBox*> layerBoxes;
+    auto* layerRow = new QHBoxLayout;
+    for (const char* name : {"stereo", "3.1.2", "5.1", "5.1.2", "5.1.4", "7.1", "7.1.2"}) {
+        if (ambisonicOrder(s->audioLayout) > 0 || !iamfLayersValid({name}, s->audioLayout)) continue;
+        auto* box = new QCheckBox(QString::fromLatin1(name));
+        box->setObjectName(QStringLiteral("iamfLayer_") + QString::fromLatin1(name));
+        layerBoxes.push_back(box);
+        layerRow->addWidget(box);
+    }
+    auto* demix = new QComboBox;
+    demix->setObjectName(QStringLiteral("iamfDemixMode"));
+    demix->addItem(tr("Surrounds at full level"), 0);
+    demix->addItem(tr("Surrounds at -3 dB"), 1);
+    demix->addItem(tr("Surrounds at -1.25 dB"), 2);
+    demix->addItem(tr("Surrounds at full level, overhead weighted"), 4);
+    demix->addItem(tr("Surrounds at -3 dB, overhead weighted"), 5);
+    demix->addItem(tr("Surrounds at -1.25 dB, overhead weighted"), 6);
+    if (!layerBoxes.empty()) {
+        layerRow->addStretch();
+        form->addRow(tr("Layers below:"), layerRow);
+        form->addRow(tr("Downmix:"), demix);
+    } else {
+        delete layerRow;
+        demix->hide();
+    }
+    auto* picture = new QCheckBox(tr("The picture in the same MP4"));
+    picture->setObjectName(QStringLiteral("iamfPicture"));
+    auto* videoCodec = new QComboBox;
+    videoCodec->setObjectName(QStringLiteral("iamfVideoCodec"));
+    videoCodec->addItem(tr("H.264"), QStringLiteral("libx264"));
+    if (avcodec_find_encoder_by_name("libx265")) videoCodec->addItem(tr("HEVC"), QStringLiteral("libx265"));
+    if (avcodec_find_encoder_by_name("libsvtav1")) videoCodec->addItem(tr("AV1"), QStringLiteral("libsvtav1"));
+    if (avcodec_find_encoder_by_name("libvpx-vp9")) videoCodec->addItem(tr("VP9"), QStringLiteral("libvpx-vp9"));
+    videoCodec->setEnabled(false);
+    connect(picture, &QCheckBox::toggled, videoCodec, &QWidget::setEnabled);
+    form->addRow(picture);
+    form->addRow(tr("Picture codec:"), videoCodec);
     auto* binaural = new QCheckBox(tr("Binaural on headphones"));
     binaural->setChecked(true);
     form->addRow(binaural);
@@ -8858,11 +8911,25 @@ void MainWindow::exportIamfDialog() {
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     form->addRow(buttons);
     if (dlg.exec() != QDialog::Accepted) return;
-    const QString path = QFileDialog::getSaveFileName(this, tr("Export Immersive Audio (IAMF)"), QString::fromStdString(s->name) + QStringLiteral(".mp4"),
-                                                      tr("IAMF in MP4 (*.mp4 *.m4a);;IAMF stream (*.iamf)"));
-    if (path.isEmpty()) return;
     IamfSettings st;
+    for (QCheckBox* box : layerBoxes)
+        if (box->isChecked()) st.layers.push_back(box->text().toStdString());
+    if (std::string why; !st.layers.empty() && !iamfLayersValid(st.layers, s->audioLayout, &why)) {
+        state_->message(tr("No IAMF file: %1").arg(QString::fromStdString(why)), 8000);
+        return;
+    }
+    st.demixMode = demix->currentData().toInt();
+    st.picture = picture->isChecked();
+    if (st.picture) {
+        const ExportPreset* pr = findExportPreset("H.264 - High Quality");
+        if (pr) st.video = pr->settings;
+        st.video.videoCodec = videoCodec->currentData().toString().toStdString();
+    }
+    const QString path = QFileDialog::getSaveFileName(this, tr("Export Immersive Audio (IAMF)"), QString::fromStdString(s->name) + QStringLiteral(".mp4"),
+                                                      st.picture ? tr("IAMF in MP4 (*.mp4)") : tr("IAMF in MP4 (*.mp4 *.m4a);;IAMF stream (*.iamf)"));
+    if (path.isEmpty()) return;
     st.codec = codec->currentData().toString().toStdString();
+    st.bitrate = bitrate->value() * 1000;
     st.binaural = binaural->isChecked();
     st.inOut = inOut->isChecked();
     st.title = s->name;
