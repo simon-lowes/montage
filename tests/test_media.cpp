@@ -10,6 +10,8 @@
 #include <QPainter>
 #include <QProcess>
 #include <QUdpSocket>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QJsonObject>
@@ -31,6 +33,7 @@
 #include <mutex>
 #include <optional>
 #include <deque>
+#include <future>
 #include <set>
 #include <QImage>
 #include <QMatrix4x4>
@@ -292,6 +295,9 @@
 #include "render/Titles.h"
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
+#include "render/FarmServer.h"
+#include "render/FarmStore.h"
+#include "render/FarmWire.h"
 #include "render/DcpMxf.h"
 #include "render/Imf.h"
 #include "render/SegmentedExport.h"
@@ -36277,6 +36283,575 @@ private slots:
             }
             QVERIFY(named);
         }
+    }
+
+    void farmNodeLimits() {
+        // ---- What a node takes: encoders by name or by kind, the memory a job needs, the GPU; and what it lacks.
+        FarmLimits lim;
+        FarmNeeds need;
+        need.codec = "prores_ks";
+        need.memoryGb = 3;
+        std::string why;
+        QVERIFY(farmNodeMayTake(lim, need));  // (no limits: anything)
+        lim.codecs = {"h264", "dnxhd"};
+        QVERIFY(!farmNodeMayTake(lim, need, &why));
+        QVERIFY2(why.find("prores_ks") != std::string::npos, why.c_str());
+        for (const char* c : {"libx264", "hw_h264", "dnxhd"}) {
+            need.codec = c;
+            QVERIFY2(farmNodeMayTake(lim, need), c);
+        }
+        lim.memoryGb = 2;
+        QVERIFY(!farmNodeMayTake(lim, need, &why));
+        QVERIFY2(why.find("3.0 GB") != std::string::npos && why.find("2.0 GB") != std::string::npos, why.c_str());
+        lim.memoryGb = 3;
+        QVERIFY(farmNodeMayTake(lim, need));
+        need.gpu = true;
+        lim.gpu = false;
+        QVERIFY(!farmNodeMayTake(lim, need, &why));
+        QVERIFY2(why.find("GPU") != std::string::npos, why.c_str());
+        QCOMPARE(farmLimitsText(lim), std::string("h264, dnxhd; up to 3.0 GB; no GPU"));
+        QVERIFY(farmMemoryGb() > 0.5);
+        // A job's needs as estimated when it is sent: pictures of its coded size in flight, plus the program; a sender's
+        // own figure and GPU wins.
+        Sequence hd;
+        hd.width = 1920, hd.height = 1080;
+        ExportSettings x264;
+        QCOMPARE(farmJobNeeds(hd, x264).memoryGb, 1.2);
+        QCOMPARE(farmJobNeeds(hd, x264).codec, std::string("libx264"));
+        QVERIFY(!farmJobNeeds(hd, x264).gpu);
+        Sequence uhd = hd;
+        uhd.width = 3840, uhd.height = 2160;
+        QCOMPARE(farmJobNeeds(uhd, x264).memoryGb, 3.5);
+        ExportSettings drawn = x264;
+        drawn.gpu = true;
+        QVERIFY(farmJobNeeds(hd, drawn).gpu);
+        FarmJobExtras extras;
+        extras.memoryGb = 12;
+        extras.gpu = true;
+        QCOMPARE(farmJobNeeds(hd, x264, &extras).memoryGb, 12.0);
+        QVERIFY(farmJobNeeds(hd, x264, &extras).gpu);
+        Sequence dci = hd;
+        dci.width = 4096, dci.height = 2160;
+        QCOMPARE(farmPackageNeeds(dci).memoryGb, 2.6);
+        QCOMPARE(farmPackageNeeds(dci).codec, std::string("jpeg2000"));
+        // Hardware encoders refused on one thread only.
+        QVERIFY(hwEncodersOnThisThread());
+        setHwEncodersOnThisThread(false);
+        QVERIFY(!hwEncodersOnThisThread());
+        QCOMPARE(pickHwEncoder("h264", 1920, 1080, 25, 1), std::string());
+        bool elsewhere = false;
+        std::thread([&] { elsewhere = hwEncodersOnThisThread(); }).join();
+        QVERIFY(elsewhere);
+        setHwEncodersOnThisThread(true);
+        QVERIFY(hwEncodersOnThisThread());
+
+        // ---- A node with limits takes only the jobs they allow, says once why it left each of the others, and says its
+        // limits in its heartbeat; the queue says why a job waits when no node answering may take it.
+        QTemporaryDir dir;
+        const std::string farm = (dir.path() + "/farm").toStdString();
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        const Id seq = p.active()->id;
+        ExportSettings st;
+        st.audioCodec = "none";
+        std::string err, prores, big, gpu, hardware;
+        auto send = [&](const char* name, const char* codec, const FarmJobExtras* ex, std::string* id) {
+            ExportSettings s = st;
+            s.videoCodec = codec;
+            s.path = (dir.path() + "/out/" + name + (std::string(codec) == "prores_ks" ? ".mov" : ".mp4")).toStdString();
+            return submitFarmJob(farm, name, p, seq, s, 0, id, &err, 1, ex);
+        };
+        QVERIFY2(send("prores", "prores_ks", nullptr, &prores), err.c_str());
+        FarmJobExtras needsMuch;
+        needsMuch.memoryGb = 64;
+        QVERIFY2(send("big", "libx264", &needsMuch, &big), err.c_str());
+        FarmJobExtras needsGpu;
+        needsGpu.gpu = true;
+        QVERIFY2(send("gpu", "libx264", &needsGpu, &gpu), err.c_str());
+        QVERIFY2(send("hardware", "hw_h264", nullptr, &hardware), err.c_str());
+        std::map<std::string, FarmJob> sent;
+        for (const FarmJob& j : farmJobs(farm)) sent[j.id] = j;
+        QCOMPARE(sent.size(), size_t(4));
+        QCOMPARE(sent[prores].needs.codec, std::string("prores_ks"));
+        QCOMPARE(sent[big].needs.memoryGb, 64.0);
+        QVERIFY(sent[gpu].needs.gpu && !sent[big].needs.gpu);
+        QCOMPARE(sent[hardware].needs.codec, std::string("hw_h264"));
+        // What a waiting job waits on, with the nodes answering.
+        FarmNodeInfo small;
+        small.name = "Small";
+        small.state = "idle";
+        small.limits.codecs = {"h264"};
+        small.limits.memoryGb = 8;
+        small.limits.gpu = false;
+        QCOMPARE(farmJobBlocked(sent[prores], {}), std::string());  // (no node answering: nothing to say)
+        QCOMPARE(farmJobBlocked(sent[hardware], {small}), std::string());
+        QCOMPARE(farmJobBlocked(sent[prores], {small}), std::string("no node answering may take it: it is coded with prores_ks, which the node does not take"));
+        QVERIFY(farmJobBlocked(sent[big], {small}).find("64.0 GB") != std::string::npos);
+        QVERIFY(farmJobBlocked(sent[gpu], {small}).find("GPU") != std::string::npos);
+        FarmNodeInfo any;
+        any.limits.memoryGb = 128;
+        QCOMPARE(farmJobBlocked(sent[big], {small, any}), std::string());
+        FarmNodeOptions o;
+        o.farm = farm;
+        o.name = "Small";
+        o.once = true;
+        o.limits = small.limits;
+        QStringList log;
+        o.log = [&](const std::string& l) { log << QString::fromStdString(l); };
+        int rendered = 0;
+        QVERIFY2(runFarmNode(o, &rendered, &err), err.c_str());
+        QCOMPARE(rendered, 1);
+        const QString said = log.join('\n');
+        QVERIFY2(said.contains("Node Small on ") && said.contains("h264; up to 8.0 GB; no GPU"), qPrintable(said));
+        for (const std::string& left : {prores, big, gpu}) QCOMPARE(said.count(QString::fromStdString("Left " + left + " for another node: ")), 1);
+        for (const FarmJob& j : farmJobs(farm)) sent[j.id] = j;
+        QVERIFY2(sent[hardware].state == FarmState::Done && sent[hardware].node == "Small", sent[hardware].error.c_str());
+        // (Its GPU kept for other work: the hardware family coded in software.)
+        QCOMPARE(sent[hardware].encoder, std::string("libx264"));
+        for (const std::string& left : {prores, big, gpu}) QCOMPARE(sent[left].state, FarmState::Waiting);
+        const std::vector<FarmNodeInfo> nodes = farmNodes(farm);
+        QCOMPARE(nodes.size(), size_t(1));
+        QCOMPARE(nodes[0].limits.codecs, std::vector<std::string>{"h264"});
+        QCOMPARE(nodes[0].limits.memoryGb, 8.0);
+        QVERIFY(!nodes[0].limits.gpu);
+        QCOMPARE(nodes[0].encoders.at("h264"), std::string("libx264"));
+        QCOMPARE(nodes[0].encoders.at("hevc"), std::string("libx265"));
+        QVERIFY(farmNodesAnswering(farm).empty());  // (stopped)
+        // A node without those limits takes the rest.
+        o.name = "Large";
+        o.limits = {};
+        o.limits.memoryGb = 100;
+        log.clear();
+        QVERIFY2(runFarmNode(o, &rendered, &err), err.c_str());
+        QCOMPARE(rendered, 3);
+        for (const FarmJob& j : farmJobs(farm)) QVERIFY2(j.state == FarmState::Done, (j.id + ": " + j.error).c_str());
+        QVERIFY(QFileInfo::exists(dir.path() + "/out/prores.mov"));
+    }
+
+    void farmNotifications() {
+        // A web server counting what it is sent (the farm's notifications), on a thread of its own.
+        struct Hook {
+            std::thread thread;
+            std::atomic<bool> stop{false};
+            int port = 0;
+            std::mutex m;
+            std::vector<std::pair<QString, QJsonObject>> got;  // (the path posted to, the body)
+            Hook() {
+                std::promise<int> ready;
+                std::future<int> listening = ready.get_future();
+                thread = std::thread([this, &ready] {
+                    QEventLoop loop;  // (first: this thread's event dispatcher, before the server listens)
+                    QTcpServer server;
+                    server.listen(QHostAddress::LocalHost, 0);
+                    QObject::connect(&server, &QTcpServer::newConnection, &server, [this, &server] {
+                        while (QTcpSocket* s = server.nextPendingConnection()) {
+                            auto buffer = std::make_shared<QByteArray>();
+                            QObject::connect(s, &QTcpSocket::readyRead, s, [this, s, buffer] {
+                                *buffer += s->readAll();
+                                const qsizetype end = buffer->indexOf("\r\n\r\n");
+                                if (end < 0) return;
+                                const QString head = QString::fromLatin1(buffer->left(end));
+                                const QRegularExpressionMatch length = QRegularExpression("(?i)content-length:\\s*(\\d+)").match(head);
+                                const qsizetype want = length.hasMatch() ? length.captured(1).toLongLong() : 0;
+                                if (buffer->size() < end + 4 + want) return;
+                                {
+                                    std::lock_guard<std::mutex> lock(m);
+                                    got.emplace_back(head.section(' ', 1, 1), QJsonDocument::fromJson(buffer->mid(end + 4, want)).object());
+                                }
+                                buffer->clear();
+                                s->write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                s->disconnectFromHost();
+                            });
+                            QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+                        }
+                    });
+                    ready.set_value(server.serverPort());
+                    QTimer ask;
+                    QObject::connect(&ask, &QTimer::timeout, &loop, [&] {
+                        if (stop) loop.quit();
+                    });
+                    ask.start(20);
+                    loop.exec();
+                });
+                port = listening.get();
+            }
+            ~Hook() {
+                stop = true;
+                thread.join();
+            }
+            std::string url(const char* path) const { return "http://127.0.0.1:" + std::to_string(port) + path; }
+            int count(const QString& event, const std::string& job, const QString& path = {}) {
+                std::lock_guard<std::mutex> lock(m);
+                return int(std::count_if(got.begin(), got.end(), [&](const auto& g) {
+                    return g.second.value("event").toString() == event && g.second.value("job").toString() == QString::fromStdString(job) &&
+                           (path.isEmpty() || g.first == path);
+                }));
+            }
+            QJsonObject last(const QString& event) {
+                std::lock_guard<std::mutex> lock(m);
+                for (auto it = got.rbegin(); it != got.rend(); ++it)
+                    if (it->second.value("event").toString() == event) return it->second;
+                return {};
+            }
+        } hook;
+        QVERIFY(hook.port > 0);
+
+        QTemporaryDir dir;
+        const std::string farm = (dir.path() + "/farm").toStdString();
+        std::string err;
+        // The farm's addresses and stall time, kept in the farm; only web addresses.
+        FarmNotify notify;
+        notify.urls = {hook.url("/farm")};
+        notify.stallSeconds = 1;
+        QVERIFY(!setFarmNotifySettings(farm, {{"ftp://example.org/x"}, 60}, &err));
+        QVERIFY2(err.find("ftp://") != std::string::npos, err.c_str());
+        QVERIFY2(setFarmNotifySettings(farm, notify, &err), err.c_str());
+        QCOMPARE(farmNotifySettings(farm).urls, notify.urls);
+        QCOMPARE(farmNotifySettings(farm).stallSeconds, 1);
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.audioCodec = "none";
+        st.path = (dir.path() + "/out/told.mp4").toStdString();
+        // ---- Done: told once to the farm's address and the job's own (the same address named twice is told once).
+        FarmJobExtras extras;
+        extras.notify = {hook.url("/job"), hook.url("/farm")};
+        std::string told;
+        QVERIFY2(submitFarmJob(farm, "Told", p, p.active()->id, st, 0, &told, &err, 1, &extras), err.c_str());
+        FarmNodeOptions o;
+        o.farm = farm;
+        o.name = "N";
+        o.once = true;
+        int rendered = 0;
+        QVERIFY2(runFarmNode(o, &rendered, &err), err.c_str());
+        QCOMPARE(rendered, 1);
+        // (What the node recorded sending, said when the hook did not get it.)
+        auto record = [&](const std::string& id, const QString& mark) {
+            QFile f(QString::fromStdString(farm) + "/jobs/" + QString::fromStdString(id) + "/" + mark);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(no record)");
+        };
+        QVERIFY2(hook.count("done", told, "/farm") == 1, record(told, "notified-done").constData());
+        QCOMPARE(hook.count("done", told, "/job"), 1);
+        const QJsonObject done = hook.last("done");
+        QCOMPARE(done.value("name").toString(), QString("Told"));
+        QCOMPARE(done.value("node").toString(), QString("N"));
+        QCOMPARE(done.value("by").toString(), QString("node N"));
+        QCOMPARE(done.value("output").toString(), QString::fromStdString(st.path));
+        // (Told already: not again, by a node or anyone.)
+        QVERIFY(!notifyFarmJob(farm, farmJobs(farm)[0], "done", {}, "someone"));
+        QVERIFY(runFarmNode(o, &rendered) && rendered == 0);
+        QCOMPARE(hook.count("done", told), 2);
+
+        // ---- Failed: told once with its error; retried and failing again, told again.
+        st.path = (dir.path() + "/out/broken.mp4").toStdString();
+        std::string broken;
+        QVERIFY(submitFarmJob(farm, "Broken", p, p.active()->id, st, 0, &broken, &err));
+        {
+            const QString file = QString::fromStdString(farm) + "/jobs/" + QString::fromStdString(broken) + "/job.json";
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QJsonObject job = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            job["settings"] = QJsonObject{{"width", "wide"}};
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(job).toJson());
+        }
+        QVERIFY(runFarmNode(o, &rendered) && rendered == 1);
+        QCOMPARE(hook.count("failed", broken), 1);
+        QVERIFY2(hook.last("failed").value("error").toString().contains("width"), qPrintable(hook.last("failed").value("error").toString()));
+        QVERIFY(runFarmNode(o, &rendered) && rendered == 0);
+        QCOMPARE(hook.count("failed", broken), 1);
+        QVERIFY(retryFarmJob(farm, broken, &err));
+        QVERIFY(runFarmNode(o, &rendered) && rendered == 1);
+        QCOMPARE(hook.count("failed", broken), 2);
+
+        // ---- Stalled: its node stops answering, and two watchers notice; it is taken back and told once.
+        st.path = (dir.path() + "/out/silent.mp4").toStdString();
+        std::string silent;
+        QVERIFY(submitFarmJob(farm, "Silent", p, p.active()->id, st, 0, &silent, &err));
+        const QString jd = QString::fromStdString(farm) + "/jobs/" + QString::fromStdString(silent);
+        auto claimAs = [&](const char* token, const char* node, double progress) {
+            QFile claim(jd + "/claim");
+            if (!claim.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+            claim.write(token);
+            QFile status(jd + "/status.json");
+            if (!status.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+            status.write(QJsonDocument(QJsonObject{{"state", "rendering"}, {"progress", progress}, {"node", node}, {"beat", 5}}).toJson());
+            return true;
+        };
+        QVERIFY(claimAs("gone-token", "Gone", 0.3));
+        auto watch = [&](int64_t staleMs, int ms) {
+            // (Two watchers, as two nodes or a node and the farm server, each looking every 50 ms.)
+            std::vector<std::thread> watchers;
+            for (const char* by : {"watcher one", "watcher two"})
+                watchers.emplace_back([&, by] {
+                    FarmWatcher w({farm, staleMs, by, nullptr});
+                    QElapsedTimer t;
+                    t.start();
+                    while (t.elapsed() < ms) {
+                        w.look();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    }
+                });
+            for (std::thread& t : watchers) t.join();
+        };
+        watch(300, 1500);
+        QCOMPARE(farmJobs(farm).back().state, FarmState::Waiting);
+        QCOMPARE(hook.count("stalled", silent), 1);
+        QVERIFY2(hook.last("stalled").value("reason").toString().contains("Gone"), qPrintable(hook.last("stalled").value("reason").toString()));
+        // ---- Stalled again under another claim: its node answers, but its progress stands still for the farm's stall
+        // time (a second here); told once for this claim, and left with its node.
+        QVERIFY(claimAs("slow-token", "Slow", 0.4));
+        watch(600000, 2500);
+        QCOMPARE(farmJobs(farm).back().state, FarmState::Rendering);
+        QCOMPARE(hook.count("stalled", silent), 2);
+        QVERIFY2(hook.last("stalled").value("reason").toString().contains("No progress"), qPrintable(hook.last("stalled").value("reason").toString()));
+        QCOMPARE(hook.last("stalled").value("node").toString(), QString("Slow"));
+    }
+
+    void farmDatabase() {
+        // ---- A farm server: its database made, its key beside it readable by its owner only.
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList serverLog;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/server/farm.db").toStdString();
+        so.port = 0;
+        so.staleMs = 4000;  // (well above a rendering node's half-second heartbeat, however late its timer wakes)
+        so.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            serverLog << QString::fromStdString(l);
+        };
+        auto saidByServer = [&](const QString& what) {
+            std::lock_guard<std::mutex> lock(logged);
+            return serverLog.join('\n').contains(what);
+        };
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        QVERIFY(server.port() > 0);
+        const QString keyFile = QString::fromStdString(so.database) + ".key";
+        QVERIFY(QFileInfo::exists(keyFile));
+        QCOMPARE(server.key().size(), size_t(43));
+#ifdef Q_OS_UNIX
+        QVERIFY(!(QFileInfo(keyFile).permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+#endif
+        const std::string farm = server.url();
+        QVERIFY(FarmStore::isServer(farm) && !FarmStore::isServer(dir.path().toStdString()));
+        QCOMPARE(FarmStore::shown(farm), "montage-farm://127.0.0.1:" + std::to_string(server.port()));  // (never its key)
+        QVERIFY2(openFarm(farm, &err), err.c_str());
+        // A client without the key is refused at once (not tried again); a second server on the same database is refused.
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(!openFarm(farmServerUrl("127.0.0.1", server.port(), "not-the-key"), &err));
+        QVERIFY2(err.find("key") != std::string::npos, err.c_str());
+        QVERIFY2(t.elapsed() < 10000, qPrintable(QString::number(t.elapsed())));
+        QTRY_VERIFY(saidByServer("Refused a client"));
+        {
+            FarmServerThread second;
+            FarmServerOptions again = so;
+            again.log = nullptr;
+            QVERIFY(!second.start(again, &err));
+            QVERIFY2(err.find("another farm server") != std::string::npos, err.c_str());
+        }
+
+        // ---- Two controllers (each its own connection) send jobs; both see the same queue.
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        const Id seq = p.active()->id;
+        std::vector<std::string> sentBy[2];
+        std::atomic<int> failed{0};
+        auto controller = [&](int c) {
+            for (int i = 0; i < 3; ++i) {
+                ExportSettings st;
+                st.audioCodec = "none";
+                st.path = (dir.path() + QString("/out/c%1-%2.mp4").arg(c).arg(i)).toStdString();
+                std::string id;
+                if (!submitFarmJob(farm, "Job " + std::to_string(c) + "." + std::to_string(i), p, seq, st, 0, &id)) ++failed;
+                sentBy[c].push_back(id);
+            }
+        };
+        std::thread c0(controller, 0), c1(controller, 1);
+        c0.join();
+        c1.join();
+        QCOMPARE(failed.load(), 0);
+        auto idsOf = [](const std::vector<FarmJob>& js) {
+            std::vector<std::string> out;
+            for (const FarmJob& j : js) out.push_back(j.id);
+            return out;
+        };
+        const std::vector<std::string> seenHere = idsOf(farmJobs(farm));
+        std::vector<std::string> seenThere;
+        std::thread([&] { seenThere = idsOf(farmJobs(farm)); }).join();
+        QCOMPARE(seenHere.size(), size_t(6));
+        QCOMPARE(seenThere, seenHere);
+        for (const auto& sent : sentBy)
+            for (const std::string& id : sent) QVERIFY(std::find(seenHere.begin(), seenHere.end(), id) != seenHere.end());
+
+        // ---- Three nodes at once: each job taken by one node only, and rendered once.
+        std::mutex nodeLogs;
+        QStringList rendering;
+        auto node = [&](const char* name, int* rendered) {
+            FarmNodeOptions o;
+            o.farm = farm;
+            o.name = name;
+            o.once = true;
+            o.log = [&](const std::string& l) {
+                if (l.rfind("Rendering ", 0) == 0) {
+                    std::lock_guard<std::mutex> lock(nodeLogs);
+                    rendering << QString::fromStdString(l).section(' ', 1, 1);
+                }
+            };
+            runFarmNode(o, rendered);
+        };
+        int ra = 0, rb = 0, rc = 0;
+        {
+            std::thread a(node, "A", &ra), b(node, "B", &rb), c(node, "C", &rc);
+            a.join();
+            b.join();
+            c.join();
+        }
+        QCOMPARE(ra + rb + rc, 6);
+        QCOMPARE(rendering.size(), 6);
+        QCOMPARE(QSet<QString>(rendering.begin(), rendering.end()).size(), 6);
+        for (const FarmJob& j : farmJobs(farm)) {
+            QVERIFY2(j.state == FarmState::Done && (j.node == "A" || j.node == "B" || j.node == "C"), (j.id + ": " + j.error).c_str());
+            QVERIFY(QFileInfo::exists(QString::fromStdString(j.output)));
+        }
+        QStringList names;
+        for (const FarmNodeInfo& n : farmNodes(farm)) names << QString::fromStdString(n.name);
+        QCOMPARE(names, (QStringList{"A", "B", "C"}));
+
+        // ---- A node lost mid-job (its claim and status left, its heartbeat standing still): the server's own watcher
+        // hands the job back, with no other node running, and another node renders it.
+        ExportSettings st;
+        st.audioCodec = "none";
+        st.path = (dir.path() + "/out/lost.mp4").toStdString();
+        std::string lost;
+        QVERIFY2(submitFarmJob(farm, "Lost", p, seq, st, 0, &lost, &err), err.c_str());
+        {
+            const std::shared_ptr<FarmStore> fs = FarmStore::open(farm);
+            const QString d = "jobs/" + QString::fromStdString(lost);
+            QVERIFY(fs->create(d + "/claim", "lost-node-12345"));
+            QVERIFY(!fs->create(d + "/claim", "another"));  // (one claim succeeds)
+            QVERIFY(fs->write(d + "/status.json", R"({"state": "rendering", "progress": 0.2, "node": "Lost node", "beat": 3})"));
+        }
+        QCOMPARE(farmJobs(farm).back().state, FarmState::Rendering);
+        QTRY_VERIFY_WITH_TIMEOUT(farmJobs(farm).back().state == FarmState::Waiting, 30000);
+        QVERIFY(saidByServer("Took back " + QString::fromStdString(lost) + " from Lost node"));
+        int rd = 0;
+        node("D", &rd);
+        QCOMPARE(rd, 1);
+        QCOMPARE(farmJobs(farm).back().state, FarmState::Done);
+
+        // ---- The server restarted: the queue kept, and a controller sending meanwhile gets through once it is back, its
+        // job made once.
+        const int port = server.port();
+        server.stop();
+        std::atomic<bool> sentMeanwhile{false};
+        std::string meanwhile;
+        struct Joined {
+            std::thread t;
+            ~Joined() {
+                if (t.joinable()) t.join();
+            }
+        } waiting{std::thread([&] {
+            ExportSettings s = st;
+            s.path = (dir.path() + "/out/meanwhile.mp4").toStdString();
+            sentMeanwhile = submitFarmJob(farm, "Meanwhile", p, seq, s, 0, &meanwhile);
+        })};
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        so.port = port;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        QCOMPARE(server.url(), farm);  // (the same key)
+        waiting.t.join();
+        QVERIFY(sentMeanwhile.load());
+        const std::vector<FarmJob> kept = farmJobs(farm);
+        QCOMPARE(kept.size(), size_t(8));
+        QCOMPARE(int(std::count_if(kept.begin(), kept.end(), [](const FarmJob& j) { return j.name == "Meanwhile"; })), 1);
+        QCOMPARE(int(std::count_if(kept.begin(), kept.end(), [](const FarmJob& j) { return j.state == FarmState::Done; })), 7);
+
+        // ---- Over MCP, the farm named by its address: its jobs, with what each needs, and its nodes' limits.
+        {
+            McpServer mcp;
+            auto call = [&](const QJsonObject& args) {
+                const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                      {"params", QJsonObject{{"name", "montage_render_farm"}, {"arguments", args},
+                                                             {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                   {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+                const auto lines = mcp.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+                return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject().value("structuredContent").toObject();
+            };
+            const QJsonArray listed = call({{"farm", QString::fromStdString(farm)}}).value("jobs").toArray();
+            QCOMPARE(listed.size(), 8);
+            QCOMPARE(listed.at(0).toObject().value("needs").toObject().value("codec").toString(), QString("libx264"));
+            const QJsonArray nodesListed = call({{"farm", QString::fromStdString(farm)}, {"action", "nodes"}}).value("nodes").toArray();
+            QCOMPARE(nodesListed.size(), 4);
+            QVERIFY(nodesListed.at(0).toObject().value("limits").toString().startsWith("any codec; up to "));
+        }
+
+        // ---- On the wire: only a client proving it holds the key is let in; a change asked again with the same number
+        // (its answer lost) is answered as it was, not made again; a key outside the farm's tree is refused.
+        QTcpSocket raw;
+        raw.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+        QVERIFY(raw.waitForConnected(5000));
+        QByteArray buffer;
+        auto next = [&](QJsonObject* header, QByteArray* payload) {
+            bool bad = false;
+            QElapsedTimer waited;
+            waited.start();
+            while (!farmwire::takeFrame(buffer, header, payload, &bad)) {
+                if (bad || waited.elapsed() > 10000) return false;
+                raw.waitForReadyRead(200);
+                buffer += raw.readAll();
+            }
+            return true;
+        };
+        auto ask = [&](const QJsonObject& request, const QByteArray& data = {}) {
+            raw.write(farmwire::frame(request, data));
+            raw.waitForBytesWritten(5000);
+            QJsonObject answer;
+            QByteArray payload;
+            return next(&answer, &payload) ? answer : QJsonObject{{"lost", true}};
+        };
+        QJsonObject hello;
+        QByteArray none;
+        QVERIFY(next(&hello, &none));
+        QCOMPARE(hello.value("hello").toString(), QString("montage-farm"));
+        const QByteArray nonce = hello.value("nonce").toString().toLatin1();
+        QVERIFY(nonce.size() >= 16);
+        const QJsonObject in = ask({{"op", "auth"}, {"version", 1}, {"client", "raw-test"},
+                                    {"proof", QString::fromLatin1(farmwire::proof(QByteArray::fromStdString(server.key()), nonce, "raw-test"))}});
+        QVERIFY(in.value("ok").toBool());
+        QVERIFY(ask({{"op", "create"}, {"key", "nodes/once"}, {"seq", 1}}, "first").value("ok").toBool());
+        QVERIFY(ask({{"op", "create"}, {"key", "nodes/once"}, {"seq", 1}}, "first").value("ok").toBool());  // (asked again)
+        QVERIFY(!ask({{"op", "create"}, {"key", "nodes/once"}, {"seq", 2}}, "second").value("ok").toBool());  // (a new ask)
+        QVERIFY(!ask({{"op", "write"}, {"key", "../outside"}, {"seq", 3}}, "x").value("ok").toBool());
+        QVERIFY(!ask({{"op", "write"}, {"key", "no-such-folder/x"}, {"seq", 4}}, "x").value("ok").toBool());
+        raw.disconnectFromHost();
+        QByteArray once;
+        QVERIFY(FarmStore::open(farm)->read("nodes/once", &once));
+        QCOMPARE(once, QByteArray("first"));
+        // (A wrong proof: refused, and the connection closed.)
+        QTcpSocket wrong;
+        wrong.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+        QVERIFY(wrong.waitForConnected(5000));
+        QByteArray wb;
+        QJsonObject h;
+        bool bad = false;
+        while (!farmwire::takeFrame(wb, &h, &none, &bad) && wrong.waitForReadyRead(5000)) wb += wrong.readAll();
+        wrong.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "x"}, {"proof", QString(64, '0')}}));
+        QJsonObject refused;
+        while (!farmwire::takeFrame(wb, &refused, &none, &bad) && wrong.waitForReadyRead(5000)) wb += wrong.readAll();
+        QVERIFY(!refused.value("ok").toBool(true));
+        QVERIFY(wrong.state() == QAbstractSocket::UnconnectedState || wrong.waitForDisconnected(5000));
+        server.stop();
     }
 
     void mcpBuildsACutFromAScript() {

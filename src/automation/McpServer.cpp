@@ -215,6 +215,7 @@
 #include "render/Titles.h"
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
+#include "render/FarmStore.h"
 #include "render/SegmentedExport.h"
 #include "render/StreamingPackage.h"
 #include "render/LivePackage.h"
@@ -491,6 +492,8 @@ QString tc(FrameTime f, const Sequence& s) { return QString::fromStdString(forma
 double secs(FrameTime f, const Sequence& s) { return double(f) / s.fpsValue(); }
 
 QString absolute(const QString& path) { return QString::fromStdString(std::filesystem::absolute(path.toStdString()).string()); }
+// A render farm's argument: a farm server's address as it is, a folder made absolute.
+std::string farmArg(const QString& farm) { return FarmStore::isServer(farm.toStdString()) ? farm.toStdString() : absolute(farm).toStdString(); }
 
 // A model's "projection" argument: a track's picture projected onto it through a camera, as the proj_* settings.
 void projectionArg(const QJsonObject& a, const Sequence& s, Clip& c) {
@@ -14237,7 +14240,7 @@ void McpServer::Impl::addTools() {
             "subtitle_language":{"type":"string","description":"RFC 5646; default: the caption track's"},
             "encrypt":{"type":"boolean","default":false,"description":"Encrypted track files; cinemas need KDMs (montage_make_kdm)"},
             "iab":{"type":"boolean","default":false,"description":"Immersive sound as well: the mix's beds and objects as an IAB track (ST 429-18, Application Profile 1); the 5.1 or 7.1 then goes in 16 channels with the sync signal (ST 429-19)"},
-            "farm":{"type":"string","description":"A render farm folder: send the package there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
+            "farm":{"type":"string","description":"A render farm folder (or a farm server's address, montage-farm://KEY@host:port): send the package there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
             "segments":{"type":"integer","minimum":1,"maximum":256,"default":4,"description":"With farm: how many shares of the pictures"},
             "dkdm_folder":{"type":"string","description":"With farm and encrypt: where the node that makes it writes the DKDM"}},"required":["project","folder"]})json",
         false, [this](const QJsonObject& a) {
@@ -14284,10 +14287,10 @@ void McpServer::Impl::addTools() {
                 const int segments = a.value("segments").toInt(4);
                 if (segments < 1 || segments > 256) throw ArgError{"\"segments\" is 1 to 256"};
                 std::string id, why;
-                const std::string farm = absolute(need(a, "farm")).toStdString();
+                const std::string farm = farmArg(need(a, "farm"));
                 if (!submitFarmDcp(farm, st.title, l.project, s.id, st, folder.toStdString(), segments, &id, &why)) return fail(QString::fromStdString(why));
                 return ok(QStringLiteral("Sent the DCP to the render farm as job %1").arg(QString::fromStdString(id)),
-                          QJsonObject{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(farm)}, {"folder", folder}});
+                          QJsonObject{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(FarmStore::shown(farm))}, {"folder", folder}});
             }
             QDir().mkpath(folder);
             DcpResult r;
@@ -14515,7 +14518,7 @@ void McpServer::Impl::addTools() {
             "iab":{"type":"boolean","default":false,"description":"Immersive sound as well: the programme's beds and objects as an IABSequence (ST 2067-201) in `language`"},
             "sadm":{"type":"boolean","default":false,"description":"Immersive sound as S-ADM: the same beds and objects as a Metadata-Guided Audio track file with an S-ADM frame each edit unit (ITU-R BS.2125), an MGASADMSignalSequence (ST 2067-203)"},
             "adm":{"type":"boolean","default":false,"description":"Immersive sound as ADM: the same beds and objects as an ADM audio track file, the sound with its axml and chna (ST 2067-204, ST 2131), an ADMAudioSequence"},
-            "farm":{"type":"string","description":"A render farm folder: send the package (Application #2E, not supplemental) there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
+            "farm":{"type":"string","description":"A render farm folder (or a farm server's address, montage-farm://KEY@host:port): send the package (Application #2E, not supplemental) there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
             "segments":{"type":"integer","minimum":1,"maximum":256,"default":4,"description":"With farm: how many shares of the pictures"},
             "segments_at_chapters":{"type":"boolean","default":false,"description":"The composition in segments (reels or acts), each starting at a chapter marker (named after it)"},
             "segment_starts":{"type":"array","description":"The composition in segments starting at these sequence frames (within what is exported)","items":{"type":"object","properties":{
@@ -14608,10 +14611,10 @@ void McpServer::Impl::addTools() {
                 const int segments = a.value("segments").toInt(4);
                 if (segments < 1 || segments > 256) throw ArgError{"\"segments\" is 1 to 256"};
                 std::string id, why;
-                const std::string farm = absolute(need(a, "farm")).toStdString();
+                const std::string farm = farmArg(need(a, "farm"));
                 if (!submitFarmImf(farm, st.title, l.project, s.id, st, folder.toStdString(), segments, &id, &why)) return fail(QString::fromStdString(why));
                 return ok(QStringLiteral("Sent the IMF package to the render farm as job %1").arg(QString::fromStdString(id)),
-                          QJsonObject{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(farm)}, {"folder", folder}});
+                          QJsonObject{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(FarmStore::shown(farm))}, {"folder", folder}});
             }
             QDir().mkpath(folder);
             ImfResult r;
@@ -14813,7 +14816,7 @@ void McpServer::Impl::addTools() {
             "av2_speed":{"type":"integer","minimum":0,"maximum":6,"default":6,"description":"AV2: AVM's speed preset, 0 slowest (smallest) to 6 fastest"},
             "av2_quality":{"type":"integer","minimum":0,"maximum":63,"default":32,"description":"AV2 without a bitrate: the quantiser, 0 (best) to 63"},
             "av2_10bit":{"type":"boolean","default":false,"description":"AV2: 10 bits (always for HDR)"},
-            "farm":{"type":"string","description":"A render farm folder: send the render there for its render nodes (montage-cli node) instead of rendering now; returns the job's id. The output is where the nodes write (each maps paths to its own)"},
+            "farm":{"type":"string","description":"A render farm folder (or a farm server's address, montage-farm://KEY@host:port): send the render there for its render nodes (montage-cli node) instead of rendering now; returns the job's id. The output is where the nodes write (each maps paths to its own)"},
             "streaming":{"type":"object","description":"A streaming package instead of a file: output is its folder. The sequence rendered once, encoded as a ladder of renditions whose segments start on keyframes at the same frames, packaged as CMAF for HLS (master.m3u8) and DASH (manifest.mpd), with the mix and audio_streams as languages, each caption track as WebVTT (and IMSC for DASH), chapters, and ad-break markers (montage_add_marker ad_break) as SCTE 35 cues","properties":{
                 "ladder":{"type":"array","items":{"type":"object","properties":{"width":{"type":"integer"},"height":{"type":"integer"},"bitrate":{"type":"integer","description":"bits a second"},"codec":{"type":"string","enum":["libx264","libx265","libsvtav1"]}},"required":["width","bitrate"]},"description":"The rungs (default: from the picture's size down to 360 lines)"},
                 "codec":{"type":"string","enum":["libx264","libx265","libsvtav1"],"default":"libx264","description":"The default ladder's codec"},
@@ -15274,7 +15277,7 @@ void McpServer::Impl::addTools() {
             }
             if (a.contains("farm")) {
                 // Sent to a render farm's nodes instead (render/RenderFarm.h): the project as it is now.
-                const std::string farm = absolute(need(a, "farm")).toStdString();
+                const std::string farm = farmArg(need(a, "farm"));
                 const int groups = stems == "buses" ? StemsByBus : stems == "roles" ? StemsByRole : stems == "tracks" ? StemsByTrack : 0;
                 std::string id, why;
                 const std::string name = s.name + " - " + QFileInfo(QString::fromStdString(st.path)).fileName().toStdString();
@@ -15282,7 +15285,7 @@ void McpServer::Impl::addTools() {
                 if (segments < 1 || segments > 256) throw ArgError{"\"segments\" is 1 to 256"};
                 if (!submitFarmJob(farm, name, l.project, s.id, st, groups, &id, &why, segments)) return fail(QString::fromStdString(why));
                 QString text = QStringLiteral("Sent to the render farm as %1 (montage_render_farm follows it)").arg(QString::fromStdString(id));
-                QJsonObject o{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(farm)}, {"output", QString::fromStdString(st.path)}};
+                QJsonObject o{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(FarmStore::shown(farm))}, {"output", QString::fromStdString(st.path)}};
                 if (segments > 1) {
                     int made = 0;
                     for (const FarmJob& j : farmJobs(farm)) made += j.group == id && j.pass != 1;
@@ -15385,11 +15388,11 @@ void McpServer::Impl::addTools() {
         "A render farm (a folder shared by computers running `montage-cli node <folder>`): its jobs (state, progress, node, "
         "output, error) or nodes, or a job cancelled (a rendering one stops within seconds), retried (a failed or cancelled "
         "one waits again) or removed. Jobs are sent with montage_render's farm argument.",
-        R"json({"type":"object","properties":{"farm":{"type":"string","description":"The farm's folder"},
+        R"json({"type":"object","properties":{"farm":{"type":"string","description":"The farm's folder, or its farm server's address (montage-farm://KEY@host:port)"},
             "action":{"type":"string","enum":["jobs","nodes","cancel","retry","remove"],"default":"jobs"},
             "job":{"type":"string","description":"The job's id, for cancel, retry and remove"}},"required":["farm"]})json",
         false, [this](const QJsonObject& a) {
-            const std::string farm = absolute(need(a, "farm")).toStdString();
+            const std::string farm = farmArg(need(a, "farm"));
             const QString action = str(a, "action", "jobs");
             std::string err;
             if (action == "jobs" || action == "nodes") {
@@ -15397,6 +15400,7 @@ void McpServer::Impl::addTools() {
                 QJsonArray list;
                 QStringList lines;
                 if (action == "jobs") {
+                    const std::vector<FarmNodeInfo> answering = farmNodesAnswering(farm);
                     for (const FarmJob& j : farmJobs(farm)) {
                         QJsonObject job{{"id", QString::fromStdString(j.id)}, {"name", QString::fromStdString(j.name)},
                                         {"state", farmStateName(j.state)}, {"progress", j.progress}, {"node", QString::fromStdString(j.node)},
@@ -15408,6 +15412,9 @@ void McpServer::Impl::addTools() {
                             job["join"] = QString::fromStdString(j.group);
                             job["segment"] = j.segment;
                         }
+                        // (What it needs of a node, and why it waits when no node answering may take it.)
+                        job["needs"] = QJsonObject{{"codec", QString::fromStdString(j.needs.codec)}, {"memory_gb", j.needs.memoryGb}, {"gpu", j.needs.gpu}};
+                        if (const std::string why = farmJobBlocked(j, answering); !why.empty()) job["blocked"] = QString::fromStdString(why);
                         list.append(job);
                         lines << QStringLiteral("%1 %2 %3").arg(QString::fromStdString(j.id), farmStateName(j.state), QString::fromStdString(j.name));
                     }
@@ -15416,7 +15423,8 @@ void McpServer::Impl::addTools() {
                 for (const FarmNodeInfo& n : farmNodes(farm)) {
                     list.append(QJsonObject{{"name", QString::fromStdString(n.name)}, {"host", QString::fromStdString(n.host)},
                                             {"state", QString::fromStdString(n.state)}, {"job", QString::fromStdString(n.job)},
-                                            {"updated", QString::fromStdString(n.updated)}});
+                                            {"updated", QString::fromStdString(n.updated)},
+                                            {"limits", QString::fromStdString(farmLimitsText(n.limits))}});
                     lines << QStringLiteral("%1 %2").arg(QString::fromStdString(n.name), QString::fromStdString(n.state));
                 }
                 return ok(lines.isEmpty() ? QStringLiteral("No nodes have run on this farm") : lines.join('\n'), QJsonObject{{"nodes", list}});

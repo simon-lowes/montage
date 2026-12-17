@@ -350,6 +350,7 @@
 #include "media/ModelFiles.h"
 #include <QCryptographicHash>
 #include "render/RenderFarm.h"
+#include "render/FarmServer.h"
 #include "AnalysisTasks.h"
 #include "DialogJobs.h"
 #include "DialogTasks.h"
@@ -32228,6 +32229,182 @@ print("added " + ui["name"])
         QCOMPARE(list->topLevelItemCount(), 0);
         segments->setValue(1);
         panel->setFarmFolder(was);
+    }
+
+    void renderFarmServerInTheQueue() {
+        state()->newProject();
+        auto* panel = win_->findChild<RenderQueuePanel*>();
+        QVERIFY(panel);
+        const QString was = panel->farmFolder();
+        QVERIFY(panel->findChild<QPushButton*>("farmServer"));
+        // A farm server's job database instead of a folder: its address shown without its key.
+        FarmServerOptions so;
+        so.database = dir_.filePath("farm-server/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const QString farm = QString::fromStdString(server.url());
+        // (The panel's farm put back however the test ends.)
+        struct Restore {
+            RenderQueuePanel* panel;
+            QString was;
+            ~Restore() { panel->setFarmFolder(was); }
+        } restore{panel, was};
+        panel->setFarmFolder(farm);
+        auto* label = panel->findChild<QLabel*>("farmFolder");
+        QCOMPARE(label->text(), QString("Farm server: montage-farm://127.0.0.1:%1").arg(server.port()));
+        QVERIFY(!label->text().contains(QString::fromStdString(server.key())));
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.path = dir_.filePath("farm-out/served.mp4").toStdString();
+        st.audioCodec = "none";
+        RenderQueue* queue = win_->renderQueue();
+        QVERIFY(panel->sendToFarm(queue->add("Served job", "H.264", p, p.active()->id, st)));
+        auto* list = panel->findChild<QTreeWidget*>("farmJobs");
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 10000);  // (read on a worker)
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("Served job"));
+        QCOMPARE(list->topLevelItem(0)->text(3), QString("Waiting for a node"));
+        // A node answering that may not take it (ProRes only): the queue says why the job waits, and the node's limits.
+        std::atomic<bool> stop{false};
+        FarmNodeOptions o;
+        o.farm = farm.toStdString();
+        o.name = "ProRes only";
+        o.pollMs = 200;
+        o.limits.codecs = {"prores"};
+        o.stopped = [&] { return stop.load(); };
+        struct Node {
+            std::atomic<bool>& stop;
+            std::thread t;
+            ~Node() {
+                stop = true;
+                if (t.joinable()) t.join();
+            }
+        } node{stop, std::thread([&] { runFarmNode(o); })};
+        QTRY_VERIFY_WITH_TIMEOUT(!farmNodes(o.farm).empty(), 10000);
+        panel->setFarmFolder(farm);  // (read again)
+        QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItem(0)->text(3).startsWith("Waiting: no node answering may take it"), 10000);
+        QVERIFY2(list->topLevelItem(0)->text(3).contains("libx264"), qPrintable(list->topLevelItem(0)->text(3)));
+        auto* nodes = panel->findChild<QLabel*>("farmNodes");
+        QCOMPARE(nodes->text(), QString("1 node(s)"));
+        QVERIFY2(nodes->toolTip().contains("ProRes only: idle (prores; up to"), qPrintable(nodes->toolTip()));
+        stop = true;
+        node.t.join();
+        // One that may: the job rendered, followed in the panel.
+        o.name = "Any";
+        o.limits = {};
+        o.once = true;
+        o.stopped = nullptr;
+        int rendered = 0;
+        std::thread any([&] { runFarmNode(o, &rendered); });
+        any.join();
+        QCOMPARE(rendered, 1);
+        panel->setFarmFolder(farm);
+        QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItem(0)->text(3).startsWith("Done"), 10000);
+        QVERIFY(QFileInfo::exists(QString::fromStdString(st.path)));
+        list->setCurrentItem(list->topLevelItem(0));
+        list->topLevelItem(0)->setSelected(true);
+        auto* remove = panel->findChild<QPushButton*>("farmRemove");
+        QTRY_VERIFY_WITH_TIMEOUT(remove->isEnabled(), 10000);  // (once the job selected is read again)
+        remove->click();
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 0, 10000);
+    }
+
+    void renderNodeAsAService() {
+        // ---- The service a node is installed as: the same command and options, started again whenever it stops, a farm
+        // server's key kept out of its command (Linux, macOS).
+        const QString farm = dir_.filePath("service-farm");
+        const QString served = "montage-farm://sEcReTkEy@farm.example:7451";
+        QProcess print;
+        print.start(QStringLiteral(MONTAGE_CLI), {"node", served, "--name", "Night 1", "--codecs", "h264,prores", "--memory", "8", "--gpu", "no",
+                                                  "--print-service"});
+        QVERIFY(print.waitForFinished(60000));
+        QCOMPARE(print.exitCode(), 0);
+        const QString unit = QString::fromUtf8(print.readAllStandardOutput());
+        QVERIFY2(unit.contains("montage-node-night-1") && unit.contains("--codecs") && unit.contains("h264,prores") && unit.contains("--gpu"),
+                 qPrintable(unit));
+#if defined(Q_OS_WIN)
+        QVERIFY2(unit.contains("--service"), qPrintable(unit));
+#elif defined(Q_OS_MACOS)
+        QVERIFY2(unit.contains("<key>KeepAlive</key><true/>") && unit.contains("<string>node</string>") && unit.contains("MONTAGE_FARM_KEY"),
+                 qPrintable(unit));
+#else
+        QVERIFY2(unit.contains("Restart=always") && unit.contains("KillSignal=SIGINT") && unit.contains("ExecStart=\"") &&
+                     unit.contains("\"montage-farm://farm.example:7451\"") && unit.contains("EnvironmentFile=") && !unit.contains("sEcReTkEy"),
+                 qPrintable(unit));
+#endif
+
+        // ---- A node with limits leaves the jobs beyond them, saying why.
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.path = dir_.filePath("service-out/small.mp4").toStdString();
+        st.audioCodec = "none";
+        std::string small, err;
+        QVERIFY2(submitFarmJob(farm.toStdString(), "Small", p, p.active()->id, st, 0, &small, &err), err.c_str());
+        QProcess limited;
+        limited.start(QStringLiteral(MONTAGE_CLI), {"node", farm, "--name", "ProRes", "--once", "--codecs", "prores"});
+        QVERIFY(limited.waitForFinished(120000));
+        QCOMPARE(limited.exitCode(), 0);
+        const QString said = QString::fromUtf8(limited.readAllStandardOutput());
+        QVERIFY2(said.contains("Left " + QString::fromStdString(small) + " for another node: it is coded with libx264"), qPrintable(said));
+        QCOMPARE(farmJobs(farm.toStdString()).front().state, FarmState::Waiting);
+        QVERIFY(removeFarmJob(farm.toStdString(), small));
+        // ---- Whom the farm tells, from the command line: web addresses only.
+        QProcess notify;
+        notify.start(QStringLiteral(MONTAGE_CLI), {"farm", farm, "notify", "--add", "https://hooks.example.org/farm", "--stall-minutes", "5"});
+        QVERIFY(notify.waitForFinished(60000));
+        QCOMPARE(notify.exitCode(), 0);
+        QCOMPARE(farmNotifySettings(farm.toStdString()).urls, std::vector<std::string>{"https://hooks.example.org/farm"});
+        QCOMPARE(farmNotifySettings(farm.toStdString()).stallSeconds, 300);
+        notify.start(QStringLiteral(MONTAGE_CLI), {"farm", farm, "notify", "--add", "ftp://hooks.example.org/farm"});
+        QVERIFY(notify.waitForFinished(60000));
+        QCOMPARE(notify.exitCode(), 1);
+        notify.start(QStringLiteral(MONTAGE_CLI), {"farm", farm, "notify", "--clear"});
+        QVERIFY(notify.waitForFinished(60000));
+        QVERIFY(farmNotifySettings(farm.toStdString()).urls.empty());
+
+        // ---- A node killed mid-job (a crash, the power cut) and started again by its service, with the same name: it gives
+        // back the job its last run left rendering at once (not after the minute another node waits) and renders it.
+        Sequence& seq = *p.active();
+        seq.width = 1920;
+        seq.height = 1080;
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25 * 600));
+        st.path = dir_.filePath("service-out/long.mov").toStdString();
+        st.videoCodec = "prores_ks";
+        st.profile = "4444";
+        std::string id;
+        QVERIFY2(submitFarmJob(farm.toStdString(), "Long", p, seq.id, st, 0, &id, &err), err.c_str());
+        auto job = [&] { return farmJobs(farm.toStdString()).front(); };
+        const QStringList args{"node", farm, "--name", "Restarted", "--poll", "0.2"};
+        QProcess first;
+        first.start(QStringLiteral(MONTAGE_CLI), args);
+        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Rendering && job().progress > 0, 60000);
+        const std::string killedClaim = job().claim;
+        QVERIFY2(QString::fromStdString(killedClaim).startsWith("Restarted-"), killedClaim.c_str());
+        first.kill();
+        QVERIFY(first.waitForFinished(30000));
+        QCOMPARE(job().claim, killedClaim);  // (left rendering)
+        QProcess again;
+        again.start(QStringLiteral(MONTAGE_CLI), args);
+        QElapsedTimer back;
+        back.start();
+        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Rendering && job().claim != killedClaim && job().progress > 0, 60000);
+        QVERIFY2(back.elapsed() < 45000, qPrintable(QString::number(back.elapsed())));  // (well within the minute)
+        QCOMPARE(job().node, std::string("Restarted"));
+        QVERIFY(cancelFarmJob(farm.toStdString(), id, &err));
+        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Cancelled, 30000);
+        again.kill();
+        QVERIFY(again.waitForFinished(30000));
+        const QString log = QString::fromUtf8(again.readAllStandardOutput());
+        QVERIFY2(log.contains("Gave back " + QString::fromStdString(id)), qPrintable(log));
+        QVERIFY(removeFarmJob(farm.toStdString(), id));
     }
 
     void separateStemsFromTheMenu() {

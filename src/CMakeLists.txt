@@ -336,6 +336,9 @@ add_library(montage_engine STATIC
   render/Deconvolve.h render/Deconvolve.cpp
   render/Exporter.h render/Exporter.cpp render/ExportScaler.h render/ExportScaler.cpp
   render/RenderFarm.h render/RenderFarm.cpp
+  render/FarmStore.h render/FarmStore.cpp render/FarmWire.h
+  render/FarmServer.h render/FarmServer.cpp
+  render/FarmService.h render/FarmService.cpp
   render/BackgroundJobs.h render/BackgroundJobs.cpp
   render/EncodeFolders.h render/EncodeFolders.cpp
   render/SegmentedExport.h render/SegmentedExport.cpp

@@ -1,5 +1,6 @@
 // Montage — remote rendering: a
-// render farm is a folder every computer can reach (a network share). The app's Render Queue and `montage-cli farm
+// render farm is a folder every computer can reach (a network share), or a farm server's job database on the local
+// network (render/FarmServer.h; named "montage-farm://KEY@host:port" wherever a farm folder is asked for). The app's Render Queue and `montage-cli farm
 // submit` put jobs in it, each the project as it was with the export's settings; `montage-cli node <farm>` on any
 // computer with Montage takes the waiting jobs one at a time and renders them, writing where the job says (through its
 // own path mapping, for media mounted elsewhere), and anyone can follow, cancel, retry or remove them.
@@ -19,6 +20,13 @@
 // wrote), renders the sound once and joins the segments into the output. A segment that fails is tried again (twice)
 // on its own, and one that does not check out at the join is rendered again alone. IMF and DCP packages are sent in
 // segments the same way, the segments coding pictures and the join wrapping them.
+//
+// Each job says what it needs of its node (FarmNeeds: its encoder, the memory it is estimated to take, the GPU), and
+// each node what it takes (FarmLimits, in its heartbeat): a node leaves a job beyond its limits for one that may take
+// it, and the queue says when no node answering may. Whoever the farm and a job name (web addresses, FarmNotify) are
+// told once when a job is done or fails, and when it stalls: its node stops answering (its job handed back), or its
+// progress stands still for the farm's stall time. A node is told once by marking the job (a file only one creation of
+// succeeds), so however many nodes and servers watch, each ending and each stall is sent once.
 #pragma once
 
 #include <QJsonObject>
@@ -36,6 +44,50 @@ namespace montage {
 
 struct ImfSettings;
 struct DcpSettings;
+
+struct FarmJob;
+
+// What a job needs of the node that renders it (job.json "needs"), worked out when it is sent.
+struct FarmNeeds {
+    std::string codec;    // its video encoder as the export names it ("libx264", "prores_ks", "hw_h264"; "jpeg2000" for
+                          // an IMF or DCP package's pictures; "" none)
+    double memoryGb = 0;  // the memory it is estimated to take (or what the sender said)
+    bool gpu = false;     // its frames are drawn on the GPU (ExportSettings::gpu), or the sender asked for a GPU
+};
+// What a node takes (FarmNodeOptions::limits, said in its heartbeat).
+struct FarmLimits {
+    std::vector<std::string> codecs;  // only jobs coded with these (empty: any)
+    double memoryGb = 0;              // jobs needing at most this much (0: this computer's memory)
+    bool gpu = true;                  // false: its GPU is kept for other work (no GPU jobs; hardware families coded in software)
+};
+// Whether a node with `limits` may take a job needing `needs`; `why` says what it lacks.
+bool farmNodeMayTake(const FarmLimits& limits, const FarmNeeds& needs, std::string* why = nullptr);
+std::string farmLimitsText(const FarmLimits& limits);  // "any codec, 31.2 GB, GPU"
+double farmMemoryGb();  // this computer's memory, GB (0 when unknown)
+
+// What a sender adds to a job.
+struct FarmJobExtras {
+    double memoryGb = 0;  // what it needs (0: estimated from the picture and the codec)
+    bool gpu = false;     // only a node with a GPU may take it
+    std::vector<std::string> notify;  // web addresses told when it ends or stalls (with the farm's own)
+};
+// A job's needs as they are estimated: frames of the export's coded size in flight through decoding, compositing and
+// the encoder's look-ahead, plus the program itself.
+FarmNeeds farmJobNeeds(const Sequence& seq, const ExportSettings& settings, const FarmJobExtras* extras = nullptr);
+FarmNeeds farmPackageNeeds(const Sequence& seq, const FarmJobExtras* extras = nullptr);
+
+// Whom the farm tells (farm.json): web addresses sent a JSON object (event "done", "failed" or "stalled", the job's id,
+// name, output, node, error or reason, who noticed and when) by HTTP POST, and how long a render's progress may stand
+// still before it is told as stalled.
+struct FarmNotify {
+    std::vector<std::string> urls;
+    int stallSeconds = 15 * 60;  // 0: never
+};
+FarmNotify farmNotifySettings(const std::string& farm);
+bool setFarmNotifySettings(const std::string& farm, const FarmNotify& notify, std::string* error = nullptr);
+// Tells the farm's and the job's addresses of `event` for job `j` once: whoever marks the job first sends it ("stalled"
+// once for each claim, the others once for each run). False when it was told already or no one is to be told.
+bool notifyFarmJob(const std::string& farm, const FarmJob& j, const std::string& event, const std::string& detail, const std::string& by);
 
 // An export's settings as JSON and back (every field; what is missing keeps its default). False with `error` when a
 // value has the wrong type.
@@ -82,6 +134,7 @@ struct FarmJob {
     // An encrypted DCP's segments and join: the thumbprint of the leaf certificate its codestreams are sealed for (the
     // signer's), which only a node holding that chain joins.
     std::string signer;
+    FarmNeeds needs;
 };
 struct FarmNodeInfo {
     std::string name, host, state;  // state: idle, rendering, stopped
@@ -91,6 +144,7 @@ struct FarmNodeInfo {
     // The encoder it codes each hardware family with ("h264" -> "h264_nvenc"; "libx264" when it has none for it).
     std::map<std::string, std::string> encoders;
     std::string signer;  // the thumbprint of the DCP signing chain's leaf it joins encrypted DCPs with ("" none)
+    FarmLimits limits;
     // When its file was last written, ms since 1970 by the clock that stamps the share's files (the file server's, or
     // the writer's where the share keeps theirs); compared only with another file's on the share (FarmHeartbeats).
     int64_t written = 0;
@@ -105,7 +159,7 @@ bool openFarm(const std::string& farm, std::string* error = nullptr);
 // (`twoPass`) send each segment's first pass as a job of its own; the second passes wait for all of them, and each
 // takes its share of the bits by what its first pass measured (twoPassBitrates).
 bool submitFarmJob(const std::string& farm, const std::string& name, const Project& project, Id sequence, const ExportSettings& settings,
-                   int stems, std::string* id = nullptr, std::string* error = nullptr, int segments = 1);
+                   int stems, std::string* id = nullptr, std::string* error = nullptr, int segments = 1, const FarmJobExtras* extras = nullptr);
 // A mastering package (render/Imf.h Application #2E, render/Dcp.h) sent in `segments`: each segment's node codes its
 // share of the pictures as JPEG 2000 codestreams into a hidden folder beside `parent` (where the package's folder is
 // made, before the nodes' mapping), and the join's checks them, makes the sound and everything else and wraps them as
@@ -116,9 +170,11 @@ bool submitFarmJob(const std::string& farm, const std::string& name, const Proje
 // only while such a node answers, so none is coded for a join no node can make. A chain on the farm's share or in
 // `parent` is refused, as every node could read its key.
 bool submitFarmImf(const std::string& farm, const std::string& name, const Project& project, Id sequence, const ImfSettings& settings,
-                   const std::string& parent, int segments, std::string* id = nullptr, std::string* error = nullptr);
+                   const std::string& parent, int segments, std::string* id = nullptr, std::string* error = nullptr,
+                   const FarmJobExtras* extras = nullptr);
 bool submitFarmDcp(const std::string& farm, const std::string& name, const Project& project, Id sequence, const DcpSettings& settings,
-                   const std::string& parent, int segments, std::string* id = nullptr, std::string* error = nullptr);
+                   const std::string& parent, int segments, std::string* id = nullptr, std::string* error = nullptr,
+                   const FarmJobExtras* extras = nullptr);
 
 // A package's settings as jobs keep them (the farm's, and the app's background jobs): every field, as JSON.
 QJsonObject imfSettingsToJson(const ImfSettings& s);
@@ -128,6 +184,12 @@ bool dcpSettingsFromJson(const QJsonObject& o, DcpSettings& s, std::string* erro
 
 std::vector<FarmJob> farmJobs(const std::string& farm);  // oldest first
 std::vector<FarmNodeInfo> farmNodes(const std::string& farm);
+// The nodes heard from lately: not stopped, their heartbeat written within `staleMs` by the clock that stamps the farm's
+// files (a server's, or a share's, read from a file written there now).
+std::vector<FarmNodeInfo> farmNodesAnswering(const std::string& farm, int64_t staleMs = 60000);
+// Why a waiting job waits on: "" when one of `answering` (the nodes heard from: running, their heartbeat moving) may
+// take it or none answers, else what none of them has ("no node answering may take it: it needs 24 GB of memory").
+std::string farmJobBlocked(const FarmJob& job, const std::vector<FarmNodeInfo>& answering);
 // A waiting job is cancelled at once; a rendering one is asked to stop (its node looks every half second; a share's
 // caching can delay its seeing the request). A join job's segments that have not ended are cancelled with it.
 bool cancelFarmJob(const std::string& farm, const std::string& id, std::string* error = nullptr);
@@ -160,6 +222,33 @@ private:
 // seen when it was judged silent) still holds it, and only one watcher's taking succeeds.
 bool reclaimFarmJob(const std::string& farm, const std::string& id, const std::string& claim, std::string* error = nullptr);
 
+// Watching a farm's rendering jobs, as every node does between jobs and a farm server does all the time: a job whose
+// heartbeat stands still for `staleMs` is handed back for another node and told as stalled, and one whose progress
+// stands still for the farm's stall time is told as stalled (each once, whoever watches).
+struct FarmWatchOptions {
+    std::string farm;
+    int64_t staleMs = 60000;
+    std::string by;  // who watches ("node A", "the farm server")
+    std::function<void(const std::string&)> log;
+};
+class FarmWatcher {
+public:
+    explicit FarmWatcher(const FarmWatchOptions& options);
+    // One look. `ageOf` gives how long ago a file stamped `written` (by the share's or server's clock) was written, for
+    // a heartbeat seen for the first time (FarmHeartbeats); without it a server's clock is asked, and a folder's
+    // heartbeats count from now.
+    void look(const std::function<int64_t(int64_t written)>& ageOf = {});
+
+private:
+    FarmWatchOptions o_;
+    FarmHeartbeats beats_;
+    struct Still {
+        double progress = -1;
+        int64_t since = 0;
+    };
+    std::map<std::string, Still> still_;
+};
+
 struct FarmNodeOptions {
     std::string farm;
     std::string name;  // "" = this computer's name
@@ -179,6 +268,7 @@ struct FarmNodeOptions {
     // farm's (however it is reached: through links, or the same folder by another path) is refused when the node
     // starts, and one where the package goes fails its join, as anyone reading it there would hold the key.
     std::string certificates;
+    FarmLimits limits;  // what it takes
 };
 // Runs a render node until stopped (or, `once`, out of work): the oldest waiting job claimed (a segment coded by a
 // hardware encoder only when the first of its export's segments to be taken went to a node with the same encoder), its project read with
