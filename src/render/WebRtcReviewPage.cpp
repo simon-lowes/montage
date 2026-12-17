@@ -27,21 +27,32 @@ button.on, #join button { background: var(--accent); border-color: var(--accent)
 #joinError { color: #ff6961; min-height: 1.2em; margin: .75rem 0 0; }
 #noteError { color: #ff6961; margin: 0; padding: 0 .75rem; background: var(--panel); font-size: .9rem; }
 #noteError:empty { display: none; }
-main { display: grid; grid-template-rows: 1fr auto auto; height: 100vh; }
+main { display: grid; grid-template-rows: 1fr auto auto auto auto; height: 100vh; height: 100dvh; }
 #stage { position: relative; background: #000; min-height: 0; }
 #video { width: 100%; height: 100%; object-fit: contain; display: block; }
 #ink { position: absolute; touch-action: none; }
+#held { position: absolute; pointer-events: none; background: #000; }
+#heldTag { position: absolute; left: .5rem; top: .5rem; padding: .2rem .45rem; border-radius: 4px; background: rgba(0, 0, 0, .7); font: 600 .9rem/1.2 ui-monospace, Menlo, Consolas, monospace; pointer-events: none; }
 #pointers { position: absolute; inset: 0; pointer-events: none; }
 .pointer { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; }
 .pointer span { position: absolute; left: 16px; top: -4px; white-space: nowrap; font-size: 12px; text-shadow: 0 0 3px #000; }
 #bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem .75rem; background: var(--panel); border-top: 1px solid var(--line); }
 #tc { font: 600 1.15rem/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; min-width: 8.5rem; }
 #state { margin-left: auto; color: var(--dim); font-size: .85rem; }
-#noteForm { display: flex; gap: .5rem; padding: .5rem .75rem; background: var(--panel); }
+#noteForm { display: flex; flex-wrap: wrap; gap: .5rem; padding: .5rem .75rem; background: var(--panel); }
 #notes { margin: 0; padding: 0 .75rem .5rem 2rem; max-height: 22vh; overflow: auto; background: var(--panel); font-size: .9rem; }
 #notes li { margin: .2rem 0; }
 #notes .tc { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--dim); margin-right: .5rem; }
 #notes .sent { color: var(--dim); margin-left: .5rem; }
+#live { background: var(--accent); border-color: var(--accent); color: #fff; }
+#noteAt { align-self: center; color: var(--dim); font-size: .85rem; white-space: nowrap; }
+#noteAt b { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--fg); font-weight: 600; }
+#note { flex: 1 1 10rem; min-width: 0; }
+/* (phones and tablets: inputs of 16 px or more, which their browsers do not zoom into, and buttons a finger can hit) */
+input { font-size: max(16px, 1em); }
+@media (pointer: coarse) { button { min-height: 44px; min-width: 44px; } #noteAt button { min-height: 40px; } }
+@media (max-width: 480px) { #bar { gap: .4rem; padding: .4rem .5rem; } #tc { min-width: 0; font-size: 1rem; } #noteForm { flex-wrap: wrap; padding: .4rem .5rem; } #notes { padding-left: 1.6rem; } }
+@media (max-height: 480px) and (orientation: landscape) { #notes { max-height: 14vh; } #bar { padding: .25rem .5rem; } }
 </style>
 </head>
 <body>
@@ -57,11 +68,15 @@ main { display: grid; grid-template-rows: 1fr auto auto; height: 100vh; }
 <main id="review" hidden>
   <div id="stage">
     <video id="video" playsinline autoplay></video>
+    <canvas id="held" hidden></canvas>
+    <span id="heldTag" hidden></span>
     <canvas id="ink"></canvas>
     <div id="pointers"></div>
   </div>
   <div id="bar">
     <span id="tc" title="The timecode of the frame shown">--:--:--:--</span>
+    <button type="button" id="hold" title="Hold the frame shown, to look at it or step back through the last moments (scroll or swipe over the picture, or the arrow keys)">Hold</button>
+    <button type="button" id="live" hidden title="Follow the live picture again">Back to live</button>
     <button type="button" id="sound">Sound off</button>
     <button type="button" id="draw" title="Draw on the picture; the drawing goes with your next note">Draw</button>
     <button type="button" id="clear">Clear drawing</button>
@@ -71,6 +86,7 @@ main { display: grid; grid-template-rows: 1fr auto auto; height: 100vh; }
   </div>
   <form id="noteForm">
     <input id="note" placeholder="A note on the frame shown (Enter to send)" maxlength="10000" autocomplete="off">
+    <span id="noteAt" hidden>at <b></b> <button type="button" id="repin" title="Put this note on the frame shown now instead">This frame</button></span>
     <button type="submit">Add note</button>
   </form>
   <p id="noteError" role="alert"></p>
@@ -95,6 +111,15 @@ const char* browserReviewScript() {
     // picture): waited for a second, by RTP timestamp; `pending` the one on screen.
     waiting: new Map(), pending: null,
     pc: null, dc: null, session: null, pass: '',
+    // Following the live picture, or holding a frame (`held`: the frame looked at, from `history`, the last moments
+    // shown, newest last), or away (the page hidden or the picture scrolled out of view). `broughtBack`: how often
+    // Montage brought this page back to the live picture.
+    following: true, away: false, held: null, history: [], broughtBack: 0,
+    // The note being written: the frame it is on, fixed when it was begun (null: none begun).
+    draft: null,
+    // 10-bit codecs this browser says it decodes (best first), codecs that played nothing here and are not asked for
+    // again, and each time that happened.
+    tenBit: [], avoid: [], fallbacks: [], sentHdr: false,
   };
   window.__montage = state;
 
@@ -120,16 +145,17 @@ const char* browserReviewScript() {
     if (!r.ok) throw new Error((await r.text()) || r.statusText);
     const cfg = await r.json();
     state.fps = cfg.fps; state.sequence = cfg.sequence;
-    // HDR (PQ or HLG) where this browser says it decodes it, 10-bit AV1 or HEVC; SDR otherwise.
-    state.hdr = !!cfg.hdr && await decodesHdr(cfg);
-    if (state.pc) state.pc.close();  // (an earlier try's)
+    await leave();  // (an earlier try's)
+    // HDR (PQ or HLG) where this browser says it decodes it, in 10-bit HEVC or VP9; SDR otherwise.
+    state.tenBit = cfg.hdr ? (await tenBitCodecs(cfg)).filter((c) => !state.avoid.includes(c)) : [];
+    state.hdr = state.tenBit.length > 0;
     const pc = new RTCPeerConnection({ iceServers: cfg.iceServers || [], iceTransportPolicy: cfg.iceTransportPolicy || 'all' });
     state.pc = pc;
     pc.addTransceiver('video', { direction: 'recvonly' });
     pc.addTransceiver('audio', { direction: 'recvonly' });
     const dc = pc.createDataChannel('montage');
     state.dc = dc;
-    dc.onopen = () => dc.send(JSON.stringify({ t: 'hi', author }));
+    dc.onopen = () => { dc.send(JSON.stringify({ t: 'hi', author })); state.lastTold = null; told(); };
     dc.onmessage = (e) => { try { message(JSON.parse(e.data)); } catch (err) { /* not ours */ } };
     const stream = new MediaStream();
     pc.ontrack = (e) => {
@@ -140,12 +166,18 @@ const char* browserReviewScript() {
       $('video').srcObject = stream;
     };
     pc.onconnectionstatechange = () => {
+      if (state.pc !== pc) return;  // (one let go for another)
       state.stage = pc.connectionState;
       status();
+      if (pc.connectionState === 'connected') watchDecoding(pc);
     };
     await pc.setLocalDescription(await pc.createOffer());
     await gathered(pc, 2000);
-    const w = await fetch(state.hdr ? '/whep?hdr=1' : '/whep', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
+    // (the 10-bit codecs this browser takes, best first, and the codecs that played nothing here)
+    const ask = [];
+    if (state.hdr) ask.push('hdr=1', 'tenbit=' + state.tenBit.join(','));
+    if (state.avoid.length) ask.push('avoid=' + state.avoid.join(','));
+    const w = await fetch('/whep' + (ask.length ? '?' + ask.join('&') : ''), { method: 'POST', headers: { ...auth, 'Content-Type': 'application/sdp' }, body: pc.localDescription.sdp });
     if (w.status === 401) { state.stage = 'refused'; throw new Error('Wrong passphrase'); }
     if (w.status !== 201) throw new Error((await w.text()) || ('The review refused: ' + w.status));
     state.session = w.headers.get('Location');
@@ -160,27 +192,71 @@ const char* browserReviewScript() {
   }
   state.join = join;
 
-  // Whether this browser's WebRTC decodes 10-bit VP9 (profile 2) or HEVC (Main 10), and says it plays the transfer.
-  async function decodesHdr(cfg) {
-    if (!navigator.mediaCapabilities || !window.RTCRtpReceiver || !RTCRtpReceiver.getCapabilities) return false;
+  // Lets go of the connection there is (its session ended at Montage too).
+  async function leave() {
+    const pc = state.pc, session = state.session;
+    state.pc = null; state.dc = null; state.session = null;
+    if (pc) pc.close();
+    if (session) await fetch(session, { method: 'DELETE', headers: { Authorization: 'Bearer ' + state.pass } }).catch(() => {});
+  }
+
+  // A browser that says it decodes a codec and then decodes nothing of it (a decoder that refuses the 10-bit profile,
+  // say): when its packets have been coming for 4 s with no picture decoded, it joins again without that codec, as
+  // often as there are others to try. Notes and the note being written stay as they are.
+  function watchDecoding(pc) {
+    if (pc.decodingWatched) return;
+    pc.decodingWatched = true;
+    let firstPackets = 0;
+    const tick = setInterval(async () => {
+      if (state.pc !== pc || pc.connectionState !== 'connected') { if (state.pc !== pc) clearInterval(tick); return; }
+      let packets = 0, decoded = 0;
+      try {
+        (await pc.getStats()).forEach((s) => {
+          if (s.type === 'inbound-rtp' && s.kind === 'video') { packets += s.packetsReceived || 0; decoded += s.framesDecoded || 0; }
+        });
+      } catch (e) { return; }
+      if (decoded > 0) { clearInterval(tick); return; }
+      if (packets < 60) return;
+      if (!firstPackets) firstPackets = performance.now();
+      if (performance.now() - firstPackets < 4000) return;
+      clearInterval(tick);
+      const codec = state.codec;
+      if (!codec || state.avoid.includes(codec) || state.fallbacks.length >= 4) {
+        state.error = 'This browser decodes none of the pictures sent'; say(state.error);
+        return;
+      }
+      state.fallbacks.push({ codec, hdr: state.sentHdr, why: packets + ' packets came, no picture was decoded' });
+      state.avoid.push(codec);
+      try { await join(state.author, state.pass); } catch (err) { state.error = err.message; say(err.message); }
+    }, 1000);
+  }
+
+  // The 10-bit codecs this browser's WebRTC decodes, HEVC (Main 10) and VP9 (profile 2), where it says it plays the
+  // transfer too: HEVC first where it decodes it without much power (in hardware, as phones do), VP9 first otherwise.
+  async function tenBitCodecs(cfg) {
+    if (!navigator.mediaCapabilities || !window.RTCRtpReceiver || !RTCRtpReceiver.getCapabilities) return [];
     const codecs = (RTCRtpReceiver.getCapabilities('video') || { codecs: [] }).codecs;
-    for (const type of ['video/VP9', 'video/H265']) {
+    const found = [];
+    for (const [name, type] of [['hevc', 'video/H265'], ['vp9', 'video/VP9']]) {
       if (!codecs.some((c) => c.mimeType.toLowerCase() === type.toLowerCase() && /profile-id=2/.test(c.sdpFmtpLine || ''))) continue;
       try {
         const info = await navigator.mediaCapabilities.decodingInfo({ type: 'webrtc', video: {
           contentType: type, width: cfg.width, height: cfg.height, bitrate: 8e6, framerate: cfg.fps[0] / cfg.fps[1],
           transferFunction: cfg.hdr, colorGamut: 'rec2020' } });
-        if (info.supported) return true;
+        if (info.supported) found.push({ name, efficient: !!info.powerEfficient });
       } catch (e) { /* not this one */ }
     }
-    return false;
+    const hevc = found.find((f) => f.name === 'hevc');
+    if (hevc && !hevc.efficient) found.reverse();
+    return found.map((f) => f.name);
   }
 
   function status() {
     const live = { connected: 'Live', connecting: 'Connecting…', failed: 'The connection failed', disconnected: 'Connection lost…', closed: 'Ended',
       expired: 'This review link has expired' };
     let text = live[state.stage] || state.stage || '';
-    if (state.stage === 'connected' && state.rung) {
+    if (state.stage === 'connected' && !state.following && state.held) text = 'Holding ' + state.held.tc + ' (not following the live picture)';
+    else if (state.stage === 'connected' && state.rung) {
       text += state.rung.hdr ? ', HDR' : '';
       if (state.rung.i > 0) text += ', ' + state.rung.w + ' × ' + state.rung.h + ' for this connection';
     }
@@ -198,7 +274,7 @@ const char* browserReviewScript() {
       if (state.pending === r) {
         state.pending = null;
         state.frame = tag.f; state.tc = tag.tc; state.shownSequence = tag.seq;
-        $('tc').textContent = tag.tc;
+        if (!state.held) $('tc').textContent = tag.tc;
       }
       const w = state.waiting.get(r);
       if (w) {
@@ -210,6 +286,12 @@ const char* browserReviewScript() {
       status();
     } else if (m.t === 'hello') {
       state.fps = m.fps; state.sequence = m.sequence; state.color = m.color || state.color; state.codec = m.codec || '';
+      state.sentHdr = !!m.hdr;
+      told();  // (whether this page follows, for Montage's list of viewers)
+    } else if (m.t === 'follow') {
+      // (Montage brings this page back to the live picture; a note being written stays as it is, on its frame)
+      state.broughtBack++;
+      live();
     } else if (m.t === 'ack' || m.t === 'err') {
       const n = state.notes.get(m.id);
       if (n) { n.status = m.t === 'ack' ? 'sent' : ('not sent: ' + (m.why || '')); n.el.querySelector('.sent').textContent = m.t === 'ack' ? '✓' : n.status; }
@@ -243,6 +325,8 @@ const char* browserReviewScript() {
   }
 
   function watchFrames() {
+    if (state.watching) return;  // (once, whichever connection plays into the video)
+    state.watching = true;
     const v = $('video');
     const step = (now, meta) => {
       state.presented++;
@@ -251,10 +335,11 @@ const char* browserReviewScript() {
       state.pending = null;
       if (t) {
         state.frame = t.f; state.tc = t.tc; state.shownSequence = t.seq; state.rtp = meta ? meta.rtpTimestamp : null;
-        $('tc').textContent = t.tc;
+        if (!state.held) $('tc').textContent = t.tc;
       } else if (rtp !== null) {
         state.pending = rtp;  // (its tag not here yet: the frame shown is named when it comes)
       }
+      keep(v, t, rtp);
       for (const [r, w] of state.waiting) if (now - w.at > 1000) state.waiting.delete(r);
       // A check given a picture whose tag has not come yet can wait for it: later(cb) calls cb with the tag when it
       // comes (within a second; never, if it does not).
@@ -274,30 +359,162 @@ const char* browserReviewScript() {
     layout();
   }
 
+  // ---- Following the live picture, or holding a frame ----
+
+  // The last two seconds shown (as many frames as two seconds of the sequence's, at most 60), each frame once, at up
+  // to 640 pixels wide: what a reviewer can step back through once they hold. Kept only while the picture is on
+  // screen and followed.
+  const spare = [];
+  function keep(v, t, rtp) {
+    if (state.held || state.away || $('review').hidden || !v.videoWidth) return;
+    const f = t ? t.f : (rtp !== null ? -1 : null);
+    if (f === null) return;
+    const h = state.history, last = h[h.length - 1];
+    let e = last && f >= 0 && last.tag && last.tag.f === f && last.tag.seq === t.seq ? last : null;
+    if (!e) {
+      const most = Math.max(2, Math.min(60, Math.round(2 * state.fps[0] / state.fps[1])));
+      while (h.length >= most) spare.push(h.shift().c);
+      e = { tag: t || null, rtp, c: spare.pop() || document.createElement('canvas') };
+      h.push(e);
+    }
+    const s = Math.min(1, 640 / v.videoWidth);
+    const w = Math.max(2, Math.round(v.videoWidth * s)), hh = Math.max(2, Math.round(v.videoHeight * s));
+    if (e.c.width !== w || e.c.height !== hh) { e.c.width = w; e.c.height = hh; }
+    try { e.c.getContext('2d').drawImage(v, 0, 0, w, hh); } catch (err) { /* not drawable yet */ }
+  }
+  // (a kept frame's tag, which may have come after it)
+  const tagOf = (e) => e.tag || (e.rtp !== null ? state.tags.get(e.rtp) : undefined);
+
+  // Holds the frame shown (or `back` frames before it, as far as the frames kept go): the picture stops on it and
+  // Montage is told this page no longer follows. True when there is a frame to hold.
+  function hold(back = 0) {
+    const v = $('video');
+    if (!state.held) {
+      // (the frame on screen now, at its full size, newest of those to step through)
+      const now = state.frame >= 0 ? { f: state.frame, tc: state.tc, seq: state.shownSequence || state.sequence } : null;
+      if (!now) return false;
+      const c = document.createElement('canvas');
+      if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; try { c.getContext('2d').drawImage(v, 0, 0); } catch (e) { /* not drawable */ } }
+      // (each frame once: a picture kept before its tag came may name the frame of the one after it)
+      const list = [];
+      for (const e of state.history) {
+        const t = tagOf(e);
+        if (t && t.f !== now.f && (!list.length || list[list.length - 1].tag.f !== t.f)) list.push({ tag: t, c: e.c });
+      }
+      list.push({ tag: { f: now.f, tc: now.tc, seq: now.seq }, c });
+      state.held = { list, i: list.length - 1 };
+      state.following = false;
+    }
+    step(-back);
+    return true;
+  }
+  // Steps the frame held by `n` (back, negative; on, positive). Stepping on past the newest follows the live picture
+  // again.
+  function step(n) {
+    if (!state.held) { if (n < 0) hold(-n - 1); return; }
+    const h = state.held, i = h.i + n;
+    if (i >= h.list.length) { live(); return; }
+    h.i = Math.max(0, i);
+    const e = h.list[h.i];
+    state.heldFrame = e.tag.f;
+    shownHeld();
+    told();
+  }
+  function shownHeld() {
+    const h = state.held, held = $('held');
+    $('live').hidden = !h; $('hold').hidden = !!h;
+    held.hidden = $('heldTag').hidden = !h;
+    if (!h) { $('tc').textContent = state.tc || '--:--:--:--'; status(); return; }
+    const e = h.list[h.i];
+    if (held.width !== e.c.width || held.height !== e.c.height) { held.width = e.c.width; held.height = e.c.height; }
+    held.getContext('2d').drawImage(e.c, 0, 0);
+    $('tc').textContent = e.tag.tc;
+    $('heldTag').textContent = 'Held: ' + e.tag.tc + (h.i < h.list.length - 1 ? ' (' + (h.i - h.list.length + 1) + ')' : '');
+    state.held.tc = e.tag.tc;
+    status();
+  }
+  // Follows the live picture again (what is being written stays as it is).
+  function live() {
+    state.held = null; state.heldFrame = undefined; state.following = true;
+    shownHeld();
+    told();
+  }
+  state.hold = hold; state.step = step; state.live = live;
+  // The frame looked at: the one held, else the one shown.
+  function here() {
+    if (state.held) { const t = state.held.list[state.held.i].tag; return { f: t.f, tc: t.tc, seq: t.seq || state.sequence }; }
+    if (state.frame < 0) return null;
+    return { f: state.frame, tc: state.tc, seq: state.shownSequence || state.sequence };
+  }
+  state.here = here;
+  // Montage is told whether this page follows, the frame held and why not.
+  function told() {
+    const dc = state.dc;
+    if (!dc || dc.readyState !== 'open') return;
+    const held = state.held ? state.held.list[state.held.i].tag : null;
+    const m = { t: 'follow', on: !held && !state.away, f: held ? held.f : -1, tc: held ? held.tc : '', why: held ? 'held' : state.away ? state.away : '' };
+    const json = JSON.stringify(m);
+    if (json === state.lastTold) return;
+    state.lastTold = json;
+    try { dc.send(json); } catch (e) { /* closing */ }
+  }
+  // Away: the page hidden (another tab, the phone locked) or the picture scrolled almost out of view.
+  let stageSeen = true;
+  function away() {
+    const was = state.away;
+    state.away = document.hidden ? 'hidden' : (!$('review').hidden && !stageSeen ? 'scrolled' : false);
+    if (state.away !== was) { told(); status(); }
+  }
+  document.addEventListener('visibilitychange', away);
+  if (window.IntersectionObserver) {
+    // (only once the review is shown: before, the stage is not laid out at all)
+    new IntersectionObserver((seen) => {
+      if ($('review').hidden) return;
+      for (const e of seen) stageSeen = e.intersectionRatio >= 0.25;
+      away();
+    }, { threshold: [0, 0.25, 0.5, 1] }).observe($('stage'));
+  }
+
   // ---- Notes ----
 
+  // A note on the frame it was begun on (the draft's), else on the frame looked at now.
   function note(text, strokes) {
     if (!state.dc || state.dc.readyState !== 'open') return null;
-    if (state.frame < 0) return null;
+    const at = state.draft || here();
+    if (!at) return null;
     const id = newId();
     const drawing = strokes || state.strokes;
-    const json = JSON.stringify({ t: 'note', id, f: state.frame, tc: state.tc, seq: state.shownSequence || state.sequence, text, drawing });
+    const json = JSON.stringify({ t: 'note', id, f: at.f, tc: at.tc, seq: at.seq, text, drawing });
     // (what Montage takes in one message; the channel's own limit is about the same)
     if (json.length > 240000) { state.error = 'That drawing is too detailed to send: clear it and draw it again more simply'; $('noteError').textContent = state.error; return null; }
     try { state.dc.send(json); } catch (err) { state.error = err.message; $('noteError').textContent = err.message; return null; }
     $('noteError').textContent = '';
     const li = document.createElement('li');
-    const tc = document.createElement('span'); tc.className = 'tc'; tc.textContent = state.tc;
+    const tc = document.createElement('span'); tc.className = 'tc'; tc.textContent = at.tc;
     const body = document.createElement('span'); body.textContent = text || (drawing.length ? '(a drawing)' : '');
     const sent = document.createElement('span'); sent.className = 'sent'; sent.textContent = '…';
     li.append(tc, body, sent);
     $('notes').prepend(li);
-    state.notes.set(id, { text, frame: state.frame, status: 'sending', el: li });
+    state.notes.set(id, { text, frame: at.f, status: 'sending', el: li });
     state.strokes = [];
+    unpin();
     paint();
     return id;
   }
   state.note = note;
+
+  // A note begun (its first words typed, or its drawing begun) is fixed to the frame looked at then, whatever the
+  // live picture does while it is written; "This frame" moves it to the frame looked at now.
+  function pin(again) {
+    if (state.draft && !again) return;
+    const at = here();
+    if (!at) return;
+    state.draft = at;
+    $('noteAt').hidden = false;
+    $('noteAt').querySelector('b').textContent = at.tc;
+  }
+  function unpin() { state.draft = null; $('noteAt').hidden = true; }
+  state.pin = pin;
 
   // ---- Drawing and pointing, in 0..1 of the picture ----
 
@@ -315,6 +532,7 @@ const char* browserReviewScript() {
     ink.width = Math.round(b.w * devicePixelRatio); ink.height = Math.round(b.h * devicePixelRatio);
     const p = $('pointers').style;
     Object.assign(p, { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px', inset: 'auto' });
+    Object.assign($('held').style, { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' });
     paint();
   }
   function paint() {
@@ -331,12 +549,21 @@ const char* browserReviewScript() {
     const r = ink.getBoundingClientRect();
     return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
   };
+  let scrub = null;  // (a drag across the picture, not drawing: stepping through the frames, a frame each 24 px)
   ink.addEventListener('pointerdown', (e) => {
-    if (!drawing) return;
+    if (!drawing) {
+      if (!pointing) { scrub = { x: e.clientX, id: e.pointerId }; try { ink.setPointerCapture(e.pointerId); } catch (err) { /* gone */ } }
+      return;
+    }
     ink.setPointerCapture(e.pointerId);
+    pin();
     stroke = { tool: 'pen', color: state.color, width: 0.005, points: [at(e)] };
   });
   ink.addEventListener('pointermove', (e) => {
+    if (scrub && scrub.id === e.pointerId) {
+      const n = Math.trunc((e.clientX - scrub.x) / 24);
+      if (n) { scrub.x += n * 24; step(n); }
+    }
     if (stroke && stroke.points.length < 4000) { stroke.points.push(at(e).map((v) => Math.round(v * 1e4) / 1e4)); paint(); }
     if (pointing && state.dc && state.dc.readyState === 'open' && performance.now() - lastPointer > 50) {
       lastPointer = performance.now();
@@ -344,7 +571,7 @@ const char* browserReviewScript() {
       state.dc.send(JSON.stringify({ t: 'p', x, y }));
     }
   });
-  const endStroke = () => { if (stroke && stroke.points.length > 1 && state.strokes.length < 200) state.strokes.push(stroke); stroke = null; paint(); };
+  const endStroke = () => { scrub = null; if (stroke && stroke.points.length > 1 && state.strokes.length < 200) state.strokes.push(stroke); stroke = null; paint(); };
   ink.addEventListener('pointerup', endStroke);
   ink.addEventListener('pointercancel', endStroke);
   ink.addEventListener('pointerleave', () => { if (pointing && state.dc && state.dc.readyState === 'open') state.dc.send(JSON.stringify({ t: 'p', off: true })); });
@@ -380,11 +607,32 @@ const char* browserReviewScript() {
       await join(author, pass);
       $('join').hidden = true; $('review').hidden = false;
       layout();
+      away();
     } catch (err) {
       state.error = err.message; $('joinError').textContent = err.message;
     } finally {
       button.disabled = false;
     }
+  });
+  $('note').addEventListener('input', () => {
+    if ($('note').value.trim()) pin();
+    else if (!state.strokes.length && !stroke) unpin();
+  });
+  $('repin').addEventListener('click', () => pin(true));
+  $('hold').addEventListener('click', () => hold());
+  $('live').addEventListener('click', () => live());
+  // Scrolling over the picture steps through the frames kept (back, up or left; on, down or right).
+  $('stage').addEventListener('wheel', (e) => {
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!d) return;
+    e.preventDefault();
+    step(d < 0 ? -1 : 1);
+  }, { passive: false });
+  document.addEventListener('keydown', (e) => {
+    if ($('review').hidden || e.target.closest('input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    else if (e.key === 'Escape' && state.held) live();
   });
   $('noteForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -394,9 +642,15 @@ const char* browserReviewScript() {
   });
   $('sound').addEventListener('click', () => { const v = $('video'); v.muted = !v.muted; $('sound').textContent = v.muted ? 'Sound on' : 'Sound off'; });
   $('draw').addEventListener('click', () => { drawing = !drawing; $('draw').classList.toggle('on', drawing); ink.style.cursor = drawing ? 'crosshair' : ''; });
-  $('clear').addEventListener('click', () => { state.strokes = []; paint(); });
+  $('clear').addEventListener('click', () => { state.strokes = []; if (!$('note').value.trim()) unpin(); paint(); });
   $('point').addEventListener('click', () => { pointing = !pointing; $('point').classList.toggle('on', pointing); });
-  $('full').addEventListener('click', () => { const s = $('stage'); (document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen()).catch(() => {}); });
+  // (a phone that has no full screen for the page's own elements shows the video alone full screen)
+  $('full').hidden = !$('stage').requestFullscreen && !$('video').webkitEnterFullscreen;
+  $('full').addEventListener('click', () => {
+    const s = $('stage'), v = $('video');
+    if (!s.requestFullscreen) { if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); return; }
+    (document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen()).catch(() => {});
+  });
   window.addEventListener('pagehide', () => {
     if (state.session) fetch(state.session, { method: 'DELETE', headers: { Authorization: 'Bearer ' + state.pass }, keepalive: true }).catch(() => {});
   });

@@ -83,6 +83,7 @@ public:
     ReviewStats stats() const override;
     std::vector<RemoteMarker> takeMarkers() override;
     std::vector<ReviewPointer> pointers() const override;
+    int bringBack(const std::string& viewer = {}) override;
 
 private:
     struct Impl;

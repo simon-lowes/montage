@@ -390,6 +390,7 @@
 #include "render/Ocio.h"
 #include "render/SurfaceTrack.h"
 #include "SimpleExportButton.h"
+#include "ReviewBrowsers.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -37099,6 +37100,113 @@ print("added " + ui["name"])
         back.rungs = 3;
         back.hdr = true;
         RemoteReviewController::saveSettings(back, RemoteReviewController::loadOptions());
+    }
+
+    // Phase 25 #6: the panel lists a browser review's reviewers, each following the live picture or holding a frame
+    // (which), and brings one back with a click; an agent sees them in the status and brings them back too.
+    void browserReviewersInThePanel() {
+        loadDemo();
+        std::string why;
+        if (!output::BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
+        if (reviewtest::ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
+        const output::StreamSettings before = RemoteReviewController::loadSettings();
+        const int port = reviewtest::freeReviewPort();
+        win_->findChild<QAction*>("remoteReview")->trigger();
+        auto* dlg = win_->findChild<QDialog*>("remoteReviewDialog");
+        QVERIFY(dlg);
+        auto* viewers = dlg->findChild<QComboBox*>("reviewStreamViewers");
+        viewers->setCurrentIndex(viewers->findData(true));
+        dlg->findChild<QLineEdit*>("reviewStreamAddress")->setText(QStringLiteral("https://127.0.0.1:%1").arg(port));
+        auto* codec = dlg->findChild<QComboBox*>("reviewStreamCodec");
+        codec->setCurrentIndex(codec->findData(QStringLiteral("h264")));
+        dlg->findChild<QCheckBox*>("reviewStreamHardware")->setChecked(false);
+        dlg->findChild<QLineEdit*>("reviewStreamTurn")->clear();
+        auto* rungs = dlg->findChild<QComboBox*>("reviewStreamRungs");
+        rungs->setCurrentIndex(rungs->findData(1));
+        dlg->findChild<QCheckBox*>("reviewStreamHdr")->setChecked(false);
+        const QString pass = dlg->findChild<QLineEdit*>("reviewStreamPassphrase")->text();
+        dlg->findChild<QPushButton*>("reviewStreamStart")->click();
+        auto* controller = win_->findChild<RemoteReviewController*>();
+        QVERIFY2(controller->running() && controller->browser(), qPrintable(controller->status()));
+        auto* reviewers = dlg->findChild<QTreeWidget*>("reviewStreamReviewers");
+        auto* everyone = dlg->findChild<QPushButton*>("reviewStreamBringBack");
+        QVERIFY(reviewers && everyone);
+        QVERIFY(!reviewers->isVisibleTo(dlg) && !everyone->isVisibleTo(dlg));  // (no one watching yet)
+        const auto call = [&](const QJsonObject& args) {
+            QJsonObject answer;
+            const QJsonObject msg{{"jsonrpc", "2.0"}, {"id", 3}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_remote_review"}, {"arguments", args}}}};
+            win_->liveLink()->handle(QJsonDocument(msg).toJson(QJsonDocument::Compact),
+                                     [&](QByteArray a) { answer = QJsonDocument::fromJson(a).object().value("result").toObject(); });
+            return answer;
+        };
+
+        // A reviewer joins in a browser: listed by name, following, with the size and codec sent; nothing to bring back.
+        reviewtest::ChromeTab tab;
+        QVERIFY2(tab.start(&why), why.c_str());
+        QVERIFY2(tab.open(QStringLiteral("https://127.0.0.1:%1/").arg(port), &why), why.c_str());
+        QCOMPARE(tab.js("__montage.join('Ana', '" + pass + "').then(() => 'joined', e => e.message)").toString(), QStringLiteral("joined"));
+        QVERIFY2(tab.until("__montage.stage === 'connected' && __montage.frame >= 0", 30), qPrintable(tab.js("__montage.stage + ': ' + __montage.error").toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(reviewers->topLevelItemCount() == 1 && reviewers->topLevelItem(0)->text(0) == QStringLiteral("Ana") &&
+                                     reviewers->topLevelItem(0)->text(1) == tr("Following"),
+                                 10000);
+        QVERIFY(reviewers->isVisibleTo(dlg) && everyone->isVisibleTo(dlg) && !everyone->isEnabled());
+        QVERIFY2(reviewers->topLevelItem(0)->text(2).contains(QStringLiteral("H.264")), qPrintable(reviewers->topLevelItem(0)->text(2)));
+        const QString id = reviewers->topLevelItem(0)->data(0, Qt::UserRole).toString();
+        const QString oneName = QStringLiteral("reviewStreamBringBack:%1").arg(id);
+        QVERIFY(!dlg->findChild<QPushButton*>(oneName));  // (a button only for those not following)
+        QJsonObject st = call({{"action", "status"}}).value("structuredContent").toObject();
+        QCOMPARE(st.value("reviewers").toArray().size(), 1);
+        QJsonObject listed = st.value("reviewers").toArray().first().toObject();
+        QCOMPARE(listed.value("id").toString(), id);
+        QCOMPARE(listed.value("name").toString(), QStringLiteral("Ana"));
+        QVERIFY(listed.value("following").toBool() && listed.value("page").toBool() && !listed.contains("held_frame"));
+
+        // They hold the frame shown (a step back over the picture): the panel shows them holding it, with a button to
+        // bring them back, and so does an agent's status.
+        QVERIFY(tab.js("document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })), !!__montage.held").toBool());
+        const int held = tab.js("__montage.heldFrame").toInt();
+        const QString heldTc = tab.js("__montage.held.tc").toString();
+        QVERIFY(!heldTc.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(reviewers->topLevelItem(0)->text(1).startsWith(tr("Holding %1").arg(heldTc)), 10000);
+        auto* one = dlg->findChild<QPushButton*>(oneName);
+        QVERIFY(one && one->isVisibleTo(dlg) && everyone->isEnabled());
+        QCOMPARE(reviewers->itemWidget(reviewers->topLevelItem(0), 3), one);
+        QVERIFY2(controller->status().contains(tr(", %n not following the live picture", "", 1)), qPrintable(controller->status()));
+        st = call({{"action", "status"}}).value("structuredContent").toObject();
+        listed = st.value("reviewers").toArray().first().toObject();
+        QVERIFY(!listed.value("following").toBool());
+        QCOMPARE(listed.value("not_following").toString(), QStringLiteral("held"));
+        QCOMPARE(listed.value("held_frame").toInt(), held);
+        QCOMPARE(listed.value("held_timecode").toString(), heldTc);
+        // One click brings them back to the live picture.
+        one->click();
+        QVERIFY(tab.until("__montage.following && !__montage.held && __montage.broughtBack === 1", 10));
+        QTRY_VERIFY_WITH_TIMEOUT(reviewers->topLevelItem(0)->text(1) == tr("Following"), 10000);
+        QVERIFY(!dlg->findChild<QPushButton*>(oneName) && !everyone->isEnabled());
+
+        // An agent brings them back too: one that is not watching is refused; every reviewer not following, by none.
+        QVERIFY(tab.js("document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })), !!__montage.held").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!controller->backend()->stats().watchers.empty() && !controller->backend()->stats().watchers.front().following, 10000);
+        QJsonObject r = call({{"action", "bring_back"}, {"viewer", "nobody"}});
+        QVERIFY(r.value("isError").toBool());
+        r = call({{"action", "bring_back"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(r.value("structuredContent").toObject().value("brought_back").toInt(), 1);
+        QVERIFY(tab.until("__montage.following && __montage.broughtBack === 2", 10));
+        // The button for everyone does the same.
+        QVERIFY(tab.js("document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })), !!__montage.held").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(everyone->isEnabled(), 10000);
+        everyone->click();
+        QVERIFY(tab.until("__montage.following && __montage.broughtBack === 3", 10));
+
+        call({{"action", "stop"}});
+        QVERIFY(!controller->running());
+        r = call({{"action", "bring_back"}});
+        QVERIFY(r.value("isError").toBool());  // (no review running)
+        QTRY_VERIFY_WITH_TIMEOUT(!reviewers->isVisibleTo(dlg), 5000);
+        dlg->close();
+        RemoteReviewController::saveSettings(before, RemoteReviewController::loadOptions());
     }
 
     void referenceOutputFollowsProgram() {

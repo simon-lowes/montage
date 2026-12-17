@@ -29580,6 +29580,342 @@ colorspaces:
         QVERIFY(until("__montage.pc.getStats().then(r => { let n = 0; r.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'audio') n = s.packetsReceived; }); return n > 50; })", 10));
     }
 
+    // Phase 25 #6: a reviewer in Chrome follows the live picture, holds a frame by scrolling back over the picture,
+    // and is brought back by Montage; notes begun while holding or following stay on their frames
+    // (reviewtest::checkFollowing).
+    void browserReviewFollowing() {
+        using namespace montage::output;
+        using namespace montage::reviewtest;
+        if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
+        std::string why;
+        if (!BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
+        ReviewRig rig;
+        rig.settings.codec = "h264";  // (or AV1 or VP9, where the browser has no H.264)
+        rig.picture = reviewRamp;
+        QVERIFY2(rig.start(320, 180, "rec709", &why), why.c_str());
+        ChromeTab tab;
+        QVERIFY2(tab.start(&why), why.c_str());
+        QVERIFY2(tab.open(rig.page(), &why), why.c_str());
+        checkFollowing(ReviewPage{[&](const QString& e) { return tab.js(e); }}, rig);
+    }
+
+    // Phase 25 #13: the review on a phone, as Chrome emulates one (390 by 844 at three device pixels to each, touch):
+    // the page laid out within the screen standing and lying, nothing past its width, nothing clipped and every button
+    // big enough for a finger; a swipe across the picture holds a frame a few back, a tap brings it back to the live
+    // picture, and a note drawn with a finger lands on the frame it was begun on with its drawing.
+    void browserReviewOnAPhone() {
+        using namespace montage::output;
+        using namespace montage::reviewtest;
+        if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
+        std::string why;
+        if (!BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
+        ReviewRig rig;
+        rig.settings.codec = "h264";
+        rig.picture = reviewRamp;
+        QVERIFY2(rig.start(320, 180, "rec709", &why), why.c_str());
+        ChromeTab tab;
+        QVERIFY2(tab.start(&why), why.c_str());
+        const auto phone = [&](int width, int height) {
+            return tab.call("Emulation.setDeviceMetricsOverride", {{"width", width}, {"height", height}, {"deviceScaleFactor", 3}, {"mobile", true}}, &why);
+        };
+        QVERIFY2(phone(390, 844), why.c_str());
+        QVERIFY2(tab.call("Emulation.setTouchEmulationEnabled", {{"enabled", true}, {"maxTouchPoints", 5}}, &why), why.c_str());
+        QVERIFY2(tab.open(rig.page(), &why), why.c_str());
+        QCOMPARE(tab.js(reviewLayoutScript(true)).toString(), QStringLiteral("390:"));
+        const ReviewPage page{[&](const QString& e) { return tab.js(e); }};
+        page.js("(() => { document.getElementById('author').value = 'Bo'; document.getElementById('pass').value = '" + rig.passphrase() +
+                "'; document.getElementById('join').requestSubmit(); return true; })()");
+        rig.playhead = 300;
+        QVERIFY2(tab.until("!document.getElementById('review').hidden && __montage.stage === 'connected' && __montage.frame === 300", 30),
+                 qPrintable(tab.js("__montage.stage + ': ' + __montage.error").toString()));
+        // Standing and lying, the review within the screen, the picture given most of it.
+        const QString stage = QStringLiteral("Math.round(document.getElementById('stage').getBoundingClientRect().height)");
+        QCOMPARE(tab.js(reviewLayoutScript(true)).toString(), QStringLiteral("390:"));
+        QVERIFY2(tab.js(stage).toInt() >= 400, qPrintable(tab.js(stage).toString()));
+        QVERIFY2(phone(844, 390), why.c_str());
+        QVERIFY(tab.until("window.innerWidth === 844", 5));
+        QCOMPARE(tab.js(reviewLayoutScript(true)).toString(), QStringLiteral("844:"));
+        QVERIFY2(tab.js(stage).toInt() >= 180, qPrintable(tab.js(stage).toString()));
+        QVERIFY2(phone(390, 844), why.c_str());
+        QVERIFY(tab.until("window.innerWidth === 390", 5));
+
+        // Fingers on the screen (Chrome's own touch events, as a phone's).
+        const auto touch = [&](const char* type, double x, double y) {
+            QJsonArray points;
+            if (QByteArray(type) != "touchEnd") points.append(QJsonObject{{"x", x}, {"y", y}});
+            return tab.call("Input.dispatchTouchEvent", {{"type", type}, {"touchPoints", points}}, &why);
+        };
+        const auto centre = [&](const QString& selector) {
+            // (scrolled to first, as a finger would: a phone's screen shows only part of the page)
+            const QJsonObject r = tab.js("(() => { const e = document.querySelector('" + selector + "'); e.scrollIntoView({ block: 'nearest' });"
+                                         " const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()")
+                                      .toObject();
+            return QPointF(r.value("x").toDouble(), r.value("y").toDouble());
+        };
+        const auto tap = [&](const QString& selector) {
+            const QPointF c = centre(selector);
+            return touch("touchStart", c.x(), c.y()) && touch("touchEnd", c.x(), c.y());
+        };
+        const auto drag = [&](QPointF from, QPointF by) {
+            bool ok = touch("touchStart", from.x(), from.y());
+            for (int k = 1; k <= 6; ++k) {
+                ok = ok && touch("touchMove", from.x() + by.x() * k / 6, from.y() + by.y() * k / 6);
+                QThread::msleep(16);
+            }
+            // (the finger still a moment before it lifts: a swipe still moving as it lifts is a fling, and a phone takes
+            // the next tap as only stopping it)
+            QThread::msleep(150);
+            ok = ok && touch("touchMove", from.x() + by.x(), from.y() + by.y());
+            return ok && touch("touchEnd", from.x() + by.x(), from.y() + by.y());
+        };
+        rig.playing = true;
+        QVERIFY(tab.until("__montage.frame >= 360 && __montage.history.length >= 8", 20));
+        // A swipe to the left across the picture holds a frame five back; a tap on Back to live follows again.
+        const QPointF picture = centre("#stage");
+        const int shownBefore = tab.js("__montage.frame").toInt();
+        QVERIFY2(drag(picture + QPointF(60, 0), QPointF(-120, 0)), why.c_str());
+        QVERIFY2(tab.until("!__montage.following && !!__montage.held", 5), qPrintable(tab.js("JSON.stringify({ f: __montage.following, h: __montage.heldFrame })").toString()));
+        const int held = tab.js("__montage.heldFrame").toInt();
+        QCOMPARE(tab.js("__montage.held.i").toInt(), tab.js("__montage.held.list.length").toInt() - 5);
+        QVERIFY2(held < shownBefore + 2, qPrintable(QStringLiteral("%1 held, %2 shown").arg(held).arg(shownBefore)));
+        QVERIFY(waitFor([&] { const auto w = rig.review->stats().watchers; return w.size() == 1 && !w[0].following && w[0].heldFrame == held; }, 10));
+        QCOMPARE(tab.js(reviewLayoutScript(true)).toString(), QStringLiteral("390:"));  // (Back to live in Hold's place)
+        QVERIFY2(tap("#live"), why.c_str());
+        QVERIFY2(tab.until("__montage.following && !__montage.held", 5),
+                 qPrintable(tab.js("(() => { const r = document.getElementById('live').getBoundingClientRect();"
+                                   " const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
+                                   " return JSON.stringify({ r, at: e && (e.id || e.tagName), y: scrollY, h: innerHeight }); })()")
+                                .toString()));
+        QVERIFY(waitFor([&] { const auto w = rig.review->stats().watchers; return w.size() == 1 && w[0].following; }, 10));
+        // Draw, a stroke across the picture with a finger (the note begun on the frame shown then), its words, and a
+        // tap on Add note: one marker on that frame, with the stroke.
+        rig.review->takeMarkers();
+        QVERIFY2(tap("#draw"), why.c_str());
+        QVERIFY(tab.until("document.getElementById('draw').classList.contains('on')", 5));
+        QVERIFY2(drag(picture + QPointF(-60, -20), QPointF(120, 40)), why.c_str());
+        QVERIFY(tab.until("__montage.strokes.length === 1 && !!__montage.draft", 5));
+        const int begun = tab.js("__montage.draft.f").toInt();
+        QCOMPARE(tab.js(typeNoteScript("Logo too close to the edge")).toInt(), begun);
+        QVERIFY(tab.until("__montage.frame >= " + QString::number(begun + 10), 10));
+        QVERIFY2(tap("#noteForm button[type=submit]"), why.c_str());
+        const std::vector<RemoteMarker> got = markersWithin(rig, 10);
+        QCOMPARE(got.size(), size_t(1));
+        QCOMPARE(got[0].frame, FrameTime(begun));
+        QCOMPARE(QString::fromStdString(got[0].author), QStringLiteral("Bo"));
+        QCOMPARE(QString::fromStdString(got[0].text), QStringLiteral("Logo too close to the edge"));
+        QCOMPARE(parseReviewDrawing(got[0].drawing).size(), size_t(1));
+        QVERIFY(parseReviewDrawing(got[0].drawing)[0].points.size() >= 3);
+        rig.playing = false;
+    }
+
+    // Phase 25 #6 and #13 in Firefox (headless, through geckodriver), its window a phone's size (390 by 844): the
+    // page within it, and reviewtest::checkFollowing.
+    void browserReviewFollowingInFirefox() {
+        using namespace montage::output;
+        using namespace montage::reviewtest;
+        if (GeckoBrowser::firefox().empty() || GeckoBrowser::geckodriver().empty()) {
+            if (qEnvironmentVariableIsSet("MONTAGE_REQUIRE_FIREFOX")) QFAIL("MONTAGE_REQUIRE_FIREFOX is set, and no Firefox and geckodriver were found");
+            QSKIP("Needs Firefox and geckodriver (MONTAGE_FIREFOX, MONTAGE_GECKODRIVER, or both on the PATH)");
+        }
+        std::string why;
+        if (!BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
+        ReviewRig rig;
+        rig.settings.codec = "vp9";
+        rig.picture = reviewRamp;
+        QVERIFY2(rig.start(320, 180, "rec709", &why), why.c_str());
+        GeckoBrowser fx;
+        QVERIFY2(fx.start(&why, 390, 844), why.c_str());
+        qInfo("Firefox %s", qPrintable(fx.version()));
+        QVERIFY2(fx.navigate(rig.page(), &why), why.c_str());
+        const ReviewPage page{[&](const QString& e) { return fx.js(e); }};
+        QVERIFY2(page.until("document.readyState === 'complete' && !!window.__montage", 20), fx.log().right(2000).constData());
+        const QString width = fx.js("String(window.innerWidth)").toString();
+        QCOMPARE(fx.js(reviewLayoutScript(false)).toString(), width + ":");
+        checkFollowing(page, rig);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(fx.js(reviewLayoutScript(false)).toString(), width + ":");
+    }
+
+    // Phase 25 #13 in Safari, through safaridriver, where it is allowed to drive Safari (macOS, `safaridriver
+    // --enable`): over plain HTTP on this computer, the picture parked frame-accurate, and reviewtest::checkFollowing.
+    // MONTAGE_REQUIRE_SAFARI makes it fail where it cannot run, instead of skipping.
+    void browserReviewInSafari() {
+        using namespace montage::output;
+        using namespace montage::reviewtest;
+        const bool required = qEnvironmentVariableIsSet("MONTAGE_REQUIRE_SAFARI");
+        if (SafariBrowser::safaridriver().empty()) {
+            if (required) QFAIL("MONTAGE_REQUIRE_SAFARI is set, and no safaridriver was found");
+            QSKIP("Needs Safari and safaridriver (macOS, or MONTAGE_SAFARIDRIVER)");
+        }
+        std::string why;
+        if (!BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
+        ReviewRig rig;
+        rig.settings.address = "http://127.0.0.1:" + std::to_string(rig.port());
+        rig.settings.codec = "h264";
+        rig.picture = reviewRamp;
+        QVERIFY2(rig.start(320, 180, "rec709", &why), why.c_str());
+        SafariBrowser sf;
+        if (!sf.start(&why)) {
+            if (required) QFAIL(why.c_str());
+            QSKIP(qPrintable(QStringLiteral("Safari cannot be driven here (remote automation is allowed with safaridriver --enable): %1").arg(QString::fromStdString(why))));
+        }
+        qInfo("Safari %s", qPrintable(sf.version()));
+        QVERIFY2(sf.navigate(rig.page(), &why), why.c_str());
+        const ReviewPage page{[&](const QString& e) { return sf.js(e); }};
+        QVERIFY2(page.until("document.readyState === 'complete' && !!window.__montage", 20), sf.log().right(2000).constData());
+        QVERIFY(sf.js(frameCheckScript()).toBool());
+        checkFollowing(page, rig);
+        if (QTest::currentTestFailed()) return;
+        qInfo("Safari takes %s; the page knows the frame shown by %s", qPrintable(sf.js("__montage.codec").toString()), qPrintable(sf.js("__montage.timing").toString()));
+        // Parked on 500: every picture's frame code is 500, its tag 500.
+        rig.playhead = 500;
+        QVERIFY(page.until("__montage.checks.length > 0 && __montage.checks[__montage.checks.length - 1].tag === 500", 10));
+        QThread::msleep(500);
+        const QJsonArray parked = sf.js("__montage.checks.slice(-5)").toArray();
+        for (const QJsonValue& c : parked) {
+            QVERIFY2(std::abs(c.toObject().value("code").toInt() - 500) <= 1, QJsonDocument(parked).toJson().constData());
+            QCOMPARE(c.toObject().value("tag").toInt(), 500);
+        }
+    }
+
+    // Phase 25 #13: 10-bit HEVC to a browser that says it decodes HEVC Main 10 (where in hardware, HEVC is asked for
+    // first), and a fallback when it then decodes nothing. Chrome here is told to say it decodes HEVC Main 10, and is
+    // sent HEVC that it takes for VP9 (the offer names HEVC at VP9 profile 2's payload type, the answer read back as
+    // VP9), as a browser whose decoder refuses the stream: the page notices that nothing is decoded and joins again
+    // without HEVC, getting 10-bit VP9; the same browser saying nothing of HEVC is never sent it, and one that
+    // decodes no 10-bit codec gets 8-bit. Where the browser itself reports HEVC Main 10, it is sent it and decodes it.
+    void browserReviewTenBitHevc() {
+        using namespace montage::output;
+        using namespace montage::reviewtest;
+        if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
+        std::string why;
+        if (!BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
+        const auto tenBit = [](const char* name) {
+            const AVCodec* c = avcodec_find_encoder_by_name(name);
+            const AVPixelFormat* formats = nullptr;
+            if (!c) return false;
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100)
+            const void* cfg = nullptr;  // (FFmpeg 8 drops AVCodec::pix_fmts)
+            if (avcodec_get_supported_config(nullptr, c, AV_CODEC_CONFIG_PIX_FORMAT, 0, &cfg, nullptr) >= 0) formats = static_cast<const AVPixelFormat*>(cfg);
+#else
+            formats = c->pix_fmts;
+#endif
+            for (const AVPixelFormat* f = formats; f && *f != AV_PIX_FMT_NONE; ++f)
+                if (*f == AV_PIX_FMT_YUV420P10) return true;
+            return false;
+        };
+        if (!tenBit("libx265") || !tenBit("libvpx-vp9")) QSKIP("Needs FFmpeg with 10-bit libx265 and libvpx");
+        ReviewRig rig;
+        rig.settings.codec = "vp9";  // (Montage's own order: VP9 first)
+        rig.settings.hdr = true;
+        rig.picture = [](FrameTime) {
+            auto img = std::make_shared<Image>(320, 180);
+            for (int y = 0; y < 180; ++y)
+                for (int x = 0; x < 320; ++x) {
+                    float* px = img->at(x, y);
+                    px[0] = px[1] = px[2] = 0.25f + 0.5f * float(x) / 319.0f;
+                    px[3] = 1;
+                }
+            return std::shared_ptr<const Image>(img);
+        };
+        QVERIFY2(rig.start(320, 180, "rec2100pq", &why), why.c_str());
+        const QString join = "__montage.join('Ana', '" + rig.passphrase() + "').then(() => 'joined', e => e.message)";
+        const QString decoded = QStringLiteral(
+            "__montage.pc.getStats().then(r => { let n = 0; r.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') n = s.framesDecoded || 0; }); return n; })");
+        const auto viewer = [&] {
+            const auto w = rig.review->stats().watchers;
+            return w.size() == 1 ? w[0] : ReviewStats::Watcher{};
+        };
+
+        // As it is: HEVC Main 10 only where this browser reports it (then asked for, sent and decoded), else VP9
+        // profile 2.
+        {
+            ChromeTab tab;
+            QVERIFY2(tab.start(&why), why.c_str());
+            QVERIFY2(tab.open(rig.page(), &why), why.c_str());
+            QCOMPARE(tab.js(join).toString(), QStringLiteral("joined"));
+            QVERIFY(tab.until("__montage.stage === 'connected' && __montage.presented > 10", 20));
+            const QStringList reported = tab.js("__montage.tenBit.join(',')").toString().split(',', Qt::SkipEmptyParts);
+            qInfo("This browser decodes 10-bit %s", reported.isEmpty() ? "nothing (it says)" : qPrintable(reported.join(" and ")));
+            QVERIFY(tab.until(decoded + ".then(n => n > 10)", 15));
+            QVERIFY(waitFor([&] { return !viewer().codec.empty(); }, 10));
+            if (reported.contains("hevc")) {
+                QCOMPARE(QString::fromStdString(viewer().codec), reported.first() == "hevc" ? QStringLiteral("hevc") : QStringLiteral("vp9"));
+                QVERIFY(viewer().hdr);
+            } else {
+                QVERIFY(viewer().codec != "hevc");
+                QCOMPARE(viewer().hdr, reported.contains("vp9"));
+            }
+            QCOMPARE(tab.js("__montage.fallbacks.length").toInt(), 0);
+        }
+        QVERIFY(waitFor([&] { return rig.review->stats().watchers.empty(); }, 15));
+
+        // Told to say it decodes HEVC Main 10 in hardware and VP9 profile 2 in software (which it does), and sent HEVC
+        // it takes for VP9: nothing decoded, so the page joins again without HEVC, gets 10-bit VP9 and decodes it;
+        // Montage has one viewer, on VP9 in HDR.
+        {
+            ChromeTab tab;
+            QVERIFY2(tab.start(&why), why.c_str());
+            QVERIFY2(tab.open(rig.page(), &why), why.c_str());
+            QVERIFY(tab.js(QStringLiteral(
+                               "(() => { const caps = RTCRtpReceiver.getCapabilities.bind(RTCRtpReceiver);"
+                               " RTCRtpReceiver.getCapabilities = (kind) => { const c = caps(kind); if (kind === 'video')"
+                               "   c.codecs = c.codecs.concat([{ mimeType: 'video/H265', clockRate: 90000, sdpFmtpLine: 'level-id=93;profile-id=2;tier-flag=0;tx-mode=SRST' }]); return c; };"
+                               " const info = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);"
+                               " navigator.mediaCapabilities.decodingInfo = async (cfg) => !cfg.video ? info(cfg)"
+                               "   : cfg.video.contentType === 'video/H265' ? { supported: true, smooth: true, powerEfficient: true }"
+                               "   : cfg.video.contentType === 'video/VP9' ? { supported: true, smooth: true, powerEfficient: false } : info(cfg);"
+                               " window.__asked = []; const send = window.fetch.bind(window);"
+                               " window.fetch = async (url, o) => {"
+                               "   if (typeof url !== 'string' || !url.startsWith('/whep') || !o || o.method !== 'POST') return send(url, o);"
+                               "   __asked.push(url);"
+                               "   if (url.includes('avoid=')) return send(url, o);"
+                               "   const vp9 = /a=fmtp:(\\d+) profile-id=2\\r\\n/.exec(o.body); if (!vp9) return send(url, o);"
+                               "   const pt = vp9[1], hevcFmtp = 'level-id=93;profile-id=2;tier-flag=0;tx-mode=SRST';"
+                               "   const body = o.body.replace('a=rtpmap:' + pt + ' VP9/90000', 'a=rtpmap:' + pt + ' H265/90000')"
+                               "     .replace('a=fmtp:' + pt + ' profile-id=2\\r\\n', 'a=fmtp:' + pt + ' ' + hevcFmtp + '\\r\\n');"
+                               "   const w = await send(url, { ...o, body });"
+                               "   const answer = (await w.text()).replace('a=rtpmap:' + pt + ' H265/90000', 'a=rtpmap:' + pt + ' VP9/90000')"
+                               "     .replace('a=fmtp:' + pt + ' ' + hevcFmtp, 'a=fmtp:' + pt + ' profile-id=2');"
+                               "   return new Response(answer, { status: w.status, headers: w.headers }); };"
+                               " return true; })()"))
+                        .toBool());
+            QCOMPARE(tab.js(join).toString(), QStringLiteral("joined"));
+            QCOMPARE(tab.js("__montage.tenBit.join(',')").toString(), QStringLiteral("hevc,vp9"));
+            QVERIFY2(tab.js("__asked[0]").toString().contains("tenbit=hevc,vp9"), qPrintable(tab.js("__asked[0]").toString()));
+            QVERIFY(waitFor([&] { return viewer().codec == "hevc" && viewer().hdr; }, 10));
+            QVERIFY(tab.until("__montage.codec === 'hevc'", 10));
+            // (packets coming, nothing decoded: given up on after 4 s of them)
+            QVERIFY2(tab.until("__montage.fallbacks.length === 1", 20), qPrintable(tab.js("__montage.stage + ' ' + __montage.codec + ' ' + __montage.error").toString()));
+            QCOMPARE(tab.js("__montage.fallbacks[0].codec").toString(), QStringLiteral("hevc"));
+            QVERIFY(tab.js("__montage.fallbacks[0].hdr").toBool());
+            QVERIFY(tab.until("__asked.length >= 2", 15));
+            QVERIFY2(tab.js("__asked[1]").toString().contains("avoid=hevc") && tab.js("__asked[1]").toString().contains("tenbit=vp9"), qPrintable(tab.js("__asked[1]").toString()));
+            QVERIFY(tab.until("__montage.stage === 'connected' && __montage.codec === 'vp9' && __montage.sentHdr", 20));
+            QVERIFY(tab.until(decoded + ".then(n => n > 10)", 15));
+            QVERIFY(waitFor([&] { const auto w = rig.review->stats().watchers; return w.size() == 1 && w[0].codec == "vp9" && w[0].hdr; }, 10));
+            QCOMPARE(rig.review->stats().hdrViewers, 1);
+            QCOMPARE(tab.js("__montage.fallbacks.length").toInt(), 1);
+        }
+        QVERIFY(waitFor([&] { return rig.review->stats().watchers.empty(); }, 15));
+
+        // A browser that says it decodes no 10-bit codec asks for none and is sent 8-bit.
+        {
+            ChromeTab tab;
+            QVERIFY2(tab.start(&why), why.c_str());
+            QVERIFY2(tab.open(rig.page(), &why), why.c_str());
+            tab.js("(() => { const caps = RTCRtpReceiver.getCapabilities.bind(RTCRtpReceiver);"
+                   " RTCRtpReceiver.getCapabilities = (kind) => { const c = caps(kind); c.codecs = c.codecs.filter((x) => !/profile-id=2/.test(x.sdpFmtpLine || '')); return c; };"
+                   " return true; })()");
+            QCOMPARE(tab.js(join).toString(), QStringLiteral("joined"));
+            QVERIFY(tab.until("__montage.stage === 'connected' && __montage.presented > 10", 20));
+            QCOMPARE(tab.js("__montage.tenBit.length").toInt(), 0);
+            QVERIFY(waitFor([&] { return !viewer().codec.empty(); }, 10));
+            QVERIFY(!viewer().hdr);
+            QCOMPARE(rig.review->stats().hdrViewers, 0);
+        }
+    }
+
     // The cases the nightly reviews found: a few addresses holding every connection keep no newcomer out, and guessing
     // from a few networks keeps no newcomer elsewhere out.
     void browserReviewLockoutAndSlots() {

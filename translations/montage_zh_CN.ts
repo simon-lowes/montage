@@ -32427,10 +32427,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">远程审片已关闭</translation>
     </message>
     <message>
-        <source>action is status, start or stop</source>
-        <translation type="unfinished">action 应为 status、start 或 stop</translation>
-    </message>
-    <message>
         <source>Cannot write %1</source>
         <translation type="unfinished">无法写入 %1</translation>
     </message>
@@ -32505,6 +32501,24 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>; </source>
         <translation type="unfinished">；</translation>
+    </message>
+    <message numerus="yes">
+        <source>, %n not following the live picture</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No browser review is running</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No reviewer %1 is watching</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>action is status, start, stop or bring_back</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -32854,6 +32868,72 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Relay certificate:</source>
         <translation type="unfinished">中继证书：</translation>
+    </message>
+    <message>
+        <source>Reviewer</source>
+        <translation type="unfinished">审片者</translation>
+    </message>
+    <message>
+        <source>Watching</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bring Everyone Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every reviewer holding a frame, or away from the page, is shown the live picture again; a note they are writing stays on its frame</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Another player</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Following</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source> for %n s</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Away: the page is hidden</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Away: the picture is scrolled out of view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Holding a frame</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Holding %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 × %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>HDR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bring Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show this reviewer the live picture again</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

@@ -1,6 +1,7 @@
 // Montage tests — what the live review tests in a browser need around Montage (test_render's browserReview*): a
-// Firefox driven through geckodriver (W3C WebDriver), a UDP relay that holds what comes back to a bit rate, HTTPS
-// requests from a chosen address of this computer, and the review itself playing a picture in real time.
+// Firefox driven through geckodriver and a Safari through safaridriver (W3C WebDriver), a UDP relay that holds what
+// comes back to a bit rate, HTTPS requests from a chosen address of this computer, the review itself playing a picture
+// in real time, and what a reviewer does on its page (following the live picture, holding a frame, writing a note).
 #pragma once
 
 #include <QByteArray>
@@ -19,6 +20,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QThread>
 #include <QUdpSocket>
 #include <atomic>
@@ -34,6 +36,7 @@
 #include <unistd.h>
 #endif
 
+#include "core/History.h"
 #include "core/Model.h"
 #include "media/Image.h"
 #include "render/HeadlessBrowser.h"
@@ -272,6 +275,43 @@ inline int httpsStatus(const QString& from, int port, const QByteArray& path, co
     return httpStatusOf(in);
 }
 
+// One request to a WebDriver server (geckodriver, safaridriver) on this computer's `port`, on a connection of its
+// own; false and why for no answer or a WebDriver error.
+inline bool webDriverRequest(const char* who, int port, const QByteArray& method, const QByteArray& where, const QJsonObject& body, QJsonObject* out,
+                             std::string* error, int ms) {
+    const auto fail = [error](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    QTcpSocket s;
+    s.setProxy(QNetworkProxy::NoProxy);
+    s.connectToHost(QStringLiteral("127.0.0.1"), quint16(port));
+    if (!s.waitForConnected(std::min(ms, 5000))) return fail(std::string("Cannot reach ") + who);
+    const QByteArray payload = method == "GET" || method == "DELETE" ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact);
+    s.write(method + " " + where + " HTTP/1.1\r\nHost: 127.0.0.1:" + QByteArray::number(port) +
+            "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + QByteArray::number(payload.size()) +
+            "\r\nConnection: close\r\n\r\n" + payload);
+    QByteArray in;
+    QDeadlineTimer deadline(ms);
+    qsizetype end = -1, length = -1;
+    while (!deadline.hasExpired()) {
+        if (end < 0 && (end = in.indexOf("\r\n\r\n")) >= 0) {
+            for (const QByteArray& line : in.left(end).split('\n'))
+                if (line.toLower().startsWith("content-length:")) length = line.mid(15).trimmed().toLongLong();
+        }
+        if (end >= 0 && length >= 0 && in.size() >= end + 4 + length) break;
+        if (s.state() != QAbstractSocket::ConnectedState && !s.bytesAvailable()) break;
+        if (s.waitForReadyRead(int(std::clamp<qint64>(deadline.remainingTime(), 1, 1000)))) in += s.readAll();
+    }
+    in += s.readAll();
+    if (end < 0) return fail(std::string(who) + " did not answer " + where.toStdString());
+    const QJsonObject r = QJsonDocument::fromJson(in.mid(end + 4, length >= 0 ? length : -1)).object();
+    const QJsonObject value = r.value("value").toObject();
+    if (value.contains("error")) return fail(value.value("error").toString().toStdString() + ": " + value.value("message").toString().toStdString());
+    if (out) *out = r;
+    return in.startsWith("HTTP/1.1 2") || fail(std::string(who) + ": " + in.left(in.indexOf("\r\n")).toStdString());
+}
+
 // Firefox (MONTAGE_FIREFOX, else firefox on the PATH) headless, through geckodriver (MONTAGE_GECKODRIVER, the runner
 // images' $GECKOWEBDRIVER, else geckodriver on the PATH): a session of its own that takes this computer's own
 // certificate, plays sound without a gesture, and makes WebRTC candidates on loopback.
@@ -302,7 +342,8 @@ public:
         return QStandardPaths::findExecutable(QStringLiteral("geckodriver")).toStdString();
     }
 
-    bool start(std::string* error) {
+    // (`width` by `height`: the window's size, a phone's as well as a desktop's)
+    bool start(std::string* error, int width = 800, int height = 600) {
         const std::string exe = geckodriver(), fx = firefox();
         if (exe.empty() || fx.empty()) return fail("No Firefox and geckodriver", error);
         port_ = freeTcpPort();
@@ -329,7 +370,7 @@ public:
                                 {"media.navigator.permission.disabled", true},
                                 {"network.proxy.type", 0}};
         const QJsonObject options{{"binary", QString::fromStdString(fx)},
-                                  {"args", QJsonArray{"-headless", "-width", "800", "-height", "600"}},
+                                  {"args", QJsonArray{"-headless", "-width", QString::number(width), "-height", QString::number(height)}},
                                   {"prefs", prefs}};
         const QJsonObject caps{{"capabilities", QJsonObject{{"alwaysMatch", QJsonObject{{"browserName", "firefox"},
                                                                                        {"acceptInsecureCerts", true},
@@ -372,34 +413,94 @@ private:
 
     // One request on a connection of its own; false and why for no answer or a WebDriver error.
     bool request(const QByteArray& method, const QByteArray& where, const QJsonObject& body, QJsonObject* out, std::string* error, int ms) {
-        QTcpSocket s;
-        s.setProxy(QNetworkProxy::NoProxy);
-        s.connectToHost(QStringLiteral("127.0.0.1"), quint16(port_));
-        if (!s.waitForConnected(std::min(ms, 5000))) return fail("Cannot reach geckodriver", error);
-        const QByteArray payload = method == "GET" || method == "DELETE" ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact);
-        s.write(method + " " + where + " HTTP/1.1\r\nHost: 127.0.0.1:" + QByteArray::number(port_) +
-                "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + QByteArray::number(payload.size()) +
-                "\r\nConnection: close\r\n\r\n" + payload);
-        QByteArray in;
-        QDeadlineTimer deadline(ms);
-        qsizetype end = -1, length = -1;
-        while (!deadline.hasExpired()) {
-            if (end < 0 && (end = in.indexOf("\r\n\r\n")) >= 0) {
-                for (const QByteArray& line : in.left(end).split('\n'))
-                    if (line.toLower().startsWith("content-length:")) length = line.mid(15).trimmed().toLongLong();
-            }
-            if (end >= 0 && length >= 0 && in.size() >= end + 4 + length) break;
-            if (s.state() != QAbstractSocket::ConnectedState && !s.bytesAvailable()) break;
-            if (s.waitForReadyRead(int(std::clamp<qint64>(deadline.remainingTime(), 1, 1000)))) in += s.readAll();
-        }
-        in += s.readAll();
-        if (end < 0) return fail("geckodriver did not answer " + where.toStdString(), error);
-        const QJsonObject r = QJsonDocument::fromJson(in.mid(end + 4, length >= 0 ? length : -1)).object();
-        const QJsonObject value = r.value("value").toObject();
-        if (value.contains("error")) return fail(value.value("error").toString().toStdString() + ": " + value.value("message").toString().toStdString(), error);
-        if (out) *out = r;
-        return in.startsWith("HTTP/1.1 2") || fail("geckodriver: " + in.left(in.indexOf("\r\n")).toStdString(), error);
+        return webDriverRequest("geckodriver", port_, method, where, body, out, error, ms);
     }
+
+    QProcess driver_;
+    QTemporaryDir logDir_;
+    int port_ = 0;
+    QString session_, version_;
+};
+
+// Safari through safaridriver (MONTAGE_SAFARIDRIVER, else safaridriver where macOS keeps it or on the PATH), which
+// drives Safari only once remote automation is allowed (`safaridriver --enable`, as an administrator). Safari has no
+// headless mode and takes no certificate it does not trust, so it is given the review over plain HTTP on this
+// computer (a secure context all the same).
+class SafariBrowser {
+public:
+    ~SafariBrowser() {
+        if (!session_.isEmpty()) webDriverRequest("safaridriver", port_, "DELETE", "/session/" + session_.toUtf8(), {}, nullptr, nullptr, 15000);
+        if (driver_.state() != QProcess::NotRunning) {
+            driver_.terminate();
+            if (!driver_.waitForFinished(5000)) driver_.kill();
+            driver_.waitForFinished(3000);
+        }
+    }
+
+    static std::string safaridriver() {
+        const QByteArray env = qgetenv("MONTAGE_SAFARIDRIVER");
+        if (!env.isEmpty()) return env.toStdString();
+#ifdef __APPLE__
+        if (QFile::exists(QStringLiteral("/usr/bin/safaridriver"))) return "/usr/bin/safaridriver";
+#endif
+        return QStandardPaths::findExecutable(QStringLiteral("safaridriver")).toStdString();
+    }
+
+    bool start(std::string* error, int width = 800, int height = 600) {
+        const std::string exe = safaridriver();
+        if (exe.empty()) return fail("No safaridriver", error);
+        port_ = freeTcpPort();
+        driver_.setProcessChannelMode(QProcess::MergedChannels);
+        driver_.setStandardOutputFile(logDir_.path() + "/safaridriver.log");
+        driver_.start(QString::fromStdString(exe), {QStringLiteral("--port"), QString::number(port_)});
+        if (!driver_.waitForStarted(15000)) return fail("Cannot start safaridriver (" + exe + ")", error);
+        QElapsedTimer waited;
+        waited.start();
+        QJsonObject status;
+        while (!webDriverRequest("safaridriver", port_, "GET", "/status", {}, &status, nullptr, 2000)) {
+            if (waited.elapsed() > 30000 || driver_.state() == QProcess::NotRunning) return fail("safaridriver did not answer: " + log().right(800).toStdString(), error);
+            QThread::msleep(100);
+        }
+        const QJsonObject caps{{"capabilities", QJsonObject{{"alwaysMatch", QJsonObject{{"browserName", "safari"}}}}}};
+        QJsonObject r;
+        if (!webDriverRequest("safaridriver", port_, "POST", "/session", caps, &r, error, 120000)) return false;
+        session_ = r.value("value").toObject().value("sessionId").toString();
+        if (session_.isEmpty()) return fail("No session: " + QJsonDocument(r).toJson(QJsonDocument::Compact).toStdString(), error);
+        version_ = r.value("value").toObject().value("capabilities").toObject().value("browserVersion").toString();
+        webDriverRequest("safaridriver", port_, "POST", path("/timeouts"), {{"script", 90000}, {"pageLoad", 60000}}, nullptr, nullptr, 15000);
+        webDriverRequest("safaridriver", port_, "POST", path("/window/rect"), {{"width", width}, {"height", height}}, nullptr, nullptr, 15000);
+        return true;
+    }
+
+    QString version() const { return version_; }
+    bool navigate(const QString& url, std::string* error) {
+        return webDriverRequest("safaridriver", port_, "POST", path("/url"), {{"url", url}}, nullptr, error, 90000);
+    }
+    // An expression's value (a promise's, once settled); null with a warning when it throws.
+    QJsonValue js(const QString& expression, int ms = 30000) {
+        QJsonObject r;
+        std::string why;
+        if (!webDriverRequest("safaridriver", port_, "POST", path("/execute/async"),
+                              {{"script", "const done = arguments[arguments.length - 1]; Promise.resolve().then(() => (" + expression +
+                                              ")).then(done, (e) => done({ thrown: String(e) }));"},
+                               {"args", QJsonArray{}}},
+                              &r, &why, ms + 5000)) {
+            qWarning("%s", why.c_str());
+            return {};
+        }
+        return r.value("value");
+    }
+    QByteArray log() const {
+        QFile f(logDir_.path() + "/safaridriver.log");
+        return f.open(QIODevice::ReadOnly) ? f.readAll().right(16000) : QByteArray();
+    }
+
+private:
+    static bool fail(const std::string& why, std::string* error) {
+        if (error) *error = why;
+        return false;
+    }
+    QByteArray path(const char* rest) const { return "/session/" + session_.toUtf8() + rest; }
 
     QProcess driver_;
     QTemporaryDir logDir_;
@@ -432,7 +533,8 @@ struct ReviewRig {
     ~ReviewRig() { stop(); }
 
     int port() const { return std::stoi(settings.address.substr(settings.address.rfind(':') + 1)); }
-    QString page() const { return QStringLiteral("https://127.0.0.1:%1/").arg(port()); }
+    // (over HTTPS, or plain HTTP where the address asks for it: on this computer only)
+    QString page() const { return QStringLiteral("%1://127.0.0.1:%2/").arg(settings.address.rfind("http://", 0) == 0 ? "http" : "https").arg(port()); }
     QString passphrase() const { return QString::fromStdString(settings.passphrase); }
 
     bool start(int width, int height, const std::string& colorSpace, std::string* why) {
@@ -457,7 +559,7 @@ struct ReviewRig {
                 return false;
             }
             qInfo("Review rig: port %d was taken before the review could bind it (%s); trying another", port(), failed.c_str());
-            settings.address = "https://127.0.0.1:" + std::to_string(freeReviewPort());
+            settings.address = settings.address.substr(0, settings.address.rfind(':') + 1) + std::to_string(freeReviewPort());
             review->setSettings(settings);
         }
         scheduler->setAudioSource([](int64_t start, int frames, int channels, float* out) {
@@ -573,5 +675,210 @@ public:
 private:
     std::unique_ptr<HeadlessBrowser> browser_;
 };
+
+// A grey ramp across the picture for any frame (Montage burns the frame code in), for rigs of any size.
+inline std::shared_ptr<const Image> reviewRamp(FrameTime) {
+    static const std::shared_ptr<const Image> ramp = [] {
+        auto img = std::make_shared<Image>(320, 180);
+        for (int y = 0; y < 180; ++y)
+            for (int x = 0; x < 320; ++x) {
+                float* px = img->at(x, y);
+                px[0] = px[1] = px[2] = float(x) / 319.0f;
+                px[3] = 1;
+            }
+        return std::shared_ptr<const Image>(img);
+    }();
+    return ramp;
+}
+
+// A review page a test drives, in whichever browser: an expression's value there (a promise's, once settled).
+struct ReviewPage {
+    std::function<QJsonValue(const QString&)> js;
+    bool until(const QString& expression, int seconds) const {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < seconds * 1000) {
+            if (js(expression).toBool()) return true;
+            QThread::msleep(50);
+        }
+        return false;
+    }
+};
+
+// Waits up to `seconds` for `done` to hold, here in the test.
+inline bool waitFor(const std::function<bool()>& done, int seconds) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < seconds * 1000) {
+        if (done()) return true;
+        QThread::msleep(20);
+    }
+    return done();
+}
+
+// What the page's layout does wrong at the width it has now: an element reaching past it, a button clipping its text
+// and, for fingers, a button under 40 pixels high. "390:" for none at 390 wide.
+inline QString reviewLayoutScript(bool fingers) {
+    return QStringLiteral(
+               "(() => { const w = window.innerWidth, bad = [], fingers = %1;"
+               " if (document.documentElement.scrollWidth > w + 0.5) bad.push('the page is ' + document.documentElement.scrollWidth + ' wide');"
+               " for (const e of document.querySelectorAll('h1, label, input, button, p, video, canvas, ol, #tc, #state, #noteAt')) {"
+               "   if (e.closest('[hidden]') || getComputedStyle(e).display === 'none') continue;"
+               "   const r = e.getBoundingClientRect(), name = e.id || e.textContent.trim() || e.tagName;"
+               "   if (r.width === 0 && r.height === 0) continue;"
+               "   if (r.left < -0.5 || r.right > w + 0.5) bad.push(name + ' at ' + Math.round(r.left) + ' to ' + Math.round(r.right));"
+               "   if (e.tagName === 'BUTTON' && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)) bad.push(name + ' clips its text');"
+               "   if (fingers && e.tagName === 'BUTTON' && r.height < 40) bad.push(name + ' is ' + Math.round(r.height) + ' high');"
+               " }"
+               " return w + ':' + bad.join(', '); })()")
+        .arg(fingers ? "true" : "false");
+}
+
+// The frame code burnt into the picture a page holds (its #held canvas), read as frameCheckScript reads the video's:
+// -2 for none held, -1 for a code not clearly read.
+inline QString heldFrameCodeScript() {
+    return QStringLiteral(
+        "(() => { const c = document.getElementById('held'); if (c.hidden || !c.width) return -2;"
+        " const w = c.width, h = c.height, g = c.getContext('2d'); const b = Math.max(4, Math.floor(h / 30) & ~1), rw = Math.min(w, 26 * b);"
+        " const px = g.getImageData(0, 0, rw, 2 * b).data; let code = 0;"
+        " for (let bit = 0; bit < 24; ++bit) { const cx = (bit + 1) * b, cy = b; let sum = 0;"
+        "  for (let dy = -1; dy <= 1; ++dy) for (let dx = -1; dx <= 1; ++dx) { const i = ((cy + dy) * rw + cx + dx) * 4;"
+        "   sum += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; }"
+        "  sum /= 9; if (sum > 0.3 && sum < 0.7) return -1; if (sum >= 0.7) code += 2 ** bit; }"
+        " return code; })()");
+}
+
+// A note's words typed into the page's note field, as a reviewer types them (the field told of each change).
+inline QString typeNoteScript(const QString& text) {
+    return QStringLiteral(
+               "(() => { const n = document.getElementById('note'); n.focus(); n.value = %1; n.dispatchEvent(new Event('input', { bubbles: true }));"
+               " return __montage.draft ? __montage.draft.f : -1; })()")
+        .arg(QString::fromUtf8(QJsonDocument(QJsonArray{text}).toJson(QJsonDocument::Compact)).mid(1).chopped(1));
+}
+
+// The markers that came back within `seconds` (the first lot).
+inline std::vector<output::RemoteMarker> markersWithin(ReviewRig& rig, int seconds) {
+    std::vector<output::RemoteMarker> got;
+    waitFor([&] { return !(got = rig.review->takeMarkers()).empty(); }, seconds);
+    return got;
+}
+
+// A reviewer who follows the live picture, holds a frame, is brought back and writes notes, on a page joined through
+// its own form (in whichever browser `page` drives). Montage lists them as following or not, with the frame they
+// hold; a note begun while holding stays on the frame held after Montage brings them back, and a note begun while
+// following stays on the frame shown when it was begun however far the host plays on. The sequence is 25 fps.
+inline void checkFollowing(const ReviewPage& page, ReviewRig& rig) {
+    using Watcher = output::ReviewStats::Watcher;
+    const auto first = [&] {
+        const std::vector<Watcher> w = rig.review->stats().watchers;
+        return w.empty() ? Watcher{} : w.front();
+    };
+    const auto tc = [](int frame) { return QString::fromStdString(formatTimecode(frame, {25, 1}, true)); };
+    rig.review->takeMarkers();
+    // Joined through the page's own form, as a reviewer joins, the review parked on 300.
+    rig.playing = false;
+    rig.playhead = 300;
+    page.js("(() => { document.getElementById('author').value = 'Ana'; document.getElementById('pass').value = '" + rig.passphrase() +
+            "'; document.getElementById('join').requestSubmit(); return true; })()");
+    QVERIFY2(page.until("!document.getElementById('review').hidden && __montage.stage === 'connected' && __montage.frame === 300", 30),
+             qPrintable(page.js("__montage.stage + ' at ' + __montage.frame + ': ' + __montage.error").toString() + " " +
+                        QString::fromStdString(rig.review->stats().error)));
+    // Montage lists them by name, following, with the size and codec they are sent.
+    QVERIFY(waitFor([&] { const Watcher w = first(); return w.page && w.name == "Ana" && w.following; }, 10));
+    QCOMPARE(int(rig.review->stats().watchers.size()), 1);
+    QVERIFY(!first().id.empty() && first().width > 0 && !first().codec.empty());
+    QVERIFY(page.js("document.getElementById('live').hidden && !document.getElementById('hold').hidden").toBool());
+
+    // Playing, then scrolled back over the picture three steps: the page holds the frame two before the one shown, and
+    // Montage lists them as not following, holding that frame.
+    rig.playing = true;
+    // (frames kept as they are shown: a few will do, for a stream slowed down by a busy computer)
+    QVERIFY2(page.until("__montage.frame >= 360 && __montage.history.length >= 8", 20),
+             qPrintable(page.js("__montage.frame + ', ' + __montage.history.length + ' kept'").toString()));
+    const QJsonObject held =
+        page.js("(() => { const s = document.getElementById('stage'), shown = __montage.frame;"
+                " for (let i = 0; i < 3; ++i) s.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));"
+                " const h = __montage.held; return h ? { f: __montage.heldFrame, list: h.list.map((e) => e.tag.f), i: h.i, shown } : null; })()")
+            .toObject();
+    QVERIFY2(!held.isEmpty(), "Nothing held");
+    const QJsonArray list = held.value("list").toArray();
+    const int heldFrame = held.value("f").toInt();
+    QVERIFY2(list.size() >= 8, qPrintable(QString::number(list.size())));
+    QCOMPARE(held.value("i").toInt(), int(list.size()) - 3);
+    QCOMPARE(heldFrame, list.at(list.size() - 3).toInt());
+    QCOMPARE(list.last().toInt(), held.value("shown").toInt());
+    // (each frame kept once, in the order shown: playing on, each later than the one before)
+    for (int k = 1; k < list.size(); ++k) QVERIFY2(list.at(k).toInt() > list.at(k - 1).toInt(), QJsonDocument(list).toJson(QJsonDocument::Compact).constData());
+    QVERIFY(waitFor([&] { const Watcher w = first(); return !w.following && w.notFollowing == "held" && w.heldFrame == heldFrame; }, 10));
+    QCOMPARE(QString::fromStdString(first().heldTimecode), tc(heldFrame));
+    QCOMPARE(page.js("__montage.following").toBool(), false);
+    // The picture shown is that frame (its burnt-in frame code, within the two frames a picture's tag may be from it
+    // while playing), and stays on it while the live picture plays on underneath.
+    const int code = page.js(heldFrameCodeScript()).toInt();
+    QVERIFY2(std::abs(code - heldFrame) <= 2, qPrintable(QStringLiteral("%1 shown for %2").arg(code).arg(heldFrame)));
+    QCOMPARE(page.js("document.getElementById('tc').textContent").toString(), tc(heldFrame));
+    const int liveThen = page.js("__montage.frame").toInt();
+    QThread::msleep(600);
+    QCOMPARE(page.js("document.getElementById('tc').textContent").toString(), tc(heldFrame));
+    QCOMPARE(page.js(heldFrameCodeScript()).toInt(), code);
+    QVERIFY(page.js("__montage.frame").toInt() > liveThen);
+    QVERIFY(page.js("!document.getElementById('live').hidden && document.getElementById('hold').hidden").toBool());
+    // A step the other way holds the next frame kept.
+    page.js("document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })), true");
+    const int noteFrame = list.at(list.size() - 2).toInt();
+    QCOMPARE(page.js("__montage.heldFrame").toInt(), noteFrame);
+
+    // A note begun while holding is on the frame held. Montage brings the reviewer back to the live picture (them and
+    // no one else), and the note being written stays as it is, on its frame.
+    QCOMPARE(page.js(typeNoteScript("Too warm")).toInt(), noteFrame);
+    QVERIFY(waitFor([&] { return first().heldFrame == noteFrame; }, 10));
+    const std::string id = first().id;
+    QCOMPARE(rig.review->bringBack("not-anyone"), 0);
+    QCOMPARE(rig.review->bringBack(id), 1);
+    QVERIFY(page.until("__montage.following && !__montage.held && __montage.broughtBack === 1", 10));
+    QVERIFY(waitFor([&] { return first().following; }, 10));
+    QCOMPARE(rig.review->bringBack(id), 0);  // (following already)
+    QVERIFY(page.js("document.getElementById('live').hidden && document.getElementById('held').hidden && !document.getElementById('hold').hidden").toBool());
+    QCOMPARE(page.js("document.getElementById('note').value").toString(), QStringLiteral("Too warm"));
+    QCOMPARE(page.js("__montage.draft.f").toInt(), noteFrame);
+    QCOMPARE(page.js("document.querySelector('#noteAt b').textContent").toString(), tc(noteFrame));
+    page.js("document.getElementById('noteForm').requestSubmit(), true");
+    std::vector<output::RemoteMarker> got = markersWithin(rig, 10);
+    QCOMPARE(got.size(), size_t(1));
+    QCOMPARE(got[0].frame, FrameTime(noteFrame));
+    QCOMPARE(QString::fromStdString(got[0].text), QStringLiteral("Too warm"));
+    QCOMPARE(QString::fromStdString(got[0].author), QStringLiteral("Ana"));
+    QCOMPARE(QString::fromStdString(got[0].timecode), tc(noteFrame));
+    QVERIFY(page.until("!__montage.draft && document.getElementById('note').value === '' && document.getElementById('noteAt').hidden", 5));
+
+    // A note begun while following stays on the frame shown when it was begun, while the host plays on a second and
+    // more; the reviewer still follows.
+    const int begun = page.js(typeNoteScript("The flare drifts")).toInt();
+    QVERIFY2(begun > noteFrame, qPrintable(QString::number(begun)));
+    QVERIFY(page.until("__montage.frame >= " + QString::number(begun + 25), 10));
+    QCOMPARE(page.js("__montage.draft.f").toInt(), begun);
+    QCOMPARE(page.js("document.querySelector('#noteAt b').textContent").toString(), tc(begun));
+    QVERIFY(first().following);
+    page.js("document.getElementById('noteForm').requestSubmit(), true");
+    got = markersWithin(rig, 10);
+    QCOMPARE(got.size(), size_t(1));
+    QCOMPARE(got[0].frame, FrameTime(begun));
+    QCOMPARE(QString::fromStdString(got[0].text), QStringLiteral("The flare drifts"));
+    QCOMPARE(QString::fromStdString(got[0].timecode), tc(begun));
+    // ("This frame" moves a note begun to the frame shown now.)
+    const int again = page.js(typeNoteScript("Later")).toInt();
+    QVERIFY(page.until("__montage.frame >= " + QString::number(again + 10), 10));
+    page.js("document.getElementById('repin').click(), true");
+    QVERIFY(page.js("__montage.draft.f").toInt() >= again + 10);
+    page.js(typeNoteScript(QString()));
+    QVERIFY(page.js("!__montage.draft && document.getElementById('noteAt').hidden").toBool());  // (emptied: no note begun)
+
+    // Away: the page hidden (another tab, a phone locked) shows as not following, and following again once shown.
+    page.js("(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); return true; })()");
+    QVERIFY(waitFor([&] { const Watcher w = first(); return !w.following && w.notFollowing == "hidden"; }, 10));
+    page.js("(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); return true; })()");
+    QVERIFY(waitFor([&] { return first().following; }, 10));
+    rig.playing = false;
+}
 
 }  // namespace montage::reviewtest
