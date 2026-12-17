@@ -205,6 +205,13 @@ find_package(OpenGL QUIET)
 if(TARGET OpenGL::GL AND UNIX AND NOT APPLE)
   target_compile_definitions(montage_test_ofx PRIVATE MONTAGE_TEST_OFX_GL)
   target_link_libraries(montage_test_ofx PRIVATE OpenGL::GL ${CMAKE_DL_LIBS})
+  # ...and its OpenCL render, through a stand-in OpenCL library with one GPU device (tests/plugins/fake_opencl.c).
+  target_compile_definitions(montage_test_ofx PRIVATE MONTAGE_TEST_OFX_CL)
+  add_library(montage_fake_opencl MODULE plugins/fake_opencl.c)
+  set_target_properties(montage_fake_opencl PROPERTIES C_VISIBILITY_PRESET hidden
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/opencl)
+  add_dependencies(test_render montage_fake_opencl)
+  target_compile_definitions(test_render PRIVATE MONTAGE_TEST_OPENCL_LIBRARY="$<TARGET_FILE:montage_fake_opencl>")
 endif()
 montage_test_ofx(montage_test_ofx_crash MontageTestOfxCrash crash)
 target_compile_definitions(montage_test_ofx_crash PRIVATE MONTAGE_TEST_OFX_CRASH)

@@ -92,6 +92,7 @@ struct PluginDesc {
     std::string context = "OfxImageEffectContextFilter";  // the context Montage runs it in (kOfxImageEffectContext*)
     std::vector<InputDesc> inputs;  // General: its inputs other than Source
     std::string openGL = "false";   // kOfxImageEffectPropOpenGLRenderSupported: "false", "true" or "needed"
+    bool openCL = false;            // kOfxImageEffectPropOpenCLRenderSupported (OpenCL Buffers render)
     int overlay = 0;                // its on-screen controls: 0 none, 1 OpenGL (V1), 2 the Draw Suite (V2)
     std::vector<ParamDesc> params;
     bool transition() const;  // a transition (the Transition context)
@@ -214,6 +215,13 @@ bool gpuAvailable(std::string* why = nullptr);
 void setGpuRendering(bool on);  // use OpenGL for plugins that take it (on by default once initialised)
 bool gpuRendering();
 int gpuRenders();  // renders made with OpenGL in this process (for tests)
+// A plug-in that renders with OpenCL (OpenFX 1.5's OpenCL Buffers render) does so where OpenGL did not render it and
+// the system's OpenCL library has a GPU device (render/OfxCl.h); a render it refuses there (kOfxStatGPURenderFailed)
+// is made on the CPU. OpenGL and OpenCL can each be turned off under setGpuRendering.
+void setOpenGlRendering(bool on);
+void setOpenClRendering(bool on);
+bool openClAvailable(std::string* why = nullptr);
+int openClRenders();  // renders made with OpenCL in this process (for tests)
 
 // ---- The GPU compositor's textures ----
 // Where the GPU compositor draws with OpenGL in a context sharing its textures with the plug-ins' (render/OfxGl.h), a

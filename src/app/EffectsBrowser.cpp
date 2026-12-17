@@ -376,7 +376,7 @@ void EffectsBrowser::populate() {
         if (d.generator()) details << tr("generator");
         if (d.temporal) details << tr("uses neighbouring frames");
         if (d.overlay) details << tr("on-screen controls");
-        if (d.openGL != "false") details << tr("renders on the GPU");
+        if (d.openGL != "false" || d.openCL) details << tr("renders on the GPU");
         leaf->setToolTip(0, QStringLiteral("<b>%1</b><br>%2%3")
                                 .arg(name.toHtmlEscaped(), details.join(QStringLiteral(" · ")).toHtmlEscaped(),
                                      d.description.empty() ? QString() : "<br>" + QString::fromStdString(d.description).toHtmlEscaped()));

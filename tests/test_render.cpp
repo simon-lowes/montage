@@ -25,6 +25,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLibrary>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 #include <cmath>
@@ -36345,6 +36346,114 @@ colorspaces:
         }
         QCOMPARE(qGreen(view.pixel(150, 50)), 255);
         QCOMPARE(qAlpha(view.pixel(150, 150)), 0);
+    }
+
+    // OpenFX plug-ins' OpenCL render (OpenFX 1.5's OpenCL Buffers render), through a stand-in OpenCL library with one
+    // GPU device: a plug-in that renders with OpenCL gives what it gives on the CPU, within 1/1023 (a GPU path may round
+    // otherwise), and every buffer made for it is let go; a render it refuses there (kOfxStatGPURenderFailed), and every
+    // render where there is no OpenCL library or OpenCL is switched off, is made on the CPU.
+    void ofxOpenClRender() {
+#ifndef MONTAGE_TEST_OPENCL_LIBRARY
+        QSKIP("The test plug-in renders with OpenCL on Linux only");
+#else
+        QTemporaryDir dir;
+        ofx::Registry& reg = ofx::Registry::instance();
+        reg.setCachePath((dir.path() + "/ofx-cache.json").toStdString());
+        reg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+        reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+        QCOMPARE(reg.scan(), 7);
+        ofx::PluginDesc invert;
+        QVERIFY(reg.find("org.montage.test.invert/1", invert));
+        QVERIFY(invert.openCL);
+        QLibrary fake(QStringLiteral(MONTAGE_TEST_OPENCL_LIBRARY));
+        QVERIFY2(fake.load(), qPrintable(fake.errorString()));
+        auto liveBuffers = reinterpret_cast<int (*)()>(fake.resolve("fake_opencl_live_buffers"));
+        QVERIFY(liveBuffers);
+        // (OpenGL is switched off, as it would render the plug-in first where it starts; all is put back at the end)
+        struct Restore {
+            ~Restore() {
+                qunsetenv("MONTAGE_OPENCL_LIBRARY");
+                qunsetenv("MONTAGE_TEST_PLUGIN_FAULT");
+                ofx::setGpuRendering(true);
+                ofx::setOpenGlRendering(true);
+                ofx::setOpenClRendering(true);
+            }
+        } restore;
+        qputenv("MONTAGE_OPENCL_LIBRARY", MONTAGE_TEST_OPENCL_LIBRARY);
+        std::string why;
+        QVERIFY2(ofx::openClAvailable(&why), why.c_str());
+        ofx::setOpenGlRendering(false);
+        Project p = makeDefaultProject();
+        std::string err;
+        Effect e = ofx::makeEffect(p, invert);
+        e.params["param.amount"] = Param(0.7);
+        e.params["param.tint.g"] = Param(0.5);
+        Image picture(96, 54);
+        for (int y = 0; y < picture.height; ++y)
+            for (int x = 0; x < picture.width; ++x) {
+                const float a = 0.25f + 0.75f * float(x) / picture.width;
+                float* px = picture.at(x, y);
+                px[0] = a * float(y) / picture.height, px[1] = a * 0.5f, px[2] = a * (1 - float(x) / picture.width), px[3] = a;
+            }
+        auto worst = [](const Image& a, const Image& b) {
+            float d = a.px.size() == b.px.size() ? 0.0f : 1e9f;
+            for (size_t k = 0; k < a.px.size() && k < b.px.size(); ++k) d = std::max(d, std::fabs(a.px[k] - b.px[k]));
+            return d;
+        };
+        Image cpu = picture;
+        ofx::setGpuRendering(false);
+        QVERIFY2(ofx::applyEffect(e, 0, cpu, 1.0, {}, &err), err.c_str());
+        ofx::setGpuRendering(true);
+        const int glRenders = ofx::gpuRenders();
+        int clRenders = ofx::openClRenders();
+        Image onCl = picture;
+        QVERIFY2(ofx::applyEffect(e, 0, onCl, 1.0, {}, &err), err.c_str());
+        QCOMPARE(ofx::openClRenders(), ++clRenders);
+        QCOMPARE(ofx::gpuRenders(), glRenders);
+        QVERIFY2(worst(onCl, cpu) <= 1.0f / 1023, qPrintable(QString::number(worst(onCl, cpu))));
+        // (and it did change the picture: the first row's red was 0, inverted by 0.7 of its alpha)
+        QVERIFY(std::fabs(onCl.at(48, 0)[0] - 0.7f * picture.at(48, 0)[3]) < 1e-3f);
+        QCOMPARE(liveBuffers(), 0);
+        // At half size too (as the monitor may show it).
+        Image halfCpu(48, 27), halfCl(48, 27);
+        for (Image* i : {&halfCpu, &halfCl}) i->fill(0.2f, 0.4f, 0.6f, 1.0f);
+        ofx::setGpuRendering(false);
+        QVERIFY(ofx::applyEffect(e, 0, halfCpu, 0.5, {}, &err));
+        ofx::setGpuRendering(true);
+        QVERIFY(ofx::applyEffect(e, 0, halfCl, 0.5, {}, &err));
+        QCOMPARE(ofx::openClRenders(), ++clRenders);
+        QVERIFY(worst(halfCl, halfCpu) <= 1.0f / 1023);
+        // Refused on the GPU: made on the CPU, the same picture, nothing left on the device.
+        qputenv("MONTAGE_TEST_PLUGIN_FAULT", "fail:clrender");
+        Image refused = picture;
+        QVERIFY2(ofx::applyEffect(e, 0, refused, 1.0, {}, &err), err.c_str());
+        QCOMPARE(ofx::openClRenders(), clRenders);
+        QVERIFY(worst(refused, cpu) <= 1e-6f);
+        QCOMPARE(liveBuffers(), 0);
+        qunsetenv("MONTAGE_TEST_PLUGIN_FAULT");
+        // OpenCL switched off: on the CPU.
+        ofx::setOpenClRendering(false);
+        Image off = picture;
+        QVERIFY2(ofx::applyEffect(e, 0, off, 1.0, {}, &err), err.c_str());
+        QCOMPARE(ofx::openClRenders(), clRenders);
+        QVERIFY(worst(off, cpu) <= 1e-6f);
+        ofx::setOpenClRendering(true);
+        // No OpenCL library: on the CPU, and why is said; once there is one again, on the GPU.
+        qputenv("MONTAGE_OPENCL_LIBRARY", QFile::encodeName(dir.path() + "/no-such-opencl-library.so"));
+        why.clear();
+        QVERIFY(!ofx::openClAvailable(&why));
+        QVERIFY2(why.find("no OpenCL library") != std::string::npos, why.c_str());
+        Image none = picture;
+        QVERIFY2(ofx::applyEffect(e, 0, none, 1.0, {}, &err), err.c_str());
+        QCOMPARE(ofx::openClRenders(), clRenders);
+        QVERIFY(worst(none, cpu) <= 1e-6f);
+        qputenv("MONTAGE_OPENCL_LIBRARY", MONTAGE_TEST_OPENCL_LIBRARY);
+        Image again = picture;
+        QVERIFY2(ofx::applyEffect(e, 0, again, 1.0, {}, &err), err.c_str());
+        QCOMPARE(ofx::openClRenders(), ++clRenders);
+        QVERIFY(worst(again, cpu) <= 1.0f / 1023);
+        QCOMPARE(liveBuffers(), 0);
+#endif
     }
 
     // Nightly 19 Nov: pictures move between the plug-ins' textures and memory as plain rows, whatever a plug-in in
