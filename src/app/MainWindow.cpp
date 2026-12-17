@@ -175,6 +175,7 @@ extern "C" {
 #include "core/Production.h"
 #include "core/ProjectLock.h"
 #include "core/ProjectIO.h"
+#include "ProjectHistoryDialog.h"
 #include "ProjectManagerDialog.h"
 #include "ProposalBar.h"
 #include "LinkMediaDialog.h"
@@ -1507,6 +1508,10 @@ void MainWindow::buildMenus() {
     add(file, QT_TR_NOOP("Open the Sample Project"), QKeySequence(), [this] { openSampleProject(); })
         ->setObjectName(QStringLiteral("openSampleProject"));
     add(file, QT_TR_NOOP("Open Auto-Save S&napshot…"), QKeySequence(), [this] { openSnapshot(); });
+    add(file, QT_TR_NOOP("Project History…"), QKeySequence(), [this] {
+        ProjectHistoryDialog dlg(state_, recovery_, this);
+        dlg.exec();
+    })->setObjectName(QStringLiteral("projectHistory"));
     file->addSeparator();
     add(file, QT_TR_NOOP("&Import Media…"), QKeySequence("Ctrl+I"), [this] { bin_->importDialog(); });
     add(file, QT_TR_NOOP("Import Image Sequence…"), QKeySequence(), [this] { bin_->importImageSequenceDialog(); })->setObjectName(QStringLiteral("importImageSequence"));

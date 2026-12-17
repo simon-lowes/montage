@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -15,12 +16,47 @@
 #include "EditorState.h"
 #include "audio/Plugins.h"
 #include "core/ProjectIO.h"
+#include "media/Decoder.h"
+
+#include <QJsonArray>
+#include <map>
+#include <set>
 
 namespace montage {
 
 namespace {
 const char* kRecoveryName = "recovery.montage";
 const char* kInfoName = "session.json";
+const char* kIndexName = "versions.json";  // in a project's snapshot folder: what each version is
+
+// The index, by file name.
+std::map<QString, QJsonObject> readIndex(const QString& dir) {
+    std::map<QString, QJsonObject> out;
+    QFile f(dir + "/" + kIndexName);
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    for (const QJsonValue& v : QJsonDocument::fromJson(f.readAll()).object().value("versions").toArray()) {
+        const QJsonObject o = v.toObject();
+        if (!o.value("file").toString().isEmpty()) out[o.value("file").toString()] = o;
+    }
+    return out;
+}
+
+void writeIndex(const QString& dir, const std::map<QString, QJsonObject>& index) {
+    QJsonArray list;
+    for (const auto& [file, o] : index)
+        if (QFileInfo::exists(dir + "/" + file)) list.append(o);
+    QSaveFile f(dir + "/" + kIndexName);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(QJsonObject{{"versions", list}}).toJson());
+    f.commit();
+}
+
+bool samePath(const QString& a, const QString& b) {
+    if (a.isEmpty() || b.isEmpty()) return false;
+    const QFileInfo fa(a), fb(b);
+    if (fa.exists() && fb.exists()) return fa.canonicalFilePath() == fb.canonicalFilePath();
+    return QDir::cleanPath(fa.absoluteFilePath()) == QDir::cleanPath(fb.absoluteFilePath());
+}
 
 QString projectNameFor(const EditorState* state) {
     if (!state->filePath().isEmpty()) return QFileInfo(state->filePath()).completeBaseName();
@@ -45,7 +81,15 @@ RecoveryManager::RecoveryManager(EditorState* state, const QString& baseDir, QOb
     });
     connect(state_, &EditorState::fileStateChanged, this, [this] {
         if (lock_) live_.start();
+        // Saved (the project as its file has it, and no other project opened since): kept as a version. Opening a
+        // project is not a save, and a version the same as the newest is not written again.
+        const uint64_t generation = state_->projectGeneration();
+        const bool opened = generation != generation_;
+        generation_ = generation;
+        if (lock_ && versionOnSave_ && !opened && !state_->isModified() && !state_->filePath().isEmpty())
+            writeVersion(QStringLiteral("saved"), {}, nullptr);
     });
+    generation_ = state_->projectGeneration();
 }
 
 RecoveryManager::~RecoveryManager() {
@@ -163,16 +207,164 @@ QStringList RecoveryManager::snapshots(const QString& projectName) const {
 }
 
 void RecoveryManager::takeSnapshot() {
-    const QString name = projectNameFor(state_);
-    const QString dir = snapshotDir(name);
-    QDir().mkpath(dir);
-    const QDateTime now = QDateTime::currentDateTime();
-    const QString file = dir + "/" + name + " " + now.toString("yyyy-MM-dd HH-mm-ss") + ".montage";
-    lastSnapshot_ = now.toUTC();
+    lastSnapshot_ = QDateTime::currentDateTimeUtc();
     dirtySinceSnapshot_ = false;
-    if (!QFileInfo::exists(file)) saveProject(state_->project(), file.toStdString());
-    const QStringList all = snapshots(name);
-    for (int i = maxSnapshots_; i < all.size(); ++i) QFile::remove(all[i]);
+    writeVersion(QStringLiteral("auto"), {}, nullptr);
+}
+
+// ---- Project history ----------------------------------------------------------------------------------------------
+
+QString RecoveryManager::kindText(const QString& kind) {
+    if (kind == QLatin1String("saved")) return tr("Saved");
+    if (kind == QLatin1String("named")) return tr("Named");
+    if (kind == QLatin1String("restore")) return tr("Before restoring");
+    return tr("Auto-save");
+}
+
+QList<RecoveryManager::Version> RecoveryManager::versions() const {
+    return versions(projectNameFor(state_), state_->filePath());
+}
+
+QList<RecoveryManager::Version> RecoveryManager::versions(const QString& projectName, const QString& projectPath) const {
+    const QString dir = snapshotDir(projectName);
+    const std::map<QString, QJsonObject> index = readIndex(dir);
+    QList<Version> out;
+    for (const QFileInfo& fi : QDir(dir).entryInfoList({"*.montage"}, QDir::Files)) {
+        Version v;
+        v.file = fi.absoluteFilePath();
+        v.kind = QStringLiteral("auto");
+        const auto it = index.find(fi.fileName());
+        if (it != index.end()) {
+            v.kind = it->second.value("kind").toString(v.kind);
+            v.name = it->second.value("name").toString();
+            v.time = QDateTime::fromString(it->second.value("time").toString(), Qt::ISODateWithMs);
+            v.projectPath = it->second.value("project").toString();
+        }
+        if (!v.time.isValid()) {
+            // An auto-save from before the index: its time is in its name ("<project> 2026-12-01 10-05-00.montage").
+            const QString stamp = fi.completeBaseName().right(19);
+            v.time = QDateTime::fromString(stamp, QStringLiteral("yyyy-MM-dd HH-mm-ss"));
+            if (!v.time.isValid()) v.time = fi.lastModified();
+        }
+        // Another project file of the same name keeps its versions in the same folder: not this one's.
+        if (!projectPath.isEmpty() && !v.projectPath.isEmpty() && !samePath(projectPath, v.projectPath)) continue;
+        out.push_back(v);
+    }
+    std::sort(out.begin(), out.end(), [](const Version& a, const Version& b) {
+        return a.time != b.time ? a.time > b.time : a.file > b.file;
+    });
+    return out;
+}
+
+QString RecoveryManager::saveVersion(const QString& kind, const QString& name, QString* error) { return writeVersion(kind, name, error); }
+
+QString RecoveryManager::writeVersion(const QString& kind, const QString& name, QString* error) {
+    const QString projectName = projectNameFor(state_);
+    const QString dir = snapshotDir(projectName);
+    if (!QDir().mkpath(dir)) {
+        if (error) *error = tr("Could not make the folder %1").arg(QDir::toNativeSeparators(dir));
+        return {};
+    }
+    const QDateTime now = QDateTime::currentDateTime();
+    QString file = dir + "/" + projectName + " " + now.toString("yyyy-MM-dd HH-mm-ss") + ".montage";
+    for (int n = 2; QFileInfo::exists(file); ++n)
+        file = dir + "/" + projectName + " " + now.toString("yyyy-MM-dd HH-mm-ss") + QStringLiteral("-%1.montage").arg(n);
+    const std::string json = projectToJson(state_->project(), file.toStdString());
+    // Nothing new since the newest version: not kept again (a name given to it instead, when one is asked for).
+    const QList<Version> all = versions(projectName, state_->filePath());
+    if (!all.isEmpty()) {
+        QFile newest(all.first().file);
+        if (newest.open(QIODevice::ReadOnly) && newest.readAll() == QByteArray::fromStdString(json)) {
+            if (kind == QLatin1String("named") && !name.isEmpty()) {
+                renameVersion(all.first().file, name);
+                return all.first().file;
+            }
+            return {};
+        }
+    }
+    QSaveFile f(file);
+    if (!f.open(QIODevice::WriteOnly) || f.write(json.data(), qint64(json.size())) != qint64(json.size()) || !f.commit()) {
+        if (error) *error = tr("Could not write %1: %2").arg(QDir::toNativeSeparators(file), f.errorString());
+        return {};
+    }
+    std::map<QString, QJsonObject> index = readIndex(dir);
+    index[QFileInfo(file).fileName()] = QJsonObject{{"file", QFileInfo(file).fileName()},
+                                                    {"kind", kind},
+                                                    {"name", name},
+                                                    {"time", now.toString(Qt::ISODateWithMs)},
+                                                    {"project", state_->filePath()}};
+    writeIndex(dir, index);
+    prune(dir);
+    return file;
+}
+
+void RecoveryManager::prune(const QString& dir) {
+    // The newest N of each kind the app makes by itself; named versions are kept until the editor removes them.
+    const std::map<QString, QJsonObject> index = readIndex(dir);
+    std::map<QString, QList<QFileInfo>> byKind;
+    for (const QFileInfo& fi : QDir(dir).entryInfoList({"*.montage"}, QDir::Files, QDir::Name | QDir::Reversed)) {
+        const auto it = index.find(fi.fileName());
+        byKind[it == index.end() ? QStringLiteral("auto") : it->second.value("kind").toString()].push_back(fi);
+    }
+    for (auto& [kind, files] : byKind) {
+        if (kind == QLatin1String("named")) continue;
+        for (int i = maxSnapshots_; i < files.size(); ++i) QFile::remove(files[i].absoluteFilePath());
+    }
+    writeIndex(dir, index);
+}
+
+bool RecoveryManager::renameVersion(const QString& file, const QString& name) {
+    const QFileInfo fi(file);
+    std::map<QString, QJsonObject> index = readIndex(fi.absolutePath());
+    QJsonObject& o = index[fi.fileName()];
+    if (o.isEmpty()) {
+        o = QJsonObject{{"file", fi.fileName()}, {"kind", "auto"}, {"time", fi.lastModified().toString(Qt::ISODateWithMs)}};
+    }
+    if (!name.trimmed().isEmpty()) {
+        o["name"] = name.trimmed();
+        o["kind"] = QStringLiteral("named");  // a version with a name of its own is kept
+    }
+    writeIndex(fi.absolutePath(), index);
+    return true;
+}
+
+bool RecoveryManager::restoreVersion(const QString& file, QString* error) {
+    if (state_->readOnly()) {
+        if (error) *error = tr("The project is open read-only");
+        return false;
+    }
+    Project restored;
+    std::string err;
+    if (!loadProject(file.toStdString(), restored, &err)) {
+        if (error) *error = QString::fromStdString(err);
+        return false;
+    }
+    checkStereoMedia(restored);
+    QDateTime when;
+    for (const Version& v : versions())
+        if (samePath(v.file, file)) when = v.time;
+    if (!when.isValid()) when = QFileInfo(file).lastModified();
+    const QString whenText = QLocale().toString(when, QLocale::ShortFormat);
+    // The project as it is now is kept first, so restoring can itself be taken back from the history.
+    writeVersion(QStringLiteral("restore"), whenText, nullptr);
+    const Project& now = state_->project();
+    // The playhead, marks and the sequence in view stay as they are; ids made since are not given out again.
+    for (Sequence& s : restored.sequences)
+        if (const Sequence* cur = now.findSequence(s.id)) s.playhead = cur->playhead, s.inPoint = cur->inPoint, s.outPoint = cur->outPoint;
+    if (restored.findSequence(now.activeSequence)) restored.activeSequence = now.activeSequence;
+    restored.nextId = std::max(restored.nextId, now.nextId);
+    std::set<Id> had;
+    for (const MediaItem& m : now.media) had.insert(m.id);
+    if (!state_->edit(tr("Restore Version of %1").arg(whenText), [&restored](Project& p, Sequence&) {
+            p = std::move(restored);
+            return true;
+        })) {
+        if (error) *error = tr("The version could not be restored");
+        return false;
+    }
+    for (const MediaItem& m : state_->project().media)
+        if (!had.count(m.id) && m.hasAudio) state_->startAudioDecode(m);
+    return true;
 }
 
 }  // namespace montage

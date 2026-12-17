@@ -328,6 +328,7 @@
 #include "core/Preferences.h"
 #include <QShortcut>
 #include <QToolBar>
+#include "ProjectHistoryDialog.h"
 #include "ProposalBar.h"
 #include "StoryRow.h"
 #include "core/SimpleStory.h"
@@ -10184,6 +10185,126 @@ private slots:
         QVERIFY(!plugins::Registry::instance().find("clap:org.montage.test.gain").has_value());
         QVERIFY(plugins::Registry::instance().plugins().empty());
         plugins::Registry::instance().setEnabled(true);
+        state()->newProject();
+    }
+
+    void projectHistoryComparesAndRestoresVersions() {
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        // A project of its own, so the versions listed are this test's: saving keeps a version.
+        const QString path = dir_.filePath("history.montage");
+        QFile::remove(path);
+        QVERIFY(state()->save(path));
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        QCOMPARE(rm->versions().first().kind, QString("saved"));
+        QCOMPARE(rm->versions().first().projectPath, path);
+        const QString firstFile = rm->versions().first().file;
+        Project first;
+        QVERIFY(loadProject(firstFile.toStdString(), first));
+        // Saved again with nothing changed: no second copy.
+        QVERIFY(state()->save(path));
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+
+        // The second version: Red trimmed by 10 frames, the title taken out, a marker added; saved.
+        const Id red = clipNamed(*state()->sequence(), "Red")->id;
+        QVERIFY(state()->edit("Changes", [red](Project&, Sequence& s) {
+            edit::clipById(s, red)->duration = 50;
+            Track& v2 = s.videoTracks.at(1);
+            v2.clips.clear();
+            s.markers.push_back(Marker{30, 0, "Music in"});
+            return true;
+        }));
+        QVERIFY(state()->save(path));
+        QCOMPARE(rm->versions().size(), qsizetype(2));
+        // A version kept under a name, after one more change (Blue renamed).
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            for (Clip& c : s.videoTracks[0].clips)
+                if (c.name == "Blue") c.name = "Sky";
+            return true;
+        }));
+        // An auto-save from before the history kept an index: listed by the time in its name.
+        QVERIFY(QFile::copy(firstFile, rm->snapshotDir("history") + "/history 2020-01-02 10-00-00.montage"));
+
+        ProjectHistoryDialog dlg(state(), rm, win_.get());
+        QVERIFY(!dlg.keepVersion("Sky cut").isEmpty());
+        QCOMPARE(dlg.versionCount(), 5);  // now, the named version, the two saves, the old auto-save
+        QCOMPARE(dlg.versionCell(0, ProjectHistoryDialog::Kind), QString("Current"));
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Kind), QString("Named"));
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Name), QString("Sky cut"));
+        QCOMPARE(dlg.versionCell(2, ProjectHistoryDialog::Kind), QString("Saved"));
+        QCOMPARE(dlg.versionCell(3, ProjectHistoryDialog::Kind), QString("Saved"));
+        QCOMPARE(dlg.versionFile(3), firstFile);
+        QCOMPARE(dlg.versionCell(4, ProjectHistoryDialog::Kind), QString("Auto-save"));
+        QVERIFY(dlg.versionFile(4).endsWith("2020-01-02 10-00-00.montage"));
+        QCOMPARE(dlg.versionCell(3, ProjectHistoryDialog::Clips), QString("3"));
+        QCOMPARE(dlg.versionCell(2, ProjectHistoryDialog::Clips), QString("2"));
+
+        // The two saves compared clip by clip (given in either order, the older first): the differences listed.
+        QVERIFY(dlg.compare(2, 3));
+        QStringList lines;
+        for (int r = 0; r < dlg.differenceCount(); ++r) {
+            QStringList cells;
+            for (int col = 0; col < ProjectHistoryDialog::DifferenceColumns; ++col) cells << dlg.differenceCell(r, col);
+            lines << cells.join(" | ");
+        }
+        QCOMPARE(dlg.differenceCount(), 3);
+        QVERIFY2(lines.filter("Marker added | Sequence 1 | Music in |  | 00:00:01:00").size() == 1, qPrintable(lines.join("\n")));
+        QVERIFY2(lines.filter(QRegularExpression("^Trimmed \\| Sequence 1 \\| Red \\| V1 \\| 00:00:00:00 \\| length -10$")).size() == 1, qPrintable(lines.join("\n")));
+        QVERIFY2(lines.filter(QRegularExpression("^Removed \\| Sequence 1 \\| .* \\| V2 \\| 00:00:00:15")).size() == 1, qPrintable(lines.join("\n")));
+        QVERIFY2(dlg.summary().contains("1 added") && dlg.summary().contains("1 trimmed") && dlg.summary().contains("1 removed"), qPrintable(dlg.summary()));
+        // The named version against the project now: the same.
+        QVERIFY(dlg.compare(1, 0));
+        QCOMPARE(dlg.differenceCount(), 0);
+        QVERIFY(dlg.summary().startsWith("No differences"));
+        // The first save against now: the rename too; double-clicking a change goes to it.
+        QVERIFY(dlg.compare(0, 3));
+        QCOMPARE(dlg.differenceCount(), 4);
+        int renamed = -1;
+        for (int r = 0; r < dlg.differenceCount(); ++r)
+            if (dlg.differenceCell(r, ProjectHistoryDialog::Item) == "Sky") renamed = r;
+        QVERIFY(renamed >= 0);
+        QCOMPARE(dlg.differenceCell(renamed, ProjectHistoryDialog::What), QString("Changed"));
+        dlg.goTo(renamed);
+        QCOMPARE(state()->selectedClips(), std::vector<Id>{clipNamed(*state()->sequence(), "Sky")->id});
+        QCOMPARE(state()->playhead(), FrameTime(60));
+
+        // Restoring the first save: that version back as the open project in one new undo step, the project as it was
+        // kept in the history first (and in the undo history).
+        const Project now = state()->project();
+        QVERIFY(dlg.restore(3));
+        QVERIFY(compareProjectVersions(first, state()->project()).empty());
+        QVERIFY(state()->undoText().startsWith("Restore Version of "));
+        QCOMPARE(dlg.versionCount(), 6);
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Kind), QString("Before restoring"));
+        Project kept;
+        QVERIFY(loadProject(dlg.versionFile(1).toStdString(), kept));
+        QVERIFY(compareProjectVersions(kept, now).empty());
+        QVERIFY(state()->isModified());
+        state()->undo();
+        QVERIFY(clipNamed(*state()->sequence(), "Sky"));
+        QVERIFY(compareProjectVersions(now, state()->project()).empty());
+        state()->redo();
+        QVERIFY(!clipNamed(*state()->sequence(), "Sky") && clipNamed(*state()->sequence(), "Blue"));
+
+        // The auto-saves every few minutes are versions too.
+        rm->setSnapshotInterval(0);
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            s.name = "Autosaved";
+            return true;
+        }));
+        rm->saveNow();
+        rm->setSnapshotInterval(5 * 60 * 1000);
+        dlg.reload();
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Kind), QString("Auto-save"));
+        // A version of another project file with the same name is not this one's.
+        const QString otherDir = dir_.filePath("elsewhere");
+        QVERIFY(QDir().mkpath(otherDir));
+        QVERIFY(state()->save(otherDir + "/history.montage"));
+        const auto others = rm->versions();
+        QCOMPARE(others.size(), qsizetype(2));  // its save, and the old auto-save that names no project
+        QCOMPARE(others.first().projectPath, otherDir + "/history.montage");
+        QCOMPARE(others.last().kind, QString("auto"));
         state()->newProject();
     }
 
