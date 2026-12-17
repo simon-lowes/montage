@@ -9189,6 +9189,9 @@ void MainWindow::exportImfDialog() {
     coding->addItem(tr("Lossless"), 0);
     if (htj2kAvailable()) coding->addItem(tr("Lossless, High-Throughput (HTJ2K)"), -1);
     for (int mbps : {800, 400, 200}) coding->addItem(tr("Lossy, %1 Mbit/s").arg(mbps), mbps);
+    // (lossy HTJ2K: each frame's quantisation found so it fills its share of the rate)
+    if (htj2kAvailable())
+        for (int mbps : {800, 400, 200}) coding->addItem(tr("Lossy, High-Throughput (HTJ2K), %1 Mbit/s").arg(mbps), -mbps);
     form->addRow(tr("JPEG 2000:"), coding);
     // Sound versions: a row each, its language, what it is and the roles it hears.
     auto* sounds = new QTableWidget(0, 3, &dlg);
@@ -9272,6 +9275,13 @@ void MainWindow::exportImfDialog() {
         texts->setMinimumHeight(std::min(160, 40 + 28 * texts->rowCount()));
         form->addRow(tr("Text:"), texts);
     }
+    // Segments: one, or reels or acts starting at the chapter markers.
+    auto* segments = new QComboBox(&dlg);
+    segments->setObjectName(QStringLiteral("imfSegments"));
+    segments->addItem(tr("One"), false);
+    segments->addItem(tr("At the chapter markers (reels or acts)"), true);
+    segments->setToolTip(tr("Each chapter marker starts a segment named after it; a supplemental keeps the earlier package's segments"));
+    form->addRow(tr("Segments:"), segments);
     // A supplemental package: only what changed since an earlier package, which it plays the rest of.
     auto* supplemental = new QCheckBox(tr("Supplemental package (only what changed since an earlier one)"), &dlg);
     supplemental->setObjectName(QStringLiteral("imfSupplemental"));
@@ -9296,6 +9306,14 @@ void MainWindow::exportImfDialog() {
     original->setToolTip(tr("The sequence the earlier package was mastered from, kept as it was: its cut is compared with this one "
                             "to find the pictures that changed"));
     form->addRow(tr("Mastered from:"), original);
+    // ... or one of its segments replaced by its new version, the sequence holding the whole programme.
+    auto* replace = new QSpinBox(&dlg);
+    replace->setObjectName(QStringLiteral("imfReplaceSegment"));
+    replace->setRange(0, 999);
+    replace->setSpecialValueText(tr("None"));
+    replace->setToolTip(tr("The segment of the earlier package this one replaces (1 the first): the sequence holds the whole programme "
+                           "with the new version in its place; the other segments play the earlier package's files"));
+    form->addRow(tr("Replace segment:"), replace);
     // (the ProRes choices made before Application DPP was chosen, given back when another master is)
     struct BeforeDpp {
         bool kept = false;
@@ -9304,7 +9322,13 @@ void MainWindow::exportImfDialog() {
     };
     auto beforeDpp = std::make_shared<BeforeDpp>();
     auto syncSupplemental = [=] {
-        for (QWidget* w : {static_cast<QWidget*>(earlier), static_cast<QWidget*>(browseEarlier), static_cast<QWidget*>(original)}) w->setEnabled(supplemental->isChecked());
+        for (QWidget* w : {static_cast<QWidget*>(earlier), static_cast<QWidget*>(browseEarlier), static_cast<QWidget*>(original),
+                           static_cast<QWidget*>(replace)})
+            w->setEnabled(supplemental->isChecked());
+        // (a replaced segment is found by its place, and keeps the earlier package's segments)
+        const bool replacing = supplemental->isChecked() && replace->value() > 0;
+        original->setEnabled(supplemental->isChecked() && !replacing);
+        segments->setEnabled(!replacing);
         // (a supplemental keeps the earlier picture's size, colour, depth and coding; an archival master's pictures are
         // ACES, uncoded)
         const bool aces = application->currentData().toInt() == 5;
@@ -9378,6 +9402,7 @@ void MainWindow::exportImfDialog() {
     connect(proresProfile, &QComboBox::currentIndexChanged, &dlg, syncSupplemental);
     connect(ycbcr444, &QCheckBox::toggled, &dlg, syncSupplemental);
     connect(edition, &QComboBox::currentIndexChanged, &dlg, syncSupplemental);
+    connect(replace, &QSpinBox::valueChanged, &dlg, syncSupplemental);
     syncSupplemental();
     auto* issuer = new QLineEdit(appSettings().value(QStringLiteral("imf/issuer"), QStringLiteral("Montage")).toString(), &dlg);
     issuer->setObjectName(QStringLiteral("imfIssuer"));
@@ -9437,9 +9462,12 @@ void MainWindow::exportImfDialog() {
     if (st.application == 59) st.bits = 0;
     else if (st.application == 45) st.bits = bits->isEnabled() && bits->currentData().toInt() == 12 ? 12 : 10;
     else st.bits = bits->currentData().toInt();
-    st.lossless = coding->currentData().toInt() <= 0;
-    st.htj2k = coding->currentData().toInt() < 0;
-    if (!st.lossless) st.megabitsPerSecond = coding->currentData().toInt();
+    // (0 lossless, -1 lossless HTJ2K, a rate lossy, minus a rate lossy HTJ2K)
+    const int codingChoice = coding->currentData().toInt();
+    st.lossless = codingChoice == 0 || codingChoice == -1;
+    st.htj2k = codingChoice < 0;
+    if (!st.lossless) st.megabitsPerSecond = std::abs(codingChoice);
+    st.segmentsAtChapters = segments->isEnabled() && segments->currentData().toBool();
     st.immersive = immersive->isEnabled() && immersive->isChecked();
     st.sadm = sadm->isEnabled() && sadm->isChecked();
     st.adm = adm->isEnabled() && adm->isChecked();
@@ -9461,7 +9489,8 @@ void MainWindow::exportImfDialog() {
     st.captions = !st.texts.empty();
     if (supplemental->isChecked()) {
         st.supplementOf = earlier->text().trimmed().toStdString();
-        st.originalSequence = Id(original->currentData().toULongLong());
+        st.replaceSegment = replace->value();
+        if (!st.replaceSegment) st.originalSequence = Id(original->currentData().toULongLong());
         if (st.supplementOf.empty()) {
             state_->message(tr("Choose the earlier package the supplemental adds to"), 8000);
             return;

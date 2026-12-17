@@ -14400,8 +14400,13 @@ void McpServer::Impl::addTools() {
         "with mastering display metadata), 24-bit 48 kHz sound in stereo, 5.1 or 7.1 DS with multichannel labels, a "
         "composition playlist with the essence descriptors, packing list with hashes and asset map, in a new folder under "
         "`folder`. The package is checked when done (as montage_verify_imf). `htj2k` codes the pictures as High-Throughput "
-        "JPEG 2000 instead (ST 2067-21:2023, lossless), far faster to code and decode; the 2026 edition takes pictures to "
-        "8192 x 6224 (`size` 8k: 7680 x 4320) in its 8K profiles. With it the sequence's markers (`events`, on by default; "
+        "JPEG 2000 instead (ST 2067-21:2023), far faster to code and decode: lossless, or with `lossless` false lossy within "
+        "`megabits_per_second` (each frame's quantisation searched for until it fills 92 to 100 % of its share of the "
+        "rate). `segments_at_chapters` or `segment_starts` makes the composition in several segments (reels or acts), every "
+        "track cut where each starts (at 29.97 and 59.94 a multiple of five frames from the first); `replace_segment` with "
+        "`supplement_of` makes a supplemental that replaces that segment of the earlier composition with its new version "
+        "(the active sequence holding the whole programme), the other segments playing the earlier files. The 2026 edition "
+        "takes pictures to 8192 x 6224 (`size` 8k: 7680 x 4320) in its 8K profiles. With it the sequence's markers (`events`, on by default; "
         "Application #2E to the 2026 edition only) go in as event-based metadata (ST 2067-206: a Simple Scheme timed events track related to "
         "the picture), each with its frame, duration, name, comment, colour and kind, and come back as markers when the "
         "package is imported; a supplemental carries only the events that changed. Versions: `sounds` makes a sound "
@@ -14451,19 +14456,33 @@ void McpServer::Impl::addTools() {
             "segmented_fields":{"type":"boolean","default":false,"description":"With fields: both fields the halves of one picture (PsF), as a progressive programme delivered interlaced"},
             "ycbcr444":{"type":"boolean","default":false,"description":"Application ProRes: 4444 described as Y'CbCr 4:4:4, not R'G'B'"},
             "full_range":{"type":"boolean","default":false,"description":"Application ProRes: 4:4:4 R'G'B' over the full range (QE.2)"},
-            "graded":{"type":"boolean","default":true,"description":"Application #5: with the grade (false: the shots before it)"},
+            "graded":{"type":"boolean","default":true,"description":"Application #5: with the grade (false: the shots before it, rendered scene-referred so camera RAW and other scene footage keep their light above white)"},
             "target_frames":{"type":"array","items":{"type":"integer","minimum":0},"description":"Application #5: sequence frames to add as delivered reference stills"},
             "iab":{"type":"boolean","default":false,"description":"Immersive sound as well: the programme's beds and objects as an IABSequence (ST 2067-201) in `language`"},
             "sadm":{"type":"boolean","default":false,"description":"Immersive sound as S-ADM: the same beds and objects as a Metadata-Guided Audio track file with an S-ADM frame each edit unit (ITU-R BS.2125), an MGASADMSignalSequence (ST 2067-203)"},
             "adm":{"type":"boolean","default":false,"description":"Immersive sound as ADM: the same beds and objects as an ADM audio track file, the sound with its axml and chna (ST 2067-204, ST 2131), an ADMAudioSequence"},
             "farm":{"type":"string","description":"A render farm folder: send the package (Application #2E, not supplemental) there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
-            "segments":{"type":"integer","minimum":1,"maximum":256,"default":4,"description":"With farm: how many shares of the pictures"}},
+            "segments":{"type":"integer","minimum":1,"maximum":256,"default":4,"description":"With farm: how many shares of the pictures"},
+            "segments_at_chapters":{"type":"boolean","default":false,"description":"The composition in segments (reels or acts), each starting at a chapter marker (named after it)"},
+            "segment_starts":{"type":"array","description":"The composition in segments starting at these sequence frames (within what is exported)","items":{"type":"object","properties":{
+                "frame":{"type":"integer","minimum":0},"name":{"type":"string","description":"The segment's annotation"}},"required":["frame"]}},
+            "replace_segment":{"type":"integer","minimum":1,"description":"With supplement_of: replace this segment of the earlier composition (1 the first) with its new version; the sequence holds the whole programme"}},
             "required":["project","folder"]})json",
         false, [this](const QJsonObject& a) {
             Loaded l = open(a);
             const Sequence& s = l.seq();
             if (s.duration() == 0) return fail("The sequence is empty");
             ImfSettings st;
+            st.segmentsAtChapters = a.value("segments_at_chapters").toBool();
+            for (const QJsonValue& v : a.value("segment_starts").toArray()) {
+                const QJsonObject o = v.toObject();
+                if (!wholeJsonNumber(o.value("frame")) || o.value("frame").toDouble() < 0) throw ArgError{"Each of segment_starts has a whole \"frame\""};
+                st.segments.push_back({FrameTime(o.value("frame").toDouble()), str(o, "name").toStdString()});
+            }
+            if (a.contains("replace_segment")) {
+                if (!wholeJsonNumber(a.value("replace_segment")) || a.value("replace_segment").toDouble() < 1) throw ArgError{"\"replace_segment\" is 1 or more"};
+                st.replaceSegment = int(a.value("replace_segment").toDouble());
+            }
             st.title = str(a, "title", QFileInfo(need(a, "project")).completeBaseName()).toStdString();
             st.kind = str(a, "kind", a.value("application").toString() == "dpp_prores" ? "programme" : "feature").toStdString();
             st.colour = str(a, "colour").toStdString();
@@ -14563,6 +14582,10 @@ void McpServer::Impl::addTools() {
             out["advice"] = advised;
             if (r.supplemental) out["carried_event_tracks"] = r.carriedEventTracks, out["left_event_tracks"] = r.leftEventTracks;
             if (r.application == 2) out["edition"] = r.edition;
+            QJsonArray starts;
+            for (int64_t k : r.segmentStarts) starts.append(double(k));
+            out["segment_starts"] = starts;
+            if (r.replacedSegment) out["replaced_segment"] = r.replacedSegment;
             if (r.application == 45 || r.application == 59) {
                 out["application"] = r.application == 45 ? "prores" : "dpp_prores";
                 out["prores_profile"] = QString::fromStdString(r.prores);
