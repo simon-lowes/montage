@@ -54,7 +54,8 @@ public:
         std::lock_guard lock(m_);
         if (!sender_.start(o, error)) return false;
         colorInfo_ = ndiColorInfo(signal);
-        colorSpace_ = signal.matrix == video::YcbcrMatrix::Bt709 ? 709 : 0;  // (BT.2020's matrix: in the colour element)
+        // (BT.2020's matrix: in the colour element)
+        colorSpace_ = signal.matrix == video::YcbcrMatrix::Bt709 ? 709 : signal.matrix == video::YcbcrMatrix::Bt601 ? 601 : 0;
         woken_ = false;
         next_ = std::chrono::steady_clock::now();
         return true;

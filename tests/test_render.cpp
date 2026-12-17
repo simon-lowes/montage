@@ -23506,6 +23506,154 @@ colorspaces:
         QVERIFY(!sched.start(d, d.modes[0], s, cfg, &why));
     }
 
+    void referenceOutputSdAndFields() {
+        using namespace montage::output;
+        // SD's modes: 525 lines at 59.94 fields a second (486 rows, the lower field first) and 625 at 50 (576, upper
+        // first), each 4:3 and 16:9 anamorphic by their pixels' aspect.
+        const std::vector<Mode> modes = standardModes();
+        const Mode *ntsc = findMode(modes, "720x486i59.94"), *pal = findMode(modes, "720x576i50"), *palWide = findMode(modes, "720x576i50 16:9");
+        QVERIFY(ntsc && pal && palWide && findMode(modes, "720x486i59.94 16:9"));
+        QVERIFY(ntsc->interlaced && ntsc->lowerFirst && ntsc->fps == (Rational{30000, 1001}) && ntsc->pixelAspect == (Rational{10, 11}));
+        QVERIFY(pal->interlaced && !pal->lowerFirst && pal->fps == (Rational{25, 1}) && pal->pixelAspect == (Rational{12, 11}));
+        QVERIFY(palWide->pixelAspect == (Rational{16, 11}) && findMode(modes, "720x486i59.94 16:9")->pixelAspect == (Rational{40, 33}));
+        QVERIFY(!findMode(modes, "1080i50")->lowerFirst && findMode(modes, "1080i50")->pixelAspect == (Rational{1, 1}));
+        // An HD picture in SD: letterboxed in 4:3 (three quarters of the height), filling 16:9 (within the 704 samples
+        // that hold 16:9); 1:1 still a frame pixel for a picture pixel.
+        Rect r = fitRect(1920, 1080, 720, 576, Config::Scaling::Fit, 12.0 / 11);
+        QVERIFY2(r.width == 720 && r.height == 442 && r.y == 67, qPrintable(QStringLiteral("%1 %2 %3").arg(r.width).arg(r.height).arg(r.y)));
+        r = fitRect(1920, 1080, 720, 576, Config::Scaling::Fit, 16.0 / 11);
+        QVERIFY2(r.width == 704 && r.height == 576 && r.x == 8, qPrintable(QStringLiteral("%1 %2 %3").arg(r.width).arg(r.height).arg(r.x)));
+        r = fitRect(1920, 1080, 720, 486, Config::Scaling::Fit, 10.0 / 11);
+        QVERIFY2(r.width == 720 && r.height == 368, qPrintable(QStringLiteral("%1 %2").arg(r.width).arg(r.height)));
+        r = fitRect(640, 480, 720, 486, Config::Scaling::None, 10.0 / 11);
+        QVERIFY(r.width == 640 && r.height == 480);
+
+        // On a stand-in device (manual clock), 8-bit: a sequence at the mode's field rate is field-rendered while it
+        // plays, each output frame's first field (in time) from frame 2k and its second from 2k + 1, on the rows its
+        // field order puts them; parked, both fields are the frame at the playhead.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 720, s.height = 576, s.sampleRate = 48000, s.colorSpace = "rec709";
+        Config cfg;
+        cfg.depth = 8;
+        cfg.audioChannels = 0;
+        cfg.scaling = Config::Scaling::None;  // (the picture the frame's size: every row of it the picture's)
+        auto dev = std::make_shared<VirtualBackend>();
+        dev->setManual(true);
+        const Device d = dev->devices()[0];
+        auto grey = [&](FrameTime t) {
+            auto img = std::make_shared<Image>(s.width, s.height);
+            const float v = 0.1f + 0.05f * float(t % 16);
+            img->fill(v, v, v, 1);
+            return std::shared_ptr<const Image>(img);
+        };
+        auto code = [](FrameTime t) { return int(std::lround(16 + 219 * (0.1 + 0.05 * double(t % 16)))); };
+        // (Y' at the middle of a row, UYVY)
+        auto lumaAt = [](const VirtualBackend::Sent& x, int width, int row) { return int(x.data[size_t(row) * size_t(width) * 2 + size_t(width) + 1]); };
+        std::string why;
+        for (const char* name : {"720x576i50", "720x486i59.94"}) {
+            const Mode m = *findMode(d.modes, name);
+            s.height = m.height;
+            s.fps = {m.fps.num * 2, m.fps.den};
+            Scheduler sched(dev);
+            QVERIFY2(sched.start(d, m, s, cfg, &why), why.c_str());
+            QCOMPARE(dev->openMode().height, m.height);
+            QVERIFY(dev->openSignal().matrix == video::YcbcrMatrix::Bt601);
+            QVERIFY(QString::fromStdString(ndiColorInfo(dev->openSignal())).contains("matrix=\"bt_601\" primaries=\"bt_709\""));
+            const int mid = m.height / 2 / 2 * 2;  // (an even row near the middle: the upper field's)
+            auto sendPair = [&](FrameTime a, FrameTime b) {
+                for (int i = 0; i < 1000 && !(sched.ready(a) && sched.ready(b)); ++i) QThread::msleep(2);
+                const size_t n = dev->sent().size();
+                dev->step(1);
+                return dev->waitSent(n + 1);
+            };
+            // Playing forwards from frame 10: fields 10 and 11, then 12 and 13.
+            for (FrameTime t = 10; t < 14; ++t) sched.submit(t, grey(t));
+            for (const FrameTime first : {FrameTime(10), FrameTime(12)}) {
+                sched.setPosition(first + 1, 1);  // (the playhead within the pair)
+                QVERIFY(sendPair(first, first + 1));
+                const VirtualBackend::Sent x = dev->sent().back();
+                QVERIFY(x.interlaced && x.lowerFirst == m.lowerFirst);
+                QCOMPARE(x.frame, first);
+                QCOMPARE(x.secondFrame, first + 1);
+                QCOMPARE(x.data.size(), frameBytes(PixelFormat::Uyvy8, m.width, m.height));
+                // The first field on the odd rows when the lower goes first, else the even.
+                const int firstRow = m.lowerFirst ? mid + 1 : mid, secondRow = m.lowerFirst ? mid : mid + 1;
+                QCOMPARE(lumaAt(x, m.width, firstRow), code(first));
+                QCOMPARE(lumaAt(x, m.width, secondRow), code(first + 1));
+                QCOMPARE(lumaAt(x, m.width, 0) == code(first), !m.lowerFirst);
+                // Timecode counts the output's frames: two of the sequence's a frame.
+                QCOMPARE(x.timecode.frames, int(first / 2));
+            }
+            // Backwards: the later frame is the first field.
+            for (FrameTime t = 20; t < 22; ++t) sched.submit(t, grey(t));
+            sched.setPosition(20, -1);
+            QVERIFY(sendPair(20, 21));
+            VirtualBackend::Sent x = dev->sent().back();
+            QCOMPARE(x.frame, FrameTime(21));
+            QCOMPARE(x.secondFrame, FrameTime(20));
+            QCOMPARE(lumaAt(x, m.width, m.lowerFirst ? mid + 1 : mid), code(21));
+            // Parked: both fields the frame at the playhead.
+            sched.submit(30, grey(30));
+            sched.setPosition(30, 0);
+            QVERIFY(sendPair(30, 30));
+            x = dev->sent().back();
+            QVERIFY(x.frame == 30 && x.secondFrame == 30);
+            QVERIFY(lumaAt(x, m.width, mid) == code(30) && lumaAt(x, m.width, mid + 1) == code(30));
+            sched.stop();
+        }
+        // A sequence at the mode's frame rate (25p in 576i50): both fields of each frame from the one frame, playing too.
+        {
+            const Mode m = *findMode(d.modes, "720x576i50");
+            s.height = 576;
+            s.fps = {25, 1};
+            Scheduler sched(dev);
+            QVERIFY2(sched.start(d, m, s, cfg, &why), why.c_str());
+            sched.submit(4, grey(4));
+            sched.submit(5, grey(5));
+            sched.setPosition(4, 1);
+            for (int i = 0; i < 1000 && !sched.ready(4); ++i) QThread::msleep(2);
+            const size_t n = dev->sent().size();
+            dev->step(1);
+            QVERIFY(dev->waitSent(n + 1));
+            const VirtualBackend::Sent x = dev->sent().back();
+            QVERIFY(x.frame == 4 && x.secondFrame == 4);
+            QVERIFY(lumaAt(x, m.width, 288) == code(4) && lumaAt(x, m.width, 289) == code(4));
+            sched.stop();
+        }
+        // On the device's own clock: 576i50 goes out at 25 frames a second, 486i59.94 at 29.97 (fields at twice
+        // that), each the mode's size, the field pairs advancing two of the sequence's frames a frame.
+        for (const char* name : {"720x576i50", "720x486i59.94"}) {
+            const Mode m = *findMode(d.modes, name);
+            s.height = m.height;
+            s.fps = {m.fps.num * 2, m.fps.den};
+            auto paced = std::make_shared<VirtualBackend>();
+            Scheduler sched(paced);
+            QVERIFY2(sched.start(d, m, s, cfg, &why), why.c_str());
+            for (FrameTime t = 0; t < 40; ++t) {  // (a few wait to be packed at a time)
+                sched.submit(t, grey(t));
+                for (int i = 0; i < 1000 && !sched.ready(t); ++i) QThread::msleep(2);
+            }
+            std::atomic<FrameTime> at{0};
+            const size_t from = paced->sent().size();
+            paced->setOnSent([&] { sched.setPosition(at += 2, 1); });
+            sched.setPosition(0, 1);
+            QVERIFY(paced->waitSent(from + 13, 5000));
+            paced->setOnSent({});
+            sched.stop();
+            const auto sent = paced->sent();
+            const double took = std::chrono::duration<double>(sent[from + 12].at - sent[from].at).count();
+            const double want = 12 / m.fps.toDouble();
+            QVERIFY2(took > 0.9 * want && took < want + 0.3, qPrintable(QStringLiteral("%1: %2 s for 12 frames, not %3").arg(name).arg(took).arg(want)));
+            int pairs = 0;
+            for (size_t i = from; i < from + 13; ++i) {
+                QCOMPARE(sent[i].interlaced, true);
+                if (sent[i].secondFrame == sent[i].frame + 1 && sent[i].frame % 2 == 0) ++pairs;
+            }
+            QVERIFY2(pairs >= 10, qPrintable(QString::number(pairs)));
+        }
+    }
+
     void st2110() {
         using namespace montage::output;
         namespace st = montage::st2110;

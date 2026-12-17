@@ -229,9 +229,19 @@ public:
                     x.fps = {int(scale), int(duration)};
                     const BMDFieldDominance f = mode->GetFieldDominance();
                     x.interlaced = f == bmdLowerFieldFirst || f == bmdUpperFieldFirst;
+                    x.lowerFirst = f == bmdLowerFieldFirst;
                     x.name = modeName(x.width, x.height, x.fps, x.interlaced);
                     x.id = int64_t(mode->GetDisplayMode());
+                    // SD: its 4:3 pixels, and the same signal again as 16:9 (anamorphic).
+                    const bool sd = x.width == 720 && x.height <= 576;
+                    if (sd) x.pixelAspect = sdPixelAspect(x.height, false);
                     if (!findMode(d.modes, x.name)) d.modes.push_back(x);
+                    if (sd && !findMode(d.modes, x.name + " 16:9")) {
+                        Mode wide = x;
+                        wide.name += " 16:9";
+                        wide.pixelAspect = sdPixelAspect(x.height, true);
+                        d.modes.push_back(wide);
+                    }
                 }
             }
             d.formats = tenBit ? std::vector<PixelFormat>{PixelFormat::V210, PixelFormat::Uyvy8} : std::vector<PixelFormat>{PixelFormat::Uyvy8};

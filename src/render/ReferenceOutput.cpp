@@ -48,7 +48,24 @@ std::vector<Mode> standardModes() {
     for (Rational r : {Rational{24000, 1001}, Rational{24, 1}, Rational{25, 1}}) add(2048, 1080, r);
     for (Rational r : hd) add(3840, 2160, r);
     for (Rational r : {Rational{24000, 1001}, Rational{24, 1}, Rational{25, 1}, Rational{50, 1}, Rational{60, 1}}) add(4096, 2160, r);
+    // SD: 525 lines (486 active, lower field first) at 59.94 fields a second and 625 (576, upper first) at 50; 4:3,
+    // and 16:9 anamorphic.
+    for (const bool wide : {false, true})
+        for (const int h : {486, 576}) {
+            const Rational fps = h == 486 ? Rational{30000, 1001} : Rational{25, 1};
+            Mode m{modeName(720, h, fps, true) + (wide ? " 16:9" : ""), 720, h, fps, true, int64_t(out.size())};
+            m.lowerFirst = h == 486;
+            m.pixelAspect = sdPixelAspect(h, wide);
+            out.push_back(m);
+        }
     return out;
+}
+
+Rational sdPixelAspect(int height, bool wide) {
+    // (ITU-R BT.601's: 4:3 across 704 of the 720 samples)
+    const bool lines525 = height < 540;
+    if (wide) return lines525 ? Rational{40, 33} : Rational{16, 11};
+    return lines525 ? Rational{10, 11} : Rational{12, 11};
 }
 
 const Mode* matchMode(const std::vector<Mode>& modes, int width, int height, Rational fps) {
@@ -131,23 +148,26 @@ bool signalFor(const Sequence& s, const Config& c, PixelFormat format, Signal& o
     return true;
 }
 
-Rect fitRect(int w, int h, int W, int H, Config::Scaling scaling) {
+Rect fitRect(int w, int h, int W, int H, Config::Scaling scaling, double pixelAspect) {
     if (w <= 0 || h <= 0) return {0, 0, W, H};
+    // (in the monitor's square units: the frame W * pixelAspect wide; 1:1 is a frame pixel for a picture pixel)
+    const double pa = pixelAspect > 0 ? pixelAspect : 1, Wd = W * pa;
     double k = 1;
-    if (scaling == Config::Scaling::Fit) k = std::min(double(W) / w, double(H) / h);
-    else if (scaling == Config::Scaling::Fill) k = std::max(double(W) / w, double(H) / h);
+    if (scaling == Config::Scaling::Fit) k = std::min(Wd / w, double(H) / h);
+    else if (scaling == Config::Scaling::Fill) k = std::max(Wd / w, double(H) / h);
     Rect r;
-    r.width = std::max(1, int(std::lround(w * k)));
-    r.height = std::max(1, int(std::lround(h * k)));
+    const bool none = scaling == Config::Scaling::None;
+    r.width = none ? w : std::max(1, int(std::lround(w * k / pa)));
+    r.height = none ? h : std::max(1, int(std::lround(h * k)));
     r.x = (W - r.width) / 2;
     r.y = (H - r.height) / 2;
     return r;
 }
 
-Image fitInto(const Image& img, int W, int H, Config::Scaling scaling) {
+Image fitInto(const Image& img, int W, int H, Config::Scaling scaling, double pixelAspect) {
     Image out(W, H);
     if (img.empty()) return out;
-    const Rect r = fitRect(img.width, img.height, W, H, scaling);
+    const Rect r = fitRect(img.width, img.height, W, H, scaling, pixelAspect);
     const int x0 = std::max(0, r.x), x1 = std::min(W, r.x + r.width), y0 = std::max(0, r.y), y1 = std::min(H, r.y + r.height);
     if (x0 >= x1 || y0 >= y1) return out;
     const bool same = r.width == img.width && r.height == img.height;
@@ -178,7 +198,20 @@ Image fitInto(const Image& img, int W, int H, Config::Scaling scaling) {
 std::string ndiColorInfo(const Signal& s) {
     const char* transfer = s.eotf == Eotf::Pq ? "bt_2100_pq" : s.eotf == Eotf::Hlg ? "bt_2100_hlg" : s.bt2020 ? "bt_2020" : "bt_709";
     const char* gamut = s.bt2020 ? "bt_2020" : "bt_709";
-    return std::string("<ndi_color_info transfer=\"") + transfer + "\" matrix=\"" + gamut + "\" primaries=\"" + gamut + "\"/>";
+    const char* matrix = s.matrix == video::YcbcrMatrix::Bt601 ? "bt_601" : gamut;
+    return std::string("<ndi_color_info transfer=\"") + transfer + "\" matrix=\"" + matrix + "\" primaries=\"" + gamut + "\"/>";
+}
+
+void interleaveFields(const uint8_t* first, const uint8_t* second, PixelFormat format, int width, int height, bool lowerFirst,
+                      uint8_t* out) {
+    const size_t stride = rowBytes(format, width);
+    const int planes = format == PixelFormat::P216 ? 2 : 1;  // (P216's chroma plane as tall as its luma's)
+    for (int p = 0; p < planes; ++p)
+        for (int y = 0; y < height; ++y) {
+            const size_t at = (size_t(p) * size_t(height) + size_t(y)) * stride;
+            const bool firstField = (y % 2 == 1) == lowerFirst;
+            std::memcpy(out + at, (firstField ? first : second) + at, stride);
+        }
 }
 
 // ---------------------------------------------------------------------------
@@ -206,6 +239,8 @@ bool Scheduler::start(const Device& device, const Mode& mode, const Sequence& s,
     // (the depth the wire carries: 8 for UYVY, 10 for v210, as asked for the 16-bit formats)
     signal.bits = format == PixelFormat::Uyvy8 ? 8 : format == PixelFormat::V210 ? 10 : std::clamp(config.depth, 8, 12);
     if (signal.eotf != Eotf::Sdr && !device.hdr && !config.rec709 && signal.hdrMetadata) signal.hdrMetadata = false;
+    // SD: BT.601's Y'CbCr (its BT.709 primaries kept, as SD masters made from HD have them).
+    if (mode.height <= 576 && !signal.bt2020) signal.matrix = video::YcbcrMatrix::Bt601;
     device_ = device;
     mode_ = mode;
     signal_ = signal;
@@ -213,6 +248,7 @@ bool Scheduler::start(const Device& device, const Mode& mode, const Sequence& s,
     seqSpace_ = sequenceColorSpace(s).id;
     peakNits_ = s.hdrPeakNits;
     seqFps_ = s.fps.valid() ? s.fps : Rational{25, 1};
+    fieldRendered_ = mode.interlaced && sameRate(seqFps_, Rational{mode.fps.num * 2, mode.fps.den});
     audioRate_ = s.sampleRate > 0 ? s.sampleRate : 48000;
     // Embedded audio: the channels asked for as the device takes them (the next count up), at a rate it takes.
     audioChannels_ = 0;
@@ -246,8 +282,8 @@ bool Scheduler::start(const Device& device, const Mode& mode, const Sequence& s,
             cc_.push_back(std::move(bytes));
         }
     }
-    const Rect r = fitRect(s.width, s.height, mode.width, mode.height, config.scaling);
-    renderScale_ = s.width > 0 ? double(r.width) / s.width : 1;
+    const Rect r = fitRect(s.width, s.height, mode.width, mode.height, config.scaling, mode.pixelAspect.toDouble());
+    renderScale_ = s.width > 0 && s.height > 0 ? std::max(double(r.width) / s.width, double(r.height) / s.height) : 1;
     Image black(mode.width, mode.height, Image::Uninitialized{});
     black.fill(0, 0, 0, 1);
     {
@@ -374,7 +410,7 @@ std::shared_ptr<const Scheduler::Packed> Scheduler::pack(const Image& img, const
     }
     Image fitted;
     if (src->width != mode_.width || src->height != mode_.height) {
-        fitted = fitInto(*src, mode_.width, mode_.height, config_.scaling);
+        fitted = fitInto(*src, mode_.width, mode_.height, config_.scaling, mode_.pixelAspect.toDouble());
         src = &fitted;
     }
     // The monitor's calibration, last.
@@ -393,7 +429,7 @@ std::shared_ptr<const Scheduler::Packed> Scheduler::packRaw(const Image& img) co
     const Image* src = &img;
     Image fitted;
     if (src->width != mode_.width || src->height != mode_.height) {
-        fitted = fitInto(*src, mode_.width, mode_.height, config_.scaling);
+        fitted = fitInto(*src, mode_.width, mode_.height, config_.scaling, mode_.pixelAspect.toDouble());
         src = &fitted;
     }
     auto out = std::make_shared<Packed>();
@@ -459,7 +495,7 @@ void Scheduler::sendLoop() {
         std::lock_guard lock(m_);
         last = black_;
     }
-    FrameTime lastFrame = -1, tcFrame = -1;
+    FrameTime lastFrame = -1, lastSecond = -1, tcFrame = -1;
     bool tcRunning = false;  // the timecode running on from the last tick's (playing then too)
     bool lastPatch = false;
     int64_t tick = 0, cursor = 0;
@@ -468,10 +504,10 @@ void Scheduler::sendLoop() {
     const double modeFps = mode_.fps.toDouble() > 0 ? mode_.fps.toDouble() : 25;
     const double seqFps = seqFps_.toDouble();
     while (running_) {
-        FrameTime pos = 0, target = 0;
+        FrameTime pos = 0, target = 0, second = -1;
         double speed = 0;
         AudioSource source;
-        std::shared_ptr<const Packed> frame;
+        std::shared_ptr<const Packed> frame, fields[2];
         bool patch = false;
         {
             std::lock_guard lock(m_);
@@ -482,16 +518,35 @@ void Scheduler::sendLoop() {
             target = pos + FrameTime(config_.videoOffset) * dir;
             auto it = packed_.find(target);
             patch = patch_ != nullptr;
+            // Field-rendered while playing: frames 2k and 2k + 1 (the other way round backwards), each a field.
+            if (!patch && fieldRendered_ && dir != 0) {
+                const FrameTime even = target - (((target % 2) + 2) % 2);
+                const FrameTime a = dir > 0 ? even : even + 1, b = dir > 0 ? even + 1 : even;
+                auto fa = packed_.find(a), fb = packed_.find(b);
+                if (fa != packed_.end() && fb != packed_.end()) {
+                    fields[0] = fa->second, fields[1] = fb->second;
+                    target = a, second = b;
+                }
+            }
             if (patch) frame = patch_;  // (measuring the monitor)
+            else if (fields[0]) frame = fields[0];
             else if (it != packed_.end()) frame = it->second;
             // Frames passed are let go.
             if (dir > 0) packed_.erase(packed_.begin(), packed_.lower_bound(target - 2));
             else if (dir < 0) packed_.erase(packed_.upper_bound(target + 2), packed_.end());
         }
         const bool playing = speed != 0;
+        if (fields[0]) {
+            auto both = std::make_shared<Packed>();
+            both->data.resize(fields[0]->data.size());
+            interleaveFields(fields[0]->data.data(), fields[1]->data.data(), signal_.format, mode_.width, mode_.height, mode_.lowerFirst,
+                             both->data.data());
+            frame = std::move(both);
+        }
         if (frame) {
             last = frame;
             lastFrame = target;
+            lastSecond = second >= 0 ? second : target;
         } else if (lastPatch) {
             std::lock_guard lock(m_);
             last = black_;  // (not the patch, after measuring)
@@ -520,6 +575,10 @@ void Scheduler::sendLoop() {
         vf.format = signal_.format;
         vf.data = last->data.data();
         vf.frame = lastFrame >= 0 ? lastFrame : pos;
+        vf.secondFrame = lastFrame >= 0 ? lastSecond : vf.frame;
+        vf.interlaced = mode_.interlaced;
+        vf.lowerFirst = mode_.lowerFirst;
+        vf.pixelAspect = mode_.pixelAspect;
         // RP188 counts the output's frames: the program's time at the mode's rate (of the frame due, so a late one
         // repeated does not hold it back), running on a frame a tick in the direction played while playing at normal
         // speed and within a few frames of it (a 24p sequence on a 60p output would otherwise step 2 or 3 at once).
@@ -527,7 +586,9 @@ void Scheduler::sendLoop() {
             tcFrame = vf.frame;
             tcRunning = false;
         } else {
-            const FrameTime at = FrameTime(std::floor(double(playing ? target : vf.frame) * modeFps / std::max(1e-6, seqFps) + 1e-6));
+            // (field-rendered: the pair's earlier frame, whichever way it plays)
+            const FrameTime due = fieldRendered_ && playing ? std::min(target, second >= 0 ? second : target) : playing ? target : vf.frame;
+            const FrameTime at = FrameTime(std::floor(double(due) * modeFps / std::max(1e-6, seqFps) + 1e-6));
             const int step = speed == 1 ? 1 : speed == -1 ? -1 : 0;
             tcFrame = step && tcRunning && std::llabs(tcFrame + step - at) <= 3 ? tcFrame + step : at;
             tcRunning = step != 0;
@@ -596,6 +657,9 @@ bool VirtualBackend::send(const VideoFrame& frame, const Audio& a) {
     if (woken_ || !open_) return false;
     Sent s;
     s.frame = frame.frame;
+    s.secondFrame = frame.secondFrame;
+    s.interlaced = frame.interlaced;
+    s.lowerFirst = frame.lowerFirst;
     s.timecode = frame.timecode;
     s.data.assign(frame.data, frame.data + frameBytes(frame.format, frame.width, frame.height));
     s.audioFrames = a.frames;

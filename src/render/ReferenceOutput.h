@@ -29,15 +29,25 @@ namespace montage::output {
 
 // A video mode: its frame size and frame rate (an interlaced mode's frames are its field pairs).
 struct Mode {
-    std::string name;  // "1080p25", "2160p59.94", "1080i50"
+    std::string name;  // "1080p25", "2160p59.94", "1080i50", "720x486i59.94"
     int width = 1920, height = 1080;
     Rational fps{25, 1};
     bool interlaced = false;
     int64_t id = 0;  // the interface's own code for it
+    // Interlaced: the lower field (the odd rows, counting the top row as 0) goes first in time, as 525-line SD has it;
+    // else the upper (625-line SD, 1080i).
+    bool lowerFirst = false;
+    // A pixel's width against its height as the monitor shows it: SD's 10:11 (525) and 12:11 (625) for 4:3, 40:33 and
+    // 16:11 for 16:9; square elsewhere.
+    Rational pixelAspect{1, 1};
 };
 std::string modeName(int width, int height, Rational fps, bool interlaced);
-// SDI's and HDMI's usual modes (HD, 2K, UHD and 4K DCI at the usual rates).
+// SDI's and HDMI's usual modes (SD, HD, 2K, UHD and 4K DCI at the usual rates). SD: 525 lines at 59.94 fields a second
+// (720 x 486, lower field first) and 625 at 50 (720 x 576, upper first), each 4:3 and 16:9 (anamorphic, the name ending
+// " 16:9").
 std::vector<Mode> standardModes();
+// SD's pixel aspect for a 720-wide picture `height` rows tall (486 or 480: 525 lines; 576: 625), 4:3 or 16:9.
+Rational sdPixelAspect(int height, bool wide);
 // The mode a sequence plays in: its size and rate (progressive before interlaced), else its rate at the nearest
 // larger size, else its rate at the largest; null when no mode has its rate.
 const Mode* matchMode(const std::vector<Mode>& modes, int width, int height, Rational fps);
@@ -83,6 +93,11 @@ struct VideoFrame {
     // Its captions as A/53 cc_data (3 bytes an entry; core/Cea708.h), on an output that carries them.
     const uint8_t* cc = nullptr;
     int ccCount = 0;
+    // Interlaced: its two fields, the first in time on the lower rows when `lowerFirst`; field-rendered from two of the
+    // sequence's frames when `secondFrame` is not `frame` (the second field's).
+    bool interlaced = false, lowerFirst = false;
+    FrameTime secondFrame = 0;
+    Rational pixelAspect{1, 1};
 };
 // The audio that goes with it: `frames` samples of `channels` interleaved (none when no channels).
 struct Audio {
@@ -148,15 +163,24 @@ bool signalFor(const Sequence& s, const Config& c, PixelFormat format, Signal& o
 struct Rect {
     int x = 0, y = 0, width = 0, height = 0;
 };
-Rect fitRect(int w, int h, int W, int H, Config::Scaling scaling);
+// (`pixelAspect`: the frame's pixels' width against their height, as an SD mode's; the picture's are square)
+Rect fitRect(int w, int h, int W, int H, Config::Scaling scaling, double pixelAspect = 1);
 // `img` in a W x H frame over black (bilinear when it is not already the rectangle's size).
-Image fitInto(const Image& img, int W, int H, Config::Scaling scaling);
+Image fitInto(const Image& img, int W, int H, Config::Scaling scaling, double pixelAspect = 1);
+// An interlaced frame from two whole frames packed in `format` (`first` the field earlier in time): the rows of one
+// field from `first`, the other's from `second` (`lowerFirst`: the first field on the odd rows).
+void interleaveFields(const uint8_t* first, const uint8_t* second, PixelFormat format, int width, int height, bool lowerFirst,
+                      uint8_t* out);
 // NDI's colour metadata for a signal (its <ndi_color_info/>).
 std::string ndiColorInfo(const Signal& s);
 
 // Feeds a backend from playback: the frames rendered (any thread) are fitted, converted and packed on a thread of its
 // own, and sent on another at the device's pace, the frame at the playhead (plus the video offset) each time; a frame
 // not rendered yet repeats the last one sent. Embedded audio plays at normal speed only, from `setAudioSource`.
+// Field-rendered: an interlaced mode fed a sequence at its field rate (50p into 1080i50, 59.94p into 486i59.94) sends,
+// while playing, each output frame's fields from two of the sequence's frames in turn (the first field the even frame,
+// 2k, the second 2k + 1; the other way round playing backwards), so motion moves each field; parked, or at any other
+// rate, both fields come from the frame at the playhead.
 class Scheduler {
 public:
     explicit Scheduler(std::shared_ptr<Backend> backend);
@@ -222,6 +246,7 @@ private:
     Rational seqFps_{25, 1};
     int audioRate_ = 48000, audioChannels_ = 0;
     double renderScale_ = 1;
+    bool fieldRendered_ = false;  // (the sequence at the interlaced mode's field rate)
     // Each output frame's caption data (A/53 cc_data, 3 bytes an entry), from the sequence's captions as the output started.
     std::vector<std::vector<uint8_t>> cc_;
 
@@ -265,6 +290,8 @@ public:
 
     struct Sent {
         FrameTime frame = 0;
+        FrameTime secondFrame = 0;  // (its second field's, interlaced)
+        bool interlaced = false, lowerFirst = false;
         Timecode timecode;
         std::vector<uint8_t> data;  // the last few frames' only (see setKept)
         int audioFrames = 0;
