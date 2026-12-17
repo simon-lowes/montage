@@ -9,13 +9,15 @@
 // callback follows its own clock the same way, works out from the two where the other device is at each of its frames,
 // how far that is from where the frames it hands over and takes are meant to be, and sets the resamplers' ratios: the
 // two clocks' rates against each other, and a proportional and integral term on the gap (a second or two to settle, at
-// most 2000 parts per million). A gap of more than 64 frames (a device that ran dry or was held up) is closed at once:
-// silence put in, or frames passed over, and counted.
+// most 2000 parts per million). A gap of more than 64 frames (a device that was held up), or any a ring that ran dry
+// or full leaves (frames known lost), is closed at once: silence put in, or frames passed over, and counted.
 //
 // Following a clock. A callback can begin late (the computer busy elsewhere) but never early, so the time it begins
-// less its frames at the device's rate is the device's clock plus how late it was: the least of those over a quarter
-// of a second is the clock, and from one quarter to the next its slope (how fast the device runs against the
-// computer). Each device's clock is so taken from its own on-time callbacks, and a late one moves nothing.
+// less its frames at the device's rate is the device's clock plus how late it was: the least of those over 32
+// callbacks is near the clock, and a line through those leasts over the last eight seconds is the clock and its slope
+// (how fast the device runs against the computer). Each device's clock is so taken from its own on-time callbacks, and
+// a late one moves nothing. Where a device's driver gives the time its block was due by its own clock, that is taken
+// instead of when the callback began: it is not late however the callback is.
 //
 // Where they are meant to be: every device's sound leaves and arrives in step. The path through another device is the
 // rings' cushion and that device's reported latency; the first device's own channels go through a delay line so that
@@ -147,45 +149,70 @@ struct Ring {
 };
 
 // A device's clock against the computer's, from when its callbacks begin (seconds) and its frames by then: the time
-// its frame 0 was at, as the least of (time - frames / rate) over each quarter of a second, and how that moves.
+// its frame 0 was at (the least of time - frames / rate over 32 callbacks, on a line through the last eight seconds').
 struct Clock {
-    double base = 0, baseT = 0;  // the least in the last quarter that ended, and when it was
-    double slope = 0;            // how fast that moves (seconds a second: below 0 where the device runs fast)
-    double least = 0, leastT = 0;  // the least so far in this quarter (less the slope's part), and when
-    bool inQuarter = false;
-    int quarters = 0, slopes = 0;
+    double base = 0, baseT = 0;  // the line's value at its middle time
+    double slope = 0;            // how fast it moves (seconds a second: below 0 where the device runs fast)
+    double least = 0, leastT = 0;  // before there is a line: the least so far, and when
+    bool fitted = false;
+    int slopes = 0;              // lines fitted with a slope
+    double span = 0;             // the time the line is fitted over
     // Where frame 0 is taken to be at time T.
-    double at(double T) const {
-        double v = base + slope * (T - baseT);
-        if (inQuarter) v = std::min(v, least + slope * T);
-        return v;
-    }
+    double at(double T) const { return fitted ? base + slope * (T - baseT) : least; }
 };
 
+// The least is taken over a set number of callbacks, the same for every device, not over a set time: a device that
+// calls back four times as often would otherwise find, over the same time, a least nearer its callbacks' earliest,
+// and lie that much early against the other (by more where callbacks wake unevenly, as Windows' timers have them).
+// A line is then fitted through the leasts of the last eight seconds (their scatter averaged out, and the slope with
+// it: a line's end is twice as uncertain as its middle, and the end is where it is read).
 struct ClockFollower {
-    static constexpr double kQuarter = 0.25;
+    static constexpr int kPerLeast = 32;   // callbacks
+    static constexpr int kKept = 1024;     // leasts kept (eight seconds of 32-frame blocks at 96 kHz)
+    static constexpr double kSpan = 8.0;   // seconds the line is fitted over
     Clock c;
-    bool have = false;
-    double started = 0;
+    std::array<double, kKept> times{}, leasts{};
+    int kept = 0, newest = -1;
+    int seen = 0;  // callbacks in the least being taken
+    double least = 0, leastT = 0, tilt = 0;
     void add(double T, double off) {
-        if (!have) {
-            have = true;
-            c = Clock{};
-            c.base = off, c.baseT = T, started = T;
-            return;
+        // (less the slope's part, so the least is the line's; only a slope from a second or more, as a slope from
+        // less, its leasts scattered, would tilt the next leasts its way, and they the slope)
+        if (seen == 0) tilt = c.span >= 1.0 ? c.slope : 0.0;
+        const double d = off - tilt * T;
+        if (seen == 0 || d < least) least = d, leastT = T;
+        if (!c.fitted) c.least = least + tilt * leastT, c.leastT = leastT;
+        if (++seen < kPerLeast) return;
+        seen = 0;
+        newest = (newest + 1) % kKept;
+        times[size_t(newest)] = leastT;
+        leasts[size_t(newest)] = least + tilt * leastT;
+        kept = std::min(kept + 1, kKept);
+        fit();
+    }
+    void fit() {
+        const double latest = times[size_t(newest)];
+        double st = 0, sm = 0;
+        int n = 0;
+        for (int k = 0; k < kept; ++k) {
+            const int i = (newest - k + kKept) % kKept;
+            if (latest - times[size_t(i)] > kSpan) break;
+            st += times[size_t(i)] - latest, sm += leasts[size_t(i)], ++n;
         }
-        const double d = off - c.slope * T;
-        if (!c.inQuarter || d < c.least) c.least = d, c.leastT = T, c.inQuarter = true;
-        if (T - started < kQuarter) return;
-        const double m = c.least + c.slope * c.leastT;
-        // (the slope from two quarters' least, once the first is a quarter's and not a lone callback's)
-        if (c.quarters >= 1 && c.leastT - c.baseT > kQuarter / 2) {
-            const double s = (m - c.base) / (c.leastT - c.baseT);
-            c.slope = c.slopes == 0 ? s : c.slope + 0.25 * (s - c.slope);
+        const double tm = st / n, mm = sm / n;
+        double stt = 0, stm = 0;
+        for (int k = 0; k < n; ++k) {
+            const int i = (newest - k + kKept) % kKept;
+            const double dt = times[size_t(i)] - latest - tm;
+            stt += dt * dt, stm += dt * (leasts[size_t(i)] - mm);
+        }
+        c.base = mm, c.baseT = latest + tm, c.fitted = true;
+        c.span = latest - times[size_t((newest - (n - 1) + kKept) % kKept)];
+        // (a slope once the leasts span a tenth of a second)
+        if (n >= 3 && c.span >= 0.1) {
+            c.slope = stm / stt;
             ++c.slopes;
         }
-        ++c.quarters;
-        c.base = m, c.baseT = c.leastT, c.inQuarter = false, started = T;
     }
 };
 
@@ -193,8 +220,9 @@ struct ClockFollower {
 struct Published {
     std::atomic<uint64_t> seq{0};
     std::atomic<double> base{0}, baseT{0}, slope{0}, least{0}, leastT{0};  // its Clock
-    std::atomic<bool> inQuarter{false};
+    std::atomic<bool> fitted{false};
     std::atomic<int> slopes{0};
+    std::atomic<double> span{0};
     std::atomic<int64_t> outAhead{0};  // the output ring's frame its frame 0 is (the frames it ran dry for less)
     std::atomic<int64_t> inAhead{0};   // the input ring's frame its frame 0 is
     std::atomic<double> lastT{0};      // when its last callback began
@@ -225,7 +253,7 @@ struct Link {
     // (the first device's callback's own)
     Fifo outFifo, inFifo;
     std::vector<float> table;  // the interpolator's, for the nominal ratio
-    double tOut = 0, tIn = 0;  // the cushions aimed at (its frames)
+    double latOut = 0, latIn = 0;  // its latencies (its frames)
     double iOut = 0, iIn = 0;  // the integral terms
     bool inStarted = false;
     int padIn = 0;             // the first device's frames of silence still to put in (a gap closed)
@@ -234,12 +262,18 @@ struct Link {
     double ppmShown = 0;
     int64_t ppmSteps = 0;
     bool seenOk = false;
+    bool offIn = false, offOut = false;  // the clocks' rates have been taken into the ratios
+    // Frames known lost on a path (a ring run dry or full, on either side): the gap they leave is closed at once, not
+    // steered away over seconds.
+    bool slipIn = false, slipOut = false;
+    int64_t inAheadWas = 0, outAheadWas = 0;
 
     // Its callback.
     void process(const float* input, int ic, float* output, int oc, int frames) noexcept {
         const rtguard::Scope scope;
-        const double T = double(steadyNs() - epochNs) * 1e-9;
-        follower.add(T, T - double(this->frames) / rate.load(std::memory_order_relaxed));
+        const int64_t now = steadyNs(), due = blockTime();
+        const double T = double(now - epochNs) * 1e-9, At = due ? double(due - epochNs) * 1e-9 : T;
+        follower.add(At, At - double(this->frames) / rate.load(std::memory_order_relaxed));
         const int64_t r0 = out.r.load(std::memory_order_relaxed), w0 = out.w.load(std::memory_order_acquire);
         const int n = int(std::clamp<int64_t>(w0 - r0, 0, frames));
         const int k = std::min(oc, outCh);
@@ -280,8 +314,9 @@ struct Link {
         pub.slope.store(c.slope, std::memory_order_relaxed);
         pub.least.store(c.least, std::memory_order_relaxed);
         pub.leastT.store(c.leastT, std::memory_order_relaxed);
-        pub.inQuarter.store(c.inQuarter, std::memory_order_relaxed);
+        pub.fitted.store(c.fitted, std::memory_order_relaxed);
         pub.slopes.store(c.slopes, std::memory_order_relaxed);
+        pub.span.store(c.span, std::memory_order_relaxed);
         pub.outAhead.store(outAhead, std::memory_order_relaxed);
         pub.inAhead.store(inAhead, std::memory_order_relaxed);
         pub.lastT.store(T, std::memory_order_relaxed);
@@ -298,8 +333,9 @@ struct Link {
             seen.clock.slope = pub.slope.load(std::memory_order_relaxed);
             seen.clock.least = pub.least.load(std::memory_order_relaxed);
             seen.clock.leastT = pub.leastT.load(std::memory_order_relaxed);
-            seen.clock.inQuarter = pub.inQuarter.load(std::memory_order_relaxed);
+            seen.clock.fitted = pub.fitted.load(std::memory_order_relaxed);
             seen.clock.slopes = pub.slopes.load(std::memory_order_relaxed);
+            seen.clock.span = pub.span.load(std::memory_order_relaxed);
             seen.outAhead = pub.outAhead.load(std::memory_order_relaxed);
             seen.inAhead = pub.inAhead.load(std::memory_order_relaxed);
             seen.lastT = pub.lastT.load(std::memory_order_relaxed);
@@ -478,7 +514,7 @@ private:
             Link& l = *links_[j];
             const Latency sl = subs_[j]->latency();
             const double rho = double(l.rate.load()) / R;
-            // (its buffer and the first's, the interpolator's reach, and 2 ms for a callback that begins late)
+            // (its buffer and the first's, the interpolator's reach, and 4 ms for a callback that begins late)
             const double spare = 0.002 * l.rate.load(), minOut = l.buffer + N * rho + kHalf + spare, minIn = minOut;
             if (l.outCh > 0) needOut = std::max(needOut, (minOut + sl.output) / rho);
             if (l.inCh > 0) needIn = std::max(needIn, (minIn + sl.input) / rho);
@@ -489,12 +525,12 @@ private:
             Link& l = *links_[j];
             const Latency sl = subs_[j]->latency();
             const double rho = double(l.rate.load()) / R;
-            l.tOut = (ml.output + delayOut_) * rho - sl.output;
-            l.tIn = (ml.input + delayIn_) * rho - sl.input;
+            l.latOut = sl.output, l.latIn = sl.input;
             l.table = sincTable(0.94 * std::min(1.0, rho));
             l.outFifo.init(l.outCh, kMaxFrames + 4 * kTaps);
             l.inFifo.init(l.inCh, int(kMaxFrames * std::max(1.0, rho) * 1.01) + 4 * kTaps);
         }
+        pathOut_ = ml.output + delayOut_, pathIn_ = ml.input + delayIn_;
         outDelay_.init(mainOut_, delayOut_);
         inDelay_.init(mainIn_, delayIn_);
         mainFrames_ = 0;
@@ -509,9 +545,10 @@ private:
             std::fill(out, out + size_t(frames) * size_t(oc), 0.0f);
             return;
         }
-        const double T = double(steadyNs() - epochNs_) * 1e-9;
+        const int64_t now = steadyNs(), due = blockTime();
+        const double T = double(now - epochNs_) * 1e-9, At = due ? double(due - epochNs_) * 1e-9 : T;
         const double R = rate_.load();
-        mainClock_.add(T, T - double(mainFrames_) / R);
+        mainClock_.add(At, At - double(mainFrames_) / R);
         // (each other device as it last said; one that has not called back for a quarter of a second is not steered)
         for (auto& lp : links_) lp->seenOk = lp->read(lp->seen) && T - lp->seen.lastT < 0.25;
         for (int done = 0; done < frames;) {
@@ -555,8 +592,9 @@ private:
     // Another device's frame at that time.
     static double framesAt(const Link& l, double T) { return l.rate.load(std::memory_order_relaxed) * (T - l.seen.clock.at(T)); }
     // How much faster the other device runs than its rate says, against the first (once both slopes are known).
+    // (once both lines span half a second: before, the integral term follows the rate alone)
     double rateOff(const Link& l) const {
-        return mainClock_.c.slopes > 0 && l.seen.clock.slopes > 0 ? mainClock_.c.slope - l.seen.clock.slope : 0.0;
+        return mainClock_.c.span >= 0.5 && l.seen.clock.span >= 0.5 ? mainClock_.c.slope - l.seen.clock.slope : 0.0;
     }
 
     // The proportional and integral step on a gap `e` (frames at the other device's rate), with the time between steps
@@ -564,7 +602,9 @@ private:
     static constexpr double kP = 3.8, kI = 3.55;
     static double steer(double e, double& integral, double rate, double dt) {
         const double kp = kP / rate, ki = kI / rate;
-        integral = std::clamp(integral + e * dt, -2e-3 / ki, 2e-3 / ki);
+        // (a gap of more than 8 frames counts as 8 here: one the clocks' first readings leave would otherwise wind the
+        // integral up, and it overshoot for seconds; counted at all, a rate the integral still holds wrongly is undone)
+        integral = std::clamp(integral + std::clamp(e, -8.0, 8.0) * dt, -2e-3 / ki, 2e-3 / ki);
         return std::clamp(kp * e + ki * integral, -2e-3, 2e-3);
     }
 
@@ -583,11 +623,14 @@ private:
         }
         const double rate = l.rate.load(), rho = rate / R;
         Fifo& f = l.inFifo;
-        // The input ring's frame the first device's frame M is to be taken from: that device's frame at the same time,
-        // `tIn` frames back.
-        const double want = double(l.seen.inAhead) + framesAt(l, mainTime(double(M), R)) - l.tIn;
+        // The input ring's frame the first device's frame M is to be taken from: that device's frame heard when the
+        // first's own input heard it (its path's frames back, by its clock), its latency on. (Each length taken by its
+        // own device's clock, as followed: by the rates as named, a device 1000 ppm off would be 1.5 frames out.)
+        const double want = double(l.seen.inAhead) + framesAt(l, mainTime(double(M) - pathIn_, R)) + l.latIn;
         double e = want - f.point();
-        if (!l.inStarted || std::fabs(e) > kResync) {
+        const bool slip = l.inStarted && (l.slipIn || l.seen.inAhead != l.inAheadWas);
+        l.inAheadWas = l.seen.inAhead, l.slipIn = false;
+        if (!l.inStarted || std::fabs(e) > kResync || (slip && std::fabs(e) >= 0.5)) {
             if (l.inStarted) l.resyncs.fetch_add(1, std::memory_order_relaxed);
             // Taken from where it should be: frames passed over, or silence first.
             const int64_t at = int64_t(std::floor(want));
@@ -601,10 +644,11 @@ private:
                 f.restart(r);
                 l.padIn = int(std::ceil((double(r) - want) / rho));
             }
-            l.iIn = 0;
+            if (!slip) l.iIn = 0;  // (frames lost leave the rate as it was)
             e = 0;
         }
         const double dt = n / R, off = rateOff(l);
+        if (off != 0 && !l.offIn) l.iIn = 0, l.offIn = true;  // (the rate as followed, not the integral, holds it now)
         const double step = rho * (1 + off + steer(e, l.iIn, rate, dt));
         if (l.outCh <= 0) followed(l, (off + kI / rate * l.iIn) * 1e6, dt);
         int i = 0;
@@ -621,6 +665,7 @@ private:
             }
             if (!f.canTake(f.pos)) {
                 l.underruns.fetch_add(1, std::memory_order_relaxed);
+                l.slipIn = true;
                 break;  // (the rest silence; the gap is closed next time)
             }
             f.take(l.table, dst + size_t(i) * size_t(totalIn_), 1);
@@ -647,26 +692,34 @@ private:
             for (int c = 0; c < f.ch; ++c)
                 f.d[size_t(f.have + i) * size_t(f.ch) + size_t(c)] = outAll_[size_t(i) * size_t(totalOut_) + size_t(l.outAt + c)];
         f.have += take;
-        // The output ring's frame the one it hands over next is meant to be: that device's frame at the time of the
-        // first's frame the interpolator is at, `tOut` frames on.
+        // The output ring's frame the one it hands over next is meant to be: that device's frame when the first's frame
+        // the interpolator is at is heard (its path's frames on, by its clock), less that device's latency.
         const int64_t w0 = l.out.w.load(std::memory_order_relaxed);
-        double e = double(w0) - (double(l.seen.outAhead) + framesAt(l, mainTime(f.point(), R)) + l.tOut);
-        if (!l.outStarted.load(std::memory_order_relaxed) || std::fabs(e) > kResync) {
+        double e = double(w0) - (double(l.seen.outAhead) + framesAt(l, mainTime(f.point() + pathOut_, R)) - l.latOut);
+        const bool slip = l.outStarted.load(std::memory_order_relaxed) && (l.slipOut || l.seen.outAhead != l.outAheadWas);
+        l.outAheadWas = l.seen.outAhead, l.slipOut = false;
+        if (!l.outStarted.load(std::memory_order_relaxed) || std::fabs(e) > kResync || (slip && std::fabs(e) >= 0.5)) {
             if (l.outStarted.load(std::memory_order_relaxed)) l.resyncs.fetch_add(1, std::memory_order_relaxed);
+            double left = 0;  // (what is left of the gap, under a frame)
             if (e < 0) {
                 // (silence first, as much as is missing)
                 const int64_t r = l.out.r.load(std::memory_order_acquire);
-                const int pad = int(std::min<double>(-e, double(l.out.cap - (w0 - r))));
+                const int pad = int(std::min<double>(std::ceil(-e), double(l.out.cap - (w0 - r))));
                 for (int k = 0; k < pad; ++k) std::fill(l.out.at(w0 + k), l.out.at(w0 + k) + l.out.ch, 0.0f);
                 l.out.w.store(w0 + pad, std::memory_order_release);
+                left = e + pad;
             } else {
                 // (too much waiting: this much passed over in what is handed over next)
                 l.dropOut = int(e);
+                left = e - l.dropOut;
             }
-            l.iOut = 0;
+            // (and the fraction of a frame by where the interpolator is, so the gap is closed exactly)
+            if (left > 0 && left < 1) f.pos += left / rho;
+            if (!slip) l.iOut = 0;  // (frames lost leave the rate as it was)
             e = 0;
         }
         const double dt = n / R, off = rateOff(l);
+        if (off != 0 && !l.offOut) l.iOut = 0, l.offOut = true;  // (the rate as followed, not the integral, holds it now)
         const double step = (1 / rho) * (1 + steer(e, l.iOut, rate, dt)) / (1 + off);
         followed(l, (off - kI / rate * l.iOut) * 1e6, dt);
         int64_t w = l.out.w.load(std::memory_order_relaxed);
@@ -681,6 +734,7 @@ private:
             }
             if (w - r >= l.out.cap) {
                 l.overruns.fetch_add(1, std::memory_order_relaxed);
+                l.slipOut = true;
                 continue;
             }
             std::memcpy(l.out.at(w), frame, size_t(f.ch) * sizeof(float));
@@ -699,6 +753,7 @@ private:
     std::atomic<bool> lostTold_{false};
     int mainOut_ = 2, mainIn_ = 0, totalOut_ = 2, totalIn_ = 0;
     int delayOut_ = 0, delayIn_ = 0;
+    double pathOut_ = 0, pathIn_ = 0;  // every path's length (the first device's frames)
     bool prepared_ = false;
     int64_t mainFrames_ = 0;
     int64_t epochNs_ = 0;

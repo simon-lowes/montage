@@ -223,6 +223,17 @@ TakeAligner::Step TakeAligner::next(int64_t sample, int frames) {
 }
 
 // ---------------------------------------------------------------------------
+// The block's time by the device's clock (AudioDeviceInternal.h)
+
+namespace detail {
+namespace {
+thread_local int64_t tBlockNs = 0;
+}
+void setBlockTime(int64_t steadyNs) { tBlockNs = steadyNs; }
+int64_t blockTime() { return tBlockNs; }
+}  // namespace detail
+
+// ---------------------------------------------------------------------------
 // The loopback
 
 namespace {
@@ -346,7 +357,10 @@ private:
             std::fill(out.begin(), out.end(), 0.0f);
             if (late) std::this_thread::sleep_for(period);  // (then made up at once below: its time has passed)
             if (const int ms = stallMs_.exchange(0); ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+            // (the block's time by its own clock, as an interface's driver gives it: when it was due, however late)
+            detail::setBlockTime(std::chrono::duration_cast<std::chrono::nanoseconds>(next.time_since_epoch()).count());
             if (cb_.process && !gone_.load()) cb_.process(in.data(), inputs_, out.data(), outputs_, frames);
+            detail::setBlockTime(0);
             push(out.data(), frames);
             next += twice ? 2 * period : period;
             // An interface's clock runs on whatever its callbacks do: blocks late here (a coarse system timer, a busy
@@ -725,6 +739,40 @@ struct OutputClient {
     // Its own frames mixed into the ring, and of them those the device has taken (as far as the last feed pass saw).
     double made = 0;
     std::atomic<int64_t> taken{0};
+    // Where that pass saw the device (the ring's frame `seenAt`, its own frames `seenMade` by then) and the stretch
+    // mixed for it from there (to `seenTo`, `seenStep` own frames a ring frame): what the device takes after the pass
+    // is counted from the device's own count, not when the next pass comes. (A device that catches up blocks back to
+    // back, its thread woken late, takes several before the feed thread runs again: a feed's count would be behind
+    // the device's by them; macOS runner, Phase 24.) Under a sequence number: written by the feed thread alone.
+    std::atomic<uint64_t> seenSeq{0};
+    std::atomic<int64_t> seenAt{0}, seenTo{0};
+    std::atomic<double> seenMade{0}, seenStep{0};
+    std::atomic<const Io*> seenIo{nullptr};  // the rings they are places in
+    // What the device has taken of it now, `ring` taken up to `played`.
+    int64_t takenBy(const Io* ring, int64_t played) const {
+        int64_t at, to;
+        double made0, step;
+        for (;;) {
+            const uint64_t q = seenSeq.load(std::memory_order_acquire);
+            if (seenIo.load(std::memory_order_relaxed) != ring) step = 0;
+            else step = seenStep.load(std::memory_order_relaxed);
+            at = seenAt.load(std::memory_order_relaxed), to = seenTo.load(std::memory_order_relaxed);
+            made0 = seenMade.load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (!(q & 1) && seenSeq.load(std::memory_order_relaxed) == q) break;
+        }
+        const int64_t t = taken.load(std::memory_order_relaxed);
+        if (step <= 0 || played <= at) return t;
+        return std::max(t, int64_t(std::llround(made0 + double(std::min(played, to) - at) * step)));
+    }
+    // (its places let go: what follows the last pass is not counted until the next)
+    void forgetSeen() {
+        const uint64_t q = seenSeq.load(std::memory_order_relaxed);
+        seenSeq.store(q + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        seenStep.store(0, std::memory_order_relaxed);
+        seenSeq.store(q + 2, std::memory_order_release);
+    }
     ~OutputClient() { swr_free(&swr); }
 
     void place(int64_t pos, int frames, double sample, double step) {
@@ -750,6 +798,15 @@ struct OutputClient {
                 const int64_t into = std::min<int64_t>(played - it->pos, it->frames);
                 const int64_t t = int64_t(std::llround(it->made + double(into) * it->step));
                 if (t > taken.load(std::memory_order_relaxed)) taken.store(t, std::memory_order_relaxed);
+                const uint64_t q = seenSeq.load(std::memory_order_relaxed);
+                seenSeq.store(q + 1, std::memory_order_relaxed);
+                std::atomic_thread_fence(std::memory_order_release);
+                seenAt.store(it->pos + into, std::memory_order_relaxed);
+                seenTo.store(it->pos + it->frames, std::memory_order_relaxed);
+                seenMade.store(it->made + double(into) * it->step, std::memory_order_relaxed);
+                seenStep.store(it->step, std::memory_order_relaxed);
+                seenIo.store(io, std::memory_order_relaxed);
+                seenSeq.store(q + 2, std::memory_order_release);
                 return;
             }
     }
@@ -1075,7 +1132,7 @@ void Engine::Impl::feedOutputs(Io& io, const Clients& c, int rate) {
         // built for the new one below, here on the feed thread.
         if (io.feedRate != 0) io.flushTo = io.written.load();
         io.feedRate = rate;
-        for (const auto& o : c.outputs) o->segments.clear();
+        for (const auto& o : c.outputs) o->segments.clear(), o->forgetSeen();
     }
     const int quantum = std::min(block, 512);
     const int64_t mask = io.outCap - 1;
@@ -1097,6 +1154,7 @@ void Engine::Impl::feedOutputs(Io& io, const Clients& c, int rate) {
                 // (a stream opened anew: nothing of the last one's places holds)
                 o->io = &io;
                 o->segments.clear();
+                o->forgetSeen();
                 o->fifoFrames = 0;
                 o->head = -1;
             }
@@ -1598,9 +1656,11 @@ double Engine::heardSeconds(int id) const {
 }
 
 int64_t Engine::takenFrames(int id) const {
+    const std::shared_ptr<Io> io = d_->io.get();
     std::lock_guard<std::mutex> l(d_->m);
     for (const auto& o : d_->outputs)
-        if (o->id == id) return o->taken.load(std::memory_order_relaxed);
+        if (o->id == id)
+            return io ? o->takenBy(io.get(), io->played.load(std::memory_order_acquire)) : o->taken.load(std::memory_order_relaxed);
     return -1;
 }
 
