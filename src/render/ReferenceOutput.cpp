@@ -732,9 +732,11 @@ Signal VirtualBackend::openSignal() const {
 std::vector<std::shared_ptr<Backend>> backends() {
     static const std::shared_ptr<Backend> decklink = makeDeckLinkBackend(), ndi = makeNdiBackend(), omt = makeOmtBackend();
     static const std::shared_ptr<Backend> virt = std::make_shared<VirtualBackend>(), st2110 = makeSt2110Backend();
+    static const std::shared_ptr<Backend> mxl = makeMxlBackend();
     std::vector<std::shared_ptr<Backend>> v{decklink, ndi};
     if (omt) v.push_back(omt);
     v.push_back(st2110);
+    if (mxl) v.push_back(mxl);
     // (looked at each time, so a test can turn it on after start-up)
     const char* env = std::getenv("MONTAGE_VIRTUAL_OUTPUT");
     if (env && *env) v.push_back(virt);

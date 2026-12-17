@@ -270,8 +270,9 @@ std::shared_ptr<Backend> makeNdiBackend();
 std::shared_ptr<Backend> makeDeckLinkBackend();
 std::shared_ptr<Backend> makeOmtBackend();  // (null in a build without Open Media Transport)
 std::shared_ptr<Backend> makeSt2110Backend();  // (render/St2110.h)
+std::shared_ptr<Backend> makeMxlBackend();  // (render/Mxl.h; null in a build without MXL)
 
-// The interfaces Montage knows (DeckLink, NDI, OMT and ST 2110; and Virtual, a test device, with MONTAGE_VIRTUAL_OUTPUT set).
+// The interfaces Montage knows (DeckLink, NDI, OMT, ST 2110 and MXL; and Virtual, a test device, with MONTAGE_VIRTUAL_OUTPUT set).
 std::vector<std::shared_ptr<Backend>> backends();
 std::shared_ptr<Backend> findBackend(const std::string& name);
 

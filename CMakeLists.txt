@@ -48,6 +48,8 @@ option(MONTAGE_WITH_OPENSSL "Encrypted DCPs, signed compositions and KDMs, when 
 option(MONTAGE_WITH_OPENEXR "Multi-layer OpenEXR, Cryptomatte and HTJ2K (OpenEXR with Imath and OpenJPH, BSD, fetched at configure time)" ON)
 option(MONTAGE_WITH_SPATIAL_VIDEO "Spatial video out: MV-HEVC through x265's multiview encoder (x265 4.2, GPL-2.0-or-later, downloaded and built with Montage)" ON)
 option(MONTAGE_WITH_OMT "Open Media Transport in and out (libvmx, its VMX codec, MIT, fetched at configure time)" ON)
+option(MONTAGE_WITH_MXL "The program out as MXL flows (the Media eXchange Layer, Apache-2.0), when scripts/build-mxl.sh has built it (MXL_ROOT or /opt/mxl)" ON)
+set(MXL_ROOT "" CACHE PATH "Where MXL is installed (scripts/build-mxl.sh <prefix>), for MONTAGE_WITH_MXL")
 option(MONTAGE_WITH_WEBRTC "Live review in any web browser over WebRTC (libdatachannel, MPL-2.0, with libjuice, usrsctp, libSRTP, Plog and nlohmann/json, fetched at configure time), when OpenSSL 3 is installed" ON)
 option(MONTAGE_WITH_BMX "Broadcast MXF by the book: AS-11, RDD 9 and ST 436 ancillary data (the EBU's bmx with libMXF, BSD, fetched at configure time)" ON)
 option(MONTAGE_WITH_AV2 "AV2 in and out: dav2d (VideoLAN, BSD-2-Clause) reads it and AVM (the AV2 reference encoder, BSD-3-Clause-Clear with the AOM patent licence) writes it, when both are installed (AV2_ROOT, as scripts/build-av2.sh builds them, or pkg-config); off: both licences are flagged and packages leave AV2 out" OFF)

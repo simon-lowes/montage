@@ -353,6 +353,7 @@ add_library(montage_engine STATIC
   render/VideoPacking.h render/VideoPacking.cpp
   render/ReferenceOutput.h render/ReferenceOutput.cpp render/NdiOutput.cpp render/DeckLinkOutput.cpp
   render/St2110.h render/St2110.cpp render/St2110Bypass.h render/St2110Bypass.cpp render/St2110Jxs.cpp render/St2110Receive.h render/St2110Receive.cpp render/Nmos.h render/Nmos.cpp
+  render/Mxl.h render/Mxl.cpp
   render/RemoteReview.h render/RemoteReview.cpp render/WebRtcReview.h render/WebRtcReview.cpp render/WebRtcReviewPage.cpp
   render/ReviewCongestion.h render/ReviewCongestion.cpp render/ReviewGate.h render/TurnRelay.h render/TurnRelay.cpp
   render/HeadlessBrowser.h
@@ -785,6 +786,31 @@ if(MONTAGE_WITH_OMT)
   target_compile_definitions(montage_engine PUBLIC MONTAGE_WITH_OMT)
   if(WIN32)
     target_link_libraries(montage_engine PRIVATE ws2_32 iphlpapi)
+  endif()
+endif()
+if(MONTAGE_WITH_MXL)
+  # The Media eXchange Layer (render/Mxl.h): its shared library as scripts/build-mxl.sh builds it (MXL_ROOT, else
+  # /opt/mxl). Linux and macOS only.
+  if(NOT MXL_ROOT)
+    if(DEFINED ENV{MXL_ROOT})
+      set(MXL_ROOT $ENV{MXL_ROOT})
+    else()
+      set(MXL_ROOT /opt/mxl)
+    endif()
+  endif()
+  find_path(MONTAGE_MXL_INCLUDE_DIR mxl/flow.h PATHS ${MXL_ROOT}/include NO_DEFAULT_PATH)
+  find_library(MONTAGE_MXL_LIBRARY mxl PATHS ${MXL_ROOT}/lib NO_DEFAULT_PATH)
+  if(MONTAGE_MXL_INCLUDE_DIR AND MONTAGE_MXL_LIBRARY AND NOT WIN32)
+    # (on render/Mxl.cpp alone, the only file that calls it: turning MXL on or off rebuilds nothing else)
+    set_source_files_properties(render/Mxl.cpp PROPERTIES INCLUDE_DIRECTORIES ${MONTAGE_MXL_INCLUDE_DIR}
+                                COMPILE_DEFINITIONS MONTAGE_WITH_MXL)
+    target_link_libraries(montage_engine PRIVATE ${MONTAGE_MXL_LIBRARY})
+    message(STATUS "MXL (${MONTAGE_MXL_LIBRARY}): the program out as MXL flows")
+  else()
+    # (looked for again at the next configure, as MXL_ROOT may then be given)
+    unset(MONTAGE_MXL_INCLUDE_DIR CACHE)
+    unset(MONTAGE_MXL_LIBRARY CACHE)
+    message(STATUS "MXL not found: no MXL flows (scripts/build-mxl.sh, then MXL_ROOT)")
   endif()
 endif()
 if(MONTAGE_WITH_BMX)

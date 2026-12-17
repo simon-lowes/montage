@@ -1,0 +1,1115 @@
+// Montage — tests of the live paths' newer parts: ST 2110 narrow pacing and kernel-bypass sending, streams in the
+// layouts other makers' senders use, ADM-OSC, a WHEP server's program played into Capture, and MXL flows.
+#include <QtTest>
+#include <QCryptographicHash>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSslCertificate>
+#include <QTcpServer>
+#include <QUuid>
+#include <QNetworkInterface>
+#include <QUdpSocket>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <random>
+#include <set>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef __linux__
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#include "control/AdmOsc.h"
+#include "core/Model.h"
+#include "media/Capture.h"
+#include "media/Decoder.h"
+#include "media/Image.h"
+#include "media/JpegXs.h"
+#include "media/WhipEndpoint.h"
+#include "render/Adm.h"
+#include "render/Mxl.h"
+#include "render/ReferenceOutput.h"
+#include "render/RemoteReview.h"
+#include "render/St2110.h"
+#include "render/St2110Bypass.h"
+#include "render/St2110Receive.h"
+#include "render/VideoPacking.h"
+#include "render/WebRtcReview.h"
+
+extern "C" {
+#include <libavutil/frame.h>
+#include <libavutil/pixdesc.h>
+}
+
+using namespace montage;
+using output::PixelFormat;
+
+namespace {
+
+namespace st = montage::st2110;
+
+// A UDP socket that receives datagrams with the time each arrived: on Linux the kernel's receive timestamp (on the
+// loopback interface, the moment the packet was handed to it); elsewhere the moment it was read.
+class TimedSocket {
+public:
+    bool open(int* port) {
+#ifdef __linux__
+        fd_ = ::socket(AF_INET, SOCK_DGRAM, 0);
+        if (fd_ < 0) return false;
+        int on = 1, size = 16 << 20;
+        ::setsockopt(fd_, SOL_SOCKET, SO_TIMESTAMPNS, &on, sizeof on);
+        ::setsockopt(fd_, SOL_SOCKET, SO_RCVBUF, &size, sizeof size);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        if (::bind(fd_, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) return false;
+        socklen_t len = sizeof a;
+        ::getsockname(fd_, reinterpret_cast<sockaddr*>(&a), &len);
+        *port = ntohs(a.sin_port);
+        return true;
+#else
+        if (!r_.open({"0.0.0.0", 0})) return false;
+        *port = r_.port();
+        return true;
+#endif
+    }
+    ~TimedSocket() {
+#ifdef __linux__
+        if (fd_ >= 0) ::close(fd_);
+#endif
+    }
+    static constexpr bool kernelTimes =
+#ifdef __linux__
+        true;
+#else
+        false;
+#endif
+    // The next datagram within `ms`, and when it arrived (ns, steady or the system's real-time clock).
+    bool receive(std::vector<uint8_t>& out, int64_t& atNs, int ms) {
+#ifdef __linux__
+        pollfd p{fd_, POLLIN, 0};
+        if (::poll(&p, 1, ms) <= 0) return false;
+        out.resize(65536);
+        iovec v{out.data(), out.size()};
+        alignas(cmsghdr) char control[256];
+        msghdr m{};
+        m.msg_iov = &v, m.msg_iovlen = 1, m.msg_control = control, m.msg_controllen = sizeof control;
+        const ssize_t n = ::recvmsg(fd_, &m, 0);
+        if (n < 0) return false;
+        out.resize(size_t(n));
+        atNs = 0;
+        for (cmsghdr* c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c))
+            if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_TIMESTAMPNS) {
+                timespec t;
+                std::memcpy(&t, CMSG_DATA(c), sizeof t);
+                atNs = int64_t(t.tv_sec) * 1000000000 + t.tv_nsec;
+            }
+        return atNs != 0;
+#else
+        if (!r_.receive(out, ms)) return false;
+        atNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        return true;
+#endif
+    }
+
+private:
+#ifdef __linux__
+    int fd_ = -1;
+#else
+    st::Receiver r_;
+#endif
+};
+
+int64_t steadyNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Linux's count of UDP datagrams its sockets have sent (/proc/net/snmp's Udp OutDatagrams); -1 elsewhere.
+int64_t udpDatagramsSent() {
+    std::ifstream in("/proc/net/snmp");
+    std::string names, values;
+    while (std::getline(in, names) && std::getline(in, values)) {
+        if (names.rfind("Udp:", 0) != 0) continue;
+        std::istringstream n(names), v(values);
+        for (std::string a, b; n >> a && v >> b;)
+            if (a == "OutDatagrams") return std::atoll(b.c_str());
+    }
+    return -1;
+}
+
+// RTP packet bytes: a version-2 header with `csrcs` contributing sources, an optional header extension of `extWords`
+// words and padding of `pad` bytes (the "other makers" variations RFC 3550 allows), then `payload`.
+std::vector<uint8_t> rtpBytes(int pt, uint16_t seq, uint32_t ts, bool marker, const std::vector<uint8_t>& payload, int csrcs = 0,
+                              int extWords = -1, int pad = 0) {
+    std::vector<uint8_t> d;
+    d.push_back(uint8_t(0x80 | (pad ? 0x20 : 0) | (extWords >= 0 ? 0x10 : 0) | csrcs));
+    d.push_back(uint8_t((marker ? 0x80 : 0) | pt));
+    d.push_back(uint8_t(seq >> 8)), d.push_back(uint8_t(seq));
+    for (int s = 24; s >= 0; s -= 8) d.push_back(uint8_t(ts >> s));
+    for (int s = 24; s >= 0; s -= 8) d.push_back(uint8_t(0x5EED1234u >> s));
+    for (int c = 0; c < csrcs; ++c)
+        for (int s = 24; s >= 0; s -= 8) d.push_back(uint8_t((0x1000u + uint32_t(c)) >> s));
+    if (extWords >= 0) {
+        d.insert(d.end(), {0xBE, 0xDE, uint8_t(extWords >> 8), uint8_t(extWords)});
+        for (int w = 0; w < extWords * 4; ++w) d.push_back(uint8_t(0x10 + w));
+    }
+    d.insert(d.end(), payload.begin(), payload.end());
+    for (int i = 1; i < pad; ++i) d.push_back(0);
+    if (pad) d.push_back(uint8_t(pad));
+    return d;
+}
+
+void put32(std::vector<uint8_t>& d, uint32_t v) {
+    for (int s = 24; s >= 0; s -= 8) d.push_back(uint8_t(v >> s));
+}
+
+}  // namespace
+
+class TestLive : public QObject {
+    Q_OBJECT
+
+private slots:
+    // ST 2110-21's timing models, measured: packets one every TRS fit the narrow type's; the same packets in bursts of
+    // five fit only the wide type's; one held up long enough fills a narrow receiver's buffer past its limit.
+    void st2110PacingMeasure() {
+        st::VideoFormat f;
+        f.width = 1920, f.height = 1080, f.fps = {50, 1};
+        QCOMPARE(st::activeShare(f), 1080.0 / 1125);
+        f.height = 720;
+        QCOMPARE(st::activeShare(f), 720.0 / 750);
+        f.height = 1080;
+        const int n = 4000;
+        const double trs = 0.02 * 1080 / 1125 / n * 1e9;
+        std::vector<int64_t> even(n), bursts(n), held(n);
+        for (int i = 0; i < n; ++i) {
+            even[size_t(i)] = 1000000 + int64_t(i * trs);
+            bursts[size_t(i)] = 1000000 + int64_t((i / 5) * 5 * trs);
+            held[size_t(i)] = 1000000 + int64_t(i * trs) + (i >= 100 ? 200000 : 0);  // (0.2 ms late from the 100th)
+        }
+        const st::PacingMeasure e = st::measurePacing(even, f, true);
+        QVERIFY2(e.fits() && e.cinstMax <= 2 && e.vrxMax <= 2, qPrintable(QString("%1 %2").arg(e.cinstMax).arg(e.vrxMax)));
+        QCOMPARE(e.cmax, 4);
+        QCOMPARE(e.vrxFull, 8);
+        QVERIFY(std::abs(e.trsUs - trs / 1000) < 1e-6 && std::abs(e.meanGapUs - trs / 1000) < 0.01);
+        const st::PacingMeasure b = st::measurePacing(bursts, f, true), bw = st::measurePacing(bursts, f, false);
+        QVERIFY2(!b.fits() && b.cinstMax >= 5, qPrintable(QString::number(b.cinstMax)));
+        QVERIFY2(bw.fits() && bw.cmax == 16 && bw.vrxFull == 720, qPrintable(QString("%1 %2").arg(bw.cinstMax).arg(bw.vrxMax)));
+        const st::PacingMeasure h = st::measurePacing(held, f, true);
+        QVERIFY2(!h.fits() && h.vrxMax > 8 && h.cinstMax <= 4, qPrintable(QString("%1 %2").arg(h.cinstMax).arg(h.vrxMax)));
+        // (a large raster's limits grow with its packets: 4K at 50p in 1,200-byte packets)
+        std::vector<int64_t> many(17000);
+        for (size_t i = 0; i < many.size(); ++i) many[i] = int64_t(double(i) * 0.02 * 1080 / 1125 / 17000 * 1e9);
+        f.width = 3840, f.height = 2160;
+        const st::PacingMeasure m = st::measurePacing(many, f, true);
+        QVERIFY(m.fits() && m.cmax == std::max(4, int(17000 / (43200 * (1080.0 / 1125) * 0.02))) && m.vrxFull == int(17000 / (27000 * 0.02)));
+        QVERIFY(!st::measurePacing({}, f, true).fits());
+        // The SDP says which type a stream is, and a receiver reads it back; so does NMOS's sender.
+        f.width = 1280, f.height = 720, f.narrow = true;
+        st::SdpOptions so;
+        const std::string sdp = st::videoSdp(f, {"239.1.1.1", 5004}, 96, so);
+        QVERIFY2(sdp.find("TP=2110TPN") != std::string::npos, sdp.c_str());
+        auto back = st::parseSdp(sdp);
+        QVERIFY(back.size() == 1 && back[0].video.narrow);
+        f.narrow = false;
+        back = st::parseSdp(st::videoSdp(f, {"239.1.1.1", 5004}, 96, so));
+        QVERIFY(back.size() == 1 && !back[0].video.narrow);
+    }
+
+    // ADM-OSC as object-based audio tools send it: polar and cartesian positions, whole or in part, gain and mute,
+    // read into what moves a track's panner; parameters Montage has no use for pass, malformed messages are refused.
+    void admOscMessages() {
+        namespace adm = montage::admosc;
+        adm::Change c;
+        std::string why;
+        auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+        // Polar: azimuth round to the left, so 90 degrees is hard left; elevation 30 and above overhead.
+        QVERIFY(adm::parse({"/adm/obj/2/aed", {osc::float32(90), osc::float32(15), osc::float32(0.5f)}}, c, &why));
+        QVERIFY(c.object == 2 && c.azimuth && *c.azimuth == 90 && *c.elevation == 15 && *c.distance == 0.5 && !c.x);
+        SurroundPan start;
+        start.object = true, start.width = 0.3, start.lfeDb = -12;
+        SurroundPan p = adm::apply(c, start);
+        QVERIFY2(near(p.x, -0.5) && near(p.y, 0) && near(p.z, 0.5), qPrintable(QString("%1 %2 %3").arg(p.x).arg(p.y).arg(p.z)));
+        QVERIFY(p.object && p.width == 0.3 && p.lfeDb == -12);  // (the rest of the panner kept)
+        // In part: the azimuth alone keeps the distance and height.
+        QVERIFY(adm::parse({"/adm/obj/2/azim", {osc::int32(-90)}}, c));
+        p = adm::apply(c, p);
+        QVERIFY(near(p.x, 0.5) && near(p.y, 0) && near(p.z, 0.5));
+        QVERIFY(adm::parse({"/adm/obj/2/dist", {osc::float32(1)}}, c) && adm::parse({"/adm/obj/2/dist", {osc::float32(1)}}, c));
+        p = adm::apply(c, p);
+        QVERIFY(near(p.x, 1) && near(p.y, 0));
+        QVERIFY(adm::parse({"/adm/obj/2/elev", {osc::float32(90)}}, c));
+        QVERIFY(near(adm::apply(c, p).z, 1));
+        // Cartesian: placed as an ADM file's object at that point is, the inverse of how the panner writes them, so
+        // writing it back out gives the point again.
+        for (const std::array<double, 3> at : {std::array<double, 3>{0, 1, 0}, {-1, 1, 0}, {1, -1, 1}, {0.4, 0.7, 0.25}, {-0.3, -0.2, 0.6}}) {
+            QVERIFY(adm::parse({"/adm/obj/1/xyz", {osc::float32(float(at[0])), osc::float32(float(at[1])), osc::float32(float(at[2]))}}, c));
+            const SurroundPan q = adm::apply(c, start);
+            const AdmPoint back = admPanPoint(q);
+            QVERIFY2(std::abs(back.x - float(at[0])) < 1e-4 && std::abs(back.y - float(at[1])) < 1e-4 && std::abs(back.z - float(at[2])) < 1e-4,
+                     qPrintable(QString("%1 %2 %3 -> %4 %5 %6").arg(at[0]).arg(at[1]).arg(at[2]).arg(back.x).arg(back.y).arg(back.z)));
+            // (and ADM-OSC's own report of where it is says the same)
+            const auto out = adm::positionMessages(1, q);
+            QVERIFY(out.size() == 2 && out[0].address == "/adm/obj/1/xyz" && std::abs(out[0].args.at(0).f - at[0]) < 1e-4 && out[1].address == "/adm/obj/1/aed");
+            adm::Change again;
+            QVERIFY(adm::parse(out[1], again));
+            const SurroundPan r = adm::apply(again, start);
+            QVERIFY(std::abs(r.x - q.x) < 1e-4 && std::abs(r.y - q.y) < 1e-4 && std::abs(r.z - q.z) < 1e-4);
+        }
+        // X alone keeps Y and Z; Z below the ear is at the ear (a panner's height is 0 to 1).
+        QVERIFY(adm::parse({"/adm/obj/1/xyz", {osc::float32(0), osc::float32(1), osc::float32(0.5f)}}, c));
+        p = adm::apply(c, start);
+        QVERIFY(adm::parse({"/adm/obj/1/x", {osc::float32(-1)}}, c));
+        p = adm::apply(c, p);
+        AdmPoint at = admPanPoint(p);
+        QVERIFY(std::abs(at.x + 1) < 1e-4 && std::abs(at.y - 1) < 1e-4 && std::abs(at.z - 0.5) < 1e-4);
+        QVERIFY(adm::parse({"/adm/obj/1/z", {osc::float32(-1)}}, c));
+        QVERIFY(adm::apply(c, p).z == 0);
+        // Gain (linear) as decibels, mute.
+        QVERIFY(adm::parse({"/adm/obj/3/gain", {osc::float32(0.5f)}}, c) && c.gainDb && std::abs(*c.gainDb + 6.0206) < 1e-3 && !c.positions());
+        QVERIFY(adm::parse({"/adm/obj/3/gain", {osc::float32(0)}}, c) && *c.gainDb == -100);
+        QVERIFY(adm::parse({"/adm/obj/3/mute", {osc::int32(1)}}, c) && c.mute && *c.mute);
+        // Not used: no change. Malformed: refused, saying why.
+        QVERIFY(adm::parse({"/adm/obj/3/name", {osc::string("Voice")}}, c) && c.object == 3 && !c.positions() && !c.gainDb && !c.mute);
+        QVERIFY(!adm::parse({"/adm/obj/0/x", {osc::float32(0)}}, c, &why) && why.find("from 1") != std::string::npos);
+        QVERIFY(!adm::parse({"/adm/obj/x/x", {osc::float32(0)}}, c, &why));
+        QVERIFY(!adm::parse({"/adm/obj/1/xyz", {osc::float32(0), osc::float32(1)}}, c, &why) && why.find("3 numbers") != std::string::npos);
+        QVERIFY(!adm::parse({"/adm/obj/1/azim", {osc::string("left")}}, c, &why));
+        QVERIFY(!adm::parse({"/adm/obj/1", {}}, c, &why));
+        QVERIFY(adm::isAdmAddress("/adm/obj/1/x") && !adm::isAdmAddress("/montage/play"));
+    }
+
+    // A narrow sender over the loopback interface: each frame's packets one every TRS, so the frames measured where
+    // they were sent (and, on Linux, where the kernel received them) fit the narrow type's models (every frame's
+    // network model, and both models in every frame the machine did not hold up), as a wide sender's bursts do not;
+    // the pictures arrive exact. Then the same through kernel bypass (AF_XDP), where the system allows
+    // it (CAP_NET_RAW): the packets go round the system's UDP layer and keep the narrow timing; where it does not, the
+    // sender says why and sends through its sockets as before.
+    void st2110NarrowAndKernelBypass() {
+        const int w = 640, h = 360, frames = 40;
+        std::mt19937 rng(2121);
+        video::Ycbcr422 y(w, h);
+        std::uniform_int_distribution<int> code(4, 1019);
+        for (auto* plane : {&y.y, &y.cb, &y.cr})
+            for (auto& v : *plane) v = uint16_t(code(rng) << 6);
+        std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h));
+        video::packV210(y, pic.data(), rowBytes(PixelFormat::V210, w));
+        const int perFrame = st::videoPacketCount(w, h, 10, false, 1200);
+        st::VideoFormat format;
+        format.width = w, format.height = h, format.fps = {50, 1};
+
+        struct Run {
+            // Frames measured where they were sent and where they arrived: all of them, those the machine did not hold
+            // up (steady: no packet more than two slots behind its own), those of them that fit the narrow models,
+            // and those whose bucket stayed within CMAX.
+            int sentFrames = 0, sentSteady = 0, sentFit = 0, sentWithin = 0, recvFrames = 0, recvSteady = 0, recvFit = 0, recvWithin = 0;
+            int exact = 0, received = 0;
+            double sentCinst = 0;  // (the mean over frames of the most in the network model's bucket)
+            int64_t slips = 0, udpSent = -1;
+            bool bypassing = false;
+            std::string note, sdp;
+        };
+        // `dest` the address sent to; `bypass` asks for kernel bypass from the loopback interface with `source`.
+        auto run = [&](bool narrow, const std::string& dest, bool bypass, const std::string& source) {
+            Run r;
+            TimedSocket in;
+            int port = 0;
+            if (!in.open(&port)) return r;
+            st::SenderOptions o;
+            o.video = {dest, port};
+            o.sendAudio = o.sendAnc = false;
+            o.ttl = 1;
+            o.narrow = narrow;
+            o.kernelBypass = bypass;
+            if (bypass) o.interfaceAddress = "127.0.0.1", o.bypassSource = source;
+            std::vector<int64_t> sentAt;
+            sentAt.reserve(size_t(perFrame) * frames);
+            o.drop = [&](int stream, int, uint64_t) {
+                if (stream == 0) sentAt.push_back(steadyNs());
+                return false;
+            };
+            std::atomic<bool> stop{false};
+            std::map<uint32_t, std::vector<int64_t>> arrivals;
+            std::vector<std::vector<uint8_t>> pictures;
+            std::thread rx([&] {
+                st::VideoAssembler as(w, h, PixelFormat::V210, false);
+                std::vector<uint8_t> d;
+                st::RtpPacket p;
+                int64_t at = 0;
+                while (!stop)
+                    if (in.receive(d, at, 50) && st::parseRtp(d.data(), d.size(), p)) {
+                        arrivals[p.timestamp].push_back(at);
+                        if (as.add(p) && as.lostInFrame() == 0) pictures.push_back(as.frame());
+                    }
+            });
+            st::Sender snd;
+            std::string why;
+            if (snd.open(o, format, st::AudioFormat{}, &why)) {
+                r.bypassing = snd.kernelBypassing();
+                r.note = snd.kernelBypassNote();
+                r.sdp = snd.sdpVideo();
+                const int64_t before = udpDatagramsSent();
+                for (int k = 0; k < frames; ++k)
+                    if (!snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {})) break;
+                const int64_t after = udpDatagramsSent();
+                if (before >= 0 && after >= 0) r.udpSent = after - before;
+                r.slips = snd.pacingSlips();
+                snd.close();
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            stop = true;
+            rx.join();
+            // Each frame measured where it was sent (the drop hook runs as each packet goes) and where it arrived.
+            auto measure = [&](const std::vector<int64_t>& t, int& all, int& steady, int& fit, int& within) {
+                const st::PacingMeasure m = st::measurePacing(t, format, true);
+                ++all;
+                within += m.cinstMax <= m.cmax;
+                for (size_t k = 0; k < t.size(); ++k)
+                    if (double(t[k] - t[0]) / 1000 - double(k) * m.trsUs > 2 * m.trsUs) return m;
+                ++steady;
+                fit += m.fits();
+                return m;
+            };
+            for (size_t f = 0; f + 1 <= sentAt.size() / size_t(perFrame); ++f) {
+                const std::vector<int64_t> t(sentAt.begin() + ptrdiff_t(f * size_t(perFrame)), sentAt.begin() + ptrdiff_t((f + 1) * size_t(perFrame)));
+                r.sentCinst += measure(t, r.sentFrames, r.sentSteady, r.sentFit, r.sentWithin).cinstMax;
+            }
+            if (r.sentFrames) r.sentCinst /= r.sentFrames;
+            for (const auto& [ts, t] : arrivals)
+                if (int(t.size()) == perFrame) measure(t, r.recvFrames, r.recvSteady, r.recvFit, r.recvWithin);
+            r.received = int(pictures.size());
+            r.exact = int(std::count(pictures.begin(), pictures.end(), pic));
+            return r;
+        };
+        auto summary = [](const Run& r) {
+            return QString("sent: %1 frames, %2 steady (%3 of them fit), %4 within CMAX; received: %5 frames, %6 steady (%7 fit), %8 within CMAX; ")
+                       .arg(r.sentFrames).arg(r.sentSteady).arg(r.sentFit).arg(r.sentWithin).arg(r.recvFrames).arg(r.recvSteady).arg(r.recvFit).arg(r.recvWithin) +
+                   QString("%1 pictures (%2 exact), %3 packets late, bucket %4, note '%5'")
+                       .arg(r.received).arg(r.exact).arg(r.slips).arg(r.sentCinst).arg(QString::fromStdString(r.note));
+        };
+        // Narrow timing: every frame's bucket within CMAX (a packet held up by the machine, another process or a
+        // virtual machine's host, is caught up no faster than that allows), and every frame the machine did not hold
+        // up fitting both narrow models; at least one such frame (a machine that holds up every frame cannot show it).
+        auto keepsNarrow = [](int all, int steady, int fit, int within) { return all > 0 && within == all && steady > 0 && fit == steady; };
+
+        const Run narrow = run(true, "127.0.0.1", false, {});
+        QVERIFY2(narrow.sdp.find("TP=2110TPN") != std::string::npos, narrow.sdp.c_str());
+        QVERIFY2(narrow.sentFrames == frames && keepsNarrow(narrow.sentFrames, narrow.sentSteady, narrow.sentFit, narrow.sentWithin), qPrintable(summary(narrow)));
+        if (TimedSocket::kernelTimes)
+            QVERIFY2(narrow.recvFrames >= frames - 2 && keepsNarrow(narrow.recvFrames, narrow.recvSteady, narrow.recvFit, narrow.recvWithin), qPrintable(summary(narrow)));
+        QVERIFY2(narrow.received >= frames - 2 && narrow.exact == narrow.received, qPrintable(summary(narrow)));
+        // The wide sender's bursts: more packets at once than a narrow receiver allows.
+        const Run wide = run(false, "127.0.0.1", false, {});
+        QVERIFY2(wide.sdp.find("TP=2110TPW") != std::string::npos, wide.sdp.c_str());
+        QVERIFY2(wide.sentCinst > narrow.sentCinst + 1 && wide.sentWithin * 2 < wide.sentFrames,
+                 qPrintable(summary(wide) + " / narrow: " + summary(narrow)));
+        QVERIFY2(wide.received >= frames - 2 && wide.exact == wide.received, qPrintable(summary(wide)));
+
+        // Kernel bypass, sent on the loopback interface to this computer's own (non-loopback) address from an address
+        // that is not its own (a packet put straight on the loopback interface is taken as arriving from outside: one
+        // from and to the loopback addresses would be dropped as from nowhere).
+        std::string dest;
+        for (const QHostAddress& a : QNetworkInterface::allAddresses())
+            if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback() && !a.isLinkLocal()) {
+                dest = a.toString().toStdString();
+                break;
+            }
+        std::string why;
+        const bool allowed = st::bypass::supported(&why);
+        if (dest.empty()) {
+            // (no address but the loopback's: asked for on an interface there is none of, the sender says so and
+            // sends through its sockets)
+            const Run fallback = run(true, "127.0.0.1", true, "192.0.2.254");
+            QVERIFY2(!fallback.bypassing && !fallback.note.empty(), qPrintable(summary(fallback)));
+            QVERIFY2(fallback.received >= frames - 2 && fallback.exact == fallback.received, qPrintable(summary(fallback)));
+            return;
+        }
+        const Run bypass = run(true, dest, true, "203.0.113.7");
+        QCOMPARE(bypass.bypassing, allowed);
+        if (!allowed) {
+            QVERIFY2(!bypass.note.empty() && bypass.note == why, qPrintable(summary(bypass)));
+            QVERIFY2(bypass.received >= frames - 2 && bypass.exact == bypass.received, qPrintable(summary(bypass)));
+            QVERIFY2(keepsNarrow(bypass.sentFrames, bypass.sentSteady, bypass.sentFit, bypass.sentWithin), qPrintable(summary(bypass)));
+            return;
+        }
+        QVERIFY2(bypass.note.empty(), bypass.note.c_str());
+        // (the SDP's source filter names the address written into the packets)
+        QVERIFY2(bypass.sdp.find("203.0.113.7") != std::string::npos, bypass.sdp.c_str());
+        QVERIFY2(bypass.received >= frames - 2 && bypass.exact == bypass.received,
+                 qPrintable(summary(bypass) + " (a packet from 203.0.113.7 on the loopback interface: is rp_filter strict?)"));
+        QVERIFY2(keepsNarrow(bypass.sentFrames, bypass.sentSteady, bypass.sentFit, bypass.sentWithin), qPrintable(summary(bypass)));
+        if (TimedSocket::kernelTimes) QVERIFY2(keepsNarrow(bypass.recvFrames, bypass.recvSteady, bypass.recvFit, bypass.recvWithin), qPrintable(summary(bypass)));
+        // (the packets did not go through the system's UDP layer: the few it counted are the routes' priming and
+        // other programs')
+        if (bypass.udpSent >= 0) QVERIFY2(bypass.udpSent < int64_t(perFrame) * frames / 2, qPrintable(QString::number(bypass.udpSent)));
+    }
+
+    // ST 2110-22 as other makers' senders packetize JPEG XS (RFC 9134): with and without the boxes, the codestream mode
+    // in packets of any size, the slice mode in order and out of order (T 0: the header segment and slices in any
+    // order, the marker anywhere), RTP headers with contributing sources, extensions and padding. Each frame is read
+    // back exact. Their SDPs (encoding names in capitals, TPNL, transmode 0, an older SSN) are read as they mean.
+    // Runs without the JPEG XS library: the codestream is made by hand, as far as the receiver reads one.
+    void st2110OtherMakersJpegXs() {
+        std::vector<uint8_t> cs = {0xFF, 0x10, 0xFF, 0x12, 0x00, 0x1A};
+        cs.resize(cs.size() + 24, 0);
+        auto be16 = [&](size_t at, int v) { cs[at] = uint8_t(v >> 8), cs[at + 1] = uint8_t(v); };
+        be16(6 + 8, 64), be16(6 + 10, 64), be16(6 + 14, 1);  // (64 x 64, a slice one precinct high)
+        cs[6 + 16] = 3, cs[6 + 22] = 4;                       // (three components, a precinct 16 lines)
+        for (int b : {0xFF, 0x13, 0x00, 0x08, 0x0A, 0x11, 0x0A, 0x21, 0x0A, 0x21}) cs.push_back(uint8_t(b));
+        std::vector<size_t> sliceAt;
+        for (int slice = 0; slice < 4; ++slice) {
+            sliceAt.push_back(cs.size());
+            for (int b : {0xFF, 0x20, 0x00, 0x04, 0x00, slice}) cs.push_back(uint8_t(b));
+            for (int i = 0; i < 122 + slice * 57; ++i) cs.push_back(uint8_t(1 + (slice * 31 + i) % 200));
+        }
+        cs.push_back(0xFF), cs.push_back(0x11);
+        cs[6] = 0, cs[7] = 0, be16(8, int(cs.size()));
+        JxsHeader header;
+        QVERIFY(readJxsHeader(cs.data(), cs.size(), header) && header.sliceLines() == 16);
+        st::VideoFormat f;
+        f.codec = "jxsv", f.width = 64, f.height = 64, f.fps = {50, 1}, f.bpp = 4;
+        const std::vector<uint8_t> boxes = st::jxsvBoxes(f, 0x1500, 0x2000, uint32_t(cs.size()));
+
+        struct Packet {
+            uint32_t header;
+            std::vector<uint8_t> data;
+            bool marker = false;
+        };
+        auto head = [](bool t, int k, bool last, int sep, int p, int frame) {
+            return (t ? 0x80000000u : 0) | uint32_t(k) << 30 | (last ? 0x20000000u : 0) | uint32_t(frame & 31) << 22 | uint32_t(sep & 0x7FF) << 11 |
+                   uint32_t(p & 0x7FF);
+        };
+        // The codestream mode: (boxes and) the codestream in packets of the sizes given in turn.
+        auto codestreamMode = [&](bool withBoxes, const std::vector<size_t>& sizes, int frame) {
+            std::vector<uint8_t> all = withBoxes ? boxes : std::vector<uint8_t>();
+            all.insert(all.end(), cs.begin(), cs.end());
+            std::vector<Packet> out;
+            size_t at = 0;
+            for (int i = 0; at < all.size(); ++i) {
+                const size_t n = std::min(all.size() - at, sizes[size_t(i) % sizes.size()]);
+                const bool last = at + n == all.size();
+                out.push_back({head(true, 0, last, i / 2048, i % 2048, frame), {all.begin() + ptrdiff_t(at), all.begin() + ptrdiff_t(at + n)}, last});
+                at += n;
+            }
+            return out;
+        };
+        // The slice mode: the header segment (boxes and the codestream's header), then each slice, in packets of at
+        // most `most` bytes; `t` the T bit.
+        auto sliceMode = [&](bool t, size_t most, int frame) {
+            std::vector<Packet> out;
+            auto unit = [&](int sep, std::vector<uint8_t> bytes, bool end) {
+                size_t at = 0;
+                for (int p = 0; at < bytes.size(); ++p) {
+                    const size_t n = std::min(most, bytes.size() - at);
+                    const bool last = at + n == bytes.size();
+                    out.push_back({head(t, 1, last, sep, p, frame), {bytes.begin() + ptrdiff_t(at), bytes.begin() + ptrdiff_t(at + n)}, end && last});
+                    at += n;
+                }
+            };
+            std::vector<uint8_t> hs = boxes;
+            hs.insert(hs.end(), cs.begin(), cs.begin() + ptrdiff_t(sliceAt[0]));
+            unit(0x7FF, hs, false);
+            for (size_t s = 0; s < sliceAt.size(); ++s) {
+                const size_t end = s + 1 < sliceAt.size() ? sliceAt[s + 1] : cs.size();
+                unit(int(s), {cs.begin() + ptrdiff_t(sliceAt[s]), cs.begin() + ptrdiff_t(end)}, s + 1 == sliceAt.size());
+            }
+            return out;
+        };
+        // Sent as RTP (numbered in the order sent) with the header variation `style`, and each frame rebuilt.
+        uint16_t seq = 60000;  // (wrapping its 16 bits on the way)
+        std::vector<std::vector<uint8_t>> keep;
+        auto deliver = [&](st::JxsvAssembler& as, const std::vector<Packet>& packets, uint32_t ts, int style) {
+            int done = 0;
+            for (const Packet& q : packets) {
+                std::vector<uint8_t> payload;
+                put32(payload, q.header);
+                payload.insert(payload.end(), q.data.begin(), q.data.end());
+                keep.push_back(rtpBytes(112, seq++, ts, q.marker, payload, style == 1 ? 2 : 0, style == 2 ? 3 : style == 3 ? 0 : -1,
+                                        style == 3 ? 7 : 0));
+                st::RtpPacket p;
+                if (!st::parseRtp(keep.back().data(), keep.back().size(), p)) return -1;
+                if (as.add(p)) {
+                    if (as.codestream() != cs || as.timestamp() != ts || as.lostInFrame() != 0) return -1;
+                    ++done;
+                }
+            }
+            return done;
+        };
+        {
+            st::JxsvAssembler as;
+            uint32_t ts = 9000;
+            // Codestream mode: whole, without boxes, in uneven packets, with each RTP header style.
+            for (int style = 0; style < 4; ++style) {
+                QCOMPARE(deliver(as, codestreamMode(true, {1200}, style), ts += 1800, style), 1);
+                QCOMPARE(deliver(as, codestreamMode(false, {200, 333, 97}, style), ts += 1800, style), 1);
+            }
+            QCOMPARE(as.packetMode(), 0);
+            QCOMPARE(as.passedOver(), int64_t(0));
+        }
+        {
+            st::JxsvAssembler as;
+            uint32_t ts = 100;
+            // Slice mode, in order, in packets of 64 and of 1,200 bytes.
+            QCOMPARE(deliver(as, sliceMode(true, 64, 1), ts += 1800, 0), 1);
+            QCOMPARE(deliver(as, sliceMode(true, 1200, 2), ts += 1800, 1), 1);
+            QCOMPARE(as.packetMode(), 1);
+            // Out of order: shuffled, the header segment last, the marker (on the packet with the end of codestream
+            // marker) in the middle; each frame complete once its last unit is whole, not at the marker.
+            std::mt19937 rng(9134);
+            for (int k = 0; k < 6; ++k) {
+                std::vector<Packet> packets = sliceMode(false, 50 + size_t(k) * 37, 3 + k);
+                std::shuffle(packets.begin(), packets.end(), rng);
+                if (k % 2 == 0) {
+                    // (the header segment's packets last of all)
+                    std::stable_partition(packets.begin(), packets.end(), [](const Packet& q) { return ((q.header >> 11) & 0x7FF) != 0x7FF; });
+                }
+                QCOMPARE(deliver(as, packets, ts += 1800, k % 4), 1);
+            }
+            // (the frame before an out-of-order one ends when its own units are whole: no frame is held back)
+            QCOMPARE(as.passedOver(), int64_t(0));
+            QCOMPARE(as.lost(), int64_t(0));
+            // A frame out of order missing one slice's packet is put together from the one before, as in order.
+            std::vector<Packet> lossy = sliceMode(false, 60, 20);
+            std::shuffle(lossy.begin(), lossy.end(), rng);
+            const auto gone = std::find_if(lossy.begin(), lossy.end(), [](const Packet& q) { return ((q.header >> 11) & 0x7FF) == 2; });
+            QVERIFY(gone != lossy.end());
+            lossy.erase(gone);
+            ++seq;  // (its number skipped, as a lost packet's is)
+            const uint32_t lossyTs = ts += 1800;
+            int done = 0;
+            for (const Packet& q : lossy) {
+                std::vector<uint8_t> payload;
+                put32(payload, q.header);
+                payload.insert(payload.end(), q.data.begin(), q.data.end());
+                keep.push_back(rtpBytes(112, seq++, lossyTs, q.marker, payload));
+                st::RtpPacket p;
+                QVERIFY(st::parseRtp(keep.back().data(), keep.back().size(), p));
+                done += as.add(p);
+            }
+            QCOMPARE(done, 0);  // (not whole: it ends when the next frame begins)
+            QCOMPARE(deliver(as, sliceMode(false, 60, 21), ts += 1800, 0), 1);
+            QVERIFY2(as.timestamp() == ts && as.codestream() == cs, "the frame after a lossy one");
+        }
+        // The lossy frame itself: completed when the next began, its missing slice taken from the frame before.
+        {
+            st::JxsvAssembler as;
+            uint32_t ts = 500;
+            QCOMPARE(deliver(as, sliceMode(false, 60, 0), ts += 1800, 0), 1);
+            std::vector<Packet> lossy = sliceMode(false, 60, 1);
+            std::reverse(lossy.begin(), lossy.end());
+            lossy.erase(lossy.begin() + 3);
+            ++seq;
+            const uint32_t lossyTs = ts += 1800;
+            int done = 0;
+            for (const Packet& q : lossy) {
+                std::vector<uint8_t> payload;
+                put32(payload, q.header);
+                payload.insert(payload.end(), q.data.begin(), q.data.end());
+                keep.push_back(rtpBytes(112, seq++, lossyTs, q.marker, payload));
+                st::RtpPacket p;
+                QVERIFY(st::parseRtp(keep.back().data(), keep.back().size(), p));
+                done += as.add(p);
+            }
+            QCOMPARE(done, 0);
+            std::vector<uint8_t> next;
+            put32(next, head(false, 1, false, 0x7FF, 0, 2));
+            next.insert(next.end(), boxes.begin(), boxes.begin() + 16);
+            keep.push_back(rtpBytes(112, seq++, ts + 1800, false, next));
+            st::RtpPacket p;
+            QVERIFY(st::parseRtp(keep.back().data(), keep.back().size(), p));
+            QVERIFY(as.add(p));
+            QVERIFY(as.timestamp() == lossyTs && as.lostInFrame() == 1 && as.concealedSlices() >= 1 && as.codestream() == cs);
+        }
+
+        // Their SDPs.
+        const std::string sdp =
+            "v=0\r\no=- 1 1 IN IP4 192.0.2.10\r\ns=Camera 1\r\nt=0 0\r\n"
+            "m=video 50000 RTP/AVP 112\r\nc=IN IP4 239.20.1.1/64\r\nb=AS:116000\r\n"
+            "a=source-filter: incl IN IP4 239.20.1.1 192.0.2.10\r\n"
+            "a=rtpmap:112 JXSV/90000\r\n"
+            "a=fmtp:112 packetmode=1;transmode=0;profile=High444.12;level=2k-1;sublevel=Sublev3bpp;sampling=YCbCr-4:2:2;"
+            "width=1920;height=1080;depth=10;exactframerate=60000/1001;colorimetry=BT709;TCS=SDR;RANGE=NARROW;"
+            "SSN=ST2110-22:2019;TP=2110TPNL;\r\n"
+            "a=ts-refclk:ptp=IEEE1588-2008:08-00-11-FF-FE-21-E1-B0:127\r\na=mediaclk:direct=0\r\n";
+        std::string error;
+        auto streams = st::parseSdp(sdp, &error);
+        QVERIFY2(streams.size() == 1, error.c_str());
+        const st::VideoFormat& v = streams[0].video;
+        QVERIFY(streams[0].encoding == "jxsv" && v.jpegXs() && v.packetMode == 1 && !v.sequential && v.narrow);
+        QVERIFY(v.width == 1920 && v.height == 1080 && v.depth == 10 && v.fps.num == 60000 && v.fps.den == 1001);
+        QVERIFY(streams[0].path[0].address == "239.20.1.1" && streams[0].path[0].port == 50000 && streams[0].source[0] == "192.0.2.10");
+        // (transmode 0 in the codestream mode is not RFC 9134's: refused, saying so)
+        std::string codestreamOutOfOrder = sdp;
+        codestreamOutOfOrder.replace(codestreamOutOfOrder.find("packetmode=1"), 12, "packetmode=0");
+        QVERIFY(st::parseSdp(codestreamOutOfOrder, &error).empty() && error.find("transmode") != std::string::npos);
+        // And as Montage writes them: out of order and narrow, read back so.
+        st::VideoFormat mine = v;
+        const auto again = st::parseSdp(st::videoSdp(mine, {"239.20.1.1", 50000}, 112, st::SdpOptions{}));
+        QVERIFY(again.size() == 1 && !again[0].video.sequential && again[0].video.narrow && again[0].video.packetMode == 1);
+        // ST 2110-20 too, its encoding name in capitals.
+        const std::string raw =
+            "v=0\r\no=- 1 1 IN IP4 192.0.2.11\r\ns=x\r\nt=0 0\r\nm=video 50002 RTP/AVP 96\r\nc=IN IP4 239.20.1.2/32\r\n"
+            "a=rtpmap:96 RAW/90000\r\na=fmtp:96 sampling=YCbCr-4:2:2; width=1280; height=720; exactframerate=50; depth=10; "
+            "TCS=SDR; colorimetry=BT709; PM=2110GPM; SSN=ST2110-20:2022; TP=2110TPN; \r\n";
+        streams = st::parseSdp(raw, &error);
+        QVERIFY2(streams.size() == 1 && streams[0].encoding == "raw" && streams[0].video.narrow && streams[0].video.width == 1280, error.c_str());
+    }
+
+    // ST 2110-41 fast metadata as other makers send it: the marker set on each frame's last packet (as the first
+    // edition's senders do), items in packets of any size, a segmented object across packets, an empty packet, RTP
+    // headers with contributing sources, an extension and padding; and an SDP naming the types in lower case, "0x"
+    // before each and spaces between. Received through the ST 2110 input over the loopback interface (with a video
+    // stream, which the frames are timed by), each frame's items come back exact.
+    void st2110OtherMakersFastMetadata() {
+        st::Receiver probeV, probeM;
+        std::string why;
+        QVERIFY(probeV.open({"127.0.0.1", 0}, {}, &why) && probeM.open({"127.0.0.1", 0}, {}, &why));
+        const int videoPort = probeV.port(), metaPort = probeM.port();
+        probeV.close(), probeM.close();
+        const int w = 64, h = 32;
+        const std::string sdp =
+            "v=0\r\no=- 7 7 IN IP4 127.0.0.1\r\ns=Other maker\r\nt=0 0\r\n"
+            "m=video " + std::to_string(videoPort) + " RTP/AVP 96\r\nc=IN IP4 127.0.0.1\r\n"
+            "a=rtpmap:96 raw/90000\r\na=fmtp:96 sampling=YCbCr-4:2:2; width=64; height=32; exactframerate=25; depth=10; "
+            "TCS=SDR; colorimetry=BT709; PM=2110GPM; SSN=ST2110-20:2017; TP=2110TPN\r\n"
+            "a=mediaclk:direct=0\r\n"
+            "m=application " + std::to_string(metaPort) + " RTP/AVP 100\r\nc=IN IP4 127.0.0.1\r\n"
+            "a=rtpmap:100 st2110-41/90000\r\na=fmtp:100 SSN=ST2110-41:2024;DIT=0x3ff4d0, 0X3FF4D1 ,123ABC\r\n"
+            "a=mediaclk:direct=0\r\n";
+        std::string error;
+        const auto streams = st::parseSdp(sdp, &error);
+        QVERIFY2(streams.size() == 2, error.c_str());
+        QVERIFY(streams[1].encoding == "ST2110-41");
+        QVERIFY(streams[1].metadataTypes == (std::vector<uint32_t>{0x3FF4D0, 0x3FF4D1, 0x123ABC}));
+        st::Input input;
+        st::InputOptions io;
+        io.waitMs = 400;
+        QVERIFY2(input.open(streams, io, &error), error.c_str());
+
+        // Each frame's items: its frame item, a small item of another type, and an object of 2,900 bytes in segments
+        // of at most 120 words (so the frame's packets come to several, cut where the sender chooses).
+        std::mt19937 rng(41);
+        std::vector<uint8_t> object(2900);
+        for (auto& b : object) b = uint8_t(rng());
+        std::vector<std::vector<st::FastMetadata>> sent;
+        const int frames = 12;
+        for (int k = 0; k < frames; ++k) {
+            std::vector<st::FastMetadata> items;
+            output::Timecode tc;
+            tc.hours = 10, tc.frames = k;
+            items.push_back(st::frameItem(1000 + k, tc));
+            st::FastMetadata small;
+            small.type = 0x123ABC, small.k = true, small.words = {uint32_t(k), 0xCAFEF00Du};
+            items.push_back(small);
+            object[0] = uint8_t(k);
+            for (const st::FastMetadata& m : st::segmentObject(0x3FF4D1, object.data(), object.size(), 120)) items.push_back(m);
+            sent.push_back(items);
+        }
+        // (the picture: Montage's packets; the metadata: by hand, in the other maker's layout)
+        std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h), 0);
+        video::Ycbcr422 y(w, h);
+        for (auto* plane : {&y.y, &y.cb, &y.cr})
+            for (size_t i = 0; i < plane->size(); ++i) (*plane)[i] = uint16_t((64 + i % 800) << 6);
+        video::packV210(y, pic.data(), rowBytes(PixelFormat::V210, w));
+        QUdpSocket udp;
+        QVERIFY(udp.bind(QHostAddress::LocalHost, 0));
+        struct {
+            QUdpSocket& s;
+            bool send(int port, const std::vector<uint8_t>& d) {
+                return s.writeDatagram(reinterpret_cast<const char*>(d.data()), qint64(d.size()), QHostAddress::LocalHost, quint16(port)) == qint64(d.size());
+            }
+        } out{udp};
+        st::RtpState rtpVideo{96, 0x1111, 100};
+        uint16_t metaSeq = 65530;
+        const uint32_t base = uint32_t(st::ptpNowNs() / 1000000000 * 90000);  // (90 kHz from PTP time, near now)
+        for (int k = 0; k < frames; ++k) {
+            const uint32_t ts = base + uint32_t(k) * 3600;
+            // The items in packets whose sizes the sender chose: at most 700, 1,000 or 1,400 bytes in turn.
+            std::vector<std::vector<uint8_t>> payloads(1);
+            const size_t limits[3] = {700, 1000, 1400};
+            for (const st::FastMetadata& m : sent[size_t(k)]) {
+                const size_t bytes = 4 + m.words.size() * 4;
+                if (payloads.back().size() + bytes > limits[payloads.size() % 3]) payloads.emplace_back();
+                put32(payloads.back(), m.type << 10 | (m.k ? 1u << 9 : 0) | uint32_t(m.words.size()));
+                for (uint32_t word : m.words) put32(payloads.back(), word);
+            }
+            if (k % 3 == 1) payloads.insert(payloads.begin() + 1, std::vector<uint8_t>());  // (an empty packet among them)
+            for (size_t i = 0; i < payloads.size(); ++i) {
+                const int style = int(i + size_t(k)) % 4;
+                const bool last = i + 1 == payloads.size();
+                QVERIFY(out.send(metaPort, rtpBytes(100, metaSeq++, ts, last, payloads[i], style == 1 ? 3 : 0, style == 2 ? 2 : style == 3 ? 0 : -1,
+                                                    style == 3 ? 5 : 0)));
+            }
+            QVERIFY(st::packVideo(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, w, h, 0, ts, rtpVideo,
+                                  [&](const uint8_t* d, size_t n) { return out.send(videoPort, std::vector<uint8_t>(d, d + n)); }));
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        int got = 0, exact = 0;
+        st::InputFrame frame;
+        while (got < frames && input.next(frame, 2000)) {
+            ++got;
+            const int k = int(frame.rtpTimestamp - base) / 3600;
+            if (k < 0 || k >= frames) continue;
+            exact += frame.metadata == sent[size_t(k)] && frame.picture.width == w;
+            std::vector<uint32_t> words;
+            QVERIFY(st::joinObject(frame.metadata, 0x3FF4D1, words) && words.size() == (object.size() + 3) / 4 && (words[0] >> 24) == uint32_t(k));
+            int64_t number = 0;
+            output::Timecode tc;
+            QVERIFY(st::parseFrameItem(frame.metadata.front(), number, &tc) && number == 1000 + k && tc.frames == k);
+        }
+        input.close();
+        QVERIFY2(got >= frames - 1 && exact == got, qPrintable(QString("%1 frames, %2 exact").arg(got).arg(exact)));
+    }
+
+    // MXL: pictures and sound written as MXL flows (by a writer, and by the MXL reference output as playback drives
+    // it) read back exact by a reader of the same domain, as another program on the computer would read them.
+    void mxlFlowsReadBackExact() {
+        std::string why;
+        // (the flow definitions, whatever the build)
+        const QJsonObject v = QJsonDocument::fromJson(QByteArray::fromStdString(mxl::videoFlowDefinition("5fbec3b1-1b0f-417d-9059-8b94a47197ed", "Test", 1920, 1080, {30000, 1001}))).object();
+        QCOMPARE(v.value("media_type").toString(), QStringLiteral("video/v210"));
+        QCOMPARE(v.value("grain_rate").toObject().value("denominator").toInt(), 1001);
+        QCOMPARE(v.value("components").toArray().at(1).toObject().value("width").toInt(), 960);
+        const QJsonObject a = QJsonDocument::fromJson(QByteArray::fromStdString(mxl::audioFlowDefinition(mxl::newFlowId(), "Test", 8))).object();
+        QCOMPARE(a.value("channel_count").toInt(), 8);
+        QCOMPARE(QUuid(a.value("id").toString()).isNull(), false);
+        if (!mxl::available(&why)) QSKIP(why.c_str());
+
+        // A domain of this test's own (on the memory-backed file system, as MXL wants, where there is one).
+        QTemporaryDir dir(QDir("/dev/shm").exists() ? QStringLiteral("/dev/shm/montage-mxl-XXXXXX") : QDir::temp().filePath("montage-mxl-XXXXXX"));
+        QVERIFY(dir.isValid());
+        const std::string domain = dir.path().toStdString();
+        std::mt19937 rng(25);
+
+        // A writer and a reader: grains at their indices, then sound in three stretches.
+        {
+            const int w = 200, h = 12;  // (a row not a whole number of V210 blocks: its padding is MXL's slice too)
+            const Rational fps{25, 1};
+            const std::string id = mxl::newFlowId();
+            mxl::Writer writer;
+            QVERIFY2(writer.open(domain, mxl::videoFlowDefinition(id, "Test video", w, h, fps), &why), why.c_str());
+            QVERIFY(writer.isVideo());
+            const size_t row = writer.rowBytes();
+            QCOMPARE(row, output::rowBytes(output::PixelFormat::V210, w));
+            mxl::Reader reader;
+            QVERIFY2(reader.open(domain, id, &why), why.c_str());
+            QVERIFY(reader.isVideo());
+            QCOMPARE(reader.width(), w);
+            QCOMPARE(reader.height(), h);
+            QCOMPARE(reader.rate().num, 25);
+            // (each grain read as soon as it is written, as a reader in step would: the ring keeps only the domain's
+            // history, 200 ms unless the domain says otherwise)
+            const uint64_t first = mxl::indexAt(mxl::now(), fps);
+            for (int k = 0; k < 6; ++k) {
+                std::vector<uint8_t> frame(row * size_t(h));
+                for (uint8_t& b : frame) b = uint8_t(rng());
+                QVERIFY2(writer.writeGrain(first + uint64_t(k), frame.data(), row, &why), why.c_str());
+                QCOMPARE(reader.head(), first + uint64_t(k));
+                std::vector<uint8_t> got;
+                size_t gotRow = 0;
+                QVERIFY2(reader.readGrain(first + uint64_t(k), 1000, got, &gotRow, &why), why.c_str());
+                QCOMPARE(gotRow, row);
+                QVERIFY(got.size() >= frame.size());
+                got.resize(frame.size());
+                QVERIFY2(got == frame, std::to_string(k).c_str());
+            }
+            // (a grain older than the ring holds is refused as gone)
+            QVERIFY(writer.grainCount() >= 2);
+            if (6 > writer.grainCount() - 2) {
+                std::vector<uint8_t> old;
+                QVERIFY(!reader.readGrain(first, 20, old, nullptr, &why));
+                QVERIFY2(QString::fromStdString(why).contains("gone"), why.c_str());
+            }
+            // (a grain not yet written is waited for, then refused)
+            std::vector<uint8_t> none;
+            QVERIFY(!reader.readGrain(first + 100, 20, none, nullptr, &why));
+
+            const std::string soundId = mxl::newFlowId();
+            mxl::Writer sound;
+            QVERIFY2(sound.open(domain, mxl::audioFlowDefinition(soundId, "Test sound", 2), &why), why.c_str());
+            QVERIFY(!sound.isVideo() && sound.maxSamples() >= 1920);
+            mxl::Reader hear;
+            QVERIFY2(hear.open(domain, soundId, &why), why.c_str());
+            QCOMPARE(hear.channels(), 2);
+            const uint64_t start = mxl::indexAt(mxl::now(), {48000, 1});
+            std::vector<float> all;
+            uint64_t end = start;
+            for (int n : {1920, 480, 1001}) {
+                std::vector<float> chunk(size_t(n) * 2);
+                for (float& f : chunk) f = float(int(rng() % 2001) - 1000) / 1000.0f;
+                end += uint64_t(n);
+                QVERIFY2(sound.writeSamples(end, chunk.data(), n, &why), why.c_str());
+                all.insert(all.end(), chunk.begin(), chunk.end());
+            }
+            std::vector<float> back;
+            QVERIFY2(hear.readSamples(end, int(end - start), 1000, back, &why), why.c_str());
+            QVERIFY(back == all);
+        }
+
+        // The reference output: ten frames played out, read back exact by their grain numbers.
+        auto backend = output::findBackend("MXL");
+        QVERIFY(backend);
+        QVERIFY(backend->available(&why));
+        output::Device device = backend->devices().at(0);
+        device.id = domain;
+        const output::Mode mode{"720p50", 1280, 720, {50, 1}, false, 0};
+        output::Signal signal;
+        QVERIFY2(backend->open(device, mode, signal, 2, 48000, &why), why.c_str());
+        auto closeOutput = qScopeGuard([&] { backend->close(); });
+        const auto defs = backend->sdp();
+        QVERIFY(defs.count("video") && defs.count("audio"));
+        auto idOf = [&](const std::string& def) { return QJsonDocument::fromJson(QByteArray::fromStdString(def)).object().value("id").toString().toStdString(); };
+        mxl::Reader picture, sound;
+        QVERIFY2(picture.open(domain, idOf(defs.at("video")), &why), why.c_str());
+        QVERIFY2(sound.open(domain, idOf(defs.at("audio")), &why), why.c_str());
+        QCOMPARE(picture.rate().num, 50);
+        const size_t stride = output::rowBytes(output::PixelFormat::V210, 1280);
+        std::vector<float> played;
+        QElapsedTimer clock;
+        clock.start();
+        uint64_t firstGrain = 0, last = 0;
+        for (int k = 0; k < 10; ++k) {
+            std::vector<uint8_t> frame(stride * 720);
+            for (uint8_t& b : frame) b = uint8_t(rng());
+            std::vector<float> pcm(960 * 2);
+            for (float& f : pcm) f = float(int(rng() % 2001) - 1000) / 1000.0f;
+            output::VideoFrame vf;
+            vf.width = 1280, vf.height = 720, vf.stride = stride, vf.data = frame.data(), vf.frame = k, vf.fps = {50, 1};
+            output::Audio au;
+            au.samples = pcm.data(), au.frames = 960, au.channels = 2;
+            QVERIFY(backend->send(vf, au));
+            played.insert(played.end(), pcm.begin(), pcm.end());
+            // (each picture read back as it is played, by its grain number: one after another)
+            last = picture.head();
+            if (k == 0) firstGrain = last;
+            QCOMPARE(last, firstGrain + uint64_t(k));
+            std::vector<uint8_t> got;
+            QVERIFY2(picture.readGrain(last, 100, got, nullptr, &why), why.c_str());
+            got.resize(frame.size());
+            QVERIFY2(got == frame, std::to_string(k).c_str());
+        }
+        // (paced by the clock: ten frames at 50 a second take about a fifth of a second)
+        QVERIFY2(clock.elapsed() >= 150, std::to_string(clock.elapsed()).c_str());
+        // (the sound from the first picture's instant on)
+        QCOMPARE(mxl::timeOf(last - 9, {50, 1}) / 1000000, mxl::timeOf(sound.head() - 9600, {48000, 1}) / 1000000);
+        std::vector<float> heard;
+        QVERIFY2(sound.readSamples(sound.head(), 9600, 100, heard, &why), why.c_str());
+        QVERIFY(heard == played);
+    }
+
+    // WHEP: Montage's own review server plays a sequence (H.264, each picture's frame number burnt in) while Capture
+    // plays the server's program as a whep:// source and records it. Every picture read is the frame the server sent,
+    // and pictures arrive under half a second (median) and a second (nearly all) behind the playhead. A wrong token
+    // and a certificate other than the one named are refused, and stopping ends the session at the server.
+    void whepPlayer() {
+        using namespace montage::output;
+        // The address and its options.
+        whip::PlayerSettings ps;
+        std::string why;
+        QVERIFY(whip::isPlayerSource("whep://example.com:8443/whep") && whip::isPlayerSource("WHEP+http://127.0.0.1:9/"));
+        QVERIFY(!whip::isPlayerSource("whip://127.0.0.1:9/whip") && !whip::isPlayerSource("https://example.com/whep"));
+        QVERIFY2(whip::playerSettingsFrom("whep://example.com:8443", {{"token", "abc"}, {"fingerprint", std::string(32, 'A') + ":" + std::string(32, 'b')}}, ps, &why), why.c_str());
+        QCOMPARE(QString::fromStdString(ps.url), QStringLiteral("https://example.com:8443/whep"));
+        QCOMPARE(ps.token, std::string("abc"));
+        QCOMPARE(ps.fingerprint, std::string(32, 'a') + std::string(32, 'b'));
+        QVERIFY(!whip::playerSettingsFrom("whep+http://example.com:8080/whep", {}, ps, &why));
+        QVERIFY(QString::fromStdString(why).contains("this computer"));
+        QVERIFY(!whip::playerSettingsFrom("whep://example.com:8443/whep", {{"fingerprint", "12:34"}}, ps, &why));
+        QVERIFY(!whip::playerSettingsFrom("whep://example.com:8443/whep", {{"token", "two words"}}, ps, &why));
+        QVERIFY2(whip::playerSettingsFrom("whep+http://localhost:8080/live", {}, ps, &why), why.c_str());
+        QCOMPARE(QString::fromStdString(ps.url), QStringLiteral("http://localhost:8080/live"));
+
+        if (!whip::available(&why)) QSKIP(why.c_str());
+        BrowserReviewBackend probe;
+        if (!probe.available(&why)) QSKIP(why.c_str());
+
+        // The server: a certificate of its own (its SHA-256 given to the player), one picture size, H.264.
+        QTemporaryDir dir;
+        std::string cert, key;
+        QVERIFY2(makeReviewCertificate({"localhost", "127.0.0.1"}, cert, key, &why), why.c_str());
+        const QString certFile = dir.filePath("review.pem"), keyFile = dir.filePath("review.key");
+        for (const auto& [file, text] : {std::pair{certFile, cert}, std::pair{keyFile, key}}) {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray::fromStdString(text));
+        }
+        const QSslCertificate made(QByteArray::fromStdString(cert), QSsl::Pem);
+        const std::string fingerprint = made.digest(QCryptographicHash::Sha256).toHex().toStdString();
+        int port = 0;
+        {
+            QTcpServer t;
+            QVERIFY(t.listen(QHostAddress::LocalHost, 0));
+            port = t.serverPort();
+        }
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {25, 1}, s.sampleRate = 48000, s.colorSpace = "rec709";
+        auto review = std::make_shared<BrowserReviewBackend>();
+        StreamSettings web;
+        web.address = "https://127.0.0.1:" + std::to_string(port);
+        web.passphrase = generatePassphrase();
+        web.codec = "h264";
+        web.hardware = false;
+        web.bitrateKbps = 3000;
+        web.frameCode = true;
+        web.rungs = 1;
+        web.certificateFile = certFile.toStdString();
+        web.keyFile = keyFile.toStdString();
+        review->setSettings(web);
+        review->setSequence(s.id);
+        const Mode mode{"browser", 320, 180, {25, 1}, false, 0};
+        Config cfg;
+        cfg.depth = 10;
+        cfg.audioChannels = 2;
+        Scheduler sched(review);
+        QVERIFY2(sched.start(review->devices()[0], mode, s, cfg, &why), why.c_str());
+        sched.setAudioSource([](int64_t start, int frames, int channels, float* out) {
+            for (int i = 0; i < frames; ++i)
+                for (int c = 0; c < channels; ++c) out[size_t(i) * size_t(channels) + size_t(c)] = 0.25f * float(std::sin(2 * M_PI * 1000 * double(start + i) / 48000));
+        });
+        auto ramp = [] {
+            auto img = std::make_shared<Image>(320, 180);
+            for (int y = 0; y < 180; ++y)
+                for (int x = 0; x < 320; ++x) {
+                    float* px = img->at(x, y);
+                    px[0] = px[1] = px[2] = 0.2f + 0.6f * float(x) / 319.0f;
+                    px[3] = 1;
+                }
+            return std::shared_ptr<const Image>(img);
+        }();
+        // (played in real time from frame 100 by a player of its own, as playback does)
+        std::atomic<bool> stopPlayer{false};
+        std::atomic<int64_t> playhead{100};
+        std::thread player([&] {
+            QElapsedTimer clock;
+            clock.start();
+            while (!stopPlayer) {
+                const FrameTime t = 100 + clock.elapsed() * 25 / 1000;
+                playhead = t;
+                sched.setPosition(t, 1);
+                for (FrameTime f = t; f < t + 4; ++f)
+                    if (sched.wants(f)) sched.submit(f, ramp);
+                QThread::msleep(5);
+            }
+        });
+        auto stopAll = qScopeGuard([&] {
+            stopPlayer = true;
+            player.join();
+            sched.stop();
+        });
+        const std::string url = "whep://127.0.0.1:" + std::to_string(port) + "/whep";
+
+        // A wrong token, and a certificate other than the one named, are refused.
+        {
+            whip::PlayerSettings bad;
+            QVERIFY(whip::playerSettingsFrom(url, {{"token", "not-the-passphrase"}, {"fingerprint", fingerprint}}, bad, &why));
+            whip::Player refused;
+            QVERIFY(!refused.start(bad, &why));
+            QVERIFY2(QString::fromStdString(why).contains("401"), why.c_str());
+            QVERIFY(whip::playerSettingsFrom(url, {{"token", web.passphrase}, {"fingerprint", std::string(64, '0')}}, bad, &why));
+            QVERIFY(!refused.start(bad, &why));
+            QVERIFY2(QString::fromStdString(why).contains("fingerprint"), why.c_str());
+            QCOMPARE(review->receivers(), 0);
+        }
+
+        // Capture plays it: each picture's frame number read from it, against the playhead when it came.
+        CaptureSettings cs;
+        cs.video.url = url;
+        cs.video.options = {{"token", web.passphrase}, {"fingerprint", fingerprint}, {"wait", "20"}};
+        cs.path = dir.filePath("whep.mov").toStdString();
+        cs.codec = "prores_proxy";
+        std::mutex m;
+        std::vector<std::pair<int64_t, int64_t>> seen;  // (frame code, playhead)
+        int unread = 0, width = 0;
+        cs.onPicture = [&](const AVFrame* f, int, int) {
+            const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(AVPixelFormat(f->format));
+            if (!d || (d->flags & AV_PIX_FMT_FLAG_RGB)) return;
+            const int depth = d->comp[0].depth;
+            const int64_t at = playhead;
+            const int64_t code = frameCodeValue(f->width, f->height, [&](int x, int y) {
+                const double v = depth > 8 ? reinterpret_cast<const uint16_t*>(f->data[0] + y * f->linesize[0])[x] / double(1 << (depth - 8)) : f->data[0][y * f->linesize[0] + x];
+                return (v - 16) / 219;
+            });
+            std::lock_guard lock(m);
+            width = f->width;
+            if (code < 0) ++unread;
+            else seen.emplace_back(code, at);
+        };
+        Recorder rec;
+        QVERIFY2(rec.start(cs, &why), why.c_str());
+        auto stopRecording = qScopeGuard([&] { rec.stop(); });
+        QElapsedTimer waited;
+        waited.start();
+        auto count = [&] {
+            std::lock_guard lock(m);
+            return seen.size();
+        };
+        while (count() < 25 && waited.elapsed() < 30000) QThread::msleep(50);
+        QVERIFY2(count() >= 25, rec.status().error.c_str());
+        QCOMPARE(review->receivers(), 1);
+        // Four seconds of it.
+        {
+            std::lock_guard lock(m);
+            seen.clear();
+            unread = 0;
+        }
+        QThread::msleep(4000);
+        std::vector<std::pair<int64_t, int64_t>> got;
+        int notRead = 0;
+        {
+            std::lock_guard lock(m);
+            got = seen;
+            notRead = unread;
+        }
+        rec.stop();
+        QVERIFY(rec.wait(20));
+        stopRecording.dismiss();
+        QCOMPARE(width, 320);
+        QVERIFY2(got.size() >= 90, std::to_string(got.size()).c_str());
+        QVERIFY2(notRead <= int(got.size()) / 50, std::to_string(notRead).c_str());
+        // (each picture a frame the server sent: numbers rising, none from before the playhead began or after it)
+        std::vector<int64_t> lags;
+        int64_t last = 0;
+        int backwards = 0;
+        std::set<int64_t> distinct;
+        for (const auto& [code, at] : got) {
+            QVERIFY2(code >= 100 && code <= at, qPrintable(QString("frame %1 at playhead %2").arg(code).arg(at)));
+            backwards += code < last;
+            last = std::max(last, code);
+            lags.push_back(at - code);
+            distinct.insert(code);
+        }
+        QCOMPARE(backwards, 0);
+        // (nearly every frame of those four seconds came: at most one in twenty-five missed)
+        const int64_t span = *distinct.rbegin() - *distinct.begin() + 1;
+        QVERIFY2(int64_t(distinct.size()) * 25 >= span * 24, qPrintable(QString("%1 of %2 frames").arg(distinct.size()).arg(span)));
+        std::sort(lags.begin(), lags.end());
+        const int64_t median = lags[lags.size() / 2], most = lags[lags.size() * 95 / 100];
+        qInfo("WHEP: %zu pictures, %zu frames of %lld; behind the playhead by %lld frames (median), %lld (95%%), %lld (worst)", got.size(), distinct.size(),
+              (long long)span, (long long)median, (long long)most, (long long)lags.back());
+        QVERIFY2(median < 12, std::to_string(median).c_str());  // (half a second at 25 fps)
+        QVERIFY2(most < 25, std::to_string(most).c_str());      // (a second)
+        // Stopping ended the session at the server.
+        waited.restart();
+        while (review->receivers() > 0 && waited.elapsed() < 5000) QThread::msleep(20);
+        QCOMPARE(review->receivers(), 0);
+        MediaItem item;
+        QVERIFY2(probeMedia(cs.path, item, &why), why.c_str());
+        QVERIFY(item.hasVideo);
+    }
+};
+
+QTEST_MAIN(TestLive)
+#include "test_live.moc"

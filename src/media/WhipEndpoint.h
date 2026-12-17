@@ -1,6 +1,7 @@
 #pragma once
 
-// A WHIP endpoint (RFC 9725): Capture listening for a feed sent over WebRTC by a browser, a phone or an encoder.
+// A WHIP endpoint (RFC 9725): Capture listening for a feed sent over WebRTC by a browser, a phone or an encoder. And a
+// WHEP player (below): Capture pulling a feed from a WHEP server.
 //
 // The sender POSTs its offer to the endpoint's address with the token as a bearer token and is answered 201 with
 // Montage's answer and the session's own address (Location); it may PATCH that address with more ICE candidates, and
@@ -85,6 +86,53 @@ public:
     // The pictures' rate, as measured from the first held (0 before the feed began, or with no pictures).
     double frameRate() const;
     Status status() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> d_;
+};
+
+// ---- WHEP (WHIP's counterpart for playing): Capture pulling a stream from a WHEP server, as
+// Montage's own browser review serves its Program monitor, or a media server serves its streams. The player POSTs an
+// offer to receive one picture (H.264, VP8 or VP9) and sound (Opus) with the token as a bearer token, takes the 201's
+// answer and the session's address (Location), and DELETEs that address when it stops. What arrives is handed on as an
+// endpoint's feed is (above): FFmpeg's RTP reader takes it through waitForMedia() and read().
+
+struct PlayerSettings {
+    std::string url;          // the server's address: "https://host:port/whep", or "http://" on this computer only
+    std::string token;        // the bearer token it asks for ("" none)
+    // The SHA-256 fingerprint (hex, colons or not) of the server's certificate to take, for a server whose certificate
+    // is its own (self-signed, as Montage's review makes); "" takes what this computer's trusted authorities sign.
+    std::string fingerprint;
+    std::vector<std::string> iceServers;  // "stun:host:port", "turn:user:password@host:port"
+    int timeoutMs = 10000;    // for the server's answer
+};
+
+// Whether a Capture source names a WHEP server: "whep://host:port/path" (over HTTPS) or "whep+http://host:port/path"
+// (plain HTTP, on this computer).
+bool isPlayerSource(const std::string& url);
+// The player a source names: the URL as the server's address, with the options "token", "fingerprint" and "ice" (ICE
+// servers apart by spaces). False with the reason when it cannot be one.
+bool playerSettingsFrom(const std::string& url, const std::map<std::string, std::string>& options, PlayerSettings& out, std::string* error);
+
+class Player {
+public:
+    Player();
+    ~Player();  // stops
+    Player(const Player&) = delete;
+    Player& operator=(const Player&) = delete;
+
+    // Offers to receive and connects: false with the reason (the server refused, its certificate is not the one
+    // named, it sends nothing Montage takes).
+    bool start(const PlayerSettings& settings, std::string* error = nullptr);
+    // Ends the session at the server (DELETE) and the feed.
+    void stop();
+    // As Endpoint's: the description once the pictures (and sound) have begun, then each RTP packet.
+    bool waitForMedia(std::string& sdp, const std::function<bool()>& stopped, std::string* error = nullptr);
+    int read(uint8_t* buf, int size, int waitMs);
+    double frameRate() const;
+    Status status() const;
+    std::string session() const;  // the session's address at the server (its Location), once answered
 
 private:
     struct Impl;
