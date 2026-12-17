@@ -224,6 +224,7 @@ void visitSettings(S& s, V& v) {
     v("startTimecode", s.startTimecode);
     v("extraCaptions", s.extraCaptions);
     v("interlaced", s.interlaced);
+    v("bottomFieldFirst", s.bottomFieldFirst);
     v("rateChange", s.rateChange);
     v("rateNum", s.rate.num);
     v("rateDen", s.rate.den);

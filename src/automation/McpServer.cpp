@@ -784,8 +784,11 @@ QJsonObject interpretationJson(const MediaItem& m) {
         for (const PulldownStretch& x : st) {
             static const char* letters[5] = {"A", "B", "C", "D", "D2"};
             QJsonObject so{{"from_frame", double(x.start)}, {"field_order", x.topFirst ? "upper" : "lower"}};
+            // (a cadence other than 2:3 named, its place a frame number in its cycle)
+            if (x.cadence != PulldownCadence::TwoThree) so["cadence"] = QString::fromStdString(pulldownCadenceName(x.cadence));
             if (x.position < 0) so["video"] = true;
-            else so["starts_on"] = letters[x.position];
+            else if (x.cadence == PulldownCadence::TwoThree) so["starts_on"] = letters[x.position];
+            else so["starts_at"] = x.position;
             stretches.append(so);
         }
         o["pulldown_removed"] = stretches;
@@ -12708,7 +12711,8 @@ void McpServer::Impl::addTools() {
         "its sound with it, at the new speed or with keep_pitch time-stretched); pixel_aspect replaces the file's (2 for "
         "a 2x anamorphic lens, 1.33, 1.5, 1.8, 0.9 for DV NTSC, 1 for square); alpha reads its transparency as straight, "
         "premultiplied, ignore (opaque) or invert; field_order forces progressive, upper (top field first) or lower "
-        "(bottom field first) whatever the frames are flagged; remove_pulldown undoes 2:3 pulldown (29.97 to 23.976); sdr_expand "
+        "(bottom field first) whatever the frames are flagged; remove_pulldown undoes pulldown (2:3, 2:3:3:2 or 2:2:2:4, 29.97 to "
+        "23.976; Euro pulldown, 25 to 24); sdr_expand "
         "says how SDR footage is shown in an HDR sequence. Arguments left out keep their current setting; 0 or "
         "\"file\" goes back to the file's own; reset puts everything back. Clips keep starting on the same frame and keep "
         "their timeline length (shortened where the footage no longer reaches); subclips, clip markers and transcripts "
@@ -12721,7 +12725,7 @@ void McpServer::Impl::addTools() {
             "field_order":{"type":"string","enum":["file","progressive","upper","lower"]},
             "chroma_siting":{"type":"string","enum":["file","left","center","topleft"],"description":"Where a subsampled picture's colour samples sit: file (as the file says: untagged 4:2:2 as left, untagged 4:2:0 as center), left, center or topleft"},
             "keep_pitch":{"type":"boolean","description":"A conformed sound keeps its pitch"},
-            "remove_pulldown":{"type":"string","enum":["off","auto","A","B","C","D"],"description":"29.97 or 30 frame video carrying 23.976 or 24 frame pictures with 2:3 pulldown: woven back into those frames (it then plays at 23.976 or 24, with no combed or repeated frames). auto finds the cadence from the fields, stretch by stretch (an edit made after the pulldown breaks it); A to D say which frame of the cadence the file starts on (A A, B B, B C, C D), the fields in field_order (or as the file says)"},
+            "remove_pulldown":{"type":"string","enum":["off","auto","A","B","C","D","2:3:3:2","2:2:2:4","euro"],"description":"29.97 or 30 frame video carrying 23.976 or 24 frame pictures with 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video carrying 24 with Euro pulldown: woven back into those frames (it then plays at 23.976 or 24, with no combed or repeated frames). auto finds the cadence from the fields, stretch by stretch (an edit made after the pulldown breaks it); A to D say which frame of a 2:3 cadence the file starts on (A A, B B, B C, C D); 2:3:3:2, 2:2:2:4 and euro, that cadence starting on its first frame; the fields in field_order (or as the file says)"},
             "raw_exposure":{"type":"number","description":"Camera RAW, CinemaDNG, ProRes RAW and Magic Lantern Video: exposure in stops (-5 to 5)"},
             "raw_temperature":{"type":["number","string"],"description":"Camera RAW: the light's colour temperature in kelvin (2000 to 25000), or \"as_shot\""},
             "raw_tint":{"type":"number","description":"Camera RAW: tint, + magenta, - green (-150 to 150)"},
@@ -12778,8 +12782,10 @@ void McpServer::Impl::addTools() {
                         i.pulldown = pulldownValue(st);
                     } else if (pd.size() == 1 && pd[0] >= 'A' && pd[0] <= 'D') {
                         i.pulldown = pulldownStartingAt(pd[0].toLatin1() - 'A', i.fields.empty() ? fileTopFieldFirst(uninterpretedPath(m->path)) : i.fields != "lower");
+                    } else if (PulldownCadence c; parsePulldownCadence(pd.toStdString(), c) && c != PulldownCadence::TwoThree) {
+                        i.pulldown = pulldownStartingAt(0, i.fields.empty() ? fileTopFieldFirst(uninterpretedPath(m->path)) : i.fields != "lower", c);
                     } else {
-                        throw ArgError{"\"remove_pulldown\" is off, auto or A to D"};
+                        throw ArgError{"\"remove_pulldown\" is off, auto, A to D, 2:3:3:2, 2:2:2:4 or euro"};
                     }
                 }
                 if (a.contains("raw_exposure")) i.rawExposure = a.value("raw_exposure").toDouble();
@@ -14715,7 +14721,8 @@ void McpServer::Impl::addTools() {
         "Render the active sequence (or its in-out range) to a file with an export preset (default \"H.264 - High Quality\"), "
         "optionally normalising the mix's loudness for where it is going. Broadcast deliveries: the XDCAM HD422, AVC-Intra 100 "
         "and DNxHR MXF presets write MXF OP1a with each sound channel a mono track; start_timecode sets the file's timecode. "
-        "rate_change delivers it at another frame rate: 2:3 pulldown, a PAL speed change or a standards conversion. "
+        "rate_change delivers it at another frame rate: pulldown (2:3, 2:3:3:2, 2:2:2:4 or Euro), a PAL speed change or a "
+        "standards conversion. "
         "Smart rendering: where the preset codes video as the footage is (ProRes, DNxHR; H.264, HEVC and XDCAM HD422 a GOP "
         "at a time), untouched pictures are copied from the source; the result's copied_frames says how many.",
         R"json({"type":"object","properties":{"project":{"type":"string","description":"The project (not with streaming.live)"},"output":{"type":"string"},
@@ -14760,12 +14767,13 @@ void McpServer::Impl::addTools() {
             "audio_name":{"type":"string","description":"The mix stream's title"},"audio_language":{"type":"string","description":"The mix stream's language (ISO 639-1)"},
             "start_timecode":{"type":"string","description":"The file's starting timecode (MXF and MOV), e.g. 10:00:00:00 as broadcasters ask"},
             "mono_tracks":{"type":"integer","description":"Write the mix (then each audio stream) as mono tracks, padded with silence to this many, as broadcast MXF takes it; the MXF presets set 8, 4 or 2"},
-            "interlaced":{"type":"boolean","default":false,"description":"Code the video as interlaced fields, top first, as 1080i deliveries ask: MPEG-2, AVC-Intra, ProRes; each field rendered at its own moment"},
+            "interlaced":{"type":"boolean","default":false,"description":"Code the video as interlaced fields, top first (or bottom_field_first), as 1080i deliveries ask: MPEG-2, AVC-Intra, ProRes; each field rendered at its own moment"},
+            "bottom_field_first":{"type":"boolean","default":false,"description":"With interlaced, or pulldown into fields: the bottom field first (each picture's first field in its odd lines), the file and frames flagged so, as DV and most 480i and 576i video is"},
             "segmented_fields":{"type":"boolean","default":false,"description":"With interlaced: both fields the halves of one picture (PsF), as a progressive programme delivered interlaced"},
             "bits":{"type":"integer","enum":[10,12],"description":"ProRes 4444 and 4444 XQ: 12 bits a sample (the presets' depth) or 10"},
-            "rate_change":{"type":"string","enum":["none","pulldown","speed","convert"],"default":"none","description":"Deliver at another frame rate: pulldown (a 23.976 or 24 sequence with 2:3 or 2:2:2:4 pulldown, into fields at 29.97 or 30, coded interlaced: MPEG-2, AVC-Intra or H.264, ProRes, FFV1; or as repeated frames at 59.94 or 60); speed (each frame shown once at frame_rate, the programme faster or slower, as PAL's 25 from 24 is 4 % shorter, its sound sped with it, captions and markers with it); convert (a standards conversion to frame_rate, keeping its length: each new frame made from the two nearest by optical flow, or RIFE where installed, never blended across a cut)"},
-            "frame_rate":{"type":["number","string"],"description":"With rate_change: the rate delivered (23.976, 24, 25, 29.97, 30, 50, 59.94, 60...); pulldown's default is 29.97 (30 from 24)"},
-            "pulldown_cadence":{"type":"string","enum":["2:3","2:2:2:4"],"default":"2:3","description":"With pulldown: 2:3 (A A, B B, B C, C D, D D) or 2:2:2:4 (no frame of mixed fields)"},
+            "rate_change":{"type":"string","enum":["none","pulldown","speed","convert"],"default":"none","description":"Deliver at another frame rate: pulldown (a 23.976 or 24 sequence with 2:3, 2:3:3:2 or 2:2:2:4 pulldown, into fields at 29.97 or 30, coded interlaced: MPEG-2, AVC-Intra or H.264, ProRes, FFV1; or as repeated frames at 59.94 or 60; a 24 one with Euro pulldown, into fields at 25 or repeated frames at 50, its length kept); speed (each frame shown once at frame_rate, the programme faster or slower, as PAL's 25 from 24 is 4 % shorter, its sound sped with it, captions and markers with it); convert (a standards conversion to frame_rate, keeping its length: each new frame made from the two nearest by optical flow, or RIFE where installed, never blended across a cut)"},
+            "frame_rate":{"type":["number","string"],"description":"With rate_change: the rate delivered (23.976, 24, 25, 29.97, 30, 50, 59.94, 60...); pulldown's default is 29.97 (30 from 24; with euro, 25)"},
+            "pulldown_cadence":{"type":"string","enum":["2:3","2:3:3:2","2:2:2:4","euro"],"default":"2:3","description":"With pulldown: 2:3 (A A, B B, B C, C D, D D), 2:3:3:2 (A A, B B, B C, C C, D D: one frame of mixed fields), 2:2:2:4 (no frame of mixed fields), or euro (24 as 25: two fields a picture, every twelfth three)"},
             "keep_pitch":{"type":"boolean","default":true,"description":"With speed: the sound keeps its pitch (time-stretched); false plays it faster and higher (varispeed), as a telecine's PAL speed-up"},
             "mxf_delivery":{"type":"string","enum":["op1a","rdd9","as11-dpp","as11-x2","as11-x8"],"default":"op1a","description":"Broadcast MXF by the book (rewrapped with the EBU's bmx): rdd9 = RDD 9 (the MPEG-2 HD 4:2:2 MXF preset); AS-11 with its descriptive metadata and parts: as11-dpp (UK DPP HD: the AVC-Intra 100 preset at 25 fps, coded 1080i25), as11-x2 (AVC-Intra HD), as11-x8 (MPEG-2 HD 4:2:2 in RDD 9, the NABA's)"},
             "as11":{"type":"object","additionalProperties":{"type":["string","number","boolean"]},"description":"AS-11 metadata by the names AS-11 gives them: core (SeriesTitle, ProgrammeTitle, EpisodeTitleNumber, ShimName, ShimVersion, AudioTrackLayout, PrimaryAudioLanguage, ClosedCaptionsPresent/Type/Language) and UK DPP (ProductionNumber, Synopsis, Originator, CopyrightYear, Distributor, PSEPass, SecondaryAudioLanguage, LineUpStart, IdentClockStart, CompletionDate, ContactEmail, ContactTelephoneNumber...). Unset ones come from the sequence: its name, languages, captions; line-up and clock from markers named Line-up and Clock, parts from markers with a duration named Part ..."},
@@ -14896,6 +14904,7 @@ void McpServer::Impl::addTools() {
                 throw ArgError{"\"two_pass\" is for H.264 and H.265 (software) with a \"bitrate\""};
             st.interlaced = a.value("interlaced").toBool(st.interlaced);
             st.segmentedFields = a.value("segmented_fields").toBool(st.segmentedFields);
+            st.bottomFieldFirst = a.value("bottom_field_first").toBool(st.bottomFieldFirst);
             if (a.contains("bits")) {
                 const int bits = a.value("bits").toInt();
                 if (bits != 10 && bits != 12) throw ArgError{"\"bits\" is 10 or 12"};

@@ -35,33 +35,103 @@ bool validChromaSiting(const std::string& chroma) {
     return chroma.empty() || chroma == "left" || chroma == "center" || chroma == "topleft";
 }
 
+const std::vector<int>& pulldownFieldCounts(PulldownCadence c) {
+    static const std::vector<int> twoThree = {2, 3, 2, 3}, twoThreeThreeTwo = {2, 3, 3, 2}, twoTwoTwoFour = {2, 2, 2, 4};
+    static const std::vector<int> euro = [] {
+        std::vector<int> v(24, 2);
+        v[11] = v[23] = 3;
+        return v;
+    }();
+    switch (c) {
+        case PulldownCadence::TwoThree: return twoThree;
+        case PulldownCadence::TwoThreeThreeTwo: return twoThreeThreeTwo;
+        case PulldownCadence::TwoTwoTwoFour: return twoTwoTwoFour;
+        case PulldownCadence::Euro: return euro;
+    }
+    return twoThree;
+}
+
+int pulldownCycleFrames(PulldownCadence c) { return c == PulldownCadence::Euro ? 25 : 5; }
+int pulldownCyclePictures(PulldownCadence c) { return c == PulldownCadence::Euro ? 24 : 4; }
+
+std::string pulldownCadenceName(PulldownCadence c) {
+    switch (c) {
+        case PulldownCadence::TwoThree: return "2:3";
+        case PulldownCadence::TwoThreeThreeTwo: return "2:3:3:2";
+        case PulldownCadence::TwoTwoTwoFour: return "2:2:2:4";
+        case PulldownCadence::Euro: return "euro";
+    }
+    return "2:3";
+}
+
+bool parsePulldownCadence(const std::string& name, PulldownCadence& out) {
+    for (PulldownCadence c : {PulldownCadence::TwoThree, PulldownCadence::TwoThreeThreeTwo, PulldownCadence::TwoTwoTwoFour, PulldownCadence::Euro})
+        if (name == pulldownCadenceName(c)) {
+            out = c;
+            return true;
+        }
+    return false;
+}
+
+namespace {
+
+// A cadence as a pulldown value spells it after the order ("" for 2:3).
+const char* cadenceSuffix(PulldownCadence c) {
+    switch (c) {
+        case PulldownCadence::TwoThree: return "";
+        case PulldownCadence::TwoThreeThreeTwo: return "2332";
+        case PulldownCadence::TwoTwoTwoFour: return "2224";
+        case PulldownCadence::Euro: return "euro";
+    }
+    return "";
+}
+
+}  // namespace
+
 bool parsePulldown(const std::string& value, std::vector<PulldownStretch>& out) {
     out.clear();
     if (value.empty()) return true;
     std::stringstream items(value);
     std::string item;
     while (std::getline(items, item, ',')) {
+        // (an optional fourth part: the cadence, when not 2:3)
+        PulldownCadence cadence = PulldownCadence::TwoThree;
+        if (const size_t colons = size_t(std::count(item.begin(), item.end(), ':')); colons == 3) {
+            const std::string name = item.substr(item.rfind(':') + 1);
+            bool known = false;
+            for (PulldownCadence c : {PulldownCadence::TwoThreeThreeTwo, PulldownCadence::TwoTwoTwoFour, PulldownCadence::Euro})
+                if (name == cadenceSuffix(c)) cadence = c, known = true;
+            if (!known) {
+                out.clear();
+                return false;
+            }
+            item.erase(item.rfind(':'));
+        }
         long long start = -1;
         int position = -1;
         char order = 0, extra = 0;
         // (position "v": video with no pulldown)
         const bool video = std::sscanf(item.c_str(), "%lld:v:%c%c", &start, &order, &extra) == 2;
         if (!video && std::sscanf(item.c_str(), "%lld:%d:%c%c", &start, &position, &order, &extra) != 3) start = -1;
-        if (start < 0 || (!video && (position < 0 || position > 4)) ||
-            (order != 't' && order != 'b') || (!out.empty() && start <= out.back().start) || (out.empty() && start != 0)) {
+        const bool euro = cadence == PulldownCadence::Euro;
+        if (start < 0 || (!video && (position < 0 || position >= pulldownCycleFrames(cadence))) ||
+            (order != 't' && order != 'b') || (!out.empty() && start <= out.back().start) || (out.empty() && start != 0) ||
+            (!out.empty() && (out.back().cadence == PulldownCadence::Euro) != euro)) {
             out.clear();
             return false;
         }
-        out.push_back({int64_t(start), video ? -1 : position, order == 't'});
+        out.push_back({int64_t(start), video ? -1 : position, order == 't', cadence});
     }
     return !out.empty();
 }
 
 std::string pulldownValue(const std::vector<PulldownStretch>& stretches) {
     std::string out;
-    for (const PulldownStretch& s : stretches)
+    for (const PulldownStretch& s : stretches) {
         out += (out.empty() ? "" : ",") + std::to_string(s.start) + ":" + (s.position < 0 ? std::string("v") : std::to_string(s.position)) + ":" +
                (s.topFirst ? "t" : "b");
+        if (const std::string c = cadenceSuffix(s.cadence); !c.empty()) out += ":" + c;
+    }
     return out;
 }
 

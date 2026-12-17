@@ -23362,6 +23362,88 @@ const auto seq = [this] { return state()->sequence(); };
         state()->newProject();
     }
 
+    void exportCadencesAndDcpStandard() {
+        // Phase 24 #2 and #3 in the dialogs: Export offers 2:3:3:2 and, for a 24 frame sequence, Euro pulldown, and the
+        // bottom field first for deliveries in fields; Export DCP offers the Interop standard (unencrypted, without
+        // immersive sound or 30 fps) and both eyes at 4K.
+        state()->newProject();
+        QVERIFY(state()->edit("Rate", [](Project& p, Sequence& s) {
+            s.fps = Rational{24, 1};
+            s.width = 64, s.height = 36;
+            s.stereo3d = true;
+            edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "bars", 48));
+            return true;
+        }));
+        RenderQueue* queue = win_->renderQueue();
+        const size_t jobs = queue->jobs().size();
+        const QVariant rememberedPreset = appSettings().value("export/preset"), rememberedBottom = appSettings().value("export/bottomFieldFirst"),
+                       rememberedInterlaced = appSettings().value("export/interlaced");
+        auto restore = qScopeGuard([&] {
+            for (const auto& [key, value] : {std::pair{"export/preset", rememberedPreset}, std::pair{"export/bottomFieldFirst", rememberedBottom},
+                                             std::pair{"export/interlaced", rememberedInterlaced}})
+                value.isValid() ? appSettings().setValue(key, value) : appSettings().remove(key);
+        });
+        {
+            ExportDialog ed(state(), win_.get());
+            ed.setQueue(queue);
+            auto* preset = ed.findChild<QComboBox*>("exportPreset");
+            auto* rate = ed.findChild<QComboBox*>("exportRate");
+            auto* interlaced = ed.findChild<QCheckBox*>("exportInterlaced");
+            auto* bottom = ed.findChild<QCheckBox*>("exportBottomFieldFirst");
+            QVERIFY(preset && rate && interlaced && bottom);
+            preset->setCurrentIndex(preset->findText("ProRes 422 HQ"));
+            QVERIFY(preset->currentIndex() >= 0);
+            const int euro = rate->findData("pulldown|25/1|euro"), euro50 = rate->findData("pulldown|50/1|euro");
+            QVERIFY(euro > 0 && euro50 > 0 && rate->findData("pulldown|30/1|2:3:3:2") > 0 && rate->findData("pulldown|60/1|2:3:3:2") > 0);
+            // The bottom field first: for interlaced pictures, or pulldown into fields; not for repeated frames.
+            rate->setCurrentIndex(0);
+            interlaced->setChecked(false);
+            QVERIFY(!bottom->isEnabled());
+            interlaced->setChecked(true);
+            QVERIFY(bottom->isEnabled());
+            interlaced->setChecked(false);
+            rate->setCurrentIndex(euro50);
+            QVERIFY(!bottom->isEnabled());
+            rate->setCurrentIndex(euro);
+            QVERIFY(bottom->isEnabled() && !interlaced->isEnabled());
+            bottom->setChecked(true);
+            ed.findChild<QLineEdit*>("exportPath")->setText(dir_.filePath("euro.mov"));
+            ed.findChild<QPushButton*>("addToQueue")->click();
+            QCOMPARE(ed.result(), int(QDialog::Accepted));
+            QCOMPARE(queue->jobs().size(), jobs + 1);
+            const RenderQueue::Job& job = queue->jobs().back();
+            QVERIFY(job.settings.rateChange == "pulldown" && job.settings.cadence == "euro" && job.settings.rate == (Rational{25, 1}));
+            QVERIFY(job.settings.bottomFieldFirst);
+            queue->remove(job.id);
+        }
+        // Remembered for the next export.
+        QVERIFY(ExportDialog(state(), win_.get()).findChild<QCheckBox*>("exportBottomFieldFirst")->isChecked());
+        bool offered = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg || dlg->objectName() != QLatin1String("exportDcpDialog")) return;
+            auto* standard = dlg->findChild<QComboBox*>("dcpStandard");
+            auto* resolution = dlg->findChild<QComboBox*>("dcpResolution");
+            auto* stereo = dlg->findChild<QCheckBox*>("dcpStereo");
+            auto* encrypt = dlg->findChild<QCheckBox*>("dcpEncrypt");
+            auto* iab = dlg->findChild<QCheckBox*>("dcpImmersive");
+            auto* fps = dlg->findChild<QComboBox*>("dcpRate");
+            if (!standard || !resolution || !stereo || !encrypt || !iab || !fps) return dlg->reject();
+            resolution->setCurrentIndex(resolution->findData("4k"));
+            const bool fourKStereo = stereo->isEnabled() && stereo->isChecked();
+            standard->setCurrentIndex(standard->findData("interop"));
+            auto* model = qobject_cast<QStandardItemModel*>(fps->model());
+            offered = fourKStereo && standard->count() == 2 && !encrypt->isEnabled() && !iab->isEnabled() && model &&
+                      !model->item(fps->findData(30))->isEnabled() && model->item(fps->findData(25))->isEnabled();
+            standard->setCurrentIndex(standard->findData("smpte"));
+            offered = offered && model->item(fps->findData(30))->isEnabled() && encrypt->isEnabled() == dcp::securityAvailable();
+            dlg->reject();
+        });
+        win_->exportDcpDialog();
+        QVERIFY(offered);
+        state()->newProject();
+    }
+
     void exportDialogProResDepthAndFields() {
         // Phase 16: ProRes 4444's depth is chosen in the Export dialog, 12 bits (as its presets) or 10, and only for
         // 4444; with interlaced fields, segmented fields can be chosen too. Both reach the export queued.

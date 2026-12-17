@@ -62015,6 +62015,426 @@ private slots:
         }
     }
 
+    // Phase 24 #3: more pulldown cadences (2:3:3:2, 2:2:2:4, and Euro pulldown, 24 frame film as 25 frame video) and
+    // interlaced deliveries with their field order flagged. Each cadence's fields repeat in its pattern, and come out
+    // again back to the original frames.
+    void morePulldownCadences() {
+        std::string err;
+        // The pattern as the cadences are named: each picture's fields in a cycle (Euro: eleven pictures of two fields,
+        // the twelfth of three, twice), and the picture field g of a cadence's fields belongs to.
+        const std::vector<int> f2332 = {2, 3, 3, 2}, f2224 = {2, 2, 2, 4};
+        std::vector<int> fEuro(24, 2);
+        fEuro[11] = fEuro[23] = 3;
+        auto pictureOf = [](const std::vector<int>& counts, int64_t g) {
+            const int64_t fields = std::accumulate(counts.begin(), counts.end(), int64_t(0));
+            int64_t r = g % fields, k = 0;
+            while (r >= counts[size_t(k)]) r -= counts[size_t(k++)];
+            return g / fields * int64_t(counts.size()) + k;
+        };
+        // The frames a whole number of cycles of pictures go out in (their fields over two).
+        auto framesFor = [](const std::vector<int>& counts, int64_t pictures) {
+            return pictures * std::accumulate(counts.begin(), counts.end(), int64_t(0)) / 2 / int64_t(counts.size());
+        };
+        QVERIFY(pulldownFieldCounts(PulldownCadence::TwoThreeThreeTwo) == f2332 && pulldownFieldCounts(PulldownCadence::TwoTwoTwoFour) == f2224);
+        QVERIFY(pulldownFieldCounts(PulldownCadence::Euro) == fEuro);
+
+        // The cadences as an interpretation keeps them: a fourth part names any but 2:3; Euro's places count its 25
+        // frames; a file's stretches are all Euro or none.
+        std::vector<PulldownStretch> st;
+        QVERIFY(parsePulldown("0:0:t:2332,40:3:b:2224", st));
+        QVERIFY(st.size() == 2 && st[0].cadence == PulldownCadence::TwoThreeThreeTwo && st[1].cadence == PulldownCadence::TwoTwoTwoFour);
+        QVERIFY(st[1].start == 40 && st[1].position == 3 && !st[1].topFirst);
+        QCOMPARE(pulldownValue(st), std::string("0:0:t:2332,40:3:b:2224"));
+        QVERIFY(parsePulldown("0:24:t:euro", st) && st[0].cadence == PulldownCadence::Euro && st[0].position == 24);
+        for (const char* bad : {"0:25:t:euro", "0:5:t:2332", "0:0:t:2442", "0:0:t:euro,10:0:t", "0:0:t,10:0:t:euro", "0:0:t:"})
+            QVERIFY2(!parsePulldown(bad, st), bad);
+        QCOMPARE(pulldownStartingAt(0, true, PulldownCadence::Euro), std::string("0:0:t:euro"));
+        QCOMPARE(pulldownStartingAt(0, false, PulldownCadence::TwoThreeThreeTwo), std::string("0:0:b:2332"));
+        QVERIFY(pulldownCadenceOf("0:0:b:2224") == PulldownCadence::TwoTwoTwoFour && pulldownCadenceOf("0:1:t") == PulldownCadence::TwoThree);
+        Interpretation kept;
+        kept.pulldown = "0:2:t:euro";
+        Interpretation back;
+        QVERIFY(parseInterpretation(interpretedPath("clip.mov", kept), back) && back.pulldown == kept.pulldown);
+        QCOMPARE(pulldownRate(Rational{25, 1}, PulldownCadence::Euro), (Rational{24, 1}));
+        QCOMPARE(pulldownFileRate(Rational{24, 1}, PulldownCadence::Euro), (Rational{25, 1}));
+        QCOMPARE(pulldownRate(Rational{30000, 1001}, PulldownCadence::TwoThreeThreeTwo), (Rational{24000, 1001}));
+        QVERIFY(pulldownRateValid(Rational{25, 1}, PulldownCadence::Euro) && !pulldownRateValid(Rational{30000, 1001}, PulldownCadence::Euro));
+        QVERIFY(pulldownRateValid(Rational{30, 1}, PulldownCadence::TwoTwoTwoFour) && !pulldownRateValid(Rational{25, 1}, PulldownCadence::TwoTwoTwoFour));
+
+        // The pictures each cadence's frames give back: every 2:3:3:2 and 2:2:2:4 picture whole from a frame of its own
+        // (B C's mixed frame, and D's repeat, left out); Euro's first twelve whole, the next eleven each woven from the
+        // frame after's first field and the frame before's second, its twenty-fourth whole from the twenty-fifth frame.
+        QVERIFY((pulldownFrames({{0, 0, true, PulldownCadence::TwoThreeThreeTwo}}, 10) ==
+                 std::vector<PulldownFrame>{{0, 0}, {1, 1}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {8, 8}, {9, 9}}));
+        QVERIFY((pulldownFrames({{0, 0, true, PulldownCadence::TwoTwoTwoFour}}, 10) ==
+                 std::vector<PulldownFrame>{{0, 0}, {1, 1}, {2, 2}, {3, 3}, {5, 5}, {6, 6}, {7, 7}, {8, 8}}));
+        {
+            std::vector<PulldownFrame> want;
+            for (int64_t k = 0; k < 12; ++k) want.push_back({k, k});
+            for (int64_t k = 12; k < 23; ++k) want.push_back({k + 1, k});
+            want.push_back({24, 24});
+            QVERIFY(pulldownFrames({{0, 0, true, PulldownCadence::Euro}}, 25) == want);
+            // Cut into the cadence: from its 2:3:3:2 C C frame (C, D and the next A whole), and from Euro's 13th frame
+            // (the twelfth picture's third field alone, the next two woven, then the fifteenth's first field alone).
+            QVERIFY((pulldownFrames({{0, 3, true, PulldownCadence::TwoThreeThreeTwo}}, 3) == std::vector<PulldownFrame>{{0, 0}, {1, 1}, {2, 2}}));
+            QVERIFY((pulldownFrames({{0, 12, true, PulldownCadence::Euro}}, 3) == std::vector<PulldownFrame>{{0, -1}, {1, 0}, {2, 1}, {-1, 2}}));
+            // Video with no pulldown keeps time by leaving out one frame a cycle: 24 in 25.
+            QCOMPARE(pulldownFrames({{0, -1, true, PulldownCadence::Euro}}, 50).size(), size_t(48));
+        }
+        // Found by time, at 24 pictures to 25 frames.
+        const PulldownMap euroMap = pulldownMap({{0, 0, true, PulldownCadence::Euro}}, 50);
+        QCOMPARE(euroMap.frames.size(), size_t(48));
+        QCOMPARE(euroMap.frameAt(11.9), int64_t(11));
+        QCOMPARE(euroMap.frameAt(12.6), int64_t(12));
+        QCOMPARE(euroMap.frameAt(49.5), int64_t(47));
+        QCOMPARE(euroMap.startOf(24), 25.0);
+
+        // Delivered: the frame that first shows each programme frame (where its first field is), and what each
+        // delivered frame is made of, as the patterns say.
+        {
+            Sequence film;
+            film.fps = Rational{24000, 1001};
+            ExportSettings x;
+            x.rateChange = "pulldown";
+            for (const auto& [name, counts] : {std::pair<const char*, const std::vector<int>*>{"2:3:3:2", &f2332}, {"2:2:2:4", &f2224}}) {
+                x.cadence = name;
+                x.rate = Rational{30000, 1001};
+                RateConversion c;
+                QVERIFY2(planRateConversion(film, x, c, &err) && c.fields, err.c_str());
+                QCOMPARE(deliveredFrames(c, 40), int64_t(50));
+                for (int64_t o = 0; o < 50; ++o) {
+                    const DeliveredPicture d = deliveredPicture(c, o, 40);
+                    QVERIFY2(d.a == pictureOf(*counts, 2 * o) && d.b == pictureOf(*counts, 2 * o + 1) && d.woven == (d.a != d.b),
+                             qPrintable(QString("%1, frame %2: %3 %4").arg(name).arg(o).arg(d.a).arg(d.b)));
+                }
+                for (int64_t f = 0; f < 40; ++f) {
+                    int64_t g = 0;
+                    while (pictureOf(*counts, g) < f) ++g;
+                    QCOMPARE(deliveredFrameOf(c, f), g / 2);
+                }
+                x.rate = Rational{60000, 1001};
+                QVERIFY(planRateConversion(film, x, c, &err) && !c.fields && deliveredFrames(c, 40) == 100);
+                for (int64_t o = 0; o < 100; ++o) QCOMPARE(deliveredPicture(c, o, 40).a, pictureOf(*counts, o));
+            }
+            film.fps = Rational{24, 1};
+            x.cadence = "euro";
+            x.rate = Rational{0, 1};
+            RateConversion c;
+            QVERIFY2(planRateConversion(film, x, c, &err) && c.fields && c.to == (Rational{25, 1}), err.c_str());
+            QCOMPARE(deliveredFrames(c, 48), int64_t(50));
+            for (int64_t o = 0; o < 50; ++o) {
+                const DeliveredPicture d = deliveredPicture(c, o, 48);
+                QVERIFY2(d.a == pictureOf(fEuro, 2 * o) && d.b == pictureOf(fEuro, 2 * o + 1), qPrintable(QString("Euro, frame %1").arg(o)));
+            }
+            x.rate = Rational{50, 1};
+            QVERIFY(planRateConversion(film, x, c, &err) && !c.fields && deliveredFrames(c, 48) == 100);
+            // Euro pulldown is from 24 to 25 or 50; the others are not to 25.
+            x.rate = Rational{30, 1};
+            QVERIFY(!planRateConversion(film, x, c, &err) && err.find("25") != std::string::npos);
+            film.fps = Rational{24000, 1001};
+            x.rate = Rational{25, 1};
+            QVERIFY(!planRateConversion(film, x, c, &err) && err.find("24 frame") != std::string::npos);
+            x.cadence = "3:2";
+            QVERIFY(!planRateConversion(film, x, c, &err) && err.find("cadence") != std::string::npos);
+        }
+
+        const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        if (ffmpeg.isEmpty()) QSKIP("No ffmpeg command to make pulldown with");
+        auto run = [&](const QStringList& args, QByteArray* out = nullptr) {
+            QProcess pr;
+            pr.start(ffmpeg, QStringList{"-hide_banner", "-loglevel", "error", "-y"} + args);
+            const bool done = pr.waitForFinished(300000) && pr.exitStatus() == QProcess::NormalExit && pr.exitCode() == 0;
+            if (out) *out = pr.readAllStandardOutput();
+            if (!done) qWarning() << pr.readAllStandardError();
+            return done;
+        };
+        // Each frame of a file as FFmpeg decodes it, in 8 bits, 4:2:0 (as FFmpeg's telecine weaves it, each plane's lines
+        // alternating) or 4:2:2.
+        auto rawFrames = [&](const std::string& file, std::vector<QByteArray>& out, bool yuv420 = false) {
+            QByteArray all;
+            if (!run({"-i", QString::fromStdString(file), "-f", "rawvideo", "-pix_fmt", yuv420 ? "yuv420p" : "yuv422p", "-"}, &all)) return false;
+            const int size = yuv420 ? 320 * 240 * 3 / 2 : 320 * 240 * 2;
+            out.clear();
+            for (int at = 0; at + size <= all.size(); at += size) out.push_back(all.mid(at, size));
+            return all.size() % size == 0;
+        };
+        // Whether frame `got`'s lines are the fields of pictures `a` (its top field, the even lines of every plane) and
+        // `b` (the bottom).
+        auto fieldsOf = [](const QByteArray& got, const QByteArray& a, const QByteArray& b, bool yuv420 = false) {
+            const int chromaRows = yuv420 ? 120 : 240;
+            for (const auto& [at, width, rows] : {std::tuple<int, int, int>{0, 320, 240}, {320 * 240, 160, chromaRows}, {320 * 240 + 160 * chromaRows, 160, chromaRows}})
+                for (int y = 0; y < rows; ++y)
+                    if (std::memcmp(got.constData() + at + y * width, (y % 2 ? b : a).constData() + at + y * width, size_t(width)) != 0) return false;
+            return true;
+        };
+        // Each cadence made by FFmpeg's telecine (an encoder of its own), found, and removed: every picture back exactly.
+        struct Case {
+            const char* name;
+            QString pattern, rate;
+            int frames;
+            const char* found;
+            Rational fileRate, removedRate;
+            const std::vector<int>* counts;
+        };
+        const Case cases[] = {{"2332", "2332", "24000/1001", 40, "0:0:t:2332", {30000, 1001}, {24000, 1001}, &f2332},
+                              {"2224", "2224", "24000/1001", 40, "0:0:t:2224", {30000, 1001}, {24000, 1001}, &f2224},
+                              {"euro", "222222222223", "24", 48, "0:0:t:euro", {25, 1}, {24, 1}, &fEuro}};
+        Project p = makeDefaultProject();
+        std::map<std::string, MediaItem> films;
+        for (const Case& k : cases) {
+            const std::string film = path(qPrintable(QString("pdc-film-%1.mkv").arg(k.name))), tel = path(qPrintable(QString("pdc-tel-%1.mkv").arg(k.name)));
+            QVERIFY(run({"-f", "lavfi", "-i", "testsrc2=size=320x240:rate=" + k.rate, "-frames:v", QString::number(k.frames), "-pix_fmt", "yuv420p",
+                         "-c:v", "ffv1", QString::fromStdString(film)}));
+            QVERIFY(run({"-i", QString::fromStdString(film), "-vf", "telecine=first_field=top:pattern=" + k.pattern, "-c:v", "ffv1", "-pix_fmt", "yuv420p",
+                         QString::fromStdString(tel)}));
+            // The telecined frames are the pattern's fields.
+            std::vector<QByteArray> pictures, fields;
+            QVERIFY(rawFrames(film, pictures, true) && rawFrames(tel, fields, true));
+            QCOMPARE(int64_t(pictures.size()), int64_t(k.frames));
+            QCOMPARE(int64_t(fields.size()), framesFor(*k.counts, k.frames));
+            for (size_t o = 0; o < fields.size(); ++o)
+                QVERIFY2(fieldsOf(fields[o], pictures[size_t(pictureOf(*k.counts, 2 * int64_t(o)))], pictures[size_t(pictureOf(*k.counts, 2 * int64_t(o) + 1))], true),
+                         qPrintable(QString("%1 frame %2").arg(k.name).arg(o)));
+            std::vector<PulldownStretch> found;
+            QVERIFY2(detectPulldown(tel, found, {}, nullptr, &err), err.c_str());
+            QVERIFY2(pulldownValue(found) == k.found, qPrintable(QString("%1: %2").arg(k.name, QString::fromStdString(pulldownValue(found)))));
+            MediaItem telItem = probeOrFail(p, tel);
+            QCOMPARE(telItem.fps, k.fileRate);
+            p.media.push_back(telItem);
+            MediaItem filmItem = probeOrFail(p, film);
+            p.media.push_back(filmItem);
+            films[k.name] = filmItem;
+            Interpretation removed;
+            removed.pulldown = pulldownValue(found);
+            QVERIFY(edit::interpretFootage(p, telItem.id, removed).ok);
+            const MediaItem* now = p.findMedia(telItem.id);
+            QCOMPARE(now->fps, k.removedRate);
+            QVERIFY2(std::fabs(now->duration - telItem.duration) < 0.01, qPrintable(QString::number(now->duration)));
+            QCOMPARE(fileFrameRate(*now), k.fileRate);
+            VideoDecoder removedDec, filmDec;
+            QVERIFY(removedDec.open(now->path, &err) && filmDec.open(film, &err));
+            const double fps = k.removedRate.toDouble();
+            for (int n = 0; n < k.frames; ++n) {
+                Frame16Ptr got = removedDec.frameAt((n + 0.5) / fps), orig = filmDec.frameAt((n + 0.5) / fps);
+                QVERIFY2(got && orig && got->px.size() == orig->px.size(), qPrintable(QString("%1 %2").arg(k.name).arg(n)));
+                QVERIFY2(std::equal(got->px.begin(), got->px.end(), orig->px.begin()), qPrintable(QString("%1 picture %2").arg(k.name).arg(n)));
+            }
+        }
+        // 2:3:3:2 and 2:2:2:4 have only 29.97 to come out of, Euro only 25.
+        {
+            Interpretation wrong;
+            wrong.pulldown = "0:0:t:euro";
+            const MediaItem* tel2332 = nullptr;
+            for (const MediaItem& m : p.media)
+                if (m.path.find("pdc-tel-2332") != std::string::npos) tel2332 = &m;
+            QVERIFY(tel2332 && !edit::interpretFootage(p, tel2332->id, wrong).ok);
+        }
+
+        // Added on export: a 23.976 sequence delivered with 2:3:3:2 and 2:2:2:4 at 29.97 interlaced, each frame's top
+        // field (its even lines) the picture of field 2 o and its bottom field that of 2 o + 1, and a 24 one with Euro
+        // pulldown at 25; with the bottom field first, the bottom field is the first (the picture of field 2 o) and the
+        // file says so. Each comes out again with the cadence and order found, back to the frames exported at the
+        // sequence's own rate.
+        auto exportCase = [&](const MediaItem& filmItem, Rational fps, int frames, const char* cadence, Rational rate, bool bottomFirst,
+                              const std::vector<int>& counts, const char* found) {
+            Project q = makeDefaultProject();
+            q.media.push_back(filmItem);
+            Sequence& s = *q.active();
+            s.width = 320, s.height = 240, s.fps = fps;
+            if (!edit::placeMedia(q, s, filmItem.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok) return QString("not placed");
+            ExportSettings base = findExportPreset("FFV1 (lossless archive)")->settings;
+            base.audioCodec = "none";
+            base.pixFmt = "yuv422p";
+            base.in = 0, base.out = frames;
+            ExportSettings asFilm = base;
+            asFilm.path = path(qPrintable(QString("pdc-ref-%1.mkv").arg(frames)));
+            if (!exportSequence(q, s, asFilm, nullptr, nullptr, &err)) return QString::fromStdString(err);
+            ExportSettings out = base;
+            out.path = path(qPrintable(QString("pdc-out-%1-%2.mkv").arg(QString(cadence).remove(':')).arg(bottomFirst ? "b" : "t")));
+            out.rateChange = "pulldown";
+            out.cadence = cadence;
+            out.rate = rate;
+            out.bottomFieldFirst = bottomFirst;
+            if (!exportSequence(q, s, out, nullptr, nullptr, &err)) return QString::fromStdString(err);
+            if (probeOrFail(q, out.path).fps != rate) return QString("not at the rate");
+            if (fileTopFieldFirst(out.path) == bottomFirst) return QString("the field order is not flagged");
+            std::vector<QByteArray> ref, got;
+            if (!rawFrames(asFilm.path, ref) || int(ref.size()) != frames || !rawFrames(out.path, got) || int64_t(got.size()) != framesFor(counts, frames))
+                return QString("%1 frames").arg(got.size());
+            for (size_t o = 0; o < got.size(); ++o) {
+                const QByteArray& first = ref[size_t(pictureOf(counts, 2 * int64_t(o)))];
+                const QByteArray& second = ref[size_t(pictureOf(counts, 2 * int64_t(o) + 1))];
+                if (!fieldsOf(got[o], bottomFirst ? second : first, bottomFirst ? first : second)) return QString("frame %1's fields").arg(o);
+            }
+            std::vector<PulldownStretch> st2;
+            if (!detectPulldown(out.path, st2, {}, nullptr, &err)) return QString::fromStdString(err);
+            if (pulldownValue(st2) != found) return QString("found %1").arg(QString::fromStdString(pulldownValue(st2)));
+            MediaItem delivered = probeOrFail(q, out.path);
+            q.media.push_back(delivered);
+            Interpretation removed;
+            removed.pulldown = found;
+            if (!edit::interpretFootage(q, delivered.id, removed).ok) return QString("not interpreted");
+            VideoDecoder removedDec, refDec;
+            if (!removedDec.open(q.findMedia(delivered.id)->path, &err) || !refDec.open(asFilm.path, &err)) return QString::fromStdString(err);
+            for (int n = 0; n < frames; ++n) {
+                Frame16Ptr a = removedDec.frameAt((n + 0.5) / fps.toDouble()), b = refDec.frameAt((n + 0.5) / fps.toDouble());
+                if (!a || !b || a->px != b->px) return QString("picture %1 removed").arg(n);
+            }
+            return QString();
+        };
+        QString why = exportCase(films["2332"], Rational{24000, 1001}, 40, "2:3:3:2", Rational{30000, 1001}, false, f2332, "0:0:t:2332");
+        QVERIFY2(why.isEmpty(), qPrintable("2:3:3:2: " + why));
+        why = exportCase(films["2332"], Rational{24000, 1001}, 40, "2:3:3:2", Rational{30000, 1001}, true, f2332, "0:0:b:2332");
+        QVERIFY2(why.isEmpty(), qPrintable("2:3:3:2, bottom field first: " + why));
+        why = exportCase(films["2224"], Rational{24000, 1001}, 40, "2:2:2:4", Rational{30000, 1001}, false, f2224, "0:0:t:2224");
+        QVERIFY2(why.isEmpty(), qPrintable("2:2:2:4: " + why));
+        why = exportCase(films["euro"], Rational{24, 1}, 48, "euro", Rational{25, 1}, false, fEuro, "0:0:t:euro");
+        QVERIFY2(why.isEmpty(), qPrintable("Euro: " + why));
+        why = exportCase(films["euro"], Rational{24, 1}, 48, "euro", Rational{25, 1}, true, fEuro, "0:0:b:euro");
+        QVERIFY2(why.isEmpty(), qPrintable("Euro, bottom field first: " + why));
+
+        // Over MCP: a cadence named to remove, and Euro pulldown delivered with the bottom field first.
+        {
+            Sequence& s = *p.active();
+            s.width = 320, s.height = 240, s.fps = Rational{24, 1};
+            QVERIFY(edit::placeMedia(p, s, films["euro"].id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+            const QString project = QString::fromStdString(path("pdc-mcp.montage"));
+            QVERIFY(saveProject(p, project.toStdString()));
+            McpServer server;
+            auto call = [&](const QString& tool, const QJsonObject& args) {
+                const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                      {"params", QJsonObject{{"name", tool}, {"arguments", args},
+                                                             {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                   {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+                const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+                return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+            };
+            QJsonObject r = call("montage_interpret_media", {{"project", project}, {"media", "pdc-tel-2224.mkv"}, {"remove_pulldown", "2:2:2:4"}});
+            QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            const QJsonObject item = r.value("structuredContent").toObject().value("media").toArray().at(0).toObject();
+            QCOMPARE(item.value("frame_rate").toDouble(), 24000.0 / 1001.0);
+            const QJsonArray stretches = item.value("interpretation").toObject().value("pulldown_removed").toArray();
+            QVERIFY2(stretches.size() == 1 && stretches.at(0).toObject().value("cadence").toString() == "2:2:2:4", QJsonDocument(item).toJson().constData());
+            r = call("montage_interpret_media", {{"project", project}, {"media", "pdc-tel-euro.mkv"}, {"remove_pulldown", "auto"}});
+            QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            QCOMPARE(r.value("structuredContent").toObject().value("media").toArray().at(0).toObject().value("frame_rate").toDouble(), 24.0);
+            QVERIFY(call("montage_interpret_media", {{"project", project}, {"media", "pdc-tel-2332.mkv"}, {"remove_pulldown", "euro"}}).value("isError").toBool());
+            QVERIFY(call("montage_interpret_media", {{"project", project}, {"media", "pdc-tel-2332.mkv"}, {"remove_pulldown", "3:2"}}).value("isError").toBool());
+            const QString mcpOut = QString::fromStdString(path("pdc-mcp.mkv"));
+            r = call("montage_render", {{"project", project}, {"output", mcpOut}, {"preset", "FFV1 (lossless archive)"}, {"rate_change", "pulldown"},
+                                        {"pulldown_cadence", "euro"}, {"bottom_field_first", true}});
+            QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+            QCOMPARE(probeOrFail(p, mcpOut.toStdString()).fps, (Rational{25, 1}));
+            QVERIFY(!fileTopFieldFirst(mcpOut.toStdString()));
+        }
+    }
+
+    // Phase 24 #3: burn-ins and captions placed at the delivered rate with the new cadences. Each delivered frame's
+    // fields are its source frames' (as the cadence spreads them), its timecode burnt in is the delivered frame's own,
+    // and a caption lands on the delivered frames that carry its source frames: from the one its first frame's first
+    // field is in to the one before where the frame after it starts.
+    void burnInsAndCaptionsWithNewCadences() {
+        std::string err;
+        const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+        if (ffmpeg.isEmpty()) QSKIP("No ffmpeg command to read the frames with");
+        std::vector<int> fEuro(24, 2);
+        fEuro[11] = fEuro[23] = 3;
+        const std::vector<int> f2332 = {2, 3, 3, 2};
+        auto pictureOf = [](const std::vector<int>& counts, int64_t g) {
+            const int64_t fields = std::accumulate(counts.begin(), counts.end(), int64_t(0));
+            int64_t r = g % fields, k = 0;
+            while (r >= counts[size_t(k)]) r -= counts[size_t(k++)];
+            return g / fields * int64_t(counts.size()) + k;
+        };
+        struct Case {
+            const char* cadence;
+            Rational fps, rate;
+            int frames;
+            const std::vector<int>* counts;
+            FrameTime captionStart, captionEnd;  // (programme frames)
+        };
+        const Case cases[] = {{"euro", {24, 1}, {25, 1}, 48, &fEuro, 12, 14}, {"2:3:3:2", {24000, 1001}, {30000, 1001}, 40, &f2332, 5, 7}};
+        for (const Case& k : cases) {
+            // A grey a little lighter every frame, a caption on two frames.
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 320, s.height = 180, s.fps = k.fps;
+            for (int f = 0; f < k.frames; ++f) {
+                Clip c = makeGeneratorClip(p, "color", 1);
+                c.start = f;
+                for (const char* ch : {"color.r", "color.g", "color.b"}) c.generator.params[ch] = (40.0 + 3.0 * f) / 255.0;
+                edit::overwrite(p, s, {TrackKind::Video, 0}, c);
+            }
+            CaptionTrack track;
+            track.id = p.newId();
+            track.language = "en";
+            Caption cap;
+            cap.start = k.captionStart, cap.end = k.captionEnd, cap.text = "CAPTION HERE";
+            track.captions = {cap};
+            s.captionTracks.push_back(track);
+            ExportSettings st;
+            st.videoCodec = "ffv1";
+            st.pixFmt = "bgr0";  // (RGB, each line its own)
+            st.audioCodec = "none";
+            st.rateChange = "pulldown";
+            st.cadence = k.cadence;
+            st.rate = k.rate;
+            st.burnIn.timecode = true;
+            st.burnInCaptions = true;
+            st.in = 0, st.out = k.frames;
+            st.path = path(qPrintable(QString("pdc-burnt-%1.mkv").arg(QString(k.cadence).remove(':'))));
+            QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+            RateConversion c;
+            QVERIFY(planRateConversion(s, st, c, &err) && c.fields);
+            const Sequence d = deliveredSequence(s, c, 0, k.frames);
+            const int64_t delivered = deliveredFrames(c, k.frames);
+            QByteArray all;
+            QProcess pr;
+            pr.start(ffmpeg, {"-hide_banner", "-loglevel", "error", "-i", QString::fromStdString(st.path), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"});
+            QVERIFY(pr.waitForFinished(300000) && pr.exitCode() == 0);
+            all = pr.readAllStandardOutput();
+            const int size = 320 * 180 * 3;
+            QCOMPARE(int64_t(all.size()), delivered * size);
+            // The source frames as the programme renders them.
+            std::vector<Image> source;
+            for (int f = 0; f < k.frames; ++f) source.push_back(renderProgramFrame(p, s, f, RenderOptions{}));
+            // The delivered frames the caption should land on: from the one holding its first frame's first field to
+            // the one before the one holding the first field of the frame after it.
+            int64_t firstField = 0, afterField = 0;
+            while (pictureOf(*k.counts, firstField) < k.captionStart) ++firstField;
+            while (pictureOf(*k.counts, afterField) < k.captionEnd) ++afterField;
+            int captioned = 0;
+            for (int64_t o = 0; o < delivered; ++o) {
+                const int64_t top = pictureOf(*k.counts, 2 * o), bottom = pictureOf(*k.counts, 2 * o + 1);
+                Image want(320, 180);
+                for (int y = 0; y < 180; ++y)
+                    for (int x = 0; x < 320; ++x) std::copy_n(source[size_t(y % 2 ? bottom : top)].at(x, y), 4, want.at(x, y));
+                drawBurnIns(want, p, d, o, st.burnIn, nullptr, nullptr, o, false);  // (pulldown's timecode is non-drop, as film's)
+                const uint8_t* got = reinterpret_cast<const uint8_t*>(all.constData()) + o * size;
+                // The top half: the fields' source frames, the delivered frame's own timecode over them.
+                int worst = 0, below = 0;
+                for (int y = 0; y < 180; ++y)
+                    for (int x = 0; x < 320; ++x)
+                        for (int ch = 0; ch < 3; ++ch) {
+                            const int diff = std::abs(int(got[(y * 320 + x) * 3 + ch]) - int(std::lround(std::clamp(want.at(x, y)[ch], 0.0f, 1.0f) * 255)));
+                            if (y < 90) worst = std::max(worst, diff);
+                            else below += diff > 24;
+                        }
+                QVERIFY2(worst <= 3, qPrintable(QString("%1, frame %2 (fields of %3 and %4): %5").arg(k.cadence).arg(o).arg(top).arg(bottom).arg(worst)));
+                // The bottom half: the caption, on exactly the delivered frames carrying its frames.
+                const bool shown = below > 100, should = o >= firstField / 2 && o < afterField / 2;
+                QVERIFY2(shown == should, qPrintable(QString("%1, frame %2: %3 pixels of caption").arg(k.cadence).arg(o).arg(below)));
+                if (shown) {
+                    ++captioned;
+                    QVERIFY((top >= k.captionStart && top < k.captionEnd) || (bottom >= k.captionStart && bottom < k.captionEnd));
+                }
+            }
+            QVERIFY2(captioned >= 2, qPrintable(QString::number(captioned)));
+            QVERIFY(d.captionTracks.size() == 1 && d.captionTracks[0].captions.size() == 1);
+            QVERIFY(d.captionTracks[0].captions[0].start == firstField / 2 && d.captionTracks[0].captions[0].end == afterField / 2);
+        }
+    }
+
     void speedChangeAndStandardsConversion() {
         std::string err;
         // Two seconds at 24 with a 1 kHz tone, sped up to PAL's 25: 4 % shorter, the tone still at 1 kHz (or, its pitch

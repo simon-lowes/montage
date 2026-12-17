@@ -999,8 +999,9 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
             m.fps = in.fps;
             fr = AVRational{in.fps.num, in.fps.den};
         }
-        // Pulldown removed: four frames for each five of the file's, over the same time (its timecode read at the file's rate).
-        if (!in.pulldown.empty() && !in.conformed()) m.fps = pulldownRate(m.fps);
+        // Pulldown removed: four frames for each five of the file's (Euro pulldown: 24 for 25), over the same time (its
+        // timecode read at the file's rate).
+        if (!in.pulldown.empty() && !in.conformed()) m.fps = pulldownRate(m.fps, pulldownCadenceOf(in.pulldown));
         // Adaptive HDR metadata (ST 2094-50) in HEVC SEI or AV1 metadata OBUs, scene by scene in the file's frames (so not
         // once pulldown is removed, which takes frames apart).
         if ((st->codecpar->codec_id == AV_CODEC_ID_HEVC || st->codecpar->codec_id == AV_CODEC_ID_AV1) && (in.pulldown.empty() || in.conformed())) {
@@ -1617,7 +1618,7 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
         if (frames <= 0 && st->duration > 0 && st->duration != AV_NOPTS_VALUE) frames = std::llround(double(st->duration) * timeBase_ * fps_);
         if (frames <= 0) frames = duration_ > 0 ? std::llround(duration_ * fps_) : std::llround(3600 * fps_);
         pulldown_ = std::make_shared<const PulldownMap>(pulldownMap(stretches, std::max<int64_t>(1, frames)));
-        pulldownFps_ = fps_ * 0.8;
+        pulldownFps_ = fps_ * pulldown_->ratio;
     }
     rotation_ = streamRotation(st);
     int w = st->codecpar->width, h = st->codecpar->height;

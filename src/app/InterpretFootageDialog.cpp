@@ -155,7 +155,8 @@ InterpretFootageDialog::InterpretFootageDialog(const MediaItem& first, int count
     fields_->addItem(tr("Lower field first"), QStringLiteral("lower"));
     fields_->setCurrentIndex(std::max(0, fields_->findData(QString::fromStdString(now.fields))));
     fields_->setEnabled(video);
-    // 2:3 pulldown removed (media/Pulldown.h): 29.97 or 30 frame video carrying 23.976 or 24 frame pictures.
+    // Pulldown removed (media/Pulldown.h): 29.97 or 30 frame video carrying 23.976 or 24 frame pictures (2:3, 2:3:3:2 or
+    // 2:2:2:4), or 25 frame video carrying 24 (Euro pulldown).
     pulldown_ = new QComboBox(this);
     pulldown_->setObjectName(QStringLiteral("interpretPulldown"));
     pulldown_->addItem(tr("None"), QString());
@@ -164,17 +165,25 @@ InterpretFootageDialog::InterpretFootageDialog(const MediaItem& first, int count
         parsePulldown(now.pulldown, st);
         pulldown_->addItem(st.size() > 1 ? tr("Removed (%1 stretches of cadence)").arg(st.size()) : tr("Removed"), QStringLiteral("keep"));
     }
-    pulldown_->addItem(tr("Remove 2:3 pulldown: find the cadence"), QStringLiteral("auto"));
-    pulldown_->addItem(tr("Remove 2:3 pulldown: starts on A (A A)"), QStringLiteral("A"));
-    pulldown_->addItem(tr("Remove 2:3 pulldown: starts on B (B B)"), QStringLiteral("B"));
-    pulldown_->addItem(tr("Remove 2:3 pulldown: starts on C (B C)"), QStringLiteral("C"));
-    pulldown_->addItem(tr("Remove 2:3 pulldown: starts on D (C D)"), QStringLiteral("D"));
+    pulldown_->addItem(tr("Remove pulldown: find the cadence"), QStringLiteral("auto"));
+    const Rational fileRate = fileFrameRate(first);
+    if (!pulldownRateValid(fileRate, PulldownCadence::Euro)) {
+        pulldown_->addItem(tr("Remove 2:3 pulldown: starts on A (A A)"), QStringLiteral("A"));
+        pulldown_->addItem(tr("Remove 2:3 pulldown: starts on B (B B)"), QStringLiteral("B"));
+        pulldown_->addItem(tr("Remove 2:3 pulldown: starts on C (B C)"), QStringLiteral("C"));
+        pulldown_->addItem(tr("Remove 2:3 pulldown: starts on D (C D)"), QStringLiteral("D"));
+        pulldown_->addItem(tr("Remove 2:3:3:2 pulldown: starts on A (A A)"), QStringLiteral("2:3:3:2"));
+        pulldown_->addItem(tr("Remove 2:2:2:4 pulldown: starts on A (A A)"), QStringLiteral("2:2:2:4"));
+    } else {
+        pulldown_->addItem(tr("Remove Euro pulldown: starts on its first picture"), QStringLiteral("euro"));
+    }
     pulldown_->setCurrentIndex(now.pulldown.empty() ? 0 : 1);
-    pulldown_->setToolTip(tr("29.97 or 30 frame video made from 23.976 or 24 frame pictures (film, or a 23.976 camera through "
-                             "2:3 pulldown): its fields woven back into those frames, so it plays at 23.976 or 24 with no "
-                             "combed or repeated frames. Finding the cadence reads the whole file, and starts again wherever "
-                             "an edit made after the pulldown broke it"));
-    pulldown_->setEnabled(video && !sequence && pulldownRateValid(fileFrameRate(first)));
+    pulldown_->setToolTip(tr("Video made from 23.976 or 24 frame pictures: 29.97 or 30 frame video through 2:3, 2:3:3:2 or "
+                             "2:2:2:4 pulldown, or 25 frame video through Euro pulldown (a field repeated twice a second). "
+                             "Its fields are woven back into those frames, so it plays at 23.976 or 24 with no combed or "
+                             "repeated frames. Finding the cadence reads the whole file, and starts again wherever an edit "
+                             "made after the pulldown broke it"));
+    pulldown_->setEnabled(video && !sequence && (pulldownRateValid(fileRate) || pulldownRateValid(fileRate, PulldownCadence::Euro)));
     form->addRow(tr("Alpha:"), alpha_);
     form->addRow(tr("Field order:"), fields_);
     form->addRow(tr("Pulldown:"), pulldown_);

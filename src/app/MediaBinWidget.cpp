@@ -576,11 +576,19 @@ void MediaBinWidget::interpretFootageDialog(const std::vector<Id>& media) {
         if (!m) continue;
         if (m->subclipOf) m = state_->project().findMedia(m->subclipOf);
         if (!m) continue;
-        // (an item pulldown is not removed from, in a selection with others, keeps how it is read)
-        const bool can = m->kind == MediaKind::Video && pulldownRateValid(fileFrameRate(*m));
+        // (an item pulldown is not removed from, in a selection with others, keeps how it is read: a cadence chosen is
+        // removed from video at its rate, Euro pulldown from 25 frame video, the others from 29.97 or 30)
+        PulldownCadence cadence = PulldownCadence::TwoThree;
+        const bool named = parsePulldownCadence(choice.toStdString(), cadence);
+        const Rational rate = fileFrameRate(*m);
+        const bool can = m->kind == MediaKind::Video &&
+                         (choice == QLatin1String("auto") ? pulldownRateValid(rate) || pulldownRateValid(rate, PulldownCadence::Euro)
+                                                          : pulldownRateValid(rate, cadence));
+        auto topFirst = [&] { return how.fields.empty() ? fileTopFieldFirst(uninterpretedPath(m->path)) : how.fields != "lower"; };
         if (choice == QLatin1String("keep") || (!can && !choice.isEmpty())) pulldowns[id] = interpretationOf(*m).pulldown;
+        else if (named) pulldowns[id] = pulldownStartingAt(0, topFirst(), cadence);
         else if (choice.size() == 1)
-            pulldowns[id] = pulldownStartingAt(choice[0].toLatin1() - 'A', how.fields.empty() ? fileTopFieldFirst(uninterpretedPath(m->path)) : how.fields != "lower");
+            pulldowns[id] = pulldownStartingAt(choice[0].toLatin1() - 'A', topFirst());
         else if (choice == QLatin1String("auto")) pulldowns[id] = interpretationOf(*m).pulldown, toFind.push_back({id, uninterpretedPath(m->path)});
         else pulldowns[id].clear();
     }

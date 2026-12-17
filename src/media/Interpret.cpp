@@ -16,7 +16,8 @@ Rational fileFrameRate(const MediaItem& m) {
     if (m.kind != MediaKind::Video) return Rational{0, 1};
     const Interpretation now = interpretationOf(m);
     if (now.conformed()) return now.fileFps;
-    return now.pulldown.empty() ? m.fps : pulldownFileRate(m.fps);  // (pulldown removed: played at four fifths of it)
+    // (pulldown removed: played at four fifths of it, or 24 for 25)
+    return now.pulldown.empty() ? m.fps : pulldownFileRate(m.fps, pulldownCadenceOf(now.pulldown));
 }
 
 bool isRawMedia(const MediaItem& m) {
@@ -86,7 +87,9 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
     if (std::vector<PulldownStretch> stretches; !i.pulldown.empty()) {
         if (!parsePulldown(i.pulldown, stretches)) return Result::fail("That is not a pulldown cadence Montage reads");
         if (i.conformed()) return Result::fail("Remove the pulldown or conform the frame rate, not both");
-        if (!pulldownRateValid(fileFrameRate(*m))) return Result::fail("Pulldown is removed from 29.97 or 30 frame video");
+        if (!pulldownRateValid(fileFrameRate(*m), stretches.front().cadence))
+            return Result::fail(stretches.front().cadence == PulldownCadence::Euro ? "Euro pulldown is removed from 25 frame video"
+                                                                                   : "Pulldown is removed from 29.97 or 30 frame video");
     }
     const std::string path = interpretedPath(m->path, i);
     if (path == m->path) return changed ? Result{} : Result::fail("");

@@ -1303,7 +1303,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             if (c != "mpeg2video" && c != "libx264" && c != "prores_ks" && c != "ffv1" && !ownProRes)
                 return fail("Interlaced output is for MPEG-2, H.264 (AVC-Intra), ProRes and FFV1, not " + c);
             o.vctx->flags |= AV_CODEC_FLAG_INTERLACED_DCT | AV_CODEC_FLAG_INTERLACED_ME;
-            o.vctx->field_order = AV_FIELD_TT;
+            o.vctx->field_order = s.bottomFieldFirst ? AV_FIELD_BB : AV_FIELD_TT;
         }
         // PNG frames: how hard the compressor works (every level is lossless).
         if (s.videoCodec == "png" && s.pngCompression >= 0) o.vctx->compression_level = s.pngCompression;
@@ -1523,7 +1523,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             ps.width = W;
             ps.height = H;
             ps.profile = ownProfile;
-            ps.fields = interlacedOut ? 1 : 0;  // (the top first, as every interlaced export here)
+            ps.fields = interlacedOut ? (s.bottomFieldFirst ? 2 : 1) : 0;  // (the top first, or the bottom)
             ps.primaries = int(o.vctx->color_primaries);
             ps.transfer = int(o.vctx->color_trc);
             ps.matrix = int(o.vctx->colorspace);
@@ -1540,7 +1540,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             par->format = ownAlpha ? AV_PIX_FMT_YUVA444P12LE : AV_PIX_FMT_YUV444P12LE;
             par->bits_per_raw_sample = 12;
             par->bits_per_coded_sample = ownAlpha ? 32 : 24;
-            par->field_order = interlacedOut ? AV_FIELD_TT : AV_FIELD_PROGRESSIVE;
+            par->field_order = interlacedOut ? (s.bottomFieldFirst ? AV_FIELD_BB : AV_FIELD_TT) : AV_FIELD_PROGRESSIVE;
         }
         if (spatial) {
             SpatialVideoSettings sv;
@@ -2764,7 +2764,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                     }
                 }
                 o.vframe->pts = f - din;
-                if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | AV_FRAME_FLAG_TOP_FIELD_FIRST;
+                if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | (s.bottomFieldFirst ? 0 : AV_FRAME_FLAG_TOP_FIELD_FIRST);
                 if (!attach608(f - din)) return fail("Out of memory");
                 if ((rc = avcodec_send_frame(o.vctx, o.vframe)) < 0) return fail("Video encoding failed: " + averr(rc));
                 if ((rc = drain(o, o.vctx, o.vst)) < 0) return fail("Writing video failed: " + videoError(o, rc));
@@ -2788,8 +2788,9 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             toFrame(o.vframe, srcData);
             if (const DeliveredPicture pic = conv.active() ? deliveredPicture(conv, f - din, out - in) : DeliveredPicture{}; pic.woven || fieldsApart) {
                 // Pulldown's B C and C D frames, and interlaced pictures' fields at their own moments: the second
-                // (bottom) field from the next picture, woven in the encoder's format, each plane's lines alternating
-                // (4:2:0 chroma too, as FFmpeg's telecine and field matching weave it).
+                // (bottom, or with the bottom first the top) field from the next picture, woven in the encoder's
+                // format, each plane's lines alternating (4:2:0 chroma too, as FFmpeg's telecine and field matching
+                // weave it).
                 Image second = pic.woven ? secondFieldOf(f, pic) : secondFieldPicture(f);
                 if (second.width != img.width || second.height != img.height) second = resizeImage(second, img.width, img.height);
                 toRgba16(second, rgba16);
@@ -2807,13 +2808,13 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                 for (int pl = 0; pl < 4 && o.vframe->data[pl]; ++pl) {
                     const int bytes = av_image_get_linesize(AVPixelFormat(o.vframe->format), W, pl);
                     const int rows = (pl == 1 || pl == 2) && fd ? AV_CEIL_RSHIFT(H, fd->log2_chroma_h) : H;
-                    for (int y = 1; y < rows; y += 2)
+                    for (int y = s.bottomFieldFirst ? 0 : 1; y < rows; y += 2)
                         std::memcpy(o.vframe->data[pl] + size_t(y) * size_t(o.vframe->linesize[pl]),
                                     secondField->data[pl] + size_t(y) * size_t(secondField->linesize[pl]), size_t(bytes));
                 }
             }
             o.vframe->pts = f - din;
-            if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | AV_FRAME_FLAG_TOP_FIELD_FIRST;
+            if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | (s.bottomFieldFirst ? 0 : AV_FRAME_FLAG_TOP_FIELD_FIRST);
             if (!attach608(f - din) || !attachRegions(f, f - din, &img)) return fail("Out of memory");
             if (longGop) {
                 if (!longGop->encode(o.vframe, f - din, &longGopError)) return fail(longGopError);

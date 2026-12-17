@@ -338,10 +338,17 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         if (film) {
             const Rational i = ntscFilm ? Rational{30000, 1001} : Rational{30, 1}, pp = ntscFilm ? Rational{60000, 1001} : Rational{60, 1};
             add(tr("%1 interlaced, 2:3 pulldown").arg(name(i)), QStringLiteral("pulldown"), i, QStringLiteral("2:3"));
+            add(tr("%1 interlaced, 2:3:3:2 pulldown").arg(name(i)), QStringLiteral("pulldown"), i, QStringLiteral("2:3:3:2"));
             add(tr("%1 interlaced, 2:2:2:4 pulldown").arg(name(i)), QStringLiteral("pulldown"), i, QStringLiteral("2:2:2:4"));
             add(tr("%1, 2:3 pulldown").arg(name(pp)), QStringLiteral("pulldown"), pp, QStringLiteral("2:3"));
+            add(tr("%1, 2:3:3:2 pulldown").arg(name(pp)), QStringLiteral("pulldown"), pp, QStringLiteral("2:3:3:2"));
             add(tr("%1, 2:2:2:4 pulldown").arg(name(pp)), QStringLiteral("pulldown"), pp, QStringLiteral("2:2:2:4"));
             add(tr("25, sped up (PAL)"), QStringLiteral("speed"), Rational{25, 1});
+        }
+        if (std::fabs(own.toDouble() - 24) < 1e-3) {
+            // Euro pulldown: 24 pictures in 25 frames, the 12th and 24th held a field longer, the running time kept
+            add(tr("25 interlaced, Euro pulldown"), QStringLiteral("pulldown"), Rational{25, 1}, QStringLiteral("euro"));
+            add(tr("50, Euro pulldown"), QStringLiteral("pulldown"), Rational{50, 1}, QStringLiteral("euro"));
         }
         if (std::fabs(own.toDouble() - 25) < 1e-3) {
             add(tr("24, slowed down"), QStringLiteral("speed"), Rational{24, 1});
@@ -359,6 +366,12 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     interlaced_->setToolTip(tr("Coded as two fields, the top first, each rendered at its own moment half a frame apart, as 1080i deliveries ask"));
     interlaced_->setChecked(appSettings().value("export/interlaced", false).toBool());
     form->addRow(QString(), interlaced_);
+    bottomFieldFirst_ = new QCheckBox(tr("Bottom field first"), form_);
+    bottomFieldFirst_->setObjectName(QStringLiteral("exportBottomFieldFirst"));
+    bottomFieldFirst_->setToolTip(tr("The lower field shown first and flagged so, as DV and some standard definition deliveries ask; "
+                                     "it applies to interlaced exports and to pulldown at an interlaced rate"));
+    bottomFieldFirst_->setChecked(appSettings().value("export/bottomFieldFirst", false).toBool());
+    form->addRow(QString(), bottomFieldFirst_);
     segmentedFields_ = new QCheckBox(tr("Both fields from one picture (PsF)"), form_);
     segmentedFields_->setObjectName(QStringLiteral("exportSegmentedFields"));
     segmentedFields_->setToolTip(tr("Each frame's two halves as its fields, as progressive pictures are carried in 1080i, instead of each field rendered at its own moment"));
@@ -1159,6 +1172,7 @@ void ExportDialog::updateControls() {
                             nd[0].toDouble() / nd[1].toDouble() < 40;
         interlaced_->setEnabled(video && (vc == "mpeg2video" || vc == "libx264" || vc == "prores_ks" || vc == "ffv1") && d != "as11-dpp" && !fields);
         if (segmentedFields_) segmentedFields_->setEnabled((interlaced_->isEnabled() && interlaced_->isChecked()) || (video && d == "as11-dpp"));
+        if (bottomFieldFirst_) bottomFieldFirst_->setEnabled((interlaced_->isEnabled() && interlaced_->isChecked()) || (video && fields));
         if (proResBits_) proResBits_->setEnabled(video && p && vc == "prores_ks" && p->settings.profile.rfind("4444", 0) == 0);
     }
     if (credentials_) {
@@ -1474,6 +1488,8 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
     settings.setValue("export/interlaced", interlaced_->isChecked());
     s.segmentedFields = segmentedFields_->isEnabled() && segmentedFields_->isChecked();
     settings.setValue("export/segmentedFields", segmentedFields_->isChecked());
+    s.bottomFieldFirst = bottomFieldFirst_->isEnabled() && bottomFieldFirst_->isChecked();
+    settings.setValue("export/bottomFieldFirst", bottomFieldFirst_->isChecked());
     if (proResBits_->isEnabled()) {
         // (4:4:4 Y'CbCr at the depth chosen, with alpha where the preset keeps it: 12 bits is Montage's own encoder)
         const int bits = proResBits_->currentData().toInt();
