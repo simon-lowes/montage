@@ -4850,6 +4850,23 @@ The last of the seven phases in `docs/research/phase19-25-roadmap.md` (approved 
     `blockClockFromDriverTimes` (3000 synthetic callbacks woken up to 3 ms late give their due times within 1 us)
     and `jackBlocksDueByTheServersCycle` (a dummy JACK server: every block given a due time, never more than a
     period after its callback began, each later than the last and most a period after it).
+  - Phase 24 #11 (VVC and xHE-AAC), its Not done closed for the macOS and Windows packages (added to the CI builds
+    17 Dec): `scripts/build-ffmpeg.sh` builds VVenC 1.14.0
+    (BSD-3-Clause-Clear; tag and commit checked; static, position-independent, no LTO, warnings not errors) and links
+    it into libavcodec with `--enable-libvvenc`, on both systems from the same tag (Homebrew has VVenC 1.14.0, MSYS2
+    has no package of it); the C++ runtime is added to FFmpeg's link (libc++ on macOS, libstdc++ elsewhere). VVenC's
+    licence and those of the code it carries (VTM, BSD-3-Clause; nlohmann/json and SIMDe, MIT) go into the packages'
+    `ffmpeg` licences folder as `VVenC-*.txt` (`scripts/package-licences.sh`); THIRD_PARTY_NOTICES and README say so.
+    The packages now have the "VVC / H.266 10-bit" preset. `tests/data/jfk-xhe-aac.m4a` (30 KB): `jfk.wav` as xHE-AAC
+    (USAC with SBR, 32 kHz mono, ~17 kb/s, made once with exhale 1.2.2, preset b); `xheAacReadOrSaysWhy` reads it when
+    `MONTAGE_TEST_XHE_AAC` is unset, and now also checks that its AudioSpecificConfig states USAC (object type 42).
+    No workflow edit was needed: VVenC builds inside the script (CMake, Ninja and git are already installed on both
+    jobs) and the FFmpeg cache key already hashes the script.
+    - Tests: media `vvcWrittenAndReadBack` and `xheAacReadOrSaysWhy` run their full checks on the macOS and Windows jobs
+      (FFmpeg 9.1 with VVenC and USAC). Checked here with the script's own steps (library list cut to what this machine
+      has) and FFmpeg 9.1: VVC 10-bit in MP4 at QP 32 / 22, 36.3 / 46.2 dB on colour bars, every frame decoded; the
+      fixture decodes to 18.9 dB SNR below 3.5 kHz, level -0.04 dB, 0 samples late (thresholds 12 dB and 1.5 dB).
+    - Not done: Linux CI keeps Ubuntu's FFmpeg 6.1, so there both tests check only the "needs FFmpeg 7.1" messages.
   - Not done: of the 17 December findings, the gyro trailer's memory (8: up to 1 GiB read into samples), a `.lottie`
     package's images embedded once per asset (8), the window's thread blocked by aligning words, shot detection for
     caption tracks and camera detection (21), and the minor findings other than those above (all listed in the
