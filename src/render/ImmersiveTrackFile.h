@@ -26,7 +26,9 @@ bool immersiveTrackInfo(const std::string& mxf, ImmersiveTrackInfo& info, std::s
 // Its scene: the bed and objects on its channels, times in samples from its start. IAB's objects are where its pan
 // sub-blocks put them; its bed channels are the speakers of a cinema's (L, C, R, the side and rear surrounds, the
 // top surrounds, LFE).
-bool immersiveTrackScene(const std::string& mxf, AdmScene& out, std::string* error = nullptr, std::vector<std::string>* warnings = nullptr);
+// `programme`: an ADM or S-ADM programme's ID ("" the first; out.programmes lists them all).
+bool immersiveTrackScene(const std::string& mxf, AdmScene& out, std::string* error = nullptr, std::vector<std::string>* warnings = nullptr,
+                         const std::string& programme = {});
 
 // Its channels' sound from sample `first`, interleaved 24-bit samples a stretch at a time (`sink` returns false to stop).
 bool readImmersiveTrack(const std::string& mxf, int64_t first, const std::function<bool(const int32_t* samples, size_t frames)>& sink,

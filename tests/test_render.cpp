@@ -35,6 +35,7 @@
 #include <set>
 #include <tuple>
 
+#include "automation/McpServer.h"
 #include "core/ClipAnimation.h"
 #include "core/Zip.h"
 #include "core/ColorGroups.h"
@@ -17239,6 +17240,273 @@ colorspaces:
         QVERIFY2(exportImf(p, s, sadmOnly, dir.path().toStdString(), &sr, {}, &err), err.c_str());
         const QStringList photon = photonErrors(QString::fromStdString(sr.folder));
         QVERIFY2(photon.isEmpty() || photon == QStringList{"skipped"}, qPrintable(photon.join("\n")));
+    }
+
+    void admImportInFull() {
+        if (!openJpegAvailable()) QSKIP("Built without OpenJPEG 2.5");
+        QTemporaryDir dir;
+        // A second at 24 fps in 5.1.4: a 1 kHz tone on A1 in the bed, a 440 Hz one on A2 as an object crossing the
+        // room from left to right.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36, s.fps = Rational{24, 1};
+        s.audioLayout = "5.1.4";
+        s.videoTracks[0].clips.push_back(colorClip(p, 0.5f, 0.5f, 0.5f, 0, 24));
+        for (int t = 0; t < 2; ++t) {
+            const QString wav = dir.filePath(QStringLiteral("tone%1.wav").arg(t));
+            QFile f(wav);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int n = 48000;
+            const double hz = t == 0 ? 1000 : 440;
+            QByteArray d;
+            auto u32 = [&](uint32_t v) { d.append(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](uint16_t v) { d.append(reinterpret_cast<const char*>(&v), 2); };
+            d.append("RIFF");
+            u32(36 + n * 2);
+            d.append("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(48000), u32(96000), u16(2), u16(16);
+            d.append("data");
+            u32(n * 2);
+            for (int i = 0; i < n; ++i) u16(uint16_t(int16_t(std::lround(0.3 * 32767 * std::sin(2 * M_PI * hz * i / 48000.0)))));
+            f.write(d);
+            f.close();
+            MediaItem m;
+            m.id = p.newId();
+            QVERIFY(probeMedia(wav.toStdString(), m));
+            p.media.push_back(m);
+            Clip a = makeClip(p, m, TrackKind::Audio, s);
+            a.duration = 24;
+            while (int(s.audioTracks.size()) <= t) s.audioTracks.emplace_back();
+            s.audioTracks[size_t(t)].clips.push_back(a);
+        }
+        Track& a2 = s.audioTracks[1];
+        a2.surround.object = true, a2.surround.width = 0, a2.surround.z = 0.25;
+        a2.surroundXAuto.addKey(0, -1), a2.surroundXAuto.addKey(24, 1);
+        a2.surroundYAuto.addKey(0, 0.5);
+        std::string err;
+        ImfSettings im;
+        im.title = "Two Programmes";
+        im.threads = 2;
+        im.sadm = true;
+        im.adm = true;
+        ImfResult ir;
+        QVERIFY2(exportImf(p, s, im, dir.path().toStdString(), &ir, {}, &err), err.c_str());
+        const QDir imf(QString::fromStdString(ir.folder));
+        QString admFile, mgaFile;
+        for (const QString& f : imf.entryList({"*.mxf"})) {
+            ImmersiveTrackInfo info;
+            if (immersiveTrackInfo(imf.filePath(f).toStdString(), info)) (info.kind == ImmersiveTrackInfo::Kind::Adm ? admFile : mgaFile) = imf.filePath(f);
+        }
+        QVERIFY(!admFile.isEmpty() && !mgaFile.isEmpty());
+        dcp::ImfTrackReader clip;
+        QVERIFY2(clip.open(admFile.toStdString(), &err, false, true), err.c_str());
+        QVERIFY(clip.adm() && !clip.frameWrapped() && clip.soundTracks() == 1);
+        const int64_t samples = clip.samples();
+        QCOMPARE(samples, int64_t(48000));
+        std::vector<int32_t> pcm;
+        QVERIFY2(clip.pcm(0, samples, pcm, &err), err.c_str());
+        std::string axml;
+        QVERIFY2(clip.admXml(axml, &err), err.c_str());
+        AdmScene delivered;
+        QVERIFY2(immersiveTrackScene(admFile.toStdString(), delivered, &err), err.c_str());
+        QCOMPARE(delivered.objects.size(), size_t(1));
+        QCOMPARE(delivered.programmes.size(), size_t(1));
+        auto sameScene = [&](const AdmScene& a, const AdmScene& b) {
+            if (a.layout != b.layout || a.objects.size() != b.objects.size()) return false;
+            for (size_t o = 0; o < a.objects.size(); ++o)
+                for (int f = 0; f < 24; ++f) {
+                    const AdmPoint x = a.objectAt(o, f * 2000.0), y = b.objectAt(o, f * 2000.0);
+                    if (std::fabs(x.x - y.x) > 1e-6 || std::fabs(x.y - y.y) > 1e-6 || std::fabs(x.z - y.z) > 1e-6) return false;
+                }
+            return true;
+        };
+
+        // A second programme, first in the document: the bed alone.
+        const QRegularExpression opening(QStringLiteral("<audioProgramme [^>]*audioProgrammeID=\"APR_1001\"[^>]*>"));
+        QString doc = QString::fromStdString(axml);
+        const QRegularExpressionMatch m = opening.match(doc);
+        QVERIFY(m.hasMatch());
+        QString second = m.captured(0);
+        second.replace("APR_1001", "APR_1002").replace(QRegularExpression("audioProgrammeName=\"[^\"]*\""), "audioProgrammeName=\"Bed Alone\"");
+        doc.insert(int(m.capturedStart()), second + "<audioContentIDRef>ACO_1001</audioContentIDRef></audioProgramme>");
+        axml = doc.toStdString();
+
+        // Written again frame-wrapped, an element of 2000 samples each frame, the bed's ten channels in one sound track
+        // and the object's in another, the same asset in the same package.
+        {
+            dcp::ImfAdmWriter w;
+            w.frameWrap({24, 1}, {10, 1});
+            QVERIFY2(w.open(admFile.toStdString(), clip.asset(), 11, clip.admChannels(), axml, "en", "Two Programmes", "1", "APR_1001", &err), err.c_str());
+            QVERIFY2(w.writePcm(pcm.data(), size_t(samples) / 2, &err) && w.writePcm(pcm.data() + samples / 2 * 11, size_t(samples - samples / 2), &err), err.c_str());
+            QVERIFY2(w.close(&err), err.c_str());
+            QCOMPARE(w.duration(), int64_t(24));
+        }
+        dcp::ImfTrackReader framed;
+        QVERIFY2(framed.open(admFile.toStdString(), &err, false, true), err.c_str());
+        QVERIFY(framed.adm() && framed.frameWrapped());
+        QCOMPARE(framed.soundTracks(), 2);
+        QCOMPARE(framed.channels(), 11);
+        QCOMPARE(framed.samples(), samples);
+        QCOMPARE(framed.admChannels().size(), clip.admChannels().size());
+        {
+            std::vector<int32_t> again;
+            QVERIFY2(framed.pcm(0, samples, again, &err), err.c_str());
+            QVERIFY(again == pcm);
+            // (a read across elements and tracks, from the middle of one frame into the next)
+            QVERIFY2(framed.pcm(1990, 25, again, &err), err.c_str());
+            QVERIFY(std::equal(again.begin(), again.end(), pcm.begin() + 1990 * 11));
+        }
+        // ... and as one track, frame-wrapped.
+        {
+            const std::string one = dir.filePath("one track.mxf").toStdString();
+            dcp::ImfAdmWriter w;
+            w.frameWrap({24, 1});
+            QVERIFY2(w.open(one, dcp::newUuid(), 11, clip.admChannels(), axml, "en", "One Track", "1", "APR_1001", &err), err.c_str());
+            QVERIFY2(w.writePcm(pcm.data(), size_t(samples), &err) && w.close(&err), err.c_str());
+            dcp::ImfTrackReader r;
+            QVERIFY2(r.open(one, &err, false, true), err.c_str());
+            QVERIFY(r.adm() && r.frameWrapped() && r.soundTracks() == 1 && r.samples() == samples);
+            std::vector<int32_t> again;
+            QVERIFY2(r.pcm(0, samples, again, &err), err.c_str());
+            QVERIFY(again == pcm);
+            AdmScene scene;
+            QVERIFY2(immersiveTrackScene(one, scene, &err, nullptr, "APR_1001"), err.c_str());
+            QVERIFY(sameScene(scene, delivered) && scene.programme == "APR_1001" && scene.programmes.size() == 2);
+        }
+
+        // Both programmes offered; each imports its own: the first in the document by default (with a word that there
+        // are two), the named one when asked for.
+        const std::vector<std::pair<std::string, std::string>> programmes = imfAdmProgrammes(ir.folder, &err);
+        QCOMPARE(programmes.size(), size_t(2));
+        QCOMPARE(programmes[0].first, std::string("APR_1002"));
+        QCOMPARE(programmes[0].second, std::string("Bed Alone"));
+        QCOMPARE(programmes[1].first, std::string("APR_1001"));
+        const MediaProber probe = [](const std::string& f, MediaItem& m) { return probeMedia(f, m, nullptr); };
+        auto imported = [&](const std::string& programme, Project& q, int& beds, int& objects, std::vector<std::string>* warnings = nullptr) {
+            const ImportResult in = importImf(q, ir.folder, probe, programme);
+            if (!in.ok || !in.offline.empty() || !q.findSequence(in.sequence)) return false;
+            if (warnings) *warnings = in.warnings;
+            beds = objects = 0;
+            for (const Track& t : q.findSequence(in.sequence)->audioTracks)
+                if (!t.muted) (t.surround.object ? objects : beds)++;
+            return true;
+        };
+        int beds = 0, objects = 0;
+        {
+            Project q = makeDefaultProject();
+            std::vector<std::string> warnings;
+            QVERIFY(imported({}, q, beds, objects, &warnings));
+            QCOMPARE(beds, 10);
+            QCOMPARE(objects, 0);
+            QVERIFY(std::any_of(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("2 programmes") != std::string::npos; }));
+        }
+        {
+            Project q = makeDefaultProject();
+            QVERIFY(imported("APR_1001", q, beds, objects));
+            QCOMPARE(beds, 10);
+            QCOMPARE(objects, 1);
+            // ... the object moving as delivered, the sound as delivered (read across both tracks' elements).
+            const Sequence& back = *q.active();
+            ImmersiveMix again;
+            QVERIFY2(again.open(q, back, 48000, &err), err.c_str());
+            for (int f = 0; f < 24; ++f) {
+                const AdmPoint want = delivered.objectAt(0, f * 2000.0), got = again.objectAt(0, f);
+                QVERIFY2(std::fabs(want.x - got.x) < 1e-4 && std::fabs(want.y - got.y) < 1e-4 && std::fabs(want.z - got.z) < 1e-4,
+                         qPrintable(QStringLiteral("frame %1: %2,%3,%4 for %5,%6,%7").arg(f).arg(got.x).arg(got.y).arg(got.z).arg(want.x).arg(want.y).arg(want.z)));
+            }
+            const int n = 4000;
+            std::vector<float> bed(static_cast<size_t>(n) * 10), object(static_cast<size_t>(n));
+            float* objectPtr = object.data();
+            double worst = 0, heard = 0;
+            again.mix(20000, n, bed.data(), &objectPtr);
+            for (int i = 0; i < n; ++i) {
+                for (int c = 0; c < 10; ++c) {
+                    const double want = pcm[size_t(20000 + i) * 11 + size_t(c)] / 8388608.0;
+                    worst = std::max(worst, std::fabs(bed[size_t(i) * 10 + size_t(c)] - want));
+                    heard = std::max(heard, std::fabs(want));
+                }
+                worst = std::max(worst, std::fabs(object[size_t(i)] - pcm[size_t(20000 + i) * 11 + 10] / 8388608.0));
+            }
+            QVERIFY(heard > 0.05);
+            QVERIFY2(worst < 1e-3, qPrintable(QString::number(worst)));
+        }
+        {
+            Project q = makeDefaultProject();
+            QVERIFY(imported("APR_1002", q, beds, objects));
+            QCOMPARE(beds, 10);
+            QCOMPARE(objects, 0);
+        }
+        // Through MCP: the programme named, and all of them listed; a programme the package has not, refused.
+        for (const QString& programme : {QStringLiteral("APR_1001"), QStringLiteral("APR_9999")}) {
+            const QString project = dir.filePath("programme.montage");
+            McpServer server;
+            const QJsonObject args{{"input", QString::fromStdString(ir.folder)}, {"project", project}, {"programme", programme}};
+            const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_import_timeline"}, {"arguments", args},
+                                                         {"_meta", QJsonObject{{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                               {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+            const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            const QJsonObject reply = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object();
+            if (programme == "APR_9999") {
+                QVERIFY2(reply.contains("error") || reply.value("result").toObject().value("isError").toBool(), lines.back().c_str());
+                continue;
+            }
+            const QJsonObject res = reply.value("result").toObject();
+            QVERIFY2(!res.value("isError").toBool(), QJsonDocument(res).toJson().constData());
+            const QJsonArray listed = res.value("structuredContent").toObject().value("adm_programmes").toArray();
+            QCOMPARE(listed.size(), 2);
+            QCOMPARE(listed[1].toObject().value("id").toString(), QStringLiteral("APR_1001"));
+            Project in;
+            QVERIFY(loadProject(project.toStdString(), in));
+            QVERIFY(in.active());
+            QCOMPARE(int(std::count_if(in.active()->audioTracks.begin(), in.active()->audioTracks.end(), [](const Track& t) { return !t.muted && t.surround.object; })), 1);
+        }
+
+        // S-ADM compressed: each MGA frame's S-ADM gzipped (its format byte 1), read as the plain one was.
+        {
+            dcp::ImfTrackReader plain;
+            QVERIFY2(plain.open(mgaFile.toStdString(), &err, false, true), err.c_str());
+            AdmScene before;
+            QVERIFY2(immersiveTrackScene(mgaFile.toStdString(), before, &err), err.c_str());
+            QVERIFY(sameScene(before, delivered));
+            std::vector<std::vector<int32_t>> frames;
+            std::vector<std::string> sadm;
+            for (int64_t k = 0; k < plain.frames(); ++k) {
+                frames.emplace_back(), sadm.emplace_back();
+                QVERIFY2(plain.mgaFrame(k, &frames.back(), &sadm.back(), &err), err.c_str());
+            }
+            QCOMPARE(int64_t(frames.size()), int64_t(24));
+            const std::string packed = dir.filePath("compressed.mxf").toStdString();
+            dcp::ImfMgaSadmWriter w;
+            w.compressSadm(true);
+            QVERIFY2(w.open(packed, dcp::newUuid(), {24, 1}, 11, "en", "Compressed", "1", "APR_1001", &err), err.c_str());
+            for (size_t k = 0; k < frames.size(); ++k)
+                QVERIFY2(w.write(frames[k].data(), frames[k].size() / 11, sadm[k], &err), err.c_str());
+            QVERIFY2(w.close(&err), err.c_str());
+            QFile f(QString::fromStdString(packed));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray bytes = f.readAll();
+            QVERIFY(!bytes.contains("audioFormatExtended") && bytes.contains(QByteArray("\x1f\x8b\x08", 3)));
+            dcp::ImfTrackReader r;
+            QVERIFY2(r.open(packed, &err, false, true), err.c_str());
+            QCOMPARE(r.frames(), int64_t(24));
+            for (int64_t k : {int64_t(0), int64_t(23)}) {
+                std::vector<int32_t> x;
+                std::string xml;
+                QVERIFY2(r.mgaFrame(k, &x, &xml, &err), err.c_str());
+                QVERIFY(x == frames[size_t(k)] && xml == sadm[size_t(k)]);
+            }
+            AdmScene after;
+            QVERIFY2(immersiveTrackScene(packed, after, &err), err.c_str());
+            QVERIFY(sameScene(after, delivered));
+            QCOMPARE(after.bed.size(), delivered.bed.size());
+            std::vector<int32_t> all;
+            QVERIFY2(readImmersiveTrack(packed, 0, [&](const int32_t* x, size_t n) {
+                all.insert(all.end(), x, x + n * 11);
+                return true;
+            }, &err), err.c_str());
+            QVERIFY(all == pcm);
+        }
     }
 
     void dcpSecurity() {

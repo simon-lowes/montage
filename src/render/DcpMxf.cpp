@@ -1,6 +1,7 @@
 #include "DcpMxf.h"
 #include "DcpSecurity.h"
 #include "Jpeg2000.h"
+#include "core/Zip.h"
 
 #include <algorithm>
 #include <cassert>
@@ -12,6 +13,8 @@
 #include <map>
 #include <random>
 #include <set>
+
+#include <QByteArray>
 
 #ifdef _WIN32
 #include <QString>
@@ -297,6 +300,7 @@ constexpr const char* kOpAtom = "060e2b34040101020d01020110000000";
 constexpr const char* kOp1a = "060e2b34040101010d01020101010100";
 constexpr const char* kImfJ2kContainer = "060e2b340401010d0d010301020c0600";  // JPEG 2000, progressive frames (P1)
 constexpr const char* kImfWaveContainer = "060e2b34040101010d01030102060200";  // Broadcast Wave, clip wrapped
+constexpr const char* kImfWaveFrameContainer = "060e2b34040101010d01030102060100";  // ... frame wrapped
 constexpr const char* kImfSoundElement = "060e2b34010201010d01030116010201";   // a wave clip
 constexpr const char* kGenericContainer = "060e2b34040101030d010301027f0100";  // MXF-GC, multiple mappings
 constexpr const char* kJ2kContainer = "060e2b34040101070d010301020c0100";      // JPEG 2000, frame wrapped
@@ -553,10 +557,13 @@ Bytes packages(const std::array<Uuid, 64>& ids, const Uuid& asset, int fps, int6
 
 void indexBase(Set& s, EditRate rate, int64_t start, int64_t duration, uint32_t editUnitBytes);
 
-// The same for an IMF (AS-02, OP1a) file: one track in each package, no timecode, a rational edit rate.
+// The same for an IMF (AS-02, OP1a) file: one track in each package, no timecode, a rational edit rate. (With `more`,
+// further tracks in each, IDs 2, 3, ... numbered on from `trackNumber`: each one's material package track, sequence
+// and clip, then its file package's.)
 Bytes packagesImf(const std::array<Uuid, 64>& ids, const Uuid& asset, EditRate rate, int64_t duration, const std::string& created,
                   const char* container, const char* dataDef, const std::string& trackName, uint32_t trackNumber,
-                  const std::string& packageName, const char* conformsTo = nullptr, uint16_t conformsTag = 0) {
+                  const std::string& packageName, const char* conformsTo = nullptr, uint16_t conformsTag = 0,
+                  const std::vector<std::array<Uuid, 7>>* more = nullptr) {
     Bytes out;
     {
         Set s;
@@ -620,28 +627,30 @@ Bytes packagesImf(const std::array<Uuid, 64>& ids, const Uuid& asset, EditRate r
         s.u32(0x3f07, kBodySid);
         putBytes(out, setKlv(0x23, s));
     }
-    auto track = [&](Id self, Id seq, uint32_t number) {
+    auto trackOf = [&](const Uuid& self, const Uuid& seq, uint32_t id, uint32_t number) {
         Set s;
-        s.uuid(0x3c0a, ids[self]);
-        s.u32(0x4801, 1);
+        s.uuid(0x3c0a, self);
+        s.u32(0x4801, id);
         s.u32(0x4804, number);
         s.text(0x4802, trackName);
-        s.uuid(0x4803, ids[seq]);
+        s.uuid(0x4803, seq);
         s.rational(0x4b01, rate.num, rate.den);
         s.i64(0x4b02, 0);
         putBytes(out, setKlv(0x3b, s));
     };
-    auto sequence = [&](Id self, Id component) {
+    auto track = [&](Id self, Id seq, uint32_t number) { trackOf(ids[self], ids[seq], 1, number); };
+    auto sequenceOf = [&](const Uuid& self, const Uuid& component) {
         Set s;
-        s.uuid(0x3c0a, ids[self]);
+        s.uuid(0x3c0a, self);
         s.label(0x0201, dataDef);
         s.i64(0x0202, duration);
-        s.refs(0x1001, {ids[component]});
+        s.refs(0x1001, {component});
         putBytes(out, setKlv(0x0f, s));
     };
-    auto clip = [&](Id self, const Bytes& sourcePackage, uint32_t sourceTrack) {
+    auto sequence = [&](Id self, Id component) { sequenceOf(ids[self], ids[component]); };
+    auto clipOf = [&](const Uuid& self, const Bytes& sourcePackage, uint32_t sourceTrack) {
         Set s;
-        s.uuid(0x3c0a, ids[self]);
+        s.uuid(0x3c0a, self);
         s.label(0x0201, dataDef);
         s.i64(0x0202, duration);
         s.i64(0x1201, 0);
@@ -649,6 +658,8 @@ Bytes packagesImf(const std::array<Uuid, 64>& ids, const Uuid& asset, EditRate r
         s.u32(0x1102, sourceTrack);
         putBytes(out, setKlv(0x11, s));
     };
+    auto clip = [&](Id self, const Bytes& sourcePackage, uint32_t sourceTrack) { clipOf(ids[self], sourcePackage, sourceTrack); };
+    const size_t extra = more ? more->size() : 0;
     {
         Set s;
         s.uuid(0x3c0a, ids[kMaterial]);
@@ -656,12 +667,20 @@ Bytes packagesImf(const std::array<Uuid, 64>& ids, const Uuid& asset, EditRate r
         s.text(0x4402, "Material Package");
         s.item(0x4405, stamp(created));
         s.item(0x4404, stamp(created));
-        s.refs(0x4403, {ids[kMpTrack]});
+        std::vector<Uuid> tracks = {ids[kMpTrack]};
+        for (size_t i = 0; i < extra; ++i) tracks.push_back((*more)[i][0]);
+        s.refs(0x4403, tracks);
         putBytes(out, setKlv(0x36, s));
     }
     track(kMpTrack, kMpSeq, 0);
     sequence(kMpSeq, kMpClip);
     clip(kMpClip, umid(asset), 1);
+    for (size_t i = 0; i < extra; ++i) {
+        const std::array<Uuid, 7>& m = (*more)[i];
+        trackOf(m[0], m[1], uint32_t(i + 2), 0);
+        sequenceOf(m[1], m[2]);
+        clipOf(m[2], umid(asset), uint32_t(i + 2));
+    }
     {
         Set s;
         s.uuid(0x3c0a, ids[kSource]);
@@ -669,13 +688,21 @@ Bytes packagesImf(const std::array<Uuid, 64>& ids, const Uuid& asset, EditRate r
         s.text(0x4402, packageName);
         s.item(0x4405, stamp(created));
         s.item(0x4404, stamp(created));
-        s.refs(0x4403, {ids[kFpTrack]});
+        std::vector<Uuid> tracks = {ids[kFpTrack]};
+        for (size_t i = 0; i < extra; ++i) tracks.push_back((*more)[i][3]);
+        s.refs(0x4403, tracks);
         s.uuid(0x4701, ids[kDescriptor]);
         putBytes(out, setKlv(0x37, s));
     }
     track(kFpTrack, kFpSeq, trackNumber);
     sequence(kFpSeq, kFpClip);
     clip(kFpClip, Bytes(32, 0), 0);
+    for (size_t i = 0; i < extra; ++i) {
+        const std::array<Uuid, 7>& m = (*more)[i];
+        trackOf(m[3], m[4], uint32_t(i + 2), trackNumber + uint32_t(i + 1));
+        sequenceOf(m[4], m[5]);
+        clipOf(m[5], Bytes(32, 0), 0);
+    }
     return out;
 }
 
@@ -2760,6 +2787,17 @@ Bytes ulBatch(std::initializer_list<const char*> uls) {
 
 }  // namespace
 
+// A gzip member of `data`, deflated (zlib's stream as qCompress makes it, without its header and checksum).
+static std::string gzipped(const std::string& data) {
+    const QByteArray z = qCompress(reinterpret_cast<const uchar*>(data.data()), qsizetype(data.size()), 9);
+    std::string g("\x1f\x8b\x08\0\0\0\0\0\x02\xff", 10);
+    if (z.size() >= 10) g.append(z.constData() + 6, size_t(z.size() - 10));  // (4 bytes of length, 2 of header, 4 of Adler-32)
+    const uint32_t crc = crc32(data.data(), data.size()), len = uint32_t(data.size());
+    for (int i = 0; i < 4; ++i) g += char((crc >> (8 * i)) & 0xff);
+    for (int i = 0; i < 4; ++i) g += char((len >> (8 * i)) & 0xff);
+    return g;
+}
+
 bool ImfMgaSadmWriter::open(const std::string& path, const Uuid& asset, EditRate rate, int channels, const std::string& language,
                             const std::string& title, const std::string& titleVersion, const std::string& programmeId, std::string* error) {
     if (channels < 1 || channels > 128) {
@@ -2787,9 +2825,10 @@ bool ImfMgaSadmWriter::write(const int32_t* samples, size_t frames, const std::s
     // The MGA frame: two sections, the sound (index 0, identifier 0) and the S-ADM payload (index 1, identifier 2: one
     // ST 2109 payload, tag 0x12, its BER length, then version 0, format 0 (UTF-8) and the XML).
     const size_t pcm = frames * size_t(channels_) * 3;
+    const std::string xml = compress_ ? gzipped(sadm) : sadm;
     Bytes payload;
     put8(payload, 0x12);
-    const size_t value = 2 + sadm.size();
+    const size_t value = 2 + xml.size();
     if (value < 0x80) {
         put8(payload, value);
     } else {
@@ -2797,8 +2836,8 @@ bool ImfMgaSadmWriter::write(const int32_t* samples, size_t frames, const std::s
         put32(payload, value);
     }
     put8(payload, 0);
-    put8(payload, 0);
-    payload.insert(payload.end(), sadm.begin(), sadm.end());
+    put8(payload, compress_ ? 1 : 0);
+    payload.insert(payload.end(), xml.begin(), xml.end());
     buf_.clear();
     buf_.reserve(1 + 6 + pcm + 6 + payload.size());
     put8(buf_, 2);
@@ -2912,9 +2951,28 @@ bool ImfAdmWriter::open(const std::string& path, const Uuid& asset, int channels
     title_ = title.empty() ? "Untitled" : title;
     version_ = titleVersion.empty() ? "1" : titleVersion;
     programme_ = programmeId.empty() ? "APR_1001" : programmeId;
-    if (!openImfFile(path, asset, {48000, 1}, error)) return false;
+    more_.clear();
+    pending_.clear();
+    samples_ = 0;
+    if (frameWrapped()) {
+        // (frame-wrapped: whole samples to an edit unit, the tracks' channels all of them)
+        if (tracks_.empty()) tracks_ = {channels};
+        int sum = 0;
+        for (const int t : tracks_) sum += t > 0 ? t : 1 << 20;
+        if (unit_.num == 0 || unit_.den == 0 || (uint64_t(48000) * unit_.den) % unit_.num != 0 || sum != channels || tracks_.size() > 16) {
+            if (error) *error = "Frame-wrapped ADM sound here has whole samples to an edit unit and up to 16 tracks of all its channels";
+            return false;
+        }
+        for (size_t i = 1; i < tracks_.size(); ++i) {
+            std::array<Uuid, 7> ids;
+            for (Uuid& u : ids) u = newUuid();
+            more_.push_back(ids);
+        }
+    }
+    if (!openImfFile(path, asset, frameWrapped() ? unit_ : EditRate{48000, 1}, error)) return false;
     mappings_.clear();
     for (size_t i = 0; i < chna_.size(); ++i) mappings_.push_back(newUuid());
+    if (frameWrapped()) return true;
     Bytes kl;
     putUl(kl, kImfSoundElement);
     clipLengthAt_ = long(kHeaderSize + 140 + 16);
@@ -2925,7 +2983,43 @@ bool ImfAdmWriter::open(const std::string& path, const Uuid& asset, int channels
     return true;
 }
 
+void ImfAdmWriter::frameWrap(EditRate rate, std::vector<int> tracks) {
+    unit_ = rate;
+    tracks_ = std::move(tracks);
+}
+
+bool ImfAdmWriter::writeUnit(const int32_t* samples, size_t frames, std::string* error) {
+    // Each track's channels of the edit unit, in an element of its own (the first indexed: the content package's).
+    int first = 0;
+    for (size_t t = 0; t < tracks_.size(); ++t) {
+        const int n = tracks_[t];
+        buf_.resize(frames * size_t(n) * 3);
+        for (size_t i = 0; i < frames; ++i)
+            for (int c = 0; c < n; ++c) {
+                const int32_t v = std::clamp(samples[i * size_t(channels_) + size_t(first + c)], -8388607, 8388607);
+                uint8_t* d = &buf_[(i * size_t(n) + size_t(c)) * 3];
+                d[0] = uint8_t(v), d[1] = uint8_t(v >> 8), d[2] = uint8_t(v >> 16);
+            }
+        // (06.0e.2b.34.01.02.01.01.0d.01.03.01, sound 16, the count of elements, wave frame-wrapped 01, the number)
+        std::array<uint8_t, 16> key = ul(kImfSoundElement);
+        key[13] = uint8_t(tracks_.size()), key[14] = 0x01, key[15] = uint8_t(t + 1);
+        if (!writeElement(key.data(), buf_.data(), buf_.size(), error, t == 0)) return false;
+        first += n;
+    }
+    samples_ += int64_t(frames);
+    return true;
+}
+
 bool ImfAdmWriter::writePcm(const int32_t* samples, size_t frames, std::string* error) {
+    if (frameWrapped()) {
+        const size_t unit = size_t(uint64_t(48000) * unit_.den / unit_.num), width = size_t(channels_);
+        pending_.insert(pending_.end(), samples, samples + frames * width);
+        size_t used = 0;
+        for (; pending_.size() - used >= unit * width; used += unit * width)
+            if (!writeUnit(pending_.data() + used, unit, error)) return false;
+        pending_.erase(pending_.begin(), pending_.begin() + std::ptrdiff_t(used));
+        return true;
+    }
     const size_t n = frames * size_t(channels_);
     buf_.resize(n * 3);
     for (size_t i = 0; i < n; ++i) {
@@ -2940,6 +3034,11 @@ bool ImfAdmWriter::writePcm(const int32_t* samples, size_t frames, std::string* 
 }
 
 bool ImfAdmWriter::finishEssence(std::string* error) {
+    // (frame-wrapped: the last edit unit's samples, however many)
+    if (frameWrapped() && !pending_.empty()) {
+        if (!writeUnit(pending_.data(), pending_.size() / size_t(channels_), error)) return false;
+        pending_.clear();
+    }
     // The clip ends; the axml chunk's data follows in a generic stream partition of its own.
     endClip();
     return startStream(kAxmlStream, error) &&
@@ -2953,29 +3052,48 @@ const Uuid& ImfAdmWriter::referencesId() const { return ids_[kChannelSet0 + 1]; 
 const Uuid& ImfAdmWriter::chunkId() const { return ids_[kChannelSet0 + 2]; }
 const Uuid& ImfAdmWriter::metadataId() const { return ids_[kChannelSet0 + 3]; }
 
-std::array<uint8_t, 16> ImfAdmWriter::essenceContainer() const { return ul(kImfWaveContainer); }
+std::array<uint8_t, 16> ImfAdmWriter::essenceContainer() const { return ul(frameWrapped() ? kImfWaveFrameContainer : kImfWaveContainer); }
 
 std::vector<uint8_t> ImfAdmWriter::headerMetadata(int64_t duration) const {
     std::vector<PrimerEntry> entries(std::begin(kCommonPrimer), std::end(kCommonPrimer));
     entries.insert(entries.end(), std::begin(kImfSoundPrimer), std::begin(kImfSoundPrimer) + 7);  // the wave descriptor's
     entries.insert(entries.end(), std::begin(kImfAdmPrimer), std::end(kImfAdmPrimer));
+    const bool several = more_.size() > 0;
+    if (several) entries.push_back({0x3f01, "060e2b340101010406010104060b0000"});  // SubDescriptorUIDs
     Bytes out = primerOf(entries);
-    putBytes(out, packagesImf(ids_, asset_, rate_, duration, created_, kImfWaveContainer, kSoundDef, "Sound Track", 0x16010201,
-                              "File Package: SMPTE 382M clip wrapping of wave audio with ADM (SMPTE ST 2131)"));
-    {
+    const char* container = frameWrapped() ? kImfWaveFrameContainer : kImfWaveContainer;
+    const uint32_t number = frameWrapped() ? 0x16000101 | uint32_t(tracks_.size()) << 16 : 0x16010201;
+    putBytes(out, packagesImf(ids_, asset_, rate_, duration, created_, container, kSoundDef, "Sound Track", number,
+                              frameWrapped() ? "File Package: SMPTE 382M frame wrapping of wave audio with ADM (SMPTE ST 2131)"
+                                             : "File Package: SMPTE 382M clip wrapping of wave audio with ADM (SMPTE ST 2131)",
+                              nullptr, 0, several ? &more_ : nullptr));
+    if (several) {
+        // (several tracks: a multiple descriptor of each one's wave descriptor)
         Set s;
         s.uuid(0x3c0a, ids_[kDescriptor]);
-        s.refs(0xffff, {chnaId(), referencesId(), chunkId(), metadataId(), soundfieldId()});
-        s.u32(0x3006, 1);
-        s.rational(0x3001, 48000, 1);
+        s.rational(0x3001, rate_.num, rate_.den);
         s.i64(0x3002, duration);
-        s.label(0x3004, kImfWaveContainer);
+        s.label(0x3004, container);
+        std::vector<Uuid> waves = {ids_[kChannelLink0]};
+        for (const std::array<Uuid, 7>& m : more_) waves.push_back(m[6]);
+        s.refs(0x3f01, waves);
+        putBytes(out, setKlv(0x44, s));
+    }
+    for (size_t t = 0; t < std::max<size_t>(1, tracks_.size()); ++t) {
+        const int n = tracks_.empty() ? channels_ : tracks_[t];
+        Set s;
+        s.uuid(0x3c0a, !several ? ids_[kDescriptor] : t == 0 ? ids_[kChannelLink0] : more_[t - 1][6]);
+        if (t == 0) s.refs(0xffff, {chnaId(), referencesId(), chunkId(), metadataId(), soundfieldId()});
+        s.u32(0x3006, uint32_t(t + 1));
+        s.rational(0x3001, rate_.num, rate_.den);
+        s.i64(0x3002, duration);
+        s.label(0x3004, container);
         s.rational(0x3d03, 48000, 1);
         s.u8(0x3d02, 0);
-        s.u32(0x3d07, uint32_t(channels_));
+        s.u32(0x3d07, uint32_t(n));
         s.u32(0x3d01, 24);
-        s.u16(0x3d0a, uint32_t(3 * channels_));
-        s.u32(0x3d09, uint32_t(48000 * 3 * channels_));
+        s.u16(0x3d0a, uint32_t(3 * n));
+        s.u32(0x3d09, uint32_t(48000 * 3 * n));
         s.label(0x3d32, kAssignment);
         putBytes(out, setKlv(0x48, s));
     }
@@ -3044,7 +3162,25 @@ std::vector<uint8_t> ImfAdmWriter::headerMetadata(int64_t duration) const {
 
 std::vector<uint8_t> ImfAdmWriter::indexSegments() const {
     Set s;
-    indexBase(s, rate_, 0, samples_, uint32_t(3 * channels_));
+    if (frameWrapped()) {
+        // Each edit unit its elements of the same size (the last's can be shorter: indexed as the others), at their
+        // offsets in the content package.
+        const uint64_t unit = uint64_t(48000) * unit_.den / unit_.num;
+        uint64_t bytes = 0;
+        Bytes delta;
+        put32(delta, uint64_t(tracks_.size()));
+        put32(delta, 6);
+        for (const int n : tracks_) {
+            put8(delta, 0);
+            put8(delta, 0);
+            put32(delta, bytes);
+            bytes += 20 + unit * 3 * uint64_t(n);
+        }
+        indexBase(s, rate_, 0, frames(), uint32_t(bytes));
+        s.item(0x3f09, delta);
+    } else {
+        indexBase(s, rate_, 0, samples_, uint32_t(3 * channels_));
+    }
     Bytes entries;
     put32(entries, 0);
     put32(entries, 11);
@@ -3203,6 +3339,9 @@ bool ImfTrackReader::open(const std::string& path, std::string* error, bool imfP
     targets_.clear();
     elements_.clear();
     clipAt_ = clipSize_ = 0;
+    sound_.clear();
+    samples_ = 0;
+    frameWrapped_ = false;
     resources_.clear();
     adm_ = false;
     sampleRate_ = 48000;
@@ -3230,6 +3369,8 @@ bool ImfTrackReader::open(const std::string& path, std::string* error, bool imfP
     // Every KLV in turn: the header's sets (the file package's id, the sound's channels) and the essence elements
     // (06.0e.2b.34.01.02.01.01.0d.01.03.01, byte 12 the item: 15 picture, 16 sound, 17 data).
     bool sound = false, text = false, iab = false, mga = false, events = false;
+    std::vector<std::pair<uint32_t, int>> waves;  // each wave descriptor's linked track ID and channels
+    std::map<uint32_t, uint32_t> trackNumbers;     // a track's number by its ID (the file package's tracks)
     for (uint64_t at = 0; at + 17 <= file.size;) {
         uint8_t key[16];
         uint64_t length = 0, head = 0;
@@ -3347,14 +3488,35 @@ bool ImfTrackReader::open(const std::string& path, std::string* error, bool imfP
                 if (!bodyFrames_.empty()) ++bodyFrames_.back();
                 const int lengthBytes = int(head) - 16;
                 lengthBytes_ = lengthBytes_ < 0 || lengthBytes_ == lengthBytes ? lengthBytes : 0;
-            } else if (key[12] == 0x16 || key[12] == 0x17) {
+            } else if (key[12] == 0x16) {
+                // Sound: each track's elements in turn (one, clip-wrapped, or one an edit unit, frame-wrapped).
+                if (text) return fail(path + " mixes sound and text");
+                sound = true;
+                const uint32_t number = uint32_t(key[12]) << 24 | uint32_t(key[13]) << 16 | uint32_t(key[14]) << 8 | key[15];
+                auto t = std::find_if(sound_.begin(), sound_.end(), [&](const SoundTrack& x) { return x.number == number; });
+                if (t == sound_.end()) {
+                    if (sound_.size() >= 64) return fail(path + " has too many sound tracks");
+                    t = sound_.insert(sound_.end(), SoundTrack{number, 0, {}, {}});
+                }
+                if (t->runs.size() >= (size_t(1) << 24)) return fail(path + " has too many sound elements");
+                t->runs.emplace_back(value, length);
+            } else if (key[12] == 0x17) {
                 if (clipSize_ || sound || text) return fail(path + " is not clip-wrapped");
-                (key[12] == 0x16 ? sound : text) = true;
+                text = true;
                 // (a TimedEventsDataElement: 0d.01.03.01.17.01.10, its last byte 01, or 00 as 8.2 lets readers take)
                 events = key[12] == 0x17 && key[13] == 0x01 && key[14] == 0x10;
                 clipAt_ = value;
                 clipSize_ = length;
             }
+        } else if (std::memcmp(key, set, 6) == 0 && length < (1u << 20) && key[14] == 0x3b) {
+            // A track: its ID and number (a file package's sound track numbered as its essence elements are keyed).
+            Bytes v(static_cast<size_t>(length));
+            if (!file.read(v.data(), v.size())) return fail(path + " is damaged");
+            const auto it = items(v);
+            const auto id = it.find(0x4801), number = it.find(0x4804);
+            if (id != it.end() && id->second.size() == 4 && number != it.end() && number->second.size() == 4 && beOf(number->second) &&
+                trackNumbers.size() < 256)
+                trackNumbers[uint32_t(beOf(id->second))] = uint32_t(beOf(number->second));
         } else if (std::memcmp(key, set, 6) == 0 && length < (1u << 20) &&
                    (key[14] == 0x2f || key[14] == 0x37 || key[14] == 0x48 || key[14] == 0x29 || key[14] == 0x28 || key[14] == 0x64 || key[14] == 0x7b)) {
             Bytes v(static_cast<size_t>(length));
@@ -3370,7 +3532,11 @@ bool ImfTrackReader::open(const std::string& path, std::string* error, bool imfP
                 // (the file package's UMID: the material number, a UUID, after its 16-byte label)
                 if (auto u = it.find(0x4401); u != it.end() && u->second.size() == 32) std::copy(u->second.begin() + 16, u->second.end(), asset_.begin());
             } else {
-                if (auto c = it.find(0x3d07); c != it.end() && key[14] == 0x48) channels_ = int(beOf(c->second));
+                if (auto c = it.find(0x3d07); c != it.end() && key[14] == 0x48) {
+                    channels_ = int(std::min<uint64_t>(beOf(c->second), 4096));
+                    const auto link = it.find(0x3006);
+                    if (waves.size() < 64) waves.emplace_back(link != it.end() && link->second.size() == 4 ? uint32_t(beOf(link->second)) : 0, channels_);
+                }
                 if (key[14] == 0x48) {
                     // (sound labelled as ADM content: ST 2131's AudioLabelingFrameworkADMContent)
                     if (auto a = it.find(0x3d32); a != it.end() && a->second.size() == 16)
@@ -3443,38 +3609,70 @@ bool ImfTrackReader::open(const std::string& path, std::string* error, bool imfP
     // (an edit rate a frame count can be turned into a time with)
     if (!text && (rate_.num == 0 || rate_.den == 0 || rate_.value() < 1 || rate_.value() > 192000))
         return fail(path + " has no edit rate Montage reads");
+    // Sound: each track's channels, by the wave descriptor linked to it (one descriptor: all of them), and its samples.
+    if (sound) {
+        for (const SoundTrack& t : sound_) frameWrapped_ = frameWrapped_ || t.runs.size() > 1;
+        if (sound_.size() > 1 && !iab && !mga) {
+            channels_ = 0;
+            for (size_t k = 0; k < sound_.size(); ++k) {
+                SoundTrack& t = sound_[k];
+                for (const auto& [linked, n] : waves)
+                    if (const auto tn = trackNumbers.find(linked); tn != trackNumbers.end() && tn->second == t.number) t.channels = n;
+                if (!t.channels && waves.size() == sound_.size()) t.channels = waves[k].second;  // (unlinked: in order)
+                if (t.channels <= 0) return fail(path + " has a sound track whose channels it does not say");
+                channels_ += t.channels;
+            }
+        } else if (!sound_.empty()) {
+            sound_[0].channels = channels_;
+        }
+        samples_ = sound_.empty() ? 0 : INT64_MAX;
+        for (SoundTrack& t : sound_) {
+            int64_t n = 0;
+            for (const auto& [at, size] : t.runs) {
+                t.starts.push_back(n);
+                n += t.channels > 0 ? int64_t(size / (3 * uint64_t(t.channels))) : 0;
+            }
+            samples_ = std::min(samples_, n);
+        }
+        if (sound_.size() == 1 && sound_[0].runs.size() == 1) clipAt_ = sound_[0].runs[0].first, clipSize_ = sound_[0].runs[0].second;
+    }
+    // (IAB and MGA: every element of the track, each holding one frame or, clip-wrapped, all of them)
+    std::vector<std::pair<uint64_t, uint64_t>> runs;
+    for (const SoundTrack& t : sound_) runs.insert(runs.end(), t.runs.begin(), t.runs.end());
     if (iab && sound && elements_.empty()) {
         // The bitstream's frames, one after another in the clip: each an (empty) preamble and an IAFrame, both
         // tagged and with a 4-byte length.
-        const uint64_t end = clipAt_ + clipSize_;
-        for (uint64_t at = clipAt_; at < end;) {
-            uint8_t h[5];
-            if (!file.seek(at) || !file.read(h, 5) || h[0] != 0x01) return fail(path + " has a damaged IA bitstream");
-            uint64_t next = at + 5 + readBe(h + 1, 4);
-            if (next + 5 > end || !file.seek(next) || !file.read(h, 5) || h[0] != 0x02) return fail(path + " has a damaged IA bitstream");
-            next += 5 + readBe(h + 1, 4);
-            if (next > end || elements_.size() >= (size_t(1) << 24)) return fail(path + " has a damaged IA bitstream");
-            elements_.emplace_back(at, next - at);
-            at = next;
+        for (const auto& [runAt, runSize] : runs) {
+            for (uint64_t at = runAt, end = runAt + runSize; at < end;) {
+                uint8_t h[5];
+                if (!file.seek(at) || !file.read(h, 5) || h[0] != 0x01) return fail(path + " has a damaged IA bitstream");
+                uint64_t next = at + 5 + readBe(h + 1, 4);
+                if (next + 5 > end || !file.seek(next) || !file.read(h, 5) || h[0] != 0x02) return fail(path + " has a damaged IA bitstream");
+                next += 5 + readBe(h + 1, 4);
+                if (next > end || elements_.size() >= (size_t(1) << 24)) return fail(path + " has a damaged IA bitstream");
+                elements_.emplace_back(at, next - at);
+                at = next;
+            }
         }
         kind_ = Kind::Iab;
     } else if (mga && sound && elements_.empty()) {
         // MGA frames, one after another in the clip: a section count, then each section's index, identifier and
         // 4-byte length before its data.
         if (channels_ <= 0 || channels_ > 4096) return fail(path + " has no channels");
-        const uint64_t end = clipAt_ + clipSize_;
-        for (uint64_t at = clipAt_; at < end;) {
-            uint8_t count = 0;
-            if (!file.seek(at) || !file.read(&count, 1) || count < 2) return fail(path + " has a damaged MGA frame");
-            uint64_t next = at + 1;
-            for (int k = 0; k < count; ++k) {
-                uint8_t h[6];
-                if (next + 6 > end || !file.seek(next) || !file.read(h, 6)) return fail(path + " has a damaged MGA frame");
-                next += 6 + readBe(h + 2, 4);
+        for (const auto& [runAt, runSize] : runs) {
+            for (uint64_t at = runAt, end = runAt + runSize; at < end;) {
+                uint8_t count = 0;
+                if (!file.seek(at) || !file.read(&count, 1) || count < 2) return fail(path + " has a damaged MGA frame");
+                uint64_t next = at + 1;
+                for (int k = 0; k < count; ++k) {
+                    uint8_t h[6];
+                    if (next + 6 > end || !file.seek(next) || !file.read(h, 6)) return fail(path + " has a damaged MGA frame");
+                    next += 6 + readBe(h + 2, 4);
+                }
+                if (next > end || elements_.size() >= (size_t(1) << 24)) return fail(path + " has a damaged MGA frame");
+                elements_.emplace_back(at, next - at);
+                at = next;
             }
-            if (next > end || elements_.size() >= (size_t(1) << 24)) return fail(path + " has a damaged MGA frame");
-            elements_.emplace_back(at, next - at);
-            at = next;
         }
         kind_ = Kind::Mga;
     } else if (!elements_.empty() && !sound && !text) kind_ = Kind::Picture;
@@ -3542,22 +3740,36 @@ bool ImfTrackReader::frame(int64_t index, std::vector<uint8_t>& out, std::string
 }
 
 bool ImfTrackReader::pcm(int64_t first, int64_t count, std::vector<int32_t>& out, std::string* error) const {
-    const uint64_t frame = 3 * uint64_t(std::max(1, channels_));
+    auto fail = [&] {
+        if (error) *error = "Cannot read the sound of " + path_;
+        return false;
+    };
     File file;
-    if (kind_ != Kind::Sound || first < 0 || count < 0 || first > samples() || count > samples() - first || !openRead(file, path_) ||
-        !file.seek(clipAt_ + uint64_t(first) * frame)) {
-        if (error) *error = "Cannot read the sound of " + path_;
-        return false;
-    }
-    Bytes b(size_t(uint64_t(count) * frame));
-    if (!file.read(b.data(), b.size())) {
-        if (error) *error = "Cannot read the sound of " + path_;
-        return false;
-    }
-    out.resize(b.size() / 3);
-    for (size_t i = 0; i < out.size(); ++i) {
-        const uint32_t v = uint32_t(b[3 * i]) | uint32_t(b[3 * i + 1]) << 8 | uint32_t(b[3 * i + 2]) << 16;
-        out[i] = int32_t(v << 8) >> 8;
+    if (kind_ != Kind::Sound || first < 0 || count < 0 || first > samples() || count > samples() - first || !openRead(file, path_)) return fail();
+    out.assign(size_t(count) * size_t(std::max(1, channels_)), 0);
+    // Each track's channels in turn, numbered on from the track before; from each of its elements that holds them.
+    int base = 0;
+    Bytes b;
+    for (const SoundTrack& t : sound_) {
+        const uint64_t frame = 3 * uint64_t(std::max(1, t.channels));
+        int64_t at = first;
+        while (at < first + count) {
+            const size_t k = size_t(std::upper_bound(t.starts.begin(), t.starts.end(), at) - t.starts.begin()) - 1;
+            if (k >= t.runs.size()) return fail();
+            const int64_t inRun = int64_t(t.runs[k].second / frame) - (at - t.starts[k]);
+            const int64_t n = std::min(first + count - at, inRun);
+            if (n <= 0 || !file.seek(t.runs[k].first + uint64_t(at - t.starts[k]) * frame)) return fail();
+            b.resize(size_t(uint64_t(n) * frame));
+            if (!file.read(b.data(), b.size())) return fail();
+            for (int64_t i = 0; i < n; ++i)
+                for (int c = 0; c < t.channels; ++c) {
+                    const uint8_t* d = b.data() + size_t(i) * size_t(frame) + 3 * size_t(c);
+                    const uint32_t v = uint32_t(d[0]) | uint32_t(d[1]) << 8 | uint32_t(d[2]) << 16;
+                    out[size_t(at - first + i) * size_t(channels_) + size_t(base + c)] = int32_t(v << 8) >> 8;
+                }
+            at += n;
+        }
+        base += t.channels;
     }
     return true;
 }
@@ -3605,7 +3817,7 @@ bool ImfTrackReader::mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::str
             }
         } else if (idx >= 1 && idx <= 0xfe && ident == 2 && sadm && !gotSadm && len > 0) {
             // An ST 2109 payload: its tag (an ASN.1 OID sub-identifier, S-ADM's 0x12), its BER length, then S-ADM's
-            // version and format (0: UTF-8; gzip is not read) and the XML.
+            // version and format (0: UTF-8, 1: gzip) and the XML.
             size_t p = 0;
             uint32_t tag = 0;
             while (p < len && (d[p] & 0x80)) tag = tag << 7 | (d[p++] & 0x7f);
@@ -3621,11 +3833,19 @@ bool ImfTrackReader::mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::str
             }
             if (vlen > len - p) return fail();
             if (tag == 0x12 && vlen >= 2) {
-                if (d[p + 1] != 0) {
-                    if (error) *error = "Compressed S-ADM is not read (" + path_ + ")";
+                // (format 1: the XML gzip-compressed)
+                if (d[p + 1] == 1) {
+                    std::string why;
+                    if (!gunzip(std::string(reinterpret_cast<const char*>(d + p + 2), vlen - 2), *sadm, &why, size_t(64) << 20)) {
+                        if (error) *error = "Damaged compressed S-ADM in " + path_ + (why.empty() ? "" : ": " + why);
+                        return false;
+                    }
+                } else if (d[p + 1] == 0) {
+                    sadm->assign(reinterpret_cast<const char*>(d + p + 2), vlen - 2);
+                } else {
+                    if (error) *error = "S-ADM of an unknown format in " + path_;
                     return false;
                 }
-                sadm->assign(reinterpret_cast<const char*>(d + p + 2), vlen - 2);
                 gotSadm = true;
             }
         }

@@ -12113,9 +12113,27 @@ void MainWindow::importTimelineFrom(QString path) {
         out.sequence = b.sequences.empty() ? 0 : b.sequences.front();
         return out;
     };
+    // An IMF package whose ADM sound has several programmes: the one to bring in.
+    std::string programme;
+    if (imf) {
+        const std::vector<std::pair<std::string, std::string>> programmes = imfAdmProgrammes(path.toStdString());
+        if (programmes.size() > 1) {
+            QStringList names;
+            for (const auto& [id, name] : programmes)
+                names << (name.empty() ? QString::fromStdString(id) : tr("%1 (%2)").arg(QString::fromStdString(name), QString::fromStdString(id)));
+            QInputDialog ask(this);
+            ask.setObjectName(QStringLiteral("admProgrammeChoice"));
+            ask.setWindowTitle(tr("Import Timeline"));
+            ask.setLabelText(tr("The package's immersive sound has %n programme(s). Bring in:", "", int(programmes.size())));
+            ask.setComboBoxItems(names);
+            ask.setComboBoxEditable(false);
+            if (ask.exec() != QDialog::Accepted) return;
+            programme = programmes[size_t(std::max<qsizetype>(0, names.indexOf(ask.textValue())))].first;
+        }
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     state_->edit(tr("Import Timeline"), [&](Project& p, Sequence&) {
-        r = imf                               ? importImf(p, path.toStdString(), prober)
+        r = imf                               ? importImf(p, path.toStdString(), prober, programme)
             : ext == "aaf"                    ? importAaf(p, path.toStdString(), prober)
             : ext == "avb"                    ? importBin(p)
             : ext == "dawproject"             ? importDawProject(p, path.toStdString(), fps, prober)

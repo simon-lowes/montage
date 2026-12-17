@@ -4032,12 +4032,46 @@ bool isImfPackage(const std::string& path) {
     return head.open(QIODevice::ReadOnly) && head.read(4096).contains("CompositionPlaylist");
 }
 
-ImportResult importImf(Project& p, const std::string& path, const MediaProber& probe) {
-    ImportResult res;
+namespace {
+
+// The composition a package path names: a CPL, or a folder's or asset map's latest.
+std::string compositionAt(const std::string& path) {
     const QFileInfo fi(QString::fromStdString(path));
-    std::string cpl = path;
-    if (fi.isDir()) cpl = imfCompositionIn(path);
-    else if (fi.fileName().compare("ASSETMAP.xml", Qt::CaseInsensitive) == 0) cpl = imfCompositionIn(fi.absolutePath().toStdString());
+    if (fi.isDir()) return imfCompositionIn(path);
+    if (fi.fileName().compare("ASSETMAP.xml", Qt::CaseInsensitive) == 0) return imfCompositionIn(fi.absolutePath().toStdString());
+    return path;
+}
+
+// The immersive virtual track a composition plays: ADM, else S-ADM, else IAB.
+const ImfVirtualTrack* immersiveTrackOf(const ImfComposition& c) {
+    for (const char* kind : {"ADMAudioSequence", "MGASADMSignalSequence", "IABSequence"})
+        for (const ImfVirtualTrack& t : c.tracks)
+            if (t.kind == kind && !t.resources.empty()) return &t;
+    return nullptr;
+}
+
+}  // namespace
+
+std::vector<std::pair<std::string, std::string>> imfAdmProgrammes(const std::string& path, std::string* error) {
+    const std::string cpl = compositionAt(path);
+    ImfComposition c;
+    if (cpl.empty() || !readImfComposition(cpl, c, error)) return {};
+    const ImfVirtualTrack* immersive = immersiveTrackOf(c);
+    if (!immersive || immersive->kind == "IABSequence") return {};
+    const std::map<std::string, std::string> files = imfTrackFiles(QFileInfo(QString::fromStdString(cpl)).absolutePath().toStdString());
+    for (const ImfResource& r : immersive->resources)
+        if (const auto it = files.find(r.trackFile); it != files.end()) {
+            AdmScene scene;
+            if (immersiveTrackScene(it->second, scene, error)) return scene.programmes;
+            return {};
+        }
+    if (error) *error = "The immersive sound's track files are not in the package";
+    return {};
+}
+
+ImportResult importImf(Project& p, const std::string& path, const MediaProber& probe, const std::string& admProgramme) {
+    ImportResult res;
+    const std::string cpl = compositionAt(path);
     if (cpl.empty()) {
         res.error = "There is no IMF composition in " + path;
         return res;
@@ -4118,10 +4152,7 @@ ImportResult importImf(Project& p, const std::string& path, const MediaProber& p
     b.sequence().audioLayout = channels == 8 ? "7.1" : channels == 6 ? "5.1" : "stereo";
     // Immersive sound (ADM, else S-ADM, else IAB): a mono track for each of its bed's speakers and each object, playing
     // that channel of the track file, panned to the speaker or moving as the object does; the main sound is muted.
-    const ImfVirtualTrack* immersive = nullptr;
-    for (const char* kind : {"ADMAudioSequence", "MGASADMSignalSequence", "IABSequence"})
-        for (const ImfVirtualTrack& t : c.tracks)
-            if (!immersive && t.kind == kind && !t.resources.empty()) immersive = &t;
+    const ImfVirtualTrack* immersive = immersiveTrackOf(c);
     if (immersive) {
         std::map<std::string, AdmScene> scenes;  // by track file
         auto sceneOf = [&](const ImfResource& r) -> const AdmScene* {
@@ -4131,7 +4162,7 @@ ImportResult importImf(Project& p, const std::string& path, const MediaProber& p
             if (added) {
                 std::string err;
                 std::vector<std::string> warnings;
-                if (!immersiveTrackScene(it->second, at->second, &err, &warnings)) {
+                if (!immersiveTrackScene(it->second, at->second, &err, &warnings, admProgramme)) {
                     b.warn("The immersive sound in " + it->second + " was not read: " + err);
                     at->second = AdmScene();
                 }

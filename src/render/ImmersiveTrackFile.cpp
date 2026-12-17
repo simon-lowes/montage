@@ -93,11 +93,13 @@ bool immersiveTrackInfo(const std::string& mxf, ImmersiveTrackInfo& info, std::s
     return openTrack(mxf, r, info, error);
 }
 
-bool immersiveTrackScene(const std::string& mxf, AdmScene& out, std::string* error, std::vector<std::string>* warnings) {
+bool immersiveTrackScene(const std::string& mxf, AdmScene& out, std::string* error, std::vector<std::string>* warnings,
+                         const std::string& programme) {
     dcp::ImfTrackReader r;
     ImmersiveTrackInfo info;
     if (!openTrack(mxf, r, info, error)) return false;
     AdmScene sc;
+    sc.programme = programme;
     sc.rate = info.sampleRate;
     sc.channels = info.channels;
     if (info.kind == ImmersiveTrackInfo::Kind::Adm) {

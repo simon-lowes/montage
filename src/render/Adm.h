@@ -90,6 +90,10 @@ struct AdmBlock {
 };
 struct AdmScene {
     std::string title;
+    // The programme read (its audioProgrammeID): set before parseAdm to read that one ("" the first); and every
+    // programme the description has, its ID and name, so each can be offered.
+    std::string programme;
+    std::vector<std::pair<std::string, std::string>> programmes;
     int rate = 48000;
     int64_t samples = 0;
     int channels = 0;    // channels of the sound
@@ -126,9 +130,10 @@ std::vector<AdmTrack> admTracks(const AdmScene& scene);
 // programme's start.
 std::string sadmFrame(const AdmScene& scene, int64_t index, int64_t start, int64_t length, const std::string& flowId);
 
-// Reads an ADM document (ebuCoreMain, audioFormatExtended) or an S-ADM frame (BS.2125) into `out`: its first programme's
-// bed (speakers named by BS.2094's common definitions or their speakerLabel, matched to the smallest layout that has
-// them all) and objects (cartesian or polar positions), on the channels `tracks` gives each track UID (a chna chunk's,
+// Reads an ADM document (ebuCoreMain, audioFormatExtended) or an S-ADM frame (BS.2125) into `out`: the programme
+// out.programme names (the first when it is empty, or names none the document has; out.programme is then the one read),
+// listing them all in out.programmes. Its bed (speakers named by BS.2094's common definitions or their speakerLabel,
+// matched to the smallest layout that has them all) and objects (cartesian or polar positions), on the channels `tracks` gives each track UID (a chna chunk's,
 // an MXF file's ADM channel mapping; an S-ADM frame's transport track format when empty). An S-ADM frame's blocks are
 // appended to those `out` already holds (merging a block that only stays put), so a stream of frames reads into one
 // scene. False, with the reason, when it holds no programme Montage reads.

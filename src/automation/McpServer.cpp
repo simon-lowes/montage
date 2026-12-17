@@ -17252,22 +17252,33 @@ void McpServer::Impl::addTools() {
         "their custom columns as metadata, its sequences as an AAF of them would come in, the first opened; Media "
         "Composer's MXF media found by mob ID under any \"Avid MediaFiles\" folder), or an IMF package (its folder, asset map or a composition playlist: the "
         "pictures, each sound track by language and kind with the first programme heard, the timed text as caption "
-        "tracks; a supplemental's track files found in the packages beside it).",
+        "tracks, immersive sound (ADM, S-ADM or IAB) as a track for each bed speaker and object; a supplemental's track "
+        "files found in the packages beside it).",
         R"json({"type":"object","properties":{"input":{"type":"string"},"project":{"type":"string","description":"The .montage file to write"},
-            "fps":{"type":"number","description":"Frame rate for an EDL (default 30)"}},"required":["input","project"]})json",
+            "fps":{"type":"number","description":"Frame rate for an EDL (default 30)"},
+            "programme":{"type":"string","description":"An IMF package's ADM or S-ADM sound: the programme to bring in (its audioProgrammeID; default the first). The result lists them all under adm_programmes"}},
+            "required":["input","project"]})json",
         false, [](const QJsonObject& a) {
             std::string in = absolute(need(a, "input")).toStdString();
             const MediaProber prober = [](const std::string& file, MediaItem& m) { return probeMedia(file, m, nullptr); };
             if (isImfPackage(in)) {
                 Loaded l;
                 l.path = absolute(need(a, "project"));
-                const ImportResult r = importImf(l.project, in, prober);
+                const std::vector<std::pair<std::string, std::string>> programmes = imfAdmProgrammes(in);
+                const std::string programme = str(a, "programme").toStdString();
+                if (!programme.empty() && std::none_of(programmes.begin(), programmes.end(), [&](const auto& pr) { return pr.first == programme; }))
+                    throw ArgError{QStringLiteral("The package's immersive sound has no programme %1").arg(QString::fromStdString(programme))};
+                const ImportResult r = importImf(l.project, in, prober, programme);
                 if (!r.ok) return fail(QString::fromStdString(r.error));
                 save(l);
                 QString note = QStringLiteral("Opened the IMF composition as %1 in %2").arg(QString::fromStdString(l.seq().name), l.path);
                 for (const auto& o : r.offline) note += "\nOffline: " + QString::fromStdString(o);
                 for (const auto& w : r.warnings) note += "\nWarning: " + QString::fromStdString(w);
-                return ok(note, projectJson(l.project));
+                QJsonObject out = projectJson(l.project);
+                QJsonArray listed;
+                for (const auto& [id, name] : programmes) listed.append(QJsonObject{{"id", QString::fromStdString(id)}, {"name", QString::fromStdString(name)}});
+                out["adm_programmes"] = listed;
+                return ok(note, out);
             }
             if (std::filesystem::is_directory(in)) in += "/Info.fcpxml";
             std::ifstream f(in, std::ios::binary);

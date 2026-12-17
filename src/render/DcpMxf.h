@@ -542,6 +542,9 @@ public:
               const std::string& titleVersion, const std::string& programmeId, std::string* error = nullptr);
     // One edit unit: `frames` sample frames, and its S-ADM frame's XML.
     bool write(const int32_t* samples, size_t frames, const std::string& sadm, std::string* error = nullptr);
+    // Each frame's S-ADM gzip-compressed (its format byte 1), as ST 2127-10 allows.
+    void compressSadm(bool on) { compress_ = on; }
+    bool sadmCompressed() const { return compress_; }
     EditRate rate() const { return rate_; }
     int channels() const { return channels_; }
     const Uuid& soundfieldId() const;
@@ -568,6 +571,7 @@ protected:
 
 private:
     int channels_ = 2;
+    bool compress_ = false;
     std::string language_ = "en", title_, version_, programme_ = "APR_1001";
     std::vector<uint8_t> buf_;
 };
@@ -585,9 +589,15 @@ public:
     bool open(const std::string& path, const Uuid& asset, int channels, std::vector<AdmChannelMapping> chna, std::string axml,
               const std::string& language, const std::string& title, const std::string& titleVersion, const std::string& programmeId,
               std::string* error = nullptr);
+    // (Call before open.) The sound frame-wrapped, an element each edit unit of `rate` (a whole number of samples at
+    // 48 kHz) rather than one clip; with `tracks`, the channels of each of several sound tracks (adding up to
+    // channels()), each with a wave descriptor of its own linked to it and its element in turn in each edit unit,
+    // the ADM's local channels numbered on from one track to the next.
+    void frameWrap(EditRate rate, std::vector<int> tracks = {});
+    bool frameWrapped() const { return unit_.num != 0; }
     bool writePcm(const int32_t* samples, size_t frames, std::string* error = nullptr);
     int channels() const { return channels_; }
-    int64_t duration() const override { return samples_; }
+    int64_t duration() const override { return frameWrapped() ? frames() : samples_; }
     const Uuid& soundfieldId() const;
     const Uuid& soundfieldLink() const;
     const Uuid& chnaId() const;
@@ -619,6 +629,11 @@ private:
     std::string axml_;
     std::string language_ = "en", title_, version_, programme_ = "APR_1001";
     std::vector<uint8_t> buf_;
+    EditRate unit_{0, 0};                    // frame-wrapped: the edit rate (0: clip-wrapped)
+    std::vector<int> tracks_;                // frame-wrapped: each track's channels
+    std::vector<std::array<Uuid, 7>> more_;  // the tracks after the first: their packages' sets and wave descriptor
+    std::vector<int32_t> pending_;           // samples of an edit unit not yet written
+    bool writeUnit(const int32_t* samples, size_t frames, std::string* error);
 };
 
 // SMPTE ST 2067-2 timed text: one IMSC 1.1 document (the whole composition's, times from its start) clip-wrapped as
@@ -744,7 +759,11 @@ public:
     };
     const std::vector<TargetFrame>& targetFrames() const { return targets_; }
     bool targetFrame(size_t i, std::vector<uint8_t>& out, std::string* error = nullptr) const;
-    int64_t samples() const { return channels_ > 0 ? int64_t(clipSize_ / (3 * uint64_t(channels_))) : 0; }
+    int64_t samples() const { return samples_; }
+    // Sound: its tracks (an MXF file may carry several, each its own channels, numbered on from the track before), and
+    // whether any is frame-wrapped (an element per edit unit) rather than clip-wrapped.
+    int soundTracks() const { return int(sound_.size()); }
+    bool frameWrapped() const { return frameWrapped_; }
     bool frame(int64_t index, std::vector<uint8_t>& out, std::string* error = nullptr) const;
     // `count` sample frames from `first`, interleaved, as 24-bit integers (past the end: false).
     bool pcm(int64_t first, int64_t count, std::vector<int32_t>& out, std::string* error = nullptr) const;
@@ -795,7 +814,18 @@ private:
     int64_t containerDuration_ = -1;
     std::vector<TargetFrame> targets_;
     std::vector<std::pair<uint64_t, uint64_t>> elements_;  // picture frames: offset and size of each value
-    uint64_t clipAt_ = 0, clipSize_ = 0;                    // sound or timed text: the one element's value
+    uint64_t clipAt_ = 0, clipSize_ = 0;                    // timed text: the one element's value
+    // Sound (or IAB or MGA): each track's elements (one when clip-wrapped), its channels and where each element's
+    // samples start.
+    struct SoundTrack {
+        uint32_t number = 0;  // its essence elements' track number (the key's last four bytes)
+        int channels = 0;
+        std::vector<std::pair<uint64_t, uint64_t>> runs;
+        std::vector<int64_t> starts;
+    };
+    std::vector<SoundTrack> sound_;
+    int64_t samples_ = 0;
+    bool frameWrapped_ = false;
 };
 
 }  // namespace montage::dcp

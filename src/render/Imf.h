@@ -271,7 +271,12 @@ std::map<std::string, std::string> imfTrackFiles(const std::string& folder);
 // virtual track on an audio track of its own (the first programme heard, the others muted), each timed text track as a
 // caption track, the track files found in its package and those beside it.
 // Timed events (ST 2067-206) come back as the sequence's markers, and each segment of several starts at a chapter marker.
-ImportResult importImf(Project& p, const std::string& path, const MediaProber& probe = {});
+// Immersive sound (ADM, else S-ADM, else IAB) comes in as its bed and objects: of the ADM programme `admProgramme` names
+// (its audioProgrammeID; "" the first).
+ImportResult importImf(Project& p, const std::string& path, const MediaProber& probe = {}, const std::string& admProgramme = {});
+// The programmes of a composition's ADM or S-ADM sound (each one's audioProgrammeID and name), to offer when there are
+// several; empty when it has no such sound.
+std::vector<std::pair<std::string, std::string>> imfAdmProgrammes(const std::string& path, std::string* error = nullptr);
 // Whether `path` is an IMF package to open with importImf: a folder with an asset map, an asset map, or a composition
 // playlist.
 bool isImfPackage(const std::string& path);
