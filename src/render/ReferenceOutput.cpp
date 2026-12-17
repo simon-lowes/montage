@@ -384,6 +384,8 @@ void Scheduler::setPosition(FrameTime t, double speed) {
     std::lock_guard lock(m_);
     position_ = t;
     speed_ = speed;
+    ++positionsGiven_;
+    positionGivenAt_ = std::chrono::steady_clock::now();
 }
 
 void Scheduler::setAudioSource(AudioSource source) {
@@ -505,6 +507,10 @@ void Scheduler::sendLoop() {
     std::vector<float> audio;
     const double modeFps = mode_.fps.toDouble() > 0 ? mode_.fps.toDouble() : 25;
     const double seqFps = seqFps_.toDouble();
+    const bool sameRate = std::fabs(modeFps - seqFps) < 1e-6;
+    FrameTime running = -1;  // (playing at normal speed at the sequence's rate: the frame due last tick, and its way)
+    int runningDir = 0;
+    uint64_t positionsSeen = 0;
     while (running_) {
         FrameTime pos = 0, target = 0, second = -1;
         double speed = 0;
@@ -518,8 +524,34 @@ void Scheduler::sendLoop() {
             source = audio_;
             const int dir = speed > 0 ? 1 : speed < 0 ? -1 : 0;
             target = pos + FrameTime(config_.videoOffset) * dir;
-            auto it = packed_.find(target);
             patch = patch_ != nullptr;
+            // Playing at normal speed at the sequence's own rate: the frame after the last one due, where it is
+            // packed. The playhead is given now and then (a playback tick; a thread that wakes late where timers are
+            // coarse), and ticks that come late go out together, so the frame at the playhead each tick would send
+            // one frame two or three times and skip the next ones. Each time the playhead is given afresh, frames four
+            // or more behind it (more than ticks that came late and are made up together) are caught up by skipping
+            // one, and a jump of more than six frames forward or three back (a seek) goes to it at once; and the
+            // frames never run past where the playhead has played on to since it was given (nor back before the last
+            // one due).
+            const bool fresh = positionsGiven_ != positionsSeen;
+            positionsSeen = positionsGiven_;
+            if (!patch && !fieldRendered_ && sameRate && (speed == 1 || speed == -1)) {
+                if (running >= 0 && runningDir == dir) {
+                    FrameTime next = running + dir;
+                    const FrameTime past = (target - next) * dir;  // (how far the playhead is past it)
+                    if (past > 6 || (fresh && past < -3)) next = target;
+                    else if (fresh && past >= 4) next += dir;
+                    const double since = std::chrono::duration<double>(std::chrono::steady_clock::now() - positionGivenAt_).count();
+                    const FrameTime reach = target + dir * FrameTime(std::floor(std::max(0.0, since) * seqFps + 1e-6));
+                    if ((next - reach) * dir > 0) next = (reach - running) * dir > 0 ? reach : running;
+                    if (packed_.count(next)) target = next;
+                }
+                running = target;
+                runningDir = dir;
+            } else {
+                running = -1;
+            }
+            auto it = packed_.find(target);
             // Field-rendered while playing: frames 2k and 2k + 1 (the other way round backwards), each a field.
             if (!patch && fieldRendered_ && dir != 0) {
                 const FrameTime even = target - (((target % 2) + 2) % 2);

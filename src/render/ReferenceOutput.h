@@ -176,7 +176,11 @@ std::string ndiColorInfo(const Signal& s);
 
 // Feeds a backend from playback: the frames rendered (any thread) are fitted, converted and packed on a thread of its
 // own, and sent on another at the device's pace, the frame at the playhead (plus the video offset) each time; a frame
-// not rendered yet repeats the last one sent. Embedded audio plays at normal speed only, from `setAudioSource`.
+// not rendered yet repeats the last one sent. Playing at normal speed at the sequence's own rate, each tick sends the
+// frame after the last one, kept within a frame of the playhead as it is given and never past where it has played on
+// to since: a playhead given now and then, or ticks that come late and then together (timers coarse on a busy
+// machine), still show each frame once in turn.
+// Embedded audio plays at normal speed only, from `setAudioSource`.
 // Field-rendered: an interlaced mode fed a sequence at its field rate (50p into 1080i50, 59.94p into 486i59.94) sends,
 // while playing, each output frame's fields from two of the sequence's frames in turn (the first field the even frame,
 // 2k, the second 2k + 1; the other way round playing backwards), so motion moves each field; parked, or at any other
@@ -262,6 +266,8 @@ private:
     uint64_t calibrationGeneration_ = 0;
     FrameTime position_ = 0;
     double speed_ = 0;
+    uint64_t positionsGiven_ = 0;  // (setPosition calls: the playhead given afresh)
+    std::chrono::steady_clock::time_point positionGivenAt_{};
     AudioSource audio_;
     Stats stats_;
 };

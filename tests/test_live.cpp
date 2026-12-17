@@ -1009,17 +1009,17 @@ private slots:
                 }
             return std::shared_ptr<const Image>(img);
         }();
-        // (played in real time from frame 100 by a player of its own, as playback does)
+        // (played in real time from frame 100 by a player of its own, as playback does: the playhead where that clock
+        // has it, which the player gives the scheduler each time it wakes, with the frames a third of a second ahead)
         std::atomic<bool> stopPlayer{false};
-        std::atomic<int64_t> playhead{100};
+        QElapsedTimer playing;
+        playing.start();
+        auto playhead = [&] { return FrameTime(100 + playing.elapsed() * 25 / 1000); };
         std::thread player([&] {
-            QElapsedTimer clock;
-            clock.start();
             while (!stopPlayer) {
-                const FrameTime t = 100 + clock.elapsed() * 25 / 1000;
-                playhead = t;
+                const FrameTime t = playhead();
                 sched.setPosition(t, 1);
-                for (FrameTime f = t; f < t + 4; ++f)
+                for (FrameTime f = t; f < t + 8; ++f)
                     if (sched.wants(f)) sched.submit(f, ramp);
                 QThread::msleep(5);
             }
@@ -1057,7 +1057,7 @@ private slots:
             const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(AVPixelFormat(f->format));
             if (!d || (d->flags & AV_PIX_FMT_FLAG_RGB)) return;
             const int depth = d->comp[0].depth;
-            const int64_t at = playhead;
+            const int64_t at = playhead();
             const int64_t code = frameCodeValue(f->width, f->height, [&](int x, int y) {
                 const double v = depth > 8 ? reinterpret_cast<const uint16_t*>(f->data[0] + y * f->linesize[0])[x] / double(1 << (depth - 8)) : f->data[0][y * f->linesize[0] + x];
                 return (v - 16) / 219;
@@ -1114,7 +1114,15 @@ private slots:
         QCOMPARE(backwards, 0);
         // (nearly every frame of those four seconds came: at most one in twenty-five missed)
         const int64_t span = *distinct.rbegin() - *distinct.begin() + 1;
-        QVERIFY2(int64_t(distinct.size()) * 25 >= span * 24, qPrintable(QString("%1 of %2 frames").arg(distinct.size()).arg(span)));
+        // (with where frames went missing, should they: a picture repeated or dropped where it was recorded, a
+        // tick the server skipped, a frame the scheduler repeated because it was not packed in time)
+        const CaptureStatus cst = rec.status();
+        const ReviewStats rst = review->stats();
+        const Scheduler::Stats sst = sched.stats();
+        QVERIFY2(int64_t(distinct.size()) * 25 >= span * 24,
+                 qPrintable(QString("%1 of %2 frames; recorded %3 (%4 repeated, %5 dropped); server sent %6 (%7 skipped); scheduler sent %8 (%9 late)")
+                                .arg(distinct.size()).arg(span).arg(cst.frames).arg(cst.repeated).arg(cst.dropped)
+                                .arg(rst.encoded).arg(rst.skipped).arg(sst.sent).arg(sst.late)));
         std::sort(lags.begin(), lags.end());
         const int64_t median = lags[lags.size() / 2], most = lags[lags.size() * 95 / 100];
         qInfo("WHEP: %zu pictures, %zu frames of %lld; behind the playhead by %lld frames (median), %lld (95%%), %lld (worst)", got.size(), distinct.size(),
