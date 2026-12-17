@@ -24,6 +24,8 @@ public:
     // Whether the menu offers "Audio object" (tracks yes, buses no).
     void setObjectsAllowed(bool on) { objectsAllowed_ = on; }
     void setPan(const SurroundPan& p);  // does not emit
+    // Moved from outside (a controller's message): as a drag ending there would, emitted and held a moment.
+    void moveTo(const SurroundPan& p);
     const SurroundPan& pan() const { return pan_; }
     // Whether the position is keyed (drawn with a ring; the menu's "Animate Position" ticked).
     void setAnimated(bool on);

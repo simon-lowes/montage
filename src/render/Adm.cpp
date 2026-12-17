@@ -849,6 +849,11 @@ void admAppendBlock(std::vector<AdmBlock>& bl, AdmBlock nb) {
     bl.push_back(nb);
 }
 
+AdmPoint admPanPoint(const SurroundPan& p) {
+    const Position at = admPosition(p, true);
+    return {at.x, at.y, at.z};
+}
+
 SurroundPan admPanPosition(const AdmPoint& at) {
     SurroundPan p;
     p.width = 0;

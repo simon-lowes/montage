@@ -21,6 +21,8 @@
 #include "LiveLink.h"
 #include "MixerPanel.h"
 #include "PlaybackController.h"
+#include "SurroundPanner.h"
+#include "control/AdmOsc.h"
 #include "core/History.h"
 
 namespace montage {
@@ -204,6 +206,48 @@ bool OscControl::runTool(const QString& name, const osc::Message& m, QString* er
     return true;
 }
 
+bool OscControl::adm(const osc::Message& m, QString* error) {
+    std::string why;
+    admosc::Change c;
+    if (!admosc::parse(m, c, &why)) {
+        if (error) *error = QString::fromStdString(why);
+        return false;
+    }
+    if (!c.object) return true;  // (an ADM-OSC message Montage has no use for)
+    // Object n: the sequence's n-th audio track made an object.
+    const Sequence* seq = state_->sequence();
+    int track = -1;
+    for (int i = 0, n = 0; seq && i < int(seq->audioTracks.size()); ++i)
+        if (seq->audioTracks[size_t(i)].surround.object && ++n == c.object) track = i;
+    if (track < 0) {
+        if (error) *error = tr("No audio object %1 (a track is made one in its panner's menu)").arg(c.object);
+        return false;
+    }
+    if (c.positions()) {
+        SurroundPanner* panner = mixer_->trackSurround(track);
+        if (!panner || !panner->isVisibleTo(mixer_)) {
+            if (error) *error = tr("Audio object %1 has no surround panner").arg(c.object);
+            return false;
+        }
+        // As a drag there would move it (held a moment, so Touch and Latch passes write the move), one undo step a
+        // stream of moves.
+        panner->moveTo(admosc::apply(c, panner->pan()));
+    }
+    if (c.gainDb) {
+        QSlider* fader = mixer_->trackFader(track);
+        if (fader) {
+            mixer_->setEditMergeKey(QStringLiteral("osc-mixer"));
+            hold(fader), fader->setValue(int(std::lround(std::clamp(*c.gainDb, -60.0, 12.0) * 10)));
+            mixer_->setEditMergeKey(QString());
+        }
+    }
+    if (c.mute) {
+        QToolButton* b = mixer_->trackMute(track);
+        if (b && b->isChecked() != *c.mute) b->click();
+    }
+    return true;
+}
+
 bool OscControl::handle(const osc::Message& m, const QHostAddress& from, QString* error) {
     const QString address = QString::fromStdString(m.address);
     // Montage's own feedback (another Montage's, or its own sent back): never answered.
@@ -227,7 +271,9 @@ bool OscControl::handle(const osc::Message& m, const QHostAddress& from, QString
                           address != QLatin1String("/montage/step") && address != QLatin1String("/montage/goto");
     bool ok = true;
     const Sequence* seq = state_->sequence();
-    if (!address.startsWith(QLatin1String("/montage/"))) {
+    if (admosc::isAdmAddress(m.address)) {
+        ok = adm(m, &err);
+    } else if (!address.startsWith(QLatin1String("/montage/"))) {
         ok = fail(tr("%1 is not a Montage address (they start /montage/)").arg(address));
     } else if (released) {
         ok = true;

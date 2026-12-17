@@ -44,6 +44,12 @@ void SurroundPanner::fromWidget(QPointF p, double& x, double& y) const {
     if (d > 1) x /= d, y /= d;
 }
 
+void SurroundPanner::moveTo(const SurroundPan& p) {
+    if (p == pan_) return;
+    pan_ = p;
+    emitChange(true);
+}
+
 void SurroundPanner::emitChange(bool final, bool nudge) {
     if (final && nudge && !dragging_) nudged_.start();
     update();

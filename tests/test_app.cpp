@@ -247,6 +247,7 @@
 #include "SpeedEditorControl.h"
 #include "TangentControl.h"
 #include "control/Osc.h"
+#include "render/Adm.h"
 #include "control/SpeedEditor.h"
 #include "control/Tangent.h"
 #include "control/TangentMaps.h"
@@ -3490,6 +3491,62 @@ private slots:
         osc->stop();
         osc->setFeedbackPort(0);
         QVERIFY(!osc->isRunning());
+    }
+
+    // ADM-OSC (control/AdmOsc.h): an object-based audio tool's position messages move the matching objects' panners
+    // (object n, the n-th track made an audio object), as a drag would: one undo step, and written by a Touch pass.
+    void admOscMovesObjects() {
+        loadDemo();
+        QVERIFY(state()->edit("7.1.4", [](Project&, Sequence& s) {
+            s.audioLayout = "7.1.4";
+            s.audioTracks.at(0).output = 0, s.audioTracks.at(1).output = 0;
+            s.audioTracks.at(1).surround.object = true;  // (A1 stays in the bed: object 1 is A2)
+            return true;
+        }));
+        auto* mixer = win_->findChild<MixerPanel*>();
+        QTRY_VERIFY(mixer->trackSurround(1) && mixer->trackSurround(1)->isVisibleTo(mixer));
+        OscControl* osc = win_->oscControl();
+        QString err;
+        QVERIFY2(osc->start(0, false, &err), qPrintable(err));
+        auto a = [&](int i) -> const Track& { return state()->sequence()->audioTracks.at(size_t(i)); };
+        const SurroundPan bed = a(0).surround;
+        // Over the network socket: hard left (azimuth 90, round to the left), half way up.
+        QUdpSocket sender;
+        QVERIFY(sender.bind(QHostAddress::LocalHost, 0));
+        const std::string bytes = osc::encode({"/adm/obj/1/aed", {osc::float32(90), osc::float32(15), osc::float32(1)}});
+        const int steps = int(state()->history().undoCount());
+        sender.writeDatagram(bytes.data(), qint64(bytes.size()), QHostAddress::LocalHost, osc->port());
+        QTRY_VERIFY(std::abs(a(1).surround.x + 1) < 1e-6);
+        QVERIFY(std::abs(a(1).surround.y) < 1e-6 && std::abs(a(1).surround.z - 0.5) < 1e-6 && a(1).surround.object);
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        QVERIFY(a(0).surround == bed);  // (the bed track is no object)
+        // Cartesian, as an ADM file's object at that point is placed; the panner shows it.
+        QVERIFY2(osc->handle({"/adm/obj/1/xyz", {osc::float32(0.5f), osc::float32(-1), osc::float32(1)}}, QHostAddress::LocalHost, &err), qPrintable(err));
+        const AdmPoint at = admPanPoint(a(1).surround);
+        QVERIFY2(std::abs(at.x - 0.5) < 1e-4 && std::abs(at.y + 1) < 1e-4 && std::abs(at.z - 1) < 1e-4, qPrintable(QString("%1 %2 %3").arg(at.x).arg(at.y).arg(at.z)));
+        QVERIFY(mixer->trackSurround(1)->pan() == a(1).surround);
+        // Gain and mute on the object's strip; an object that is not there, refused.
+        QVERIFY(osc->handle({"/adm/obj/1/gain", {osc::float32(0.5f)}}));
+        QCOMPARE(a(1).volumeDb, -6.0);
+        QVERIFY(osc->handle({"/adm/obj/1/mute", {osc::int32(1)}}) && a(1).muted);
+        QVERIFY(osc->handle({"/adm/obj/1/mute", {osc::int32(0)}}) && !a(1).muted);
+        QVERIFY(!osc->handle({"/adm/obj/2/x", {osc::float32(0)}}, QHostAddress::LocalHost, &err) && err.contains("object 2"));
+        QVERIFY(osc->handle({"/adm/obj/1/name", {osc::string("Voice")}}));  // (not used: nothing to do)
+        // A Touch pass writes the moves while they come (each held a moment, as a hand holds the panner).
+        QTRY_VERIFY_WITH_TIMEOUT(!mixer->trackSurround(1)->isDragging(), 3000);
+        mixer->trackAutomationMode(1)->setCurrentIndex(int(AutomationMode::Touch));
+        const double before = a(1).surround.x;
+        mixer->playbackStarted(0);
+        for (FrameTime f = 0; f <= 40; ++f) {
+            if (f == 10) QVERIFY(osc->handle({"/adm/obj/1/aed", {osc::float32(-90), osc::float32(0), osc::float32(1)}}));
+            mixer->playbackPosition(f);
+        }
+        mixer->playbackStopped(40);
+        QVERIFY(surroundAnimated(a(1)));
+        QVERIFY2(std::abs(a(1).surroundXAuto.at(20) - 1) < 1e-6, qPrintable(QString::number(a(1).surroundXAuto.at(20))));
+        QVERIFY(std::abs(a(1).surroundXAuto.at(5) - before) < 1e-6);
+        mixer->trackAutomationMode(1)->setCurrentIndex(int(AutomationMode::Read));
+        osc->stop();
     }
 
     void speedEditor() {

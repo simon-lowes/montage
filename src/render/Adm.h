@@ -148,6 +148,8 @@ void admAppendBlock(std::vector<AdmBlock>& blocks, AdmBlock b);
 
 // The panner position (a point, width 0) that puts a sound at an ADM point: the inverse of how objects are written.
 SurroundPan admPanPosition(const AdmPoint& at);
+// And the other way: where a panner position is in ADM's coordinates, as objects are written (its height as it is).
+AdmPoint admPanPoint(const SurroundPan& p);
 
 // Writes the master to `path` (.wav). `progress` (0..1) may return false to stop (the file is removed).
 bool exportAdmBwf(const Project& p, const Sequence& s, const AdmSettings& settings, const std::string& path, AdmResult* result = nullptr,

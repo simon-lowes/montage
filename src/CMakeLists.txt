@@ -247,7 +247,7 @@ add_library(montage_engine STATIC
   control/MidiMap.h control/MidiMap.cpp
   control/MackieControl.h control/MackieControl.cpp
   control/Hui.h control/Hui.cpp
-  control/Osc.h control/Osc.cpp
+  control/Osc.h control/Osc.cpp control/AdmOsc.h control/AdmOsc.cpp
   control/Hid.h control/Hid.cpp
   control/SpeedEditor.h control/SpeedEditor.cpp
   control/Tangent.h control/Tangent.cpp
