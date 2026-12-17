@@ -2056,7 +2056,11 @@ private slots:
                 }
             rf.close(), df.close();
             QProcess pr;
-            pr.start(tool, {"-r", ref, "-d", dist, "-w", "1920", "-h", "1080", "-p", "420", "-b", "16", "-m", "path=" + json, "--json", "-o", out, "-q"});
+            // (the model named relative to the folder the program runs in: its model option is a colon-separated list
+            // with no quoting, so a Windows drive's colon would end the path)
+            pr.setWorkingDirectory(dir.path());
+            pr.start(tool, {"-r", ref, "-d", dist, "-w", "1920", "-h", "1080", "-p", "420", "-b", "16", "-m",
+                            "path=" + QFileInfo(json).fileName(), "--json", "-o", out, "-q"});
             QVERIFY2(pr.waitForFinished(300000) && pr.exitCode() == 0, pr.readAllStandardError().constData());
             QFile jf(out);
             QVERIFY(jf.open(QIODevice::ReadOnly));
