@@ -93,6 +93,7 @@ add_library(montage_engine STATIC
   automation/PythonHost.h automation/PythonHost.cpp
   automation/ScriptPanel.h automation/ScriptPanel.cpp
   core/Interchange.h core/Interchange.cpp
+  core/InterchangeCurves.h core/InterchangeCurves.cpp
   automation/McpServer.h automation/McpServer.cpp
   media/Image.h media/Image.cpp
   media/YcbcrExact.h media/YcbcrExact.cpp

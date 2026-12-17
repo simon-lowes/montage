@@ -21110,6 +21110,87 @@ private slots:
         }
     }
 
+    void aafCarriesExpressionDrivenLevels() {
+        // A mono sound 4 s long and a 90-frame clip of it, 12 frames into the sequence at 25 fps: its gain eased from
+        // -18 dB to -4 dB and its pan from -0.5 to 0.5, each with an expression on top (where Lua is built in). Written to
+        // AAF and read back, the gain is within 0.005 dB and the pan within 0.0005 of what the clip played, every frame.
+        const int rate = 48000;
+        const std::string sound = path("expression-lane.wav");
+        {
+            QFile f(QString::fromStdString(sound));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int frames = rate * 4;
+            QByteArray data;
+            QDataStream out(&data, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + frames * 2);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << quint32(frames * 2);
+            for (int i = 0; i < frames; ++i) out << qint16(8000);
+            f.write(data);
+        }
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.audioTracks.resize(1);
+        const MediaItem m = probeOrFail(p, sound);
+        p.media.push_back(m);
+        Clip c;
+        c.id = p.newId();
+        c.mediaId = m.id;
+        c.name = m.name;
+        c.start = 12;
+        c.duration = 90;
+        c.audio = makeEffect(p, "volume");
+        Param gain, pan;
+        gain.addKey(0, -18.0, Interp::ExpoOut);
+        gain.addKey(60, -4.0);
+        pan.addKey(10, -0.5, Interp::SineInOut);
+        pan.addKey(80, 0.5);
+        c.audio.params["gain_db"] = gain;
+        c.audio.params["pan"] = pan;
+        s.audioTracks[0].clips = {c};
+        const bool lua = expressionsAvailable();
+        if (lua) {
+            QVERIFY(edit::setExpression(p, s, c.id, c.audio.id, "gain_db", "value + 3 * math.sin(time * 5)").ok);
+            QVERIFY(edit::setExpression(p, s, c.id, c.audio.id, "pan", "value + 0.3 * math.sin(time * 7)").ok);
+        }
+        const Clip& played = s.audioTracks[0].clips[0];
+        QCOMPARE(played.audio.params.at("gain_db").expr.empty(), !lua);
+        std::vector<double> gainTruth, panTruth;
+        {
+            ExpressionScope expressions(&p, &s, &played);
+            for (FrameTime f = 0; f < played.duration; ++f) {
+                gainTruth.push_back(played.audio.params.at("gain_db").atTime(double(f)));
+                panTruth.push_back(played.audio.params.at("pan").atTime(double(f)));
+            }
+        }
+        const std::string aaf = path("expression-lane.aaf");
+        std::string err;
+        AafExportResult r;
+        QVERIFY2(exportAaf(p, s, aaf, &r, {}, nullptr, &err), err.c_str());
+        Project in = makeDefaultProject();
+        const ImportResult ir = importAaf(in, aaf, [](const std::string& f, MediaItem& mi) { return probeMedia(f, mi); });
+        QVERIFY2(ir.ok, ir.error.c_str());
+        const Sequence* rs = in.findSequence(ir.sequence);
+        QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
+        const Clip& rc = rs->audioTracks[0].clips[0];
+        QCOMPARE(rc.start, FrameTime(12));
+        QCOMPARE(rc.duration, FrameTime(90));
+        QVERIFY(rc.audio.params.count("gain_db") && rc.audio.params.count("pan"));
+        // No expression comes back: its values do, as keys.
+        QVERIFY(rc.audio.params.at("gain_db").expr.empty() && rc.audio.params.at("pan").expr.empty());
+        double worstGain = 0, worstPan = 0;
+        for (FrameTime f = 0; f < rc.duration; ++f) {
+            worstGain = std::max(worstGain, std::fabs(rc.audio.params.at("gain_db").atTime(double(f)) - gainTruth[size_t(f)]));
+            worstPan = std::max(worstPan, std::fabs(rc.audio.params.at("pan").atTime(double(f)) - panTruth[size_t(f)]));
+        }
+        QVERIFY2(worstGain < 0.005 && worstPan < 0.0005, qPrintable(QString("gain %1 dB, pan %2").arg(worstGain).arg(worstPan)));
+    }
+
     void aafOperationsAroundOneClip() {
         // A mono sound and a movie, 6 s each at 25 fps. On the sound's track, one 100-frame clip whose gain and pan both
         // move; on the picture's, 50 frames of the movie at 200 %. Written to AAF, each clip's gain and pan are

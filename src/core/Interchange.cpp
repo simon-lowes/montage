@@ -13,9 +13,12 @@
 #include "Cdl.h"
 #include "EditOps.h"
 #include "Effects.h"
+#include "InterchangeCurves.h"
 #include "Interpretation.h"
 #include "Multicam.h"
 #include "History.h"
+#include "ProjectIO.h"
+#include "core/Expression.h"
 #include "TrackGroups.h"
 #include "render/ColorSpace.h"
 
@@ -175,6 +178,45 @@ QJsonObject otioMarker(const Marker& m, double rate) {
 
 QJsonObject trackJson(const Project& p, const Sequence& s, const Track& t, int depth);
 
+// What a clip does, as OpenTimelineIO effects after its time warp: its transform, volume and time (where they are not
+// as a new clip has them) and each effect of its stack, an Effect.1 each named for it. Montage's metadata holds the
+// effect whole (its keys with their easing curves and handles, its expressions), which Montage reads back as it was;
+// and, for readers with neither Montage's easings nor its expressions, each setting that changes over the clip as the
+// values it plays: "keyframes", [clip frame, value] pairs (a third item "hold" where it holds to the next), linear
+// between them and within kInterchangeCurveError of the value's span at every frame.
+void appendMontageEffects(QJsonArray& fx, const Project& p, const Sequence& s, const Clip& c) {
+    ExpressionScope expressions(&p, &s, &c);
+    auto one = [&](const Effect& e, const char* slot) {
+        if (e.empty()) return;
+        if (std::string(slot) != "effect" && e == makeEffect(e.type, e.id)) return;
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(effectToJsonString(e)));
+        QJsonObject keyframes;
+        for (const auto& [name, param] : e.params) {
+            if (!param.varies()) continue;
+            const Param* q = &param;
+            const std::vector<CurvePoint> points = interchangeCurve(
+                [q](double t) { return std::vector<double>{q->atTime(t)}; }, curveKeys({q}), double(c.duration),
+                [](Interp i) { return i == Interp::Linear || i == Interp::Hold ? std::optional<Interp>(i) : std::nullopt; });
+            QJsonArray lane;
+            for (const CurvePoint& k : points) {
+                QJsonArray point{k.t, k.v.front()};
+                if (k.interp == Interp::Hold) point.append("hold");
+                lane.append(point);
+            }
+            keyframes[QString::fromStdString(name)] = lane;
+        }
+        QJsonObject own{{"slot", slot}, {"effect", doc.object()}};
+        if (!keyframes.isEmpty()) own["keyframes"] = keyframes;
+        fx.append(QJsonObject{{"OTIO_SCHEMA", "Effect.1"}, {"name", QString::fromStdString(findEffectInfo(e.type) ? findEffectInfo(e.type)->displayName : e.type)},
+                              {"effect_name", QString::fromStdString(e.type)}, {"enabled", e.enabled},
+                              {"metadata", QJsonObject{{"montage", own}}}});
+    };
+    one(c.motion, "transform");
+    one(c.audio, "volume");
+    one(c.timing, "time");
+    for (const Effect& e : c.effects) one(e, "effect");
+}
+
 // A compound clip (a nested sequence) as OTIO nests one: a Stack of the sequence's tracks of this kind (picture in a
 // video track, sound in an audio track; Montage's metadata names the sequence so both halves come back as one).
 QJsonObject stackJson(const Project& p, const Sequence& s, const Clip& c, const Sequence& nested, TrackKind kind, int depth) {
@@ -195,12 +237,12 @@ QJsonObject stackJson(const Project& p, const Sequence& s, const Clip& c, const 
         o["markers"] = markers;
     }
     const double speed = c.ramped() ? c.sourceExtent() / double(c.duration) : c.speed;
-    if (speed != 1.0 || c.reverse) {
-        QJsonArray fx;
+    QJsonArray fx;
+    if (speed != 1.0 || c.reverse)
         fx.append(QJsonObject{{"OTIO_SCHEMA", "LinearTimeWarp.1"}, {"name", ""}, {"effect_name", "LinearTimeWarp"},
                               {"time_scalar", (c.reverse ? -1.0 : 1.0) * speed}, {"metadata", QJsonObject()}});
-        o["effects"] = fx;
-    }
+    appendMontageEffects(fx, p, s, c);
+    o["effects"] = fx;
     if (part) {
         o["metadata"] = QJsonObject{{"montage", QJsonObject{{"clip_id", double(c.id)}, {"sequence_name", QString::fromStdString(nested.name)}}}};
         return o;
@@ -214,7 +256,8 @@ QJsonObject stackJson(const Project& p, const Sequence& s, const Clip& c, const 
                                                         {"fps_den", nested.fps.den},
                                                         {"multicam", nested.multicam},
                                                         {"angle", c.angle},
-                                                        {"audio_angle", c.audioAngle}}}};
+                                                        {"audio_angle", c.audioAngle},
+                                                        {"speed", c.speed}}}};
     return o;
 }
 
@@ -258,16 +301,17 @@ QJsonObject clipJson(const Project& p, const Sequence& s, const Clip& c, TrackKi
     o["media_references"] = QJsonObject{{"DEFAULT_MEDIA", ref}};
     o["active_media_reference_key"] = "DEFAULT_MEDIA";
     const double speed = c.ramped() ? c.sourceExtent() / double(c.duration) : c.speed;  // ramps: their average
-    if (speed != 1.0 || c.reverse) {
-        QJsonArray fx;
+    QJsonArray fx;
+    if (speed != 1.0 || c.reverse)
         fx.append(QJsonObject{{"OTIO_SCHEMA", "LinearTimeWarp.1"}, {"name", ""}, {"effect_name", "LinearTimeWarp"},
                               {"time_scalar", (c.reverse ? -1.0 : 1.0) * speed}, {"metadata", QJsonObject()}});
-        o["effects"] = fx;
-    }
+    appendMontageEffects(fx, p, s, c);
+    o["effects"] = fx;
     QJsonObject meta;
     QJsonArray effects;
     for (const auto& e : c.effects) effects.append(QString::fromStdString(e.type));
-    meta["montage"] = QJsonObject{{"clip_id", double(c.id)}, {"effects", effects}, {"blend_mode", QString::fromStdString(c.blendMode)}};
+    meta["montage"] = QJsonObject{{"clip_id", double(c.id)}, {"effects", effects}, {"blend_mode", QString::fromStdString(c.blendMode)},
+                                  {"speed", c.speed}};
     o["metadata"] = meta;
     return o;
 }

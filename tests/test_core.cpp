@@ -63,6 +63,9 @@
 #include "core/Effects.h"
 #include "core/History.h"
 #include "core/Interchange.h"
+#include "core/InterchangeCurves.h"
+#include "core/Expression.h"
+#include "render/Expressions.h"
 #include "render/XmlCanonical.h"
 #include "core/MarkerList.h"
 #include "core/ReviewPage.h"
@@ -16144,6 +16147,155 @@ private slots:
         QCOMPARE(exportFcpXml(back, bs), out);
     }
 
+    void interchangeEasingsAndExpressions() {
+        // A picture clip whose position bounces, opacity eases, rotation springs and scale eases under an expression,
+        // and a sound clip whose gain eases under an expression with its pan springing: written to FCPXML (1.15 and
+        // 1.10) and OpenTimelineIO and read back, every setting is within 1e-4 of its range of what the clip played, at
+        // every frame. FCPXML keeps the easings it has and carries the rest as linear keys along the curve; OpenTimelineIO
+        // keeps Montage's own keys, easings and expressions as they were, beside the curve for other readers.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        auto addMedia = [&](const char* name, bool video) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = video ? MediaKind::Video : MediaKind::Audio;
+            m.name = name;
+            m.path = std::string("/nonexistent/") + name;
+            m.duration = 60.0;
+            m.width = video ? 1920 : 0;
+            m.height = video ? 1080 : 0;
+            m.fps = {25, 1};
+            m.hasVideo = video;
+            m.hasAudio = !video;
+            p.media.push_back(m);
+            return p.media.back();
+        };
+        const MediaItem plate = addMedia("plate.mov", true), dialogue = addMedia("dialogue.wav", false);
+        Clip v = makeClip(p, plate, TrackKind::Video, s);
+        v.start = 10, v.duration = 75, v.sourceIn = 0;
+        v.motion.params["pos_x"].addKey(0, 0, Interp::BounceOut);
+        v.motion.params["pos_x"].addKey(50, 600);
+        v.motion.params["opacity"].addKey(0, 0, Interp::Smooth);
+        v.motion.params["opacity"].addKey(20, 100);
+        v.motion.params["rotation"].addKey(10, 0, Interp::ElasticOut);
+        v.motion.params["rotation"].addKey(40, 90);
+        v.motion.params["scale"].addKey(0, 100);
+        v.motion.params["scale"].addKey(74, 140, Interp::ExpoInOut);
+        s.videoTracks.at(0).clips.push_back(v);
+        Clip a = makeClip(p, dialogue, TrackKind::Audio, s);
+        a.start = 0, a.duration = 100, a.sourceIn = 0;
+        a.audio.params["gain_db"].addKey(0, -12, Interp::ExpoIn);
+        a.audio.params["gain_db"].addKey(30, -3);
+        a.audio.params["pan"].addKey(0, -0.5, Interp::ElasticOut);  // (its overshoot stays within the pan's range)
+        a.audio.params["pan"].addKey(60, 0.5);
+        s.audioTracks.at(0).clips.push_back(a);
+        const bool lua = expressionsAvailable();
+        if (lua) {
+            QVERIFY(edit::setExpression(p, s, v.id, 0, "scale", "value + 10 * math.sin(time * 4)").ok);
+            QVERIFY(edit::setExpression(p, s, a.id, a.audio.id, "gain_db", "value + wiggle(3, 4)").ok);
+        }
+        const Sequence original = s;  // (`s` may move: each import adds a sequence)
+        const Clip& ov = original.videoTracks.at(0).clips.at(0);
+        const Clip& oa = original.audioTracks.at(0).clips.at(0);
+        if (lua) QVERIFY(!ov.motion.params.at("scale").expr.empty() && !oa.audio.params.at("gain_db").expr.empty());
+
+        // Every frame of the clip within a ten-thousandth of the value's span over it.
+        auto close = [&](const Clip& want, const Effect& wantFx, const Effect& gotFx, const char* name, const char* where) {
+            ExpressionScope scope(&p, &original, &want);
+            std::vector<double> truth;
+            for (FrameTime f = 0; f <= want.duration; ++f) truth.push_back(wantFx.pAt(name, double(f)));
+            const auto [lo, hi] = std::minmax_element(truth.begin(), truth.end());
+            const double tol = 1e-4 * (*hi - *lo) + 1e-9 * std::max(std::fabs(*lo), std::fabs(*hi)) + 1e-9;
+            QVERIFY2(*hi - *lo > 0, qPrintable(QString("%1 %2 moves").arg(where, name)));
+            for (FrameTime f = 0; f <= want.duration; ++f) {
+                const double got = gotFx.pAt(name, double(f));
+                QVERIFY2(std::fabs(got - truth[size_t(f)]) <= tol,
+                         qPrintable(QString("%1 %2 at %3: %4 for %5").arg(where, name).arg(f).arg(got).arg(truth[size_t(f)])));
+            }
+        };
+        for (const char* version : {"1.15", "1.10"}) {
+            const std::string xml = exportFcpXml(p, original, version);
+            ImportResult r = importXmlTimeline(p, xml);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Sequence& back = *p.findSequence(r.sequence);
+            QCOMPARE(back.videoTracks.at(0).clips.size(), size_t(1));
+            const Clip& bv = back.videoTracks.at(0).clips.at(0);
+            const Clip* ba = nullptr;
+            for (const Track& t : back.audioTracks)
+                for (const Clip& c : t.clips)
+                    if (c.mediaId && p.findMedia(c.mediaId)->name == "dialogue.wav") ba = &c;
+            QVERIFY(ba);
+            for (const char* n : {"pos_x", "opacity", "rotation", "scale"}) close(ov, ov.motion, bv.motion, n, version);
+            for (const char* n : {"gain_db", "pan"}) close(oa, oa.audio, ba->audio, n, version);
+            // The ease FCPXML has: its two keys, eased; the bounce it has not: keys between, linear.
+            const Param& opacity = bv.motion.params.at("opacity");
+            QCOMPARE(opacity.keys.size(), size_t(2));
+            QCOMPARE(int(opacity.keys[0].interp), int(Interp::Smooth));
+            QVERIFY(bv.motion.params.at("pos_x").keys.size() > 2);
+            for (const Keyframe& k : bv.motion.params.at("pos_x").keys) QVERIFY(k.interp == Interp::Linear);
+            // (no expression comes back: what it gave is in the keys)
+            QVERIFY(bv.motion.params.at("scale").expr.empty() && ba->audio.params.at("gain_db").expr.empty());
+        }
+
+        const std::string otio = exportOtio(p, original);
+        const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(otio)).object();
+        ImportResult r = importOtio(p, otio);
+        QVERIFY2(r.ok, r.error.c_str());
+        const Sequence& back = *p.findSequence(r.sequence);
+        const Clip& bv = back.videoTracks.at(0).clips.at(0);
+        const Clip& ba = back.audioTracks.at(0).clips.at(0);
+        for (const char* n : {"pos_x", "opacity", "rotation", "scale"}) {
+            const Param& want = ov.motion.params.at(n);
+            const Param& got = bv.motion.params.at(n);
+            QVERIFY2(got.keys == want.keys && got.expr == want.expr && got.exprSeed == want.exprSeed && got.exprFrom == want.exprFrom, n);
+        }
+        for (const char* n : {"gain_db", "pan"}) {
+            const Param& want = oa.audio.params.at(n);
+            const Param& got = ba.audio.params.at(n);
+            QVERIFY2(got.keys == want.keys && got.expr == want.expr && got.exprSeed == want.exprSeed, n);
+        }
+        // The lanes for other readers: each setting's [frame, value] points as straight lines.
+        int lanes = 0;
+        for (const QJsonValue& tv : root.value("tracks").toObject().value("children").toArray())
+            for (const QJsonValue& cv : tv.toObject().value("children").toArray())
+                for (const QJsonValue& ev : cv.toObject().value("effects").toArray()) {
+                    const QJsonObject own = ev.toObject().value("metadata").toObject().value("montage").toObject();
+                    const QJsonObject keyframes = own.value("keyframes").toObject();
+                    const bool picture = own.value("slot").toString() == "transform";
+                    const Clip& want = picture ? ov : oa;
+                    for (auto it = keyframes.begin(); it != keyframes.end(); ++it) {
+                        Effect played;
+                        Param& q = played.params[it.key().toStdString()];
+                        for (const QJsonValue& pt : it.value().toArray())
+                            q.addKeyAt(pt.toArray().at(0).toDouble(), pt.toArray().at(1).toDouble(),
+                                       pt.toArray().at(2).toString() == "hold" ? Interp::Hold : Interp::Linear);
+                        close(want, picture ? want.motion : want.audio, played, it.key().toUtf8().constData(), "OpenTimelineIO lane");
+                        ++lanes;
+                    }
+                }
+        QCOMPARE(lanes, 6);
+        // The checker agrees: a curve written for FCPXML's interpolations plays within the error it keeps to.
+        {
+            ExpressionScope scope(&p, &original, &ov);
+            const Param& q = ov.motion.params.at("pos_x");
+            const auto values = [&](double t) { return std::vector<double>{q.atTime(t)}; };
+            const std::vector<CurvePoint> pts = interchangeCurve(values, curveKeys({&q}), double(ov.duration),
+                                                                 [](Interp i) { return i == Interp::Linear ? std::optional<Interp>(i) : std::nullopt; });
+            QVERIFY(interchangeCurveError(pts, values, double(ov.duration)) <= kInterchangeCurveError);
+            QVERIFY(pts.size() < size_t(ov.duration));  // (fewer points than frames: the straight stretches need none)
+        }
+    }
+
+    // Phase 24 #7: a sequence's sound as an open DAW session (DAWproject) and back. Two dialogue clips crossfading (a
+    // linear crossfade), the second fading out, the first starting a quarter of a frame in, its volume easing up and
+    // the second panned; music on a second track, muted, fading in, its volume set and the track's fader automated with
+    // an easing; two markers, one between frames. Written, the session's XML holds the two tracks and the master, the
+    // three clips with their fades and the crossfade as an overlap, in seconds. Read back as a new sequence, it is clip
+    // for clip the same (place to the sample, length, where in the file, fades, crossfade, every frame of each envelope
+    // and of the automation within a ten-thousandth of its span, the faders, mute and markers). Taken back onto the
+    // sequence unchanged, it changes nothing; with the music moved two seconds later and its gain lowered to -8 dB in
+    // the session, those two changes and nothing else come onto the sequence, and one undo step puts it back.
     void fcpxml115CarriedThrough() {
         // A 1.15 file with natural motion blur, a semantic mask and the flags attribute reads with motion blur on, and
         // writes back the mask and the flags equal in canonical XML; the report names the filter Montage did not use, by

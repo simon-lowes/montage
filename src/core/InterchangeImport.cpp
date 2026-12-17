@@ -21,6 +21,7 @@
 #include "History.h"
 #include "ImportBuilder.h"
 #include "Interchange.h"
+#include "ProjectIO.h"
 #include "TrackGroups.h"
 #include "render/ColorSpace.h"
 
@@ -295,6 +296,27 @@ struct OtioReader {
         return item.id;
     }
 
+    // What a clip does, as Montage wrote it in OpenTimelineIO effects (Interchange.cpp, appendMontageEffects): its
+    // transform, volume, time and effect stack, each setting's keys, easing curves and expression as they were.
+    void readMontageEffects(Clip& clip, const QJsonObject& item) {
+        bool timed = false;
+        for (const auto& ev : item.value("effects").toArray()) {
+            const QJsonObject own = ev.toObject().value("metadata").toObject().value("montage").toObject();
+            const QString slot = own.value("slot").toString();
+            if (slot.isEmpty() || !own.value("effect").isObject()) continue;
+            Effect e;
+            if (!effectFromJsonString(QJsonDocument(own.value("effect").toObject()).toJson(QJsonDocument::Compact).toStdString(), e)) continue;
+            e.id = p.newId();
+            if (slot == "transform") clip.motion = e;
+            else if (slot == "volume") clip.audio = e;
+            else if (slot == "time") clip.timing = e, timed = true;
+            else if (slot == "effect") clip.effects.push_back(e);
+        }
+        // A speed ramp is a percentage of the clip's own speed, which the time warp gives only as the ramp's average.
+        const QJsonObject mm = item.value("metadata").toObject().value("montage").toObject();
+        if (timed && clip.ramped() && mm.value("speed").isDouble()) clip.speed = std::max(0.01, mm.value("speed").toDouble());
+    }
+
     void readTracks(TimelineBuilder& b, const QJsonArray& tracks, double rate, int depth) {
         int vIndex = 0, aIndex = 0;
         for (const auto& tv : tracks) {
@@ -420,6 +442,7 @@ struct OtioReader {
                 }
                 if (clip) {
                     clip->enabled = item.value("enabled").toBool(true);
+                    readMontageEffects(*clip, item);
                     if (!schema.startsWith("Stack."))
                         for (const auto& mv : item.value("markers").toArray()) clip->markers.push_back(otioMarker(mv.toObject(), rate));
                     const QJsonObject mm = item.value("metadata").toObject().value("montage").toObject();
