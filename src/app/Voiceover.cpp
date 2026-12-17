@@ -113,7 +113,7 @@ QStringList VoiceoverRecorder::inputs() {
     QStringList out;
     if (const audiodev::Engine& engine = audiodev::Engine::shared(); engine.active()) {
         const audiodev::DeviceSettings ds = engine.settings();
-        for (int k = 0; k < ds.inputs; ++k) out << QString::fromStdString(audiodev::inputName(ds, k));
+        for (int k = 0; k < audiodev::totalInputs(ds); ++k) out << QString::fromStdString(audiodev::inputName(ds, k));
         return out;
     }
     const QAudioDevice def = QMediaDevices::defaultAudioInput();

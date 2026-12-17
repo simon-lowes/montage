@@ -358,7 +358,7 @@ add_library(montage_engine STATIC
   audio/DialogueAlign.h audio/DialogueAlign.cpp
   audio/ElasticAudio.h audio/ElasticAudio.cpp
   audio/Sampler.h audio/Sampler.cpp
-  audio/AudioDevice.h audio/AudioDevice.cpp audio/AudioDeviceInternal.h audio/JackDevice.cpp audio/PortAudioDevice.cpp
+  audio/AudioDevice.h audio/AudioDevice.cpp audio/AudioDeviceInternal.h audio/AggregateDevice.cpp audio/JackDevice.cpp audio/PortAudioDevice.cpp
   audio/RtGuard.h audio/RtGuard.cpp
   audio/RoomResponse.h audio/RoomResponse.cpp
   audio/Ltc.h audio/Ltc.cpp

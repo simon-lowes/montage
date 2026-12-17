@@ -104,6 +104,9 @@ private:
     QComboBox* deviceRate_;
     QComboBox* deviceBuffer_;
     QComboBox* deviceClock_;
+    QComboBox* moreDevice_;  // a further device played and recorded with the first (audiodev::MoreDevice)
+    QSpinBox* moreOutputs_;
+    QSpinBox* moreInputs_;
     QSpinBox* deviceInputs_;
     QLineEdit* inputNames_;
     QSpinBox* loopOut_;

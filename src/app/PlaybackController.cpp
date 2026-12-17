@@ -1606,7 +1606,7 @@ void PlaybackController::startTalkbackInput() {
         // The device's input named for talkback (its first, else), mono, straight into the cue mix on the audio thread.
         const audiodev::DeviceSettings ds = engine.settings();
         int channel = 0;
-        for (int k = 0; k < ds.inputs; ++k)
+        for (int k = 0; k < audiodev::totalInputs(ds); ++k)
             if (QString::fromStdString(audiodev::inputName(ds, k)) == talkbackInput_) channel = k;
         MixerDevice* mixer = device_;
         const Sequence* s = sequence();

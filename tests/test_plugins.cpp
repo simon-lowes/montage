@@ -4071,6 +4071,121 @@ private slots:
         audiodev::setLoopbackOptions({});
     }
 
+    // Phase 24 #15: two devices at once, the second's clock 300 parts per million fast (as two interfaces' clocks
+    // differ, here 14 samples a second apart at 48 kHz). Pulses go out of the first device's output 1 and the second's
+    // (the engine's output 3) at the same samples, come back on each device's own input, and are recorded together
+    // through the engine's inputs 1 and 3. After the first two seconds (the second device's clock being found), every
+    // pulse lands on both within a sample of where it was played and of each other, for six seconds more: the second
+    // device's sound followed, not drifting.
+    void severalDevicesPlayAndRecordInStep() {
+        audiodev::LoopbackOptions a;
+        a.reportedInput = 128;
+        a.reportedOutput = 128;
+        audiodev::LoopbackOptions b;
+        b.reportedInput = 64;
+        b.reportedOutput = 192;
+        b.ppm = 300;
+        audiodev::setLoopbackOptions(a);
+        audiodev::setSecondLoopbackOptions(b);
+        auto putBack = qScopeGuard([] {
+            audiodev::setLoopbackOptions({});
+            audiodev::setSecondLoopbackOptions({});
+        });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        s.inputs = 2;
+        s.outputs = 2;
+        audiodev::MoreDevice second;
+        second.host = audiodev::Host::Loopback;
+        second.output = second.input = "loopback-b";
+        second.outputs = 2;
+        second.inputs = 2;
+        s.more = {second};
+        // (the settings as kept: written and read back the same)
+        QVERIFY(audiodev::DeviceSettings::fromJson(s.toJson()) == s);
+        e.setSettings(s);
+        QVERIFY2(e.isOpen(), e.status().error.c_str());
+        audiodev::EngineStatus st = e.status();
+        QCOMPARE(st.outputs, 4);
+        QCOMPARE(st.inputs, 4);
+        QCOMPARE(QString::fromStdString(st.device), QString("Loopback + Loopback B"));
+        QCOMPARE(st.more.size(), size_t(1));
+        QCOMPARE(st.more[0].firstOutput, 2);
+        QCOMPARE(st.more[0].firstInput, 2);
+        // Hann pulses of 32 samples every quarter of a second, on outputs 1 and 3.
+        constexpr int kEvery = 12000, kWidth = 32, kRate = 48000;
+        struct Pulses {
+            std::atomic<int64_t> pos{0};
+            int64_t render(float* out, int channels, int frames) {
+                const int64_t p = pos.fetch_add(frames);
+                std::fill(out, out + size_t(frames) * size_t(channels), 0.0f);
+                for (int i = 0; i < frames; ++i) {
+                    const int64_t k = (p + i) % kEvery;
+                    if (k >= kWidth) continue;
+                    const float v = 0.8f * float(0.5 - 0.5 * std::cos(2 * M_PI * (double(k) + 0.5) / kWidth));
+                    out[size_t(i) * size_t(channels)] = v;
+                    if (channels > 2) out[size_t(i) * size_t(channels) + 2] = v;
+                }
+                return p;
+            }
+        } pulses;
+        struct Both {
+            std::mutex m;
+            std::vector<float> one, three;
+            audiodev::TakeAligner aligner{0, true};
+        } got;
+        const int out = e.addOutput(&pulses, kRate, 4, [&](float* o, int ch, int n) { return pulses.render(o, ch, n); });
+        auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
+        const int in = e.addInput(&pulses, kRate, [&](const float* i, int ch, int n, int64_t at) {
+            const audiodev::TakeAligner::Step step = got.aligner.next(at, n);
+            std::lock_guard<std::mutex> lock(got.m);
+            got.one.resize(got.one.size() + size_t(step.silence), 0.0f);
+            got.three.resize(got.three.size() + size_t(step.silence), 0.0f);
+            for (int k = step.skip; k < n; ++k) {
+                got.one.push_back(i[size_t(k) * size_t(ch)]);
+                got.three.push_back(ch > 2 ? i[size_t(k) * size_t(ch) + 2] : 0.0f);
+            }
+        });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+        QVERIFY(eventually([&] {
+            std::lock_guard<std::mutex> lock(got.m);
+            return got.one.size() >= size_t(8.2 * kRate);
+        }, 60000));
+        e.removeInput(in);
+        unhookIn.dismiss();
+        st = e.status();
+        // Where each pulse is (the centre of its energy, to a fraction of a sample), against where it was played.
+        const auto centre = [](const std::vector<float>& x, int64_t from, int64_t to) {
+            double sum = 0, at = 0;
+            for (int64_t i = std::max<int64_t>(0, from); i < std::min<int64_t>(to, int64_t(x.size())); ++i) {
+                sum += double(x[size_t(i)]) * x[size_t(i)];
+                at += double(i) * x[size_t(i)] * x[size_t(i)];
+            }
+            return sum > 1e-6 ? at / sum : -1e9;
+        };
+        double worstOne = 0, worstThree = 0, worstApart = 0;
+        int pulsesSeen = 0;
+        for (int64_t p = 2 * kRate; p + kEvery < int64_t(got.one.size()); p += kEvery, ++pulsesSeen) {
+            const double played = double(p) + (kWidth - 1) / 2.0;
+            const double one = centre(got.one, p - 600, p + 600) - played, three = centre(got.three, p - 600, p + 600) - played;
+            worstOne = std::max(worstOne, std::fabs(one));
+            worstThree = std::max(worstThree, std::fabs(three));
+            worstApart = std::max(worstApart, std::fabs(three - one));
+        }
+        qInfo("%d pulses: the first device's within %.2f samples of where they were played, the second's within %.2f, "
+              "the two within %.2f of each other; the second device's clock followed at %+.0f ppm, %lld gaps closed",
+              pulsesSeen, worstOne, worstThree, worstApart, st.more.empty() ? 0.0 : st.more[0].ppm,
+              static_cast<long long>(st.more.empty() ? -1 : st.more[0].resyncs));
+        QVERIFY(pulsesSeen >= 24);
+        QVERIFY2(worstOne <= 1.0, qPrintable(QString::number(worstOne)));
+        QVERIFY2(worstThree <= 1.0, qPrintable(QString::number(worstThree)));
+        QVERIFY2(worstApart <= 1.0, qPrintable(QString::number(worstApart)));
+        QVERIFY2(std::fabs(st.more[0].ppm - 300) < 60, qPrintable(QString::number(st.more[0].ppm)));
+    }
+
     void recordingLandsWherePlayedAfterADropout() {
         // The device held up for 120 ms (a busy computer) catches up at once, block after block, faster than sound is
         // made ahead for it: the output runs dry and the timeline stands still while the device goes on. A click played
