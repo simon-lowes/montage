@@ -1340,6 +1340,22 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
     };
     const int64_t programme = end - first;
     const int64_t frames = padded(programme);
+    // (a frame of the composition the sound can be cut at: a whole number of samples from the first)
+    auto wholeSamples = [&](int64_t k) { return (k * 48000 * int64_t(rate.den)) % int64_t(rate.num) == 0; };
+    const bool replacing = settings.replaceSegment != 0;
+    const bool segmentsAsked = !settings.segments.empty() || settings.segmentsAtChapters;
+    if (replacing) {
+        if (!supplemental) return fail("A segment is replaced by a supplemental package: give the earlier package");
+        if (settings.replaceSegment < 1 || size_t(settings.replaceSegment) > old.segments.size())
+            return fail("The earlier composition has " + std::to_string(old.segments.size()) + " segment(s), so no segment " +
+                        std::to_string(settings.replaceSegment));
+        if (settings.originalSequence)
+            return fail("A replaced segment is found by its place in the earlier composition, not by the sequence it was mastered from: give one or the other");
+        if (segmentsAsked) return fail("A supplemental that replaces a segment keeps the earlier composition's segments");
+        int64_t sum = 0;
+        for (const ImfSegment& seg : old.segments) sum += seg.duration;
+        if (sum != oldPicture->length()) return fail("The earlier composition's segments do not add up to its picture");
+    }
     uint16_t rsiz = 0;
     if (!aces && !proresApp) {
         // (HTJ2K: the codestream declares no Part 1 profile, but is held to the size and rate one would take)
@@ -1490,7 +1506,54 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         for (size_t i = 3; i < rgba.size(); i += 4) rgba[i] = 1.0f;  // (opaque: flattened over black)
         return rgba;
     };
-    if (supplemental) {
+    // Where the composition's segments start (composition frames, the first 0) and their names.
+    std::vector<int64_t> segStarts{0};
+    std::vector<std::string> segNames{std::string()};
+    if (segmentsAsked) {
+        // (those asked for by frame, then the chapter markers; one at the first frame names the first segment)
+        std::vector<std::pair<ImfSegmentStart, bool>> asked;
+        for (const ImfSegmentStart& a : settings.segments) asked.push_back({a, false});
+        if (settings.segmentsAtChapters)
+            for (const Marker& m : s.markers)
+                if (m.chapter) asked.push_back({{m.t, m.name}, true});
+        std::stable_sort(asked.begin(), asked.end(), [](const auto& a, const auto& b) { return a.first.at < b.first.at; });
+        for (const auto& [a, chapter] : asked) {
+            if (a.at < first || a.at >= end) {
+                if (chapter) continue;
+                return fail("A segment starts at frame " + std::to_string(a.at) + ", outside what is exported");
+            }
+            const int64_t k = a.at - first;
+            if (k == 0 || k == segStarts.back()) {
+                if (segNames.back().empty()) segNames.back() = a.name;
+                continue;
+            }
+            if (!wholeSamples(k))
+                return fail("A segment starts at frame " + std::to_string(a.at) + (a.name.empty() ? std::string() : " (" + a.name + ")") +
+                            ", inside a sound sample: at 29.97 and 59.94 fps a segment starts a multiple of five frames from the first");
+            segStarts.push_back(k);
+            segNames.push_back(a.name);
+        }
+    }
+    if (supplemental && replacing) {
+        // One segment of the earlier composition replaced: the segments before it are this programme's first frames, as
+        // they were; those after it its last ones (with the padding), moved by what the new version adds or takes away.
+        const ImfSegment& was = old.segments[size_t(settings.replaceSegment - 1)];
+        const int64_t oldFrames = oldPicture->length(), after = oldFrames - (was.start + was.duration);
+        const int64_t length = frames - was.start - after;
+        if (length <= 0)
+            return fail("With segment " + std::to_string(settings.replaceSegment) + " replaced, the programme is " + std::to_string(programme) +
+                        " frames: the other segments alone are " + std::to_string(oldFrames - was.duration));
+        const int64_t moved = length - was.duration;
+        for (int64_t k = 0; k < frames; ++k) {
+            if (k < was.start) same[size_t(k)] = k;
+            else if (k >= was.start + length) same[size_t(k)] = k - moved;
+        }
+        segStarts.clear(), segNames.clear();
+        for (size_t i = 0; i < old.segments.size(); ++i) {
+            segStarts.push_back(old.segments[i].start + (int64_t(i) > settings.replaceSegment - 1 ? moved : 0));
+            segNames.push_back(old.segments[i].annotation);
+        }
+    } else if (supplemental) {
         const Sequence* before = settings.originalSequence ? p.findSequence(settings.originalSequence) : &s;
         if (!before) return fail("The project has no sequence " + std::to_string(settings.originalSequence));
         // Where the earlier composition started in that sequence: its start, or its In (as it was exported).
@@ -1513,6 +1576,21 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         // The black after the programme (at 29.97 and 59.94): the earlier package's own, where it has as much.
         for (int64_t k = programme; k < frames; ++k)
             if (oldEnd - oldFirst + (k - programme) < oldFrames) same[size_t(k)] = oldEnd - oldFirst + (k - programme);
+        // The earlier composition's segments, where no others are asked for: each starting where the first of its
+        // pictures still shown is (at the next whole sample), the segments whose pictures are all gone left out.
+        if (!segmentsAsked && old.segments.size() > 1)
+            for (size_t i = 1; i < old.segments.size(); ++i) {
+                const ImfSegment& seg = old.segments[i];
+                int64_t k = 0;
+                while (k < frames && !(same[size_t(k)] >= seg.start && same[size_t(k)] < seg.start + seg.duration)) ++k;
+                while (k < frames && !wholeSamples(k)) ++k;
+                if (k <= segStarts.back() || k >= frames) continue;
+                segStarts.push_back(k);
+                segNames.push_back(seg.annotation);
+            }
+        if (!segmentsAsked && old.segments.size() == 1) segNames.front() = old.segments.front().annotation;
+    }
+    if (supplemental) {
         // Every frame taken from the earlier package is checked against it: what the sequence says is the same can still
         // differ (a relinked or re-rendered shot, Interpret Footage, a colour override, a file changed on disk). A stretch
         // taken in one piece, up to an edit, is kept or made again whole (frame by frame, a lossy check could keep the
@@ -2063,7 +2141,11 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         if (was) {
             textTracksUsed.insert(was->id);
             const std::vector<ImfResource> all = was->length() == frames ? slice(*was, 0, frames) : std::vector<ImfResource>();
-            const dcp::ImfTrackReader* f = all.size() == 1 ? oldFiles.get(all[0].trackFile) : nullptr;
+            // (one document played whole: one resource, or one per segment, each going on where the one before stopped)
+            bool whole = !all.empty() && all[0].entry == 0;
+            for (size_t i = 1; whole && i < all.size(); ++i)
+                whole = all[i].trackFile == all[0].trackFile && all[i].entry == all[i - 1].entry + all[i - 1].duration;
+            const dcp::ImfTrackReader* f = whole ? oldFiles.get(all[0].trackFile) : nullptr;
             std::string theirs;
             if (f && f->text(theirs) && theirs == xml) vt.old = was;
         }
@@ -2478,6 +2560,46 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         }
         resources.push_back(std::move(list));
     }
+    // Each virtual track's sequence in each segment: its resources cut where the segments start (every track's edit
+    // units fall on the segments' starts: the sound's are whole samples there).
+    std::vector<std::vector<std::vector<Res>>> sequencesIn(virtuals.size(), std::vector<std::vector<Res>>(segStarts.size()));
+    for (size_t i = 0; i < virtuals.size(); ++i) {
+        size_t seg = 0;
+        long double at = 0;  // where the next resource plays, in composition frames
+        for (Res r : resources[i]) {
+            const QStringList er = r.editRate.split(' ', Qt::SkipEmptyParts);
+            const long double num = er.value(0).toDouble(), den = er.value(1).toDouble();
+            if (!(num > 0 && den > 0)) return fail("A resource has no edit rate");
+            const long double framesPerUnit = den * (long double)rate.num / (num * (long double)rate.den);
+            while (r.duration > 0) {
+                if (seg + 1 >= segStarts.size()) {
+                    sequencesIn[i][seg].push_back(r);
+                    at += (long double)r.duration * framesPerUnit;
+                    break;
+                }
+                const long double units = ((long double)segStarts[seg + 1] - at) / framesPerUnit;  // before the next segment
+                if (units >= (long double)r.duration - 1e-6) {
+                    sequencesIn[i][seg].push_back(r);
+                    at += (long double)r.duration * framesPerUnit;
+                    break;
+                }
+                const int64_t n = std::max<int64_t>(0, std::llround(double(units)));
+                if (std::fabs(double(units - (long double)n)) > 1e-6)
+                    return fail("Segment " + std::to_string(seg + 2) + " starts inside an edit unit of the " + virtuals[i].kind.toStdString());
+                if (n > 0) {
+                    Res a = r;
+                    a.duration = n;
+                    sequencesIn[i][seg].push_back(a);
+                    r.entry += n;
+                    r.duration -= n;
+                    at += (long double)n * framesPerUnit;
+                }
+                ++seg;
+            }
+        }
+        for (size_t k = 0; k < segStarts.size(); ++k)
+            if (sequencesIn[i][k].empty()) return fail("The " + virtuals[i].kind.toStdString() + " plays nothing in segment " + std::to_string(k + 1));
+    }
     // (the descriptors' places, by a mark no copied descriptor can hold)
     const QString marker = QString::fromStdString(dcp::uuidString(dcp::newUuid()));
     auto writeXml = [&](const QString& file, const std::function<void(QXmlStreamWriter&)>& body) {
@@ -2592,41 +2714,44 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         }
         x.writeEndElement();
         x.writeStartElement("SegmentList");
-        x.writeStartElement("Segment");
-        x.writeTextElement("Id", urn(segmentId));
-        x.writeStartElement("SequenceList");
-        for (size_t i = 0; i < virtuals.size(); ++i) {
-            // (an IABSequence is ST 2067-201's own)
-            if (virtuals[i].kind == "IABSequence") x.writeStartElement(QString::fromLatin1(kIabNs), virtuals[i].kind);
-            else if (virtuals[i].kind == "MGASADMSignalSequence") x.writeStartElement(QString::fromLatin1(kSadmNs), virtuals[i].kind);
-            else if (virtuals[i].kind == "ADMAudioSequence") x.writeStartElement(QString::fromLatin1(kAdmNs), virtuals[i].kind);
-            else if (virtuals[i].events) x.writeStartElement(QString::fromLatin1(kEventsSequenceNs), virtuals[i].kind);
-            else x.writeStartElement("cc:" + virtuals[i].kind);
-            x.writeTextElement("Id", urn(dcp::newUuid()));
-            x.writeTextElement("TrackId", virtuals[i].trackId);
-            x.writeStartElement("ResourceList");
-            for (const Res& r : resources[i]) {
-                x.writeStartElement("Resource");
-                x.writeAttribute("xsi:type", "TrackFileResourceType");
+        for (size_t seg = 0; seg < segStarts.size(); ++seg) {
+            x.writeStartElement("Segment");
+            x.writeTextElement("Id", urn(seg == 0 ? segmentId : dcp::newUuid()));
+            if (!segNames[seg].empty()) text(x, "Annotation", QString::fromStdString(segNames[seg]));
+            x.writeStartElement("SequenceList");
+            for (size_t i = 0; i < virtuals.size(); ++i) {
+                // (an IABSequence is ST 2067-201's own)
+                if (virtuals[i].kind == "IABSequence") x.writeStartElement(QString::fromLatin1(kIabNs), virtuals[i].kind);
+                else if (virtuals[i].kind == "MGASADMSignalSequence") x.writeStartElement(QString::fromLatin1(kSadmNs), virtuals[i].kind);
+                else if (virtuals[i].kind == "ADMAudioSequence") x.writeStartElement(QString::fromLatin1(kAdmNs), virtuals[i].kind);
+                else if (virtuals[i].events) x.writeStartElement(QString::fromLatin1(kEventsSequenceNs), virtuals[i].kind);
+                else x.writeStartElement("cc:" + virtuals[i].kind);
                 x.writeTextElement("Id", urn(dcp::newUuid()));
-                x.writeTextElement("EditRate", r.editRate);
-                x.writeTextElement("IntrinsicDuration", QString::number(r.intrinsic));
-                x.writeTextElement("EntryPoint", QString::number(r.entry));
-                x.writeTextElement("SourceDuration", QString::number(r.duration));
-                x.writeTextElement("SourceEncoding", r.encoding);
-                x.writeTextElement("TrackFileId", r.trackFile);
-                if (!r.hash.isEmpty()) {
-                    x.writeTextElement("Hash", r.hash);
-                    x.writeEmptyElement("HashAlgorithm");
-                    x.writeAttribute("Algorithm", "http://www.w3.org/2000/09/xmldsig#sha1");
+                x.writeTextElement("TrackId", virtuals[i].trackId);
+                x.writeStartElement("ResourceList");
+                for (const Res& r : sequencesIn[i][seg]) {
+                    x.writeStartElement("Resource");
+                    x.writeAttribute("xsi:type", "TrackFileResourceType");
+                    x.writeTextElement("Id", urn(dcp::newUuid()));
+                    x.writeTextElement("EditRate", r.editRate);
+                    x.writeTextElement("IntrinsicDuration", QString::number(r.intrinsic));
+                    x.writeTextElement("EntryPoint", QString::number(r.entry));
+                    x.writeTextElement("SourceDuration", QString::number(r.duration));
+                    x.writeTextElement("SourceEncoding", r.encoding);
+                    x.writeTextElement("TrackFileId", r.trackFile);
+                    if (!r.hash.isEmpty()) {
+                        x.writeTextElement("Hash", r.hash);
+                        x.writeEmptyElement("HashAlgorithm");
+                        x.writeAttribute("Algorithm", "http://www.w3.org/2000/09/xmldsig#sha1");
+                    }
+                    x.writeEndElement();
                 }
+                x.writeEndElement();  // ResourceList
                 x.writeEndElement();
             }
-            x.writeEndElement();  // ResourceList
-            x.writeEndElement();
+            x.writeEndElement();  // SequenceList
+            x.writeEndElement();  // Segment
         }
-        x.writeEndElement();  // SequenceList
-        x.writeEndElement();  // Segment
         x.writeEndElement();  // SegmentList
         x.writeEndElement();
     });
@@ -2720,6 +2845,8 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         result->newEvents = newEventCount;
         result->carriedEventTracks = carriedEventTracks;
         result->leftEventTracks = leftEventTracks;
+        result->segmentStarts = segStarts;
+        result->replacedSegment = replacing ? settings.replaceSegment : 0;
         result->prores = proresApp ? prores::profileName(proresProfile) : std::string();
         result->fields = fields == 1 ? "tff" : fields == 2 ? "bff" : "";
         result->ycbcr444 = ycbcr444;
@@ -3124,6 +3251,34 @@ std::vector<std::string> verifyImf(const std::string& folderPath, const std::fun
         }
         const ImfVirtualTrack* picture = comp.picture();
         if (!picture) issue(c.path + " has no picture");
+        // Segments (ST 2067-3): each holds one sequence of every virtual track, all of the segment's length (a sound
+        // sequence a whole number of samples), and each segment plays something.
+        if (comp.segments.empty()) issue(c.path + " has no segment");
+        for (size_t i = 0; i < comp.segments.size(); ++i) {
+            const ImfSegment& seg = comp.segments[i];
+            const QString which = QStringLiteral("%1's segment %2").arg(c.path).arg(i + 1);
+            if (seg.repeated) issue(which + " holds two sequences of one virtual track");
+            if (picture && seg.duration <= 0) issue(which + " plays no picture");
+            for (const ImfVirtualTrack& t : comp.tracks) {
+                const auto in = seg.sequences.find(t.id);
+                if (in == seg.sequences.end()) {
+                    issue(QStringLiteral("%1 has no sequence of the %2 %3").arg(which, QString::fromStdString(t.kind), QString::fromStdString(t.id)));
+                    continue;
+                }
+                if (!picture || &t == picture) continue;
+                // (its length in the composition's edit units, exactly: each resource's units at its own rate)
+                long double units = 0;
+                for (size_t k = in->second.first; k < in->second.second && k < t.resources.size(); ++k) {
+                    const ImfResource& r = t.resources[k];
+                    units += (long double)(r.duration * r.repeat) * r.rateDen * comp.rateNum / ((long double)r.rateNum * comp.rateDen);
+                }
+                if (std::fabs(double(units - (long double)seg.duration)) > 1e-6)
+                    issue(QStringLiteral("In %1 the %2 lasts %3 of the composition's edit units; the picture %4")
+                              .arg(which, QString::fromStdString(t.kind))
+                              .arg(double(units), 0, 'g', 10)
+                              .arg(seg.duration));
+            }
+        }
         // Application DPP (RDD 59-1 7 and 9.1): one identification, Table 4's, and a content kind, in the DPP's scope
         // when it is one of Table 5's.
         if (comp.application == 59) {
@@ -3657,6 +3812,13 @@ bool readImfComposition(const std::string& cplPath, ImfComposition& out, std::st
                     if (name == "BlackRefLevel" || name == "ComponentMinRef") x.low = value.toInt();
                     if (name == "WhiteRefLevel" || name == "ComponentMaxRef") x.high = value.toInt();
                 }
+            } else if (d == 3 && path[1] == "SegmentList" && name == "Segment") {
+                out.segments.emplace_back();
+            } else if (d == 4 && path[1] == "SegmentList" && path[2] == "Segment" && (name == "Id" || name == "Annotation") &&
+                       !out.segments.empty()) {
+                take();
+                (name == "Id" ? out.segments.back().id : out.segments.back().annotation) =
+                    (name == "Id" ? packageBareId(value) : value).toStdString();
             } else if (d >= 5 && path[1] == "SegmentList" && path[2] == "Segment" && path[3] == "SequenceList") {
                 // CompositionPlaylist/SegmentList/Segment/SequenceList/<kind>/TrackId, .../ResourceList/Resource/<field>
                 if (d == 5) {
@@ -3673,11 +3835,22 @@ bool readImfComposition(const std::string& cplPath, ImfComposition& out, std::st
                         it = byTrackId.emplace(value, out.tracks.size() - 1).first;
                     }
                     track = int(it->second);
+                    // (the segment's sequence of that track: its resources from here)
+                    if (!out.segments.empty()) {
+                        ImfSegment& seg = out.segments.back();
+                        const std::string& id = out.tracks[size_t(track)].id;
+                        const size_t at = out.tracks[size_t(track)].resources.size();
+                        if (seg.sequences.count(id)) ++seg.repeated;
+                        else seg.sequences[id] = {at, at};
+                    }
                 } else if (d == 7 && name == "Resource" && track >= 0) {
                     ImfResource res;
                     res.intrinsic = res.duration = -1;
                     res.rateNum = 0;
                     out.tracks[size_t(track)].resources.push_back(res);
+                    if (!out.segments.empty())
+                        if (auto seq = out.segments.back().sequences.find(out.tracks[size_t(track)].id); seq != out.segments.back().sequences.end())
+                            seq->second.second = out.tracks[size_t(track)].resources.size();
                 } else if (d == 8 && path[6] == "Resource" && track >= 0 && !out.tracks[size_t(track)].resources.empty()) {
                     ImfResource& res = out.tracks[size_t(track)].resources.back();
                     take();
@@ -3740,6 +3913,23 @@ bool readImfComposition(const std::string& cplPath, ImfComposition& out, std::st
         t.language = it->second.language.toStdString();
         t.contentKind = it->second.contentKind.toStdString();
         t.channels = it->second.channels;
+    }
+    // Each segment's place and length, as its picture sequence plays (the first track's, with no picture).
+    {
+        const ImfVirtualTrack* p = out.picture();
+        if (!p && !out.tracks.empty()) p = &out.tracks.front();
+        int64_t at = 0;
+        for (ImfSegment& seg : out.segments) {
+            seg.start = at;
+            seg.duration = 0;
+            if (p)
+                if (const auto it = seg.sequences.find(p->id); it != seg.sequences.end())
+                    for (size_t i = it->second.first; i < it->second.second && i < p->resources.size(); ++i) {
+                        const ImfResource& res = p->resources[i];
+                        seg.duration += unitsAt(res.duration * res.repeat, res.rateNum, res.rateDen, out.rateNum, out.rateDen);
+                    }
+            at += seg.duration;
+        }
     }
     if (const ImfVirtualTrack* p = out.picture(); p && !p->resources.empty()) {
         const auto it = info.find(p->resources.front().encoding);
@@ -4114,6 +4304,21 @@ ImportResult importImf(Project& p, const std::string& path, const MediaProber& p
         }
         if (any)
             std::stable_sort(b.sequence().markers.begin(), b.sequence().markers.end(), [](const Marker& x, const Marker& y) { return x.t < y.t; });
+    }
+    // Segments (reels or acts): each starts at a chapter marker named after it (its annotation, else "Segment n"), so a
+    // master made again at the chapter markers has the same segments; a chapter marker already there is kept.
+    if (c.segments.size() > 1) {
+        std::vector<Marker>& markers = b.sequence().markers;
+        for (size_t i = 0; i < c.segments.size(); ++i) {
+            const FrameTime at = FrameTime(c.segments[i].start);
+            if (std::any_of(markers.begin(), markers.end(), [&](const Marker& m) { return m.chapter && m.t == at; })) continue;
+            Marker m;
+            m.t = at;
+            m.chapter = true;
+            m.name = c.segments[i].annotation.empty() ? "Segment " + std::to_string(i + 1) : c.segments[i].annotation;
+            markers.push_back(m);
+        }
+        std::stable_sort(markers.begin(), markers.end(), [](const Marker& x, const Marker& y) { return x.t < y.t; });
     }
     return b.finish();
 }

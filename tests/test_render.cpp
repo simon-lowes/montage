@@ -13075,6 +13075,263 @@ colorspaces:
         }
     }
 
+    void exportsImfSegments() {
+        if (!openJpegAvailable()) QSKIP("Built without OpenJPEG 2.5");
+        QTemporaryDir dir;
+        // Two acts of 12 frames at 24 fps (a red shot and a green one, then a blue one), marked by chapter markers, over a
+        // 1 kHz tone, with English subtitles crossing from the first act into the second.
+        Project p = makeDefaultProject();
+        p.sequences.reserve(4);
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = Rational{24, 1};
+        s.videoTracks[0].clips = {colorClip(p, 0.8f, 0.1f, 0.1f, 0, 8), colorClip(p, 0.1f, 0.8f, 0.1f, 8, 4), colorClip(p, 0.1f, 0.1f, 0.8f, 12, 12)};
+        auto tone = [&](const QString& name, double hz, FrameTime start, FrameTime frames) {
+            const QString wav = dir.filePath(name);
+            QFile f(wav);
+            if (!f.open(QIODevice::WriteOnly)) return Clip{};
+            const int n = int(frames) * 2000;
+            QByteArray d;
+            auto u32 = [&](uint32_t v) { d.append(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](uint16_t v) { d.append(reinterpret_cast<const char*>(&v), 2); };
+            d.append("RIFF");
+            u32(36 + n * 2);
+            d.append("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(48000), u32(96000), u16(2), u16(16);
+            d.append("data");
+            u32(n * 2);
+            for (int i = 0; i < n; ++i) u16(uint16_t(int16_t(std::lround(0.2 * 32767 * std::sin(2 * M_PI * hz * i / 48000.0)))));
+            f.write(d);
+            f.close();
+            MediaItem m;
+            m.id = p.newId();
+            if (!probeMedia(wav.toStdString(), m)) return Clip{};
+            p.media.push_back(m);
+            Clip a = makeClip(p, m, TrackKind::Audio, s);
+            a.start = start;
+            a.duration = frames;
+            return a;
+        };
+        const Clip a1 = tone("act1.wav", 1000, 0, 24);
+        QVERIFY(a1.duration == 24);
+        s.audioTracks[0].clips = {a1};
+        for (const auto& [at, name] : std::vector<std::pair<FrameTime, std::string>>{{0, "Act 1"}, {12, "Act 2"}}) {
+            Marker m;
+            m.t = at;
+            m.name = name;
+            m.chapter = true;
+            s.markers.push_back(m);
+        }
+        CaptionTrack subs;
+        subs.id = p.newId();
+        subs.name = "English";
+        subs.language = "en";
+        Caption hello;
+        hello.start = 6, hello.end = 18, hello.text = "Across the acts";
+        subs.captions = {hello};
+        s.captionTracks.push_back(subs);
+        Sequence cut1 = s;
+        cut1.id = p.newId();
+        cut1.name = "Cut 1";
+        p.sequences.push_back(cut1);
+        Sequence& now = *p.active();
+
+        // Made in two segments at the chapter markers: every virtual track has a sequence in each, cut at frame 12, and
+        // the package passes Montage's check and Photon's.
+        ImfSettings st;
+        st.title = "Acts";
+        st.threads = 2;
+        st.segmentsAtChapters = true;
+        ImfResult r1;
+        std::string err;
+        QVERIFY2(exportImf(p, now, st, dir.path().toStdString(), &r1, {}, &err), err.c_str());
+        QCOMPARE(r1.segmentStarts, (std::vector<int64_t>{0, 12}));
+        QCOMPARE(r1.codedFrames, int64_t(24));
+        std::vector<std::string> issues = verifyImf(r1.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        QStringList photon = photonErrors(QString::fromStdString(r1.folder));
+        QVERIFY2(photon.isEmpty() || photon == QStringList{"skipped"}, qPrintable(photon.join("\n")));
+        ImfComposition c1;
+        QVERIFY2(readImfComposition(r1.cpl, c1, &err), err.c_str());
+        QCOMPARE(c1.segments.size(), size_t(2));
+        QVERIFY(c1.segments[0].start == 0 && c1.segments[0].duration == 12 && c1.segments[1].start == 12 && c1.segments[1].duration == 12);
+        QVERIFY(c1.segments[0].annotation == "Act 1" && c1.segments[1].annotation == "Act 2");
+        QVERIFY(c1.segments[0].id != c1.segments[1].id);
+        const ImfVirtualTrack* pic1 = c1.picture();
+        QVERIFY(pic1 && pic1->resources.size() == 2 && pic1->length() == 24);
+        QVERIFY(pic1->resources[0].trackFile == pic1->resources[1].trackFile);
+        QVERIFY(pic1->resources[0].entry == 0 && pic1->resources[0].duration == 12 && pic1->resources[1].entry == 12 && pic1->resources[1].duration == 12);
+        int kinds = 0;
+        for (const ImfVirtualTrack& t : c1.tracks) {
+            for (const ImfSegment& seg : c1.segments) QVERIFY2(seg.sequences.count(t.id), t.kind.c_str());
+            if (t.kind == "MainAudioSequence") {
+                ++kinds;
+                QVERIFY(t.resources.size() == 2 && t.resources[0].duration == 24000 && t.resources[1].entry == 24000 && t.resources[1].duration == 24000);
+            }
+            if (t.kind == "SubtitlesSequence") {
+                ++kinds;
+                QVERIFY(t.resources.size() == 2 && t.resources[0].duration == 12 && t.resources[1].entry == 12);
+            }
+        }
+        QCOMPARE(kinds, 2);
+        // The pictures in order: the red shot in the first act, the blue one in the second.
+        {
+            std::vector<uint16_t> rgb;
+            int w = 0, h = 0, bits = 0;
+            const std::string video = QDir(QString::fromStdString(r1.folder)).filePath(QDir(QString::fromStdString(r1.folder)).entryList({"VIDEO_*.mxf"})[0]).toStdString();
+            QVERIFY2(readImfFrame(video, 3, rgb, w, h, bits, &err), err.c_str());
+            QVERIFY(rgb[(size_t(90) * 320 + 160) * 3] > 700 && rgb[(size_t(90) * 320 + 160) * 3 + 2] < 200);
+            QVERIFY2(readImfFrame(video, 20, rgb, w, h, bits, &err), err.c_str());
+            QVERIFY(rgb[(size_t(90) * 320 + 160) * 3] < 200 && rgb[(size_t(90) * 320 + 160) * 3 + 2] > 700);
+        }
+        // Opened as a sequence it plays the two acts in order, a chapter marker at each segment's start (once).
+        {
+            Project q = makeDefaultProject();
+            const ImportResult in = importImf(q, r1.folder, [](const std::string& f, MediaItem& m) { return probeMedia(f, m, nullptr); });
+            QVERIFY2(in.ok, in.error.c_str());
+            const Sequence* opened = q.findSequence(in.sequence);
+            QVERIFY(opened && opened->duration() == 24);
+            std::vector<std::pair<FrameTime, std::string>> chapters;
+            for (const Marker& m : opened->markers)
+                if (m.chapter) chapters.push_back({m.t, m.name});
+            QCOMPARE(chapters, (std::vector<std::pair<FrameTime, std::string>>{{0, "Act 1"}, {12, "Act 2"}}));
+            RenderOptions o;
+            for (FrameTime k : {0, 9, 12, 23}) {
+                const Image a = renderProgramFrame(p, now, k, o), b = renderProgramFrame(q, *opened, k, o);
+                QVERIFY(a.width == b.width && a.height == b.height);
+                for (int ch = 0; ch < 3; ++ch)
+                    QVERIFY2(std::lround(a.row(90)[160 * 4 + ch] * 1023) == std::lround(b.row(90)[160 * 4 + ch] * 1023), qPrintable(QString("frame %1").arg(k)));
+            }
+        }
+        // A supplemental with nothing changed keeps the segments, and plays the original's files in both.
+        {
+            ImfSettings same = st;
+            same.segmentsAtChapters = false;
+            same.supplementOf = r1.folder;
+            same.title = "Acts unchanged";
+            ImfResult r;
+            QVERIFY2(exportImf(p, now, same, dir.path().toStdString(), &r, {}, &err), err.c_str());
+            QVERIFY(r.codedFrames == 0 && r.trackFiles.empty());
+            QCOMPARE(r.segmentStarts, (std::vector<int64_t>{0, 12}));
+            ImfComposition c;
+            QVERIFY2(readImfComposition(r.cpl, c, &err), err.c_str());
+            QVERIFY(c.segments.size() == 2 && c.segments[1].annotation == "Act 2");
+            issues = verifyImf(r.folder);
+            QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        }
+
+        // A new second act: 16 frames (a yellow shot and a magenta one) over a 660 Hz tone. Its supplemental replaces
+        // segment 2: the first act plays the original's picture and sound files, only the new act is coded.
+        now.videoTracks[0].clips[2] = colorClip(p, 0.9f, 0.9f, 0.2f, 12, 10);
+        now.videoTracks[0].clips.push_back(colorClip(p, 0.8f, 0.2f, 0.8f, 22, 6));
+        now.audioTracks[0].clips[0].duration = 12;
+        const Clip a2 = tone("act2.wav", 660, 12, 16);
+        QVERIFY(a2.duration == 16);
+        now.audioTracks[0].clips.push_back(a2);
+        ImfSettings sup = st;
+        sup.segmentsAtChapters = false;
+        sup.supplementOf = r1.folder;
+        sup.replaceSegment = 2;
+        sup.title = "Acts new act 2";
+        ImfResult r2;
+        QVERIFY2(exportImf(p, now, sup, dir.path().toStdString(), &r2, {}, &err), err.c_str());
+        QVERIFY(r2.supplemental && r2.replacedSegment == 2 && r2.frames == 28);
+        QCOMPARE(r2.codedFrames, int64_t(16));
+        QCOMPARE(r2.newSamples, int64_t(16 * 2000));
+        QCOMPARE(r2.segmentStarts, (std::vector<int64_t>{0, 12}));
+        issues = verifyImf(r2.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        photon = photonErrors(QString::fromStdString(r2.folder));
+        QVERIFY2(photon.isEmpty() || photon == QStringList{"skipped"}, qPrintable(photon.join("\n")));
+        ImfComposition c2;
+        QVERIFY2(readImfComposition(r2.cpl, c2, &err), err.c_str());
+        QVERIFY(c2.segments.size() == 2 && c2.segments[1].duration == 16 && c2.segments[1].annotation == "Act 2");
+        {
+            const ImfVirtualTrack* pic = c2.picture();
+            QVERIFY(pic && pic->id == pic1->id);
+            const auto one = c2.segments[0].sequences.at(pic->id), two = c2.segments[1].sequences.at(pic->id);
+            for (size_t i = one.first; i < one.second; ++i) QCOMPARE(pic->resources[i].trackFile, pic1->resources[0].trackFile);
+            for (size_t i = two.first; i < two.second; ++i) QVERIFY(pic->resources[i].trackFile != pic1->resources[0].trackFile);
+            for (const ImfVirtualTrack& t : c2.tracks)
+                if (t.kind == "MainAudioSequence") {
+                    const auto first = c2.segments[0].sequences.at(t.id);
+                    QVERIFY(first.second == first.first + 1 && t.resources[first.first].duration == 24000);
+                    for (const ImfVirtualTrack& o : c1.tracks)
+                        if (o.kind == "MainAudioSequence") QCOMPARE(t.resources[first.first].trackFile, o.resources[0].trackFile);
+                }
+        }
+        // It plays the new act with the new pictures and the first act's original files, frame for frame as the cut.
+        {
+            Project q = makeDefaultProject();
+            const ImportResult in = importImf(q, r2.folder, [](const std::string& f, MediaItem& m) { return probeMedia(f, m, nullptr); });
+            QVERIFY2(in.ok, in.error.c_str());
+            const Sequence* opened = q.findSequence(in.sequence);
+            QVERIFY(opened && opened->duration() == 28);
+            RenderOptions o;
+            for (FrameTime k = 0; k < 28; ++k) {
+                const Image a = renderProgramFrame(p, now, k, o), b = renderProgramFrame(q, *opened, k, o);
+                for (int ch = 0; ch < 3; ++ch)
+                    QVERIFY2(std::lround(a.row(90)[160 * 4 + ch] * 1023) == std::lround(b.row(90)[160 * 4 + ch] * 1023), qPrintable(QString("frame %1").arg(k)));
+            }
+        }
+        // The first act replaced by a shorter one (8 frames of grey): the second act's files play 4 frames earlier.
+        {
+            Sequence shorter = now;
+            shorter.id = p.newId();
+            shorter.videoTracks[0].clips = {colorClip(p, 0.5f, 0.5f, 0.5f, 0, 8)};
+            for (Clip c : now.videoTracks[0].clips)
+                if (c.start >= 12) c.start -= 4, shorter.videoTracks[0].clips.push_back(c);
+            shorter.audioTracks[0].clips = {now.audioTracks[0].clips[1]};
+            shorter.audioTracks[0].clips[0].start = 8;
+            p.sequences.push_back(shorter);
+            ImfSettings first = sup;
+            first.supplementOf = r2.folder;
+            first.replaceSegment = 1;
+            first.title = "Acts short act 1";
+            ImfResult r;
+            QVERIFY2(exportImf(p, p.sequences.back(), first, dir.path().toStdString(), &r, {}, &err), err.c_str());
+            QVERIFY(r.frames == 24 && r.codedFrames == 8);
+            QCOMPARE(r.segmentStarts, (std::vector<int64_t>{0, 8}));
+            issues = verifyImf(r.folder);
+            QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+            ImfComposition c;
+            QVERIFY2(readImfComposition(r.cpl, c, &err), err.c_str());
+            const ImfVirtualTrack* pic = c.picture();
+            const auto two = c.segments[1].sequences.at(pic->id);
+            QCOMPARE(c.segments[1].duration, int64_t(16));
+            QCOMPARE(c.segments[1].start, int64_t(8));
+            // (the second act: the new act's track file of the supplemental before, from its first frame)
+            const ImfVirtualTrack* was = c2.picture();
+            const ImfResource& act2 = was->resources[c2.segments[1].sequences.at(was->id).first];
+            QVERIFY(two.second == two.first + 1 && pic->resources[two.first].trackFile == act2.trackFile && pic->resources[two.first].entry == act2.entry &&
+                    pic->resources[two.first].duration == 16);
+        }
+        // Refused: a segment that is not there, a replacement without an earlier package, a segment start outside what is
+        // exported, and at 29.97 one that falls inside a sound sample.
+        ImfSettings bad = sup;
+        bad.replaceSegment = 3;
+        bad.title = "Bad";
+        QVERIFY(!exportImf(p, now, bad, dir.path().toStdString(), nullptr, {}, &err) && err.find("no segment 3") != std::string::npos);
+        bad = st;
+        bad.replaceSegment = 1;
+        QVERIFY(!exportImf(p, now, bad, dir.path().toStdString(), nullptr, {}, &err) && err.find("earlier package") != std::string::npos);
+        bad = st;
+        bad.segmentsAtChapters = false;
+        bad.segments = {{40, "Late"}};
+        QVERIFY(!exportImf(p, now, bad, dir.path().toStdString(), nullptr, {}, &err) && err.find("outside") != std::string::npos);
+        Sequence ntsc = now;
+        ntsc.fps = Rational{30000, 1001};
+        bad.segments = {{7, "Reel 2"}};
+        QVERIFY(!exportImf(p, ntsc, bad, dir.path().toStdString(), nullptr, {}, &err) && err.find("five frames") != std::string::npos);
+        // At 29.97 a segment at frame 10 (a whole number of samples in) is made and checked.
+        bad.segments = {{10, "Reel 2"}};
+        bad.title = "Reels at 29.97";
+        ImfResult r3;
+        QVERIFY2(exportImf(p, ntsc, bad, dir.path().toStdString(), &r3, {}, &err), err.c_str());
+        QCOMPARE(r3.segmentStarts, (std::vector<int64_t>{0, 10}));
+        issues = verifyImf(r3.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+    }
+
     void exportsImfImageSubtitles() {
         if (!openJpegAvailable()) QSKIP("Built without OpenJPEG 2.5");
         QTemporaryDir dir;

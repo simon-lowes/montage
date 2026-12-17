@@ -21,6 +21,11 @@
 // differ, timed text that is new; its composition plays the earlier packages' track files by id around them. An IMF
 // package, original or supplemental, can also be opened as a sequence.
 //
+// Segments: a composition can be in parts, reels or acts (at frames chosen, or at the chapter markers), each segment
+// holding every virtual track's sequence for its stretch (the track files cut there by entry point). A supplemental can
+// replace one segment with a new version of it (longer or shorter): the segments around it play the earlier packages'
+// files as they are, and only the new segment is coded. Opened as a sequence, each segment starts at a chapter marker.
+//
 // Editions: Application #2E is made to ST 2067-21:2026 (its identification http://www.smpte-ra.org/ns/2067-21/5ED,
 // pictures to 8192 x 6224 in the 8K IMF profiles), or, for services that ask for it, to the identification before it
 // (http://www.smpte-ra.org/ns/2067-21/2021, ST 2067-21:2023's Table 15; pictures to 4096 x 3112), made as before but
@@ -70,6 +75,12 @@ struct ImfSound {
     // The roles heard (Clip::role; clips without one are always heard). Empty: the sequence's mix as it plays, without
     // the descriptions (ME: without Dialogue too; DV: with the descriptions).
     std::vector<std::string> roles;
+};
+
+// Where a segment of the composition starts: a sequence frame, and its name (the segment's annotation; "" none).
+struct ImfSegmentStart {
+    FrameTime at = 0;
+    std::string name;
 };
 
 // A caption track as a timed text virtual track.
@@ -158,6 +169,17 @@ struct ImfSettings {
     // pictures coded there rather than coding them again.
     std::string codestreams;
     int64_t codeFrom = 0, codeTo = 0;
+    // Segments (ST 2067-3): the composition in parts, reels or acts, each starting at a frame of the sequence (within
+    // what is exported; the first frame always starts the first), with a name for its annotation. Every virtual track
+    // has a sequence in each segment, cut where the segment starts. At 29.97 and 59.94 a segment starts a multiple of
+    // five frames from the first, so the sound splits into whole samples. Empty, and not at chapters: one segment.
+    std::vector<ImfSegmentStart> segments;
+    bool segmentsAtChapters = false;  // each chapter marker within what is exported (after its first frame) starts one
+    // A supplemental that replaces one segment of the earlier composition (1 the first) with its new version: the
+    // sequence is the whole programme with the new version in that segment's place (it may be longer or shorter); the
+    // segments before and after it play the earlier packages' files (each frame still checked against them), and keep
+    // their places and names. Only the new segment's pictures (and the sound and text that changed) are coded.
+    int replaceSegment = 0;
 };
 
 struct ImfResult {
@@ -189,6 +211,8 @@ struct ImfResult {
     int iabBedChannels = 0, iabObjects = 0;
     bool sadm = false, adm = false;  // an MGASADMSignalSequence, an ADMAudioSequence: the ADM's bed channels and objects
     int admBedChannels = 0, admObjects = 0;
+    std::vector<int64_t> segmentStarts;  // where each segment of the composition starts (composition frames, the first 0)
+    int replacedSegment = 0;             // a supplemental's segment made anew (1 the first), 0 none
 };
 
 // A composition playlist as read back: its virtual tracks (each Resource with the track file it plays), and what the
@@ -203,10 +227,18 @@ struct ImfResource {
 struct ImfVirtualTrack {
     std::string kind;  // "MainImageSequence", "MainAudioSequence", "SubtitlesSequence", ...
     std::string id;    // TrackId
-    std::vector<ImfResource> resources;  // every segment's, in order
+    std::vector<ImfResource> resources;  // every segment's, in order (ImfComposition::segments says which are whose)
     std::string language, contentKind;   // sound and timed text (from the descriptors)
     int channels = 0;
     int64_t length() const;  // edit units
+};
+// A segment of a composition (a reel or an act): its sequences, by their virtual tracks' ids, each the stretch
+// [first, end) of that track's resources.
+struct ImfSegment {
+    std::string id, annotation;
+    int64_t start = 0, duration = 0;  // in the composition's edit units, as its picture sequence plays them
+    std::map<std::string, std::pair<size_t, size_t>> sequences;
+    int repeated = 0;  // sequences of a virtual track that already had one in this segment
 };
 struct ImfComposition {
     std::string path, id, title, issued;
@@ -225,6 +257,7 @@ struct ImfComposition {
     std::string contentKind, contentKindScope;  // the CPL's ContentKind
     std::string acesAuthoring;  // Application #5: the output transform its pictures were made for
     std::vector<ImfVirtualTrack> tracks;
+    std::vector<ImfSegment> segments;  // in order
     std::map<std::string, std::string> descriptors;  // id: the descriptor's RegXML, as written
     const ImfVirtualTrack* picture() const;
 };
@@ -237,7 +270,7 @@ std::map<std::string, std::string> imfTrackFiles(const std::string& folder);
 // Opens a composition (a CPL file, or a package folder: its latest) as a new sequence: the pictures on V1, each sound
 // virtual track on an audio track of its own (the first programme heard, the others muted), each timed text track as a
 // caption track, the track files found in its package and those beside it.
-// Timed events (ST 2067-206) come back as the sequence's markers.
+// Timed events (ST 2067-206) come back as the sequence's markers, and each segment of several starts at a chapter marker.
 ImportResult importImf(Project& p, const std::string& path, const MediaProber& probe = {});
 // Whether `path` is an IMF package to open with importImf: a folder with an asset map, an asset map, or a composition
 // playlist.
