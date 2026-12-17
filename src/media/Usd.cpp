@@ -25,6 +25,7 @@ namespace montage::usd {
 namespace {
 
 constexpr int kMaxDepth = 256;                       // prims within prims, values within values
+constexpr size_t kMaxClassChain = 32;                 // classes taken in by classes they take in (inherits, specializes)
 constexpr size_t kMaxElements = size_t(1) << 26;     // the most elements an array may hold
 constexpr size_t kMaxUnpacked = size_t(1) << 30;     // the most bytes a compressed section may unpack to
 constexpr qint64 kMaxFile = qint64(1) << 30;
@@ -2143,8 +2144,13 @@ private:
     // to `path`, named `name`. False when the layer has nothing there, or the class would take itself in (a prim
     // inheriting a class it is in or holds, or classes that name each other), which is noted.
     bool classAt(const Layer& owner, const std::string& ownerId, const std::string& cls, const std::string& path, const std::string& name,
-                 int layerDepth, bool variants, Prim& out) {
+                 int layerDepth, bool variants, Prim& out, int depth) {
         if (cls.empty() || cls[0] != '/' || cls == "/") return false;
+        // (each class composed inside the one before it: a long chain of them would run out of stack)
+        if (classes_.size() >= kMaxClassChain || depth > kMaxDepth) {
+            note("Classes take opinions from classes more than " + std::to_string(kMaxClassChain) + " deep at " + cls + ": not composed");
+            return false;
+        }
         if (within(path, cls) || within(cls, path)) {
             note(path + " takes opinions from " + cls + ", which holds it or is in it: not composed");
             return false;
@@ -2158,7 +2164,7 @@ private:
         out = *k;
         out.specialized.clear();  // (a class's own specializes are settled with the stage)
         classes_.push_back(cls);
-        flatten(out, cls, owner, ownerId, layerDepth, 0, variants);
+        flatten(out, cls, owner, ownerId, layerDepth, depth + 1, variants);
         classes_.pop_back();
         if (out.specifier == Prim::Specifier::Class) out.specifier = Prim::Specifier::Over;  // (a class defines nothing it is taken into)
         out.name = name;
@@ -2174,7 +2180,7 @@ private:
         const std::vector<std::string> classes = content.inherits;
         for (const std::string& cls : classes) {
             Prim k;
-            if (!classAt(owner, ownerId, cls, path, content.name, layerDepth, variants, k)) continue;
+            if (!classAt(owner, ownerId, cls, path, content.name, layerDepth, variants, k, depth)) continue;
             merge(k, content, 0);
             content = std::move(k);
         }
@@ -2200,7 +2206,7 @@ private:
         const std::vector<std::string> specializes = p.specializes;
         for (const std::string& cls : specializes) {
             Prim k;
-            if (classAt(owner, ownerId, cls, path, p.name, layerDepth, variants, k)) p.specialized.push_back(std::move(k));
+            if (classAt(owner, ownerId, cls, path, p.name, layerDepth, variants, k, depth)) p.specialized.push_back(std::move(k));
         }
         std::vector<std::string> inherited;
         for (int round = 0; round < 8; ++round) {
@@ -2211,7 +2217,7 @@ private:
                 if (std::find(inherited.begin(), inherited.end(), cls) != inherited.end()) continue;
                 inherited.push_back(cls);
                 Prim k;
-                if (!classAt(owner, ownerId, cls, path, p.name, layerDepth, variants, k)) continue;
+                if (!classAt(owner, ownerId, cls, path, p.name, layerDepth, variants, k, depth)) continue;
                 merge(p, k, 0);
                 changed = true;
             }
@@ -2264,7 +2270,7 @@ private:
                 target.name = p.name;
                 remap(target, from, path, 0);
                 shiftTimes(target, a.offset, a.scale * ratio, 0);
-                if (external) impliedInherits(target, path, owner, ownerId, layerDepth, variants, 0);
+                if (external) impliedInherits(target, path, owner, ownerId, layerDepth, variants, depth);
                 merge(p, target, 0);
                 changed = true;
             }
@@ -2280,13 +2286,16 @@ private:
         if (const auto it = primRelocates_.find(id); it != primRelocates_.end()) all.insert(all.end(), it->second.begin(), it->second.end());
         primRelocates_.erase(id);
         for (const auto& [from, to] : all) {
-            if (from.size() < 2 || to.size() < 2 || from[0] != '/' || to[0] != '/' || within(from, to) || within(to, from)) {
+            // (a path ending in "/" or holding "//" names its parent, or nothing: not one to move)
+            auto plain = [](const std::string& x) { return x.size() >= 2 && x[0] == '/' && x.back() != '/' && x.find("//") == std::string::npos; };
+            if (!plain(from) || !plain(to) || within(from, to) || within(to, from)) {
                 note("A relocate from " + from + " to " + to + " is not one that can be made");
                 continue;
             }
             Prim* source = findPrim(l.root, from);
             Prim* fromParent = findPrim(l.root, parentPath(from));
-            if (!source || !fromParent || source == &l.root) {
+            if (!source || !fromParent || source == &l.root || source < fromParent->children.data() ||
+                source >= fromParent->children.data() + fromParent->children.size()) {
                 note("Nothing to relocate at " + from);
                 continue;
             }
@@ -2309,13 +2318,20 @@ private:
 
     // A prim's specializes settled, once the stage is composed: each class as the stage has it (settled first), then
     // what the arcs carried from the layers they were authored in, weakest of all its opinions; then its children.
-    void settle(Prim& p, const std::string& path, Prim& root, std::vector<std::string>& settling, std::set<std::string>& settled, int depth) {
+    void settle(Prim& start, const std::string& path, Prim& root, std::vector<std::string>& settling, std::set<std::string>& settled, int depth) {
         if (depth > kMaxDepth || settled.count(path)) return;
         settled.insert(path);
+        if (settling.size() >= kMaxClassChain) {
+            note("Classes take opinions from classes more than " + std::to_string(kMaxClassChain) + " deep at " + path + ": not composed");
+            return;
+        }
         settling.push_back(path);
+        // (the prim found again by its path after each class is settled: settling one can add children to a prim
+        // above this one, which moves this one in memory)
+        Prim* p = &start;
         std::vector<std::string> taken;
-        for (int round = 0; round < 8 && (!p.specialized.empty() || p.specializes.size() > taken.size()); ++round) {
-            const std::vector<std::string> classes = p.specializes;
+        for (int round = 0; round < 8 && (!p->specialized.empty() || p->specializes.size() > taken.size()); ++round) {
+            const std::vector<std::string> classes = p->specializes;
             for (const std::string& cls : classes) {
                 if (std::find(taken.begin(), taken.end(), cls) != taken.end()) continue;
                 taken.push_back(cls);
@@ -2329,23 +2345,33 @@ private:
                 }
                 Prim* k = findPrim(root, cls);
                 if (!k || !mayCopy(*k)) continue;
-                settle(*k, cls, root, settling, settled, 0);
+                settle(*k, cls, root, settling, settled, depth + 1);
+                p = findPrim(root, path);
                 k = findPrim(root, cls);  // (settling may have grown the tree)
+                if (!p) {
+                    settling.pop_back();
+                    return;
+                }
                 if (!k) continue;
                 Prim copy = *k;
-                copy.name = p.name;
+                copy.name = p->name;
                 if (copy.specifier == Prim::Specifier::Class) copy.specifier = Prim::Specifier::Over;
                 copy.specialized.clear();
                 remap(copy, cls, path, 0);
-                merge(p, copy, 0);
+                merge(*p, copy, 0);
             }
-            std::vector<Prim> carried = std::move(p.specialized);
-            p.specialized.clear();
-            for (const Prim& k : carried) merge(p, k, 0);
+            std::vector<Prim> carried = std::move(p->specialized);
+            p->specialized.clear();
+            for (const Prim& k : carried) merge(*p, k, 0);
         }
-        p.specialized.clear();
+        p->specialized.clear();
         settling.pop_back();
-        for (size_t i = 0; i < p.children.size(); ++i) settle(p.children[i], path + "/" + p.children[i].name, root, settling, settled, depth + 1);
+        for (size_t i = 0;; ++i) {
+            Prim* self = findPrim(root, path);
+            if (!self || i >= self->children.size()) break;
+            const std::string child = path + "/" + self->children[i].name;
+            settle(self->children[i], child, root, settling, settled, depth + 1);
+        }
     }
 };
 

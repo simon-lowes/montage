@@ -9509,6 +9509,45 @@ private slots:
         QVERIFY(item.path.find("rawop=0") != std::string::npos);
     }
 
+    void dngCraftedOpcodeAreas() {
+        // A DeltaPerRow and a ScalePerColumn whose areas run from 0 to the largest 32-bit edge at a pitch of 2 have
+        // 2^31 rows (or columns), not none; with no values given, each is passed over and the picture left as it was,
+        // rather than every pixel reading a value that is not there.
+        auto u32 = [](std::vector<uint8_t>& b, uint32_t v) {
+            for (int s = 24; s >= 0; s -= 8) b.push_back(uint8_t(v >> s));
+        };
+        auto op = [&](uint32_t id, uint32_t bottom, uint32_t right, uint32_t rowPitch, uint32_t colPitch) {
+            std::vector<uint8_t> b;
+            for (uint32_t v : {0u, 0u, bottom, right, 0u, 1u, rowPitch, colPitch, 0u}) u32(b, v);
+            return DngOpcode{id, 0x01030000, 0, b};
+        };
+        const DngOpcodeList crafted{op(kDeltaPerRow, 0xFFFFFFFFu, 100000, 2, 1), op(kScalePerColumn, 100000, 0xFFFFFFFFu, 1, 2)};
+        for (const DngOpcode& o : crafted) {
+            QCOMPARE(o.params.size(), size_t(36));
+            std::vector<float> px(size_t(8) * 8 * 3, 0.5f);
+            QCOMPARE(applyDngPictureOpcodes({o}, px.data(), 8, 8, 3), 0);
+            QVERIFY(std::all_of(px.begin(), px.end(), [](float v) { return v == 0.5f; }));
+            std::vector<uint16_t> raw(size_t(8) * 8 * 3, 1000);
+            const double black[3] = {0, 0, 0};
+            QCOMPARE(applyDngLinearOpcodes({o}, 2, raw.data(), 8, 8, 3, 3, 24, black, 4095), 0);
+            QVERIFY(std::all_of(raw.begin(), raw.end(), [](uint16_t v) { return v == 1000; }));
+        }
+        // The same opcodes over the whole picture with a value for each row (or column) are applied.
+        std::vector<uint8_t> b;
+        for (uint32_t v : {0u, 0u, 8u, 8u, 0u, 1u, 2u, 1u, 4u}) u32(b, v);
+        for (int i = 0; i < 4; ++i) {
+            const float d = 0.25f;
+            uint32_t bits;
+            std::memcpy(&bits, &d, 4);
+            u32(b, bits);
+        }
+        std::vector<float> px(size_t(8) * 8 * 3, 0.5f);
+        QCOMPARE(applyDngPictureOpcodes({DngOpcode{kDeltaPerRow, 0x01030000, 0, b}}, px.data(), 8, 8, 3), 1);
+        QCOMPARE(px[0], 0.75f);
+        QCOMPARE(px[8 * 3], 0.5f);  // (row 1 is not in the area's every second row)
+        QCOMPARE(px[2 * 8 * 3], 0.75f);
+    }
+
     void dngOpcodesCancel() {
         // A crafted list of 256 opcodes: warps, vignettes and gain maps over the whole picture, one after another.
         auto be32 = [](std::vector<uint8_t>& b, uint32_t v) {
@@ -17061,6 +17100,29 @@ private slots:
             const QString fixed2 = QString::fromStdString(path("tc_plain_fixed.mov"));
             QVERIFY2(repairRecording(QString::fromStdString(cut), QString::fromStdString(plain), fixed2, &report, &err), qPrintable(err));
             QVERIFY(timecodeOf(fixed2).isEmpty());
+            // A reference whose picture track says no time scale (0), beside its timecode track: refused as having
+            // no pictures to go by, not divided by.
+            {
+                QFile f(QString::fromStdString(ref));
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                QByteArray bytes = f.readAll();
+                int zeroed = 0;
+                for (qsizetype at = bytes.indexOf("mdhd"); at >= 0; at = bytes.indexOf("mdhd", at + 4)) {
+                    const qsizetype hdlr = bytes.indexOf("hdlr", at);
+                    if (hdlr < 0 || bytes.mid(hdlr + 12, 4) != "vide") continue;
+                    const qsizetype scale = at + 4 + (uint8_t(bytes[at + 4]) == 1 ? 20 : 12);
+                    for (int k = 0; k < 4; ++k) bytes[scale + k] = 0;
+                    ++zeroed;
+                }
+                QCOMPARE(zeroed, 1);
+                const std::string noScale = path("tc_noscale_ref.mov");
+                QFile o(QString::fromStdString(noScale));
+                QVERIFY(o.open(QIODevice::WriteOnly) && o.write(bytes) == bytes.size());
+                o.close();
+                const QString fixed3 = QString::fromStdString(path("tc_noscale_fixed.mov"));
+                const bool ok = repairRecording(QString::fromStdString(cut), QString::fromStdString(noScale), fixed3, &report, &err);
+                QVERIFY2(!ok && !err.isEmpty(), qPrintable(QStringLiteral("%1 [%2] %3 frames, %4 samples").arg(ok).arg(err).arg(report.videoFrames).arg(report.audioSamples)));
+            }
         }
 
         // IMF sound: the whole recording one clip-wrapped KLV. Stopped before it was closed (its length still zero) and
@@ -17116,6 +17178,25 @@ private slots:
                 const std::vector<float> sound = decodeAudioStream(fixed.toStdString(), 0);
                 QCOMPARE(int64_t(sound.size()), report.audioSamples * 2);
                 QVERIFY(std::equal(sound.begin(), sound.end(), wholeSound.begin()));
+            }
+            // The same recording labelled as clip-wrapped AES3 sound (its container's byte 14 is 4, where Broadcast
+            // Wave's is 2) is repaired the same way, to every sample.
+            {
+                QFile f(QString::fromStdString(open));
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                QByteArray bytes = f.readAll();
+                const QByteArray wave = QByteArray::fromHex("060e2b34040101010d010301020602");
+                int relabelled = 0;
+                for (qsizetype at = 0; (at = bytes.indexOf(wave, at)) >= 0; at += wave.size(), ++relabelled) bytes[at + 14] = char(0x04);
+                QVERIFY(relabelled >= 1);
+                const QString aes3 = QString::fromStdString(path("imf_sound_aes3.mxf"));
+                QFile o(aes3);
+                QVERIFY(o.open(QIODevice::WriteOnly) && o.write(bytes) == bytes.size());
+                o.close();
+                RepairReport report;
+                QString err;
+                QVERIFY2(repairRecording(aes3, QString(), repairedPath(aes3), &report, &err), qPrintable(err));
+                QCOMPARE(report.audioSamples, int64_t(96000));
             }
         }
     }
@@ -44155,6 +44236,76 @@ private slots:
         return pdf;
     }
 
+    void pdfCraftedArtworkBounded() {
+        // Crafted PDF artwork is read in bounded time and memory: a form that draws itself ten times over (a trillion
+        // draws if followed), an object stream whose 100,000 objects all start at the same 2 MB array, and a
+        // 30000 x 30000 image whose stream holds one byte. Each is read in seconds, with what it can draw; a small image
+        // with all its bytes is still drawn.
+        auto pdfOf = [](const std::vector<std::pair<int, std::string>>& objects) {
+            std::string pdf = "%PDF-1.7\n";
+            for (const auto& [n, text] : objects) pdf += std::to_string(n) + " 0 obj\n" + text + "\nendobj\n";
+            return pdf + "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        };
+        auto streamOf = [](const std::string& dict, const std::string& data) {
+            return "<< " + dict + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
+        };
+        auto pageWith = [&](const std::string& content, const std::string& resources) {
+            return std::vector<std::pair<int, std::string>>{
+                {1, "<< /Type /Catalog /Pages 2 0 R >>"},
+                {2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"},
+                {3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << " + resources + " >> >>"},
+                {4, streamOf("", content)}};
+        };
+        auto timed = [](const std::string& file, std::string& svg, qint64& ms) {
+            QElapsedTimer t;
+            t.start();
+            std::string err;
+            const bool ok = pdfToSvg(file, svg, &err);
+            ms = t.elapsed();
+            return ok;
+        };
+        std::string svg;
+        qint64 ms = 0;
+
+        // A form drawing itself ten times, and a rectangle.
+        std::string draws;
+        for (int i = 0; i < 10; ++i) draws += "/X Do\n";
+        auto forms = pageWith("0 0 1 rg 10 10 50 50 re f\n/X Do\n", "/XObject << /X 5 0 R >>");
+        forms.push_back({5, streamOf("/Type /XObject /Subtype /Form /BBox [0 0 200 100] /Resources << /XObject << /X 5 0 R >> >>", draws)});
+        const std::string formPdf = path("forms.pdf");
+        writeBytes(formPdf, pdfOf(forms));
+        QVERIFY(timed(formPdf, svg, ms));
+        QVERIFY2(ms < 60000, qPrintable(QString::number(ms)));
+        QVERIFY(svg.find("#0000ff") != std::string::npos);
+
+        // An object stream of 100,000 objects at one offset, its first a 2 MB array.
+        std::string head, array = "[";
+        for (int i = 0; i < 100000; ++i) head += std::to_string(1000 + i) + " 0 ";
+        while (array.size() < (size_t(2) << 20)) array += "0 0 0 0 0 0 0 0 ";
+        array += "]";
+        auto packed = pageWith("0 0 1 rg 10 10 50 50 re f\n", "");
+        packed.push_back({6, streamOf("/Type /ObjStm /N 100000 /First " + std::to_string(head.size()), head + array)});
+        const std::string packedPdf = path("packed.pdf");
+        writeBytes(packedPdf, pdfOf(packed));
+        QVERIFY(timed(packedPdf, svg, ms));
+        QVERIFY2(ms < 60000, qPrintable(QString::number(ms)));
+        QVERIFY(svg.find("#0000ff") != std::string::npos);
+
+        // A huge stencil with one byte, then a small one with all eight of its bytes.
+        auto images = pageWith("q 100 0 0 100 0 0 cm /Huge Do Q\n0 1 0 rg q 50 0 0 50 100 0 cm /Small Do Q\n",
+                               "/XObject << /Huge 5 0 R /Small 6 0 R >>");
+        images.push_back({5, streamOf("/Type /XObject /Subtype /Image /Width 30000 /Height 30000 /ImageMask true /BitsPerComponent 1", "X")});
+        images.push_back({6, streamOf("/Type /XObject /Subtype /Image /Width 8 /Height 8 /ImageMask true /BitsPerComponent 1",
+                                      std::string(8, '\xaa'))});
+        const std::string imagePdf = path("images.pdf");
+        writeBytes(imagePdf, pdfOf(images));
+        QVERIFY(timed(imagePdf, svg, ms));
+        QVERIFY2(ms < 60000, qPrintable(QString::number(ms)));
+        size_t drawn = 0;
+        for (size_t at = svg.find("data:image/png"); at != std::string::npos; at = svg.find("data:image/png", at + 1)) ++drawn;
+        QCOMPARE(drawn, size_t(1));
+    }
+
     void layeredVectorImport() {
         if (!vectorSupport()) QSKIP("Built without ThorVG");
         QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fonts/Oswald-wght.ttf")) >= 0);
@@ -48000,6 +48151,84 @@ private slots:
         QVERIFY2(noted("loop at /C") && noted("loop at /S") && noted("/A takes opinions from /A") && noted("/E specializes /E/F") &&
                      noted("relocate from /A to /A/B") && noted("Nothing to relocate at /Nowhere"),
                  qPrintable(notesOf(loops)));
+    }
+
+    void usdCraftedChainsAndRelocates() {
+        // Crafted stages open without crashing: a chain of thousands of classes, each inheriting the next, stops at a
+        // limit with a note, while a short chain still composes in full; a prim that specializes a class whose own
+        // specializes grow the prim's parent (so the parent's children move in memory) composes from the moved prim;
+        // and a relocate whose source or target ends in "/" is refused with a note, leaving the prims where they are.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto write = [&](const char* name, const std::string& text) {
+            const std::string path = QDir(dir.path()).filePath(name).toStdString();
+            QFile f(QString::fromStdString(path));
+            if (!f.open(QIODevice::WriteOnly)) return std::string();
+            f.write(text.data(), qint64(text.size()));
+            return path;
+        };
+        auto noted = [](const usd::Stage& s, const char* words) {
+            for (const std::string& n : s.notes)
+                if (n.find(words) != std::string::npos) return true;
+            return false;
+        };
+        auto number = [](const usd::Prim* p, const char* name) {
+            const usd::Attribute* a = p ? p->attribute(name) : nullptr;
+            return a && !a->value.numbers.empty() ? a->value.numbers[0] : -1.0;
+        };
+        std::string err;
+
+        // A long chain: open, with a note, and the prim at its head still there.
+        std::string text = "#usda 1.0\n";
+        for (int i = 0; i < 7500; ++i)
+            text += "class \"C" + std::to_string(i) + "\" (\n    inherits = </C" + std::to_string(i + 1) + ">\n)\n{\n    float v" +
+                    std::to_string(i % 8) + " = " + std::to_string(i) + "\n}\n";
+        text += "def Xform \"X\" (\n    inherits = </C0>\n)\n{\n}\n";
+        usd::Stage longChain;
+        QVERIFY2(usd::openStage(write("long.usda", text), longChain, &err), err.c_str());
+        QVERIFY(longChain.prim("/X"));
+        QVERIFY(noted(longChain, "deep"));
+
+        // A short chain: every class's opinion reaches the prim, the nearest strongest.
+        text = "#usda 1.0\n";
+        for (int i = 0; i < 10; ++i)
+            text += "class \"S" + std::to_string(i) + "\" (\n    inherits = </S" + std::to_string(i + 1) + ">\n)\n{\n    float s" +
+                    std::to_string(i) + " = " + std::to_string(i) + "\n    float near = " + std::to_string(i) + "\n}\n";
+        text += "class \"S10\"\n{\n    float s10 = 10\n}\n";
+        text += "def Xform \"Y\" (\n    inherits = </S0>\n)\n{\n}\n";
+        usd::Stage shortChain;
+        QVERIFY2(usd::openStage(write("short.usda", text), shortChain, &err), err.c_str());
+        QVERIFY(shortChain.notes.empty());
+        for (int i = 0; i <= 10; ++i) QCOMPARE(number(shortChain.prim("/Y"), ("s" + std::to_string(i)).c_str()), double(i));
+        QCOMPARE(number(shortChain.prim("/Y"), "near"), 0.0);
+
+        // Specializes that grow the parent of the prim being settled: A takes /B/C, which takes /D, which takes /B,
+        // which takes a class of 64 children.
+        text = "#usda 1.0\nclass \"K\"\n{\n";
+        for (int i = 0; i < 64; ++i) text += "    def \"k" + std::to_string(i) + "\"\n    {\n    }\n";
+        text += "}\n"
+                "def \"A\" (\n    specializes = </B/C>\n)\n{\n}\n"
+                "def \"B\" (\n    specializes = </K>\n)\n{\n    def \"C\" (\n        specializes = </D>\n    )\n    {\n        float c = 3\n    }\n}\n"
+                "def \"D\" (\n    specializes = </B>\n)\n{\n    float d = 4\n}\n";
+        usd::Stage grown;
+        QVERIFY2(usd::openStage(write("grown.usda", text), grown, &err), err.c_str());
+        QVERIFY(grown.prim("/B/k63"));
+        QCOMPARE(number(grown.prim("/B/C"), "c"), 3.0);
+        QCOMPARE(number(grown.prim("/B/C"), "d"), 4.0);
+        QCOMPARE(number(grown.prim("/A"), "c"), 3.0);
+        QCOMPARE(number(grown.prim("/A"), "d"), 4.0);
+
+        // Relocates ending in "/": refused, and nothing moved or made.
+        for (const char* relocate : {"</A/>: </Z>", "</A/B>: </Z/>", "</A//B>: </Z>"}) {
+            text = std::string("#usda 1.0\n(\n    relocates = {\n        ") + relocate +
+                   "\n    }\n)\ndef \"A\"\n{\n    def \"B\"\n    {\n        float b = 2\n    }\n}\n";
+            usd::Stage moved;
+            QVERIFY2(usd::openStage(write("relocate.usda", text), moved, &err), err.c_str());
+            QVERIFY2(noted(moved, "not one that can be made"), relocate);
+            QCOMPARE(number(moved.prim("/A/B"), "b"), 2.0);
+            QVERIFY(!moved.prim("/Z"));
+            QVERIFY(!moved.prim("/Z/"));
+        }
     }
 
     void usdLayersKeptWhenWritten() {
