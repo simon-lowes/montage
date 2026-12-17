@@ -1,19 +1,23 @@
 #include "AssistantPanel.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
 #include "Assistant.h"
 #include "LiveLink.h"
+#include "Settings.h"
 
 namespace montage {
 
@@ -28,7 +32,14 @@ AssistantPanel::AssistantPanel(LiveLink* link, QWidget* parent) : QWidget(parent
     settings->setObjectName(QStringLiteral("assistantSettings"));
     auto* fresh = new QPushButton(tr("New Chat"), this);
     fresh->setObjectName(QStringLiteral("assistantNewChat"));
+    planFirst_ = new QCheckBox(tr("Plan First"), this);
+    planFirst_->setObjectName(QStringLiteral("assistantPlanMode"));
+    planFirst_->setToolTip(tr("Show the Assistant's plan before anything changes: approve each step, then carry them out. "
+                              "Each step is one undo step, and Revert Plan takes them all back."));
+    planFirst_->setChecked(appSettings().value(QStringLiteral("assistant/planMode"), false).toBool());
+    session_->setPlanMode(planFirst_->isChecked());
     top->addWidget(header_, 1);
+    top->addWidget(planFirst_);
     top->addWidget(fresh);
     top->addWidget(settings);
     lay->addLayout(top);
@@ -39,6 +50,32 @@ AssistantPanel::AssistantPanel(LiveLink* link, QWidget* parent) : QWidget(parent
                                 "Jane Doe, Director, at 10 seconds\", \"make a 30-second cut for social\". Every change is one "
                                 "undo step."));
     lay->addWidget(log_, 1);
+    planBox_ = new QGroupBox(tr("Plan"), this);
+    planBox_->setObjectName(QStringLiteral("assistantPlan"));
+    auto* planLay = new QVBoxLayout(planBox_);
+    planSummary_ = new QLabel(planBox_);
+    planSummary_->setWordWrap(true);
+    planSteps_ = new QListWidget(planBox_);
+    planSteps_->setObjectName(QStringLiteral("assistantPlanSteps"));
+    planSteps_->setWordWrap(true);
+    planSteps_->setToolTip(tr("Tick the steps to carry out; the others are skipped"));
+    auto* planButtons = new QHBoxLayout;
+    runPlan_ = new QPushButton(tr("Carry Out Approved Steps"), planBox_);
+    runPlan_->setObjectName(QStringLiteral("assistantRunPlan"));
+    revertPlan_ = new QPushButton(tr("Revert Plan"), planBox_);
+    revertPlan_->setObjectName(QStringLiteral("assistantRevertPlan"));
+    revertPlan_->setToolTip(tr("Put the project back as it was before the plan, in one undo step"));
+    discardPlan_ = new QPushButton(tr("Discard Plan"), planBox_);
+    discardPlan_->setObjectName(QStringLiteral("assistantDiscardPlan"));
+    planButtons->addWidget(runPlan_);
+    planButtons->addWidget(revertPlan_);
+    planButtons->addStretch(1);
+    planButtons->addWidget(discardPlan_);
+    planLay->addWidget(planSummary_);
+    planLay->addWidget(planSteps_, 1);
+    planLay->addLayout(planButtons);
+    planBox_->hide();
+    lay->addWidget(planBox_, 1);
     auto* bottom = new QHBoxLayout;
     input_ = new QLineEdit(this);
     input_->setObjectName(QStringLiteral("assistantInput"));
@@ -79,8 +116,88 @@ AssistantPanel::AssistantPanel(LiveLink* link, QWidget* parent) : QWidget(parent
     connect(session_, &AssistantSession::busyChanged, this, [this](bool busy) {
         send_->setEnabled(!busy);
         stop_->setEnabled(busy);
+        refreshPlan();
+    });
+    connect(planFirst_, &QCheckBox::toggled, this, [this](bool on) {
+        session_->setPlanMode(on);
+        appSettings().setValue(QStringLiteral("assistant/planMode"), on);
+    });
+    connect(session_, &AssistantSession::planChanged, this, [this] { refreshPlan(); });
+    connect(planSteps_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
+        if (!listing_) session_->approveStep(planSteps_->row(item), item->checkState() == Qt::Checked);
+    });
+    connect(runPlan_, &QPushButton::clicked, this, [this] { runPlan(); });
+    connect(revertPlan_, &QPushButton::clicked, this, [this] { revertPlan(); });
+    connect(discardPlan_, &QPushButton::clicked, this, [this] {
+        session_->discardPlan();
+        append({}, tr("Plan discarded"), QStringLiteral("#8a8f98"));
     });
     refreshHeader();
+}
+
+bool AssistantPanel::runPlan() {
+    QString why;
+    if (session_->runApprovedSteps(&why)) return true;
+    append({}, why.toHtmlEscaped(), QStringLiteral("#d26a6a"));
+    return false;
+}
+
+bool AssistantPanel::revertPlan() {
+    QString why;
+    int kept = 0;
+    if (!session_->revertPlan(&why, &kept)) {
+        append({}, why.toHtmlEscaped(), QStringLiteral("#d26a6a"));
+        return false;
+    }
+    append({}, kept ? tr("Plan reverted; %n change(s) the plan and you both made keep yours", nullptr, kept) : tr("Plan reverted"),
+           QStringLiteral("#8a8f98"));
+    return true;
+}
+
+void AssistantPanel::refreshPlan() {
+    const AssistantPlan& plan = session_->plan();
+    planBox_->setVisible(session_->hasPlan());
+    if (!session_->hasPlan()) {
+        shownPlan_ = 0;
+        return;
+    }
+    if (plan.number != shownPlan_) {
+        shownPlan_ = plan.number;
+        append({}, tr("The Assistant proposes a plan of %n step(s): tick the ones to carry out.", nullptr, int(plan.steps.size())),
+               QStringLiteral("#8a8f98"));
+    }
+    planSummary_->setText(plan.summary);
+    planSummary_->setVisible(!plan.summary.isEmpty());
+    listing_ = true;
+    while (planSteps_->count() > plan.steps.size()) delete planSteps_->takeItem(planSteps_->count() - 1);
+    bool pending = false, carried = false;
+    for (int i = 0; i < plan.steps.size(); ++i) {
+        const AssistantPlanStep& step = plan.steps[i];
+        QListWidgetItem* item = planSteps_->item(i);
+        if (!item) planSteps_->addItem(item = new QListWidgetItem);
+        QString status;
+        switch (step.status) {
+        case AssistantPlanStep::Proposed: status = step.approved ? tr("approved") : QString(); break;
+        case AssistantPlanStep::Running: status = tr("carrying out…"); break;
+        case AssistantPlanStep::Done: status = tr("done"); break;
+        case AssistantPlanStep::Unchanged: status = tr("done, nothing changed"); break;
+        case AssistantPlanStep::Failed: status = tr("failed"); break;
+        case AssistantPlanStep::Reverted: status = tr("reverted"); break;
+        }
+        QString text = tr("%1. %2").arg(i + 1).arg(step.title);
+        if (!step.details.isEmpty()) text += QStringLiteral("\n") + step.details;
+        if (!status.isEmpty()) text += QStringLiteral("\n[%1]").arg(status);
+        item->setText(text);
+        item->setToolTip(step.outcome);
+        const bool open = step.status == AssistantPlanStep::Proposed || step.status == AssistantPlanStep::Failed;
+        item->setFlags(open && !session_->busy() ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable : Qt::ItemIsEnabled);
+        item->setCheckState(step.approved ? Qt::Checked : Qt::Unchecked);
+        pending |= open && step.approved;
+        carried |= !step.undoLabel.isEmpty() && step.status != AssistantPlanStep::Reverted;
+    }
+    listing_ = false;
+    runPlan_->setEnabled(pending && !session_->busy());
+    revertPlan_->setEnabled(carried && !session_->busy());
 }
 
 void AssistantPanel::ask(const QString& text) {

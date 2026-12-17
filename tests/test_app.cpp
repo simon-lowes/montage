@@ -22796,6 +22796,200 @@ const auto seq = [this] { return state()->sequence(); };
         state()->newProject();
     }
 
+    void assistantPlanFirstApprovesEachStepAndReverts() {
+        // A stand-in for the model's service (as in assistantPanelEditsWithTools): each request answered with the next
+        // scripted reply, keeping what was asked.
+        struct FakeModel {
+            QTcpServer server;
+            QList<QByteArray> replies;
+            QList<QByteArray> bodies;
+        } fake;
+        QVERIFY(fake.server.listen(QHostAddress::LocalHost));
+        QObject::connect(&fake.server, &QTcpServer::newConnection, &fake.server, [&fake] {
+            QTcpSocket* s = fake.server.nextPendingConnection();
+            auto* buf = new QByteArray;
+            QObject::connect(s, &QTcpSocket::disconnected, s, [s, buf] {
+                delete buf;
+                s->deleteLater();
+            });
+            QObject::connect(s, &QTcpSocket::readyRead, s, [&fake, s, buf] {
+                *buf += s->readAll();
+                const int end = int(buf->indexOf("\r\n\r\n"));
+                if (end < 0) return;
+                const QByteArray head = buf->left(end).toLower();
+                const int at = int(head.indexOf("content-length:"));
+                const int length = at < 0 ? 0 : head.mid(at + 15, head.indexOf('\n', at) - at - 15).trimmed().toInt();
+                if (buf->size() - end - 4 < length) return;
+                fake.bodies << buf->mid(end + 4, length);
+                buf->clear();
+                if (fake.replies.isEmpty()) return;
+                const QByteArray body = fake.replies.takeFirst();
+                s->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) +
+                         "\r\nConnection: close\r\n\r\n" + body);
+                s->disconnectFromHost();
+            });
+        });
+        auto turn = [](const QJsonArray& content) {
+            return QJsonDocument(QJsonObject{{"content", content}, {"stop_reason", "tool_use"}}).toJson(QJsonDocument::Compact);
+        };
+        auto words = [](const char* text) {
+            return QJsonDocument(QJsonObject{{"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", text}}}}, {"stop_reason", "end_turn"}})
+                .toJson(QJsonDocument::Compact);
+        };
+        auto title = [](const char* id, const char* text, double at) {
+            return QJsonObject{{"type", "tool_use"}, {"id", id}, {"name", "montage_add_title"}, {"input", QJsonObject{{"text", text}, {"at", at}}}};
+        };
+        auto propose = [](const char* id, const QJsonArray& steps) {
+            return QJsonObject{{"type", "tool_use"}, {"id", id}, {"name", "montage_propose_plan"},
+                               {"input", QJsonObject{{"summary", "Titles"}, {"steps", steps}}}};
+        };
+        auto request = [&fake](int i) { return QJsonDocument::fromJson(fake.bodies.value(i)).object(); };
+        auto offersPlanTool = [](const QJsonObject& body) {
+            for (const QJsonValue& t : body.value("tools").toArray())
+                if (t.toObject().value("name") == "montage_propose_plan") return true;
+            return false;
+        };
+        auto lastAsk = [](const QJsonObject& body) { return body.value("messages").toArray().last().toObject().value("content").toString(); };
+        auto titles = [this] {
+            int n = 0;
+            for (const Track& t : state()->sequence()->videoTracks)
+                for (const Clip& clip : t.clips) n += clip.isGenerator();
+            return n;
+        };
+
+        state()->newProject();
+        AssistantPanel* panel = win_->assistant();
+        AssistantSession* session = panel->session();
+        AssistantConfig c;
+        c.endpoint = QStringLiteral("http://127.0.0.1:%1").arg(fake.server.serverPort());
+        c.apiKey = "test-key";
+        session->setConfig(c);
+        session->clear();
+        auto* planFirst = panel->findChild<QCheckBox*>("assistantPlanMode");
+        auto* box = panel->findChild<QGroupBox*>("assistantPlan");
+        auto* list = panel->findChild<QListWidget*>("assistantPlanSteps");
+        auto* run = panel->findChild<QPushButton*>("assistantRunPlan");
+        auto* revert = panel->findChild<QPushButton*>("assistantRevertPlan");
+        QVERIFY(planFirst && box && list && run && revert);
+        planFirst->setChecked(true);
+        QVERIFY(session->planMode());
+        QVERIFY(box->isHidden());
+
+        // Asked for three titles with Plan First on: the model's attempt to add one at once is refused, and it proposes
+        // a plan of three steps instead. Nothing in the project changes.
+        const QJsonArray steps{QJsonObject{{"title", "Title One"}, {"details", "a title saying One at 1 s"}},
+                               QJsonObject{{"title", "Title Two"}, {"details", "a title saying Two at 3 s"}},
+                               QJsonObject{{"title", "Title Three"}, {"details", "a title saying Three at 5 s and another at 7 s"}}};
+        fake.replies << turn({title("tu1", "One", 1)}) << turn({propose("tu2", steps)}) << words("Here is the plan.");
+        bool finished = false;
+        auto connection = connect(session, &AssistantSession::finished, this, [&] { finished = true; });
+        const Project before = state()->project();
+        panel->ask("Add three titles");
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 30000);
+        QCOMPARE(fake.bodies.size(), 3);
+        QVERIFY(request(0).value("system").toString().contains("Plan first is on"));
+        QVERIFY(offersPlanTool(request(0)));
+        const QJsonObject refused = request(1).value("messages").toArray().last().toObject().value("content").toArray().at(0).toObject();
+        QVERIFY(refused.value("type") == "tool_result" && refused.value("is_error").toBool());
+        QVERIFY2(refused.value("content").toArray().at(0).toObject().value("text").toString().contains("plan first"), qPrintable(QJsonDocument(refused).toJson()));
+        QVERIFY(state()->project() == before);
+        QVERIFY(!state()->canUndo());
+        // The plan is shown, each step to tick; nothing is approved yet, so nothing can be carried out.
+        QVERIFY(session->hasPlan());
+        QCOMPARE(session->plan().steps.size(), qsizetype(3));
+        QVERIFY(!box->isHidden());
+        QCOMPARE(list->count(), 3);
+        for (int i = 0; i < 3; ++i) QVERIFY((list->item(i)->flags() & Qt::ItemIsUserCheckable) && list->item(i)->checkState() == Qt::Unchecked);
+        QVERIFY(list->item(2)->text().contains("Title Three") && list->item(2)->text().contains("another at 7 s"));
+        QVERIFY(!run->isEnabled() && !revert->isEnabled());
+        QVERIFY(panel->transcriptText().contains("proposes a plan of 3 step"));
+
+        // Steps 1 and 3 approved, step 2 skipped, then carried out: step 1 adds one title; step 3 adds one, then (in a
+        // later turn of the model) another.
+        list->item(0)->setCheckState(Qt::Checked);
+        list->item(2)->setCheckState(Qt::Checked);
+        QVERIFY(session->plan().steps[0].approved && !session->plan().steps[1].approved && session->plan().steps[2].approved);
+        QVERIFY(run->isEnabled());
+        fake.replies << turn({title("s1", "One", 1)}) << words("Added One.") << turn({title("s3a", "Three", 5)}) << turn({title("s3b", "Three again", 7)})
+                     << words("Added Three twice.");
+        run->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!session->runningPlan() && !session->busy() && session->plan().steps[2].status == AssistantPlanStep::Done, 30000);
+        QCOMPARE(fake.bodies.size(), 8);
+        // Each step was asked for on its own, without the plan's tool, the skipped step named as skipped.
+        QVERIFY2(lastAsk(request(3)).contains("Carry out step 1 now") && lastAsk(request(3)).contains("skipped step 2"), qPrintable(lastAsk(request(3))));
+        QVERIFY(lastAsk(request(5)).contains("Carry out step 3 now"));
+        QVERIFY(!offersPlanTool(request(3)) && !offersPlanTool(request(5)));
+        QCOMPARE(session->plan().steps[0].status, AssistantPlanStep::Done);
+        QCOMPARE(session->plan().steps[1].status, AssistantPlanStep::Proposed);
+        QCOMPARE(session->plan().steps[0].outcome, QString("Added One."));
+        QCOMPARE(titles(), 3);
+        QVERIFY(list->item(0)->text().contains("done") && !(list->item(0)->flags() & Qt::ItemIsUserCheckable));
+        QVERIFY(!run->isEnabled() && revert->isEnabled());
+        // Only the approved steps were carried out, each as its own undo step (step 3's two titles are one).
+        const Project carried = state()->project();
+        QCOMPARE(state()->undoText(), QString("Assistant plan step 3: Title Three"));
+        state()->undo();
+        QCOMPARE(titles(), 1);
+        QCOMPARE(state()->undoText(), QString("Assistant plan step 1: Title One"));
+        state()->undo();
+        QCOMPARE(titles(), 0);
+        QVERIFY(!state()->canUndo());
+        state()->redo();
+        state()->redo();
+        QVERIFY(state()->project() == carried);
+
+        // Revert Plan: the project exactly as it was before the plan, in one undo step that can itself be undone.
+        revert->click();
+        QVERIFY(state()->project() == before);
+        QCOMPARE(state()->undoText(), QString("Revert Assistant Plan"));
+        QCOMPARE(session->plan().steps[2].status, AssistantPlanStep::Reverted);
+        QVERIFY(!revert->isEnabled());
+        state()->undo();
+        QVERIFY(state()->project() == carried);
+        state()->redo();
+        QVERIFY(state()->project() == before);
+
+        // A second plan carried out, then a change of the editor's own: reverting takes out the plan's change only.
+        finished = false;
+        fake.replies << turn({propose("tu3", QJsonArray{QJsonObject{{"title", "Title Four"}}})}) << words("Plan ready.");
+        panel->ask("Add a fourth title");
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 30000);
+        QCOMPARE(list->count(), 1);
+        session->approveStep(0, true);
+        fake.replies << turn({title("s4", "Four", 9)}) << words("Added Four.");
+        QVERIFY(panel->runPlan());
+        QTRY_VERIFY_WITH_TIMEOUT(!session->busy() && session->plan().steps[0].status == AssistantPlanStep::Done, 30000);
+        QCOMPARE(titles(), 1);
+        QVERIFY(state()->edit("Rename Sequence", [](Project&, Sequence& s) {
+            s.name = "Cut by hand";
+            return true;
+        }));
+        QVERIFY(panel->revertPlan());
+        QCOMPARE(titles(), 0);
+        QCOMPARE(state()->sequence()->name, std::string("Cut by hand"));
+        Project expected = before;
+        expected.active()->name = "Cut by hand";
+        expected.nextId = state()->project().nextId;  // (the ids the plan used are not given out again)
+        if (!(state()->project() == expected)) {
+            const QByteArray got = QByteArray::fromStdString(projectToJson(state()->project())), want = QByteArray::fromStdString(projectToJson(expected));
+            qsizetype at = 0;
+            while (at < got.size() && at < want.size() && got[at] == want[at]) ++at;
+            qWarning().noquote() << "differs at" << at << "\ngot: " << got.mid(std::max<qsizetype>(0, at - 300), 600) << "\nwant:" << want.mid(std::max<qsizetype>(0, at - 300), 600);
+        }
+        QVERIFY(state()->project() == expected);
+        // Nothing of a plan carried out: Revert Plan says so and changes nothing.
+        QVERIFY(!panel->revertPlan());
+        QVERIFY(panel->transcriptText().contains("Nothing of the plan has been carried out"));
+
+        disconnect(connection);
+        planFirst->setChecked(false);
+        session->discardPlan();
+        QVERIFY(box->isHidden());
+        session->setConfig(AssistantConfig{});
+        session->clear();
+        state()->newProject();
+    }
+
     void openFxPluginsInTheBrowserAndInspector() {
         ofx::Registry& reg = ofx::Registry::instance();
         reg.setCachePath(dir_.filePath("ofx-cache.json").toStdString());
