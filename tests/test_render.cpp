@@ -13075,6 +13075,190 @@ colorspaces:
         }
     }
 
+    void exportsImfCameraRaw() {
+        if (!exrAvailable()) QSKIP("Built without the OpenEXR library");
+        QTemporaryDir dir;
+        // Four frames of Magic Lantern Video (RAW, 14-bit, uncompressed), written as the camera writes it, at 24 fps: a
+        // grey card on the left (brighter each frame), a highlight at 85 % of the sensor's range top right and a red
+        // bottom right, under daylight; developed two stops up, so the highlight lands well above white.
+        const int W = 320, H = 180, black = 2048, white = 15000, frames = 4;
+        const int cm[9] = {6722, -635, -963, -4287, 12460, 2028, -908, 2162, 5668};  // (a Canon's ColorMatrix1, x 10000)
+        double d65[3];
+        for (int r = 0; r < 3; ++r) d65[r] = (cm[r * 3] * 0.95047 + cm[r * 3 + 1] * 1.0 + cm[r * 3 + 2] * 1.08883) / 10000.0;
+        for (double& v : d65) v /= (cm[3] * 0.95047 + cm[4] + cm[5] * 1.08883) / 10000.0;
+        auto site = [&](int x, int y, int f) {
+            const int ch = (y & 1) ? ((x & 1) ? 2 : 1) : ((x & 1) ? 1 : 0);
+            const double red[3] = {0.5, 0.05, 0.03};
+            const double v = x < W / 2 ? 0.18 * (1 + 0.1 * f) * d65[ch] : y < H / 2 ? 0.85 * d65[ch] : red[ch];
+            return uint16_t(std::lround(black + std::clamp(v, 0.0, 1.0) * (white - black)));
+        };
+        std::string mlv;
+        auto u8 = [&](int v) { mlv.push_back(char(v)); };
+        auto u16 = [&](int v) { u8(v & 0xFF), u8((v >> 8) & 0xFF); };
+        auto u32 = [&](uint32_t v) { u16(int(v & 0xFFFF)), u16(int(v >> 16)); };
+        auto u64 = [&](uint64_t v) { u32(uint32_t(v)), u32(uint32_t(v >> 32)); };
+        auto str = [&](const std::string& s, size_t n) { std::string t = s; t.resize(n, '\0'); mlv += t; };
+        auto blockHead = [&](const char* type, size_t payload, uint64_t ts) { mlv.append(type, 4), u32(uint32_t(16 + payload)), u64(ts); };
+        mlv += "MLVI";
+        u32(52), str("v2.0", 8), u64(0xC0FFEE), u16(0), u16(1), u32(0), u16(1), u16(1), u32(frames), u32(0), u32(24000), u32(1000);
+        blockHead("RAWI", 164, 0);
+        u16(W), u16(H), u32(1), u32(0), u32(H), u32(W), u32(W * 14 / 8), u32(W * H * 14 / 8), u32(14), u32(black), u32(white);
+        for (int i = 0; i < 4; ++i) u32(0);
+        u32(0), u32(0), u32(H), u32(W), u32(0), u32(0), u32(0x02010100), u32(21);
+        for (int v : cm) u32(uint32_t(v)), u32(10000);
+        u32(1100);
+        blockHead("IDNT", 68, 0);
+        str("Canon EOS 5D Mark III", 32), u32(0x80000285), str("012345", 32);
+        for (int f = 0; f < frames; ++f) {
+            // (samples packed most significant bit first in little-endian 16-bit words, as Canon's raw buffer holds them)
+            std::string packed;
+            uint64_t acc = 0;
+            int have = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    acc = (acc << 14) | site(x, y, f);
+                    have += 14;
+                    while (have >= 16) {
+                        const int word = int((acc >> (have - 16)) & 0xFFFF);
+                        packed.push_back(char(word & 0xFF)), packed.push_back(char(word >> 8));
+                        have -= 16;
+                    }
+                }
+            blockHead("VIDF", 24 + packed.size(), uint64_t(f) * 41667);
+            u32(uint32_t(f)), u16(0), u16(0), u16(0), u16(0), u32(8), str("", 8);
+            mlv += packed;
+        }
+        const std::string file = dir.filePath(QStringLiteral("A001_C001.MLV")).toStdString();
+        std::ofstream(file, std::ios::binary) << mlv;
+        MediaItem m;
+        std::string err;
+        QVERIFY2(probeMedia(file, m, &err), err.c_str());
+        QCOMPARE(m.colorSpace, std::string("acescct"));
+        Interpretation up;
+        up.rawExposure = 2;
+        m.path = interpretedPath(m.path, up);
+        // The developed picture: each frame as the decoder develops it (ACEScct on AP1, 16 bits), taken to ACES 2065-1
+        // here by ACES's own formulas (the ACEScct curve, the AP1 to AP0 matrix).
+        const double ap1ToAp0[9] = {0.6954522414, 0.1406786965, 0.1638690622, 0.0447945634, 0.8596711185,
+                                    0.0955343182, -0.0055258826, 0.0040252103, 1.0015006723};
+        auto developed = [&](int f) {
+            std::vector<double> out;
+            Frame16Ptr fr = MediaPool::instance().videoFrame(m.path, f / 24.0, 0, 0, true);
+            if (!fr) return out;
+            const Image img = toImage(*fr);
+            if (img.width != W || img.height != H) return out;
+            out.resize(size_t(W) * H * 3);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double lin[3];
+                    for (int c = 0; c < 3; ++c) {
+                        const double cct = img.at(x, y)[c];
+                        lin[c] = cct <= 0.155251141552511 ? (cct - 0.0729055341958355) / 10.5402377416545 : std::exp2(cct * 17.52 - 9.72);
+                    }
+                    for (int c = 0; c < 3; ++c)
+                        out[(size_t(y) * W + size_t(x)) * 3 + size_t(c)] = ap1ToAp0[c * 3] * lin[0] + ap1ToAp0[c * 3 + 1] * lin[1] + ap1ToAp0[c * 3 + 2] * lin[2];
+                }
+            return out;
+        };
+        // The master's frame against it: the worst difference relative to the value (to 0.05, below which as if 0.05).
+        auto worstOff = [&](const std::string& mxf, int k, const std::vector<double>& want, double* highlight) {
+            std::vector<float> rgba;
+            int w = 0, h = 0;
+            std::string why;
+            if (!readImfAcesFrame(mxf, k, rgba, w, h, &why) || w != W || h != H || want.size() != size_t(W) * H * 3) return 1e9;
+            double worst = 0;
+            for (size_t i = 0; i < size_t(W) * H; ++i)
+                for (size_t c = 0; c < 3; ++c)
+                    worst = std::max(worst, std::fabs(double(rgba[i * 4 + c]) - want[i * 3 + c]) / std::max(std::fabs(want[i * 3 + c]), 0.05));
+            if (highlight) *highlight = rgba[(size_t(H / 4) * W + size_t(3 * W / 4)) * 4 + 1];
+            return worst;
+        };
+        std::vector<std::vector<double>> want;
+        for (int f = 0; f < frames; ++f) {
+            want.push_back(developed(f));
+            QVERIFY(want.back().size() == size_t(W) * H * 3);
+        }
+        // (the highlight well above white, as developed: 85 % of the sensor two stops up)
+        const double bright = want[0][(size_t(H / 4) * W + size_t(3 * W / 4)) * 3 + 1];
+        QVERIFY2(bright > 2.5 && bright < 4, qPrintable(QString::number(bright)));
+
+        // Graded scene-referred in ACEScct: an Application #5 master holds each frame as developed, the highlight too.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = W, s.height = H, s.fps = Rational{24, 1};
+        s.workingSpace = "acescct";
+        m.id = p.newId();
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, frames, {TrackKind::Video, 0}, {}, false).ok);
+        QCOMPARE(s.duration(), FrameTime(frames));
+        ImfSettings st;
+        st.title = "Camera original";
+        st.captions = false;
+        st.application = 5;
+        ImfResult r;
+        QVERIFY2(exportImf(p, s, st, dir.path().toStdString(), &r, {}, &err), err.c_str());
+        QVERIFY(r.application == 5 && r.frames == frames && r.colour == "aces2065-1");
+        std::vector<std::string> issues = verifyImf(r.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        QStringList photon = photonErrors(QString::fromStdString(r.folder));
+        QVERIFY2(photon.isEmpty() || photon == QStringList{"skipped"}, qPrintable(photon.join("\n")));
+        const QDir out(QString::fromStdString(r.folder));
+        const std::string video = out.filePath(out.entryList({"VIDEO_*.mxf"}).value(0)).toStdString();
+        for (int k = 0; k < frames; ++k) {
+            double hl = 0;
+            const double off = worstOff(video, k, want[size_t(k)], &hl);
+            // (within 0.1 %: half floats round to 0.05 %; 0.04 % is seen)
+            QVERIFY2(off <= 0.001, qPrintable(QStringLiteral("frame %1: %2 of the value off").arg(k).arg(off)));
+            QVERIFY2(hl > 2.5, qPrintable(QString::number(hl)));
+        }
+
+        // Graded display-referred in Rec.709, with a colour matte after the clip: its ungraded master still holds the
+        // camera's light as developed (rendered scene-referred), and the matte as the graded route gives it, back
+        // through the output transform the master names.
+        Project d = p;
+        Sequence& ds = *d.active();
+        ds.workingSpace.clear();
+        QVERIFY(!sceneReferredWorking(ds));
+        ds.videoTracks[0].clips.push_back(colorClip(d, 0.8f, 0.3f, 0.1f, frames, 2));
+        ImfSettings un = st;
+        un.title = "Camera original ungraded";
+        un.graded = false;
+        ImfResult ru;
+        QVERIFY2(exportImf(d, ds, un, dir.path().toStdString(), &ru, {}, &err), err.c_str());
+        QVERIFY(ru.frames == frames + 2 && ru.outputTransform == "urn:montage:transformId:Output.Montage.Filmic.rec709_100nit");
+        issues = verifyImf(ru.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        const QDir uo(QString::fromStdString(ru.folder));
+        const std::string uvideo = uo.filePath(uo.entryList({"VIDEO_*.mxf"}).value(0)).toStdString();
+        for (int k = 0; k < frames; ++k) {
+            double hl = 0;
+            const double off = worstOff(uvideo, k, want[size_t(k)], &hl);
+            QVERIFY2(off <= 0.001, qPrintable(QStringLiteral("ungraded frame %1: %2 of the value off").arg(k).arg(off)));
+            QVERIFY2(hl > 2.5, qPrintable(QString::number(hl)));
+        }
+        // The graded master of the same sequence: the picture as the display shows it, back through the transform.
+        ImfSettings gr = st;
+        gr.title = "Camera original graded";
+        ImfResult rg;
+        QVERIFY2(exportImf(d, ds, gr, dir.path().toStdString(), &rg, {}, &err), err.c_str());
+        const QDir go(QString::fromStdString(rg.folder));
+        const std::string gvideo = go.filePath(go.entryList({"VIDEO_*.mxf"}).value(0)).toStdString();
+        std::vector<float> matteUngraded, matteGraded, shown;
+        int w = 0, h = 0;
+        QVERIFY(readImfAcesFrame(uvideo, frames, matteUngraded, w, h, &err));
+        QVERIFY(readImfAcesFrame(gvideo, frames, matteGraded, w, h, &err));
+        for (int c = 0; c < 3; ++c) {
+            const size_t i = (size_t(H / 2) * W + size_t(W / 2)) * 4 + size_t(c);
+            QVERIFY2(std::fabs(matteUngraded[i] - matteGraded[i]) <= 0.003 * std::fabs(matteGraded[i]) + 0.0002,
+                     qPrintable(QStringLiteral("matte channel %1: %2 ungraded, %3 graded").arg(c).arg(matteUngraded[i]).arg(matteGraded[i])));
+        }
+        // (graded, the highlight is the display's picture of it, clipped there and taken back through the transform: not
+        // the light the camera saw, which is why the ungraded master is rendered scene-referred)
+        QVERIFY(readImfAcesFrame(gvideo, 0, shown, w, h, &err));
+        const double shownBright = shown[(size_t(H / 4) * W + size_t(3 * W / 4)) * 4 + 1];
+        QVERIFY2(std::fabs(shownBright - bright) > 0.5 * bright, qPrintable(QStringLiteral("%1 graded, %2 developed").arg(shownBright).arg(bright)));
+    }
+
     void exportsImfSegments() {
         if (!openJpegAvailable()) QSKIP("Built without OpenJPEG 2.5");
         QTemporaryDir dir;

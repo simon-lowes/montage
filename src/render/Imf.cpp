@@ -1454,7 +1454,10 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
     };
     // Application #5: the output transform the pictures are made for (an earlier package's kept), the project they come
     // from (without its grade when ungraded), and each composition frame in ACES 2065-1: the working space's light
-    // converted exactly, or a display-referred sequence's frame through the inverse of the output transform named.
+    // converted exactly, or a display-referred sequence's frame through the inverse of the output transform named. An
+    // ungraded master of a display-referred sequence is rendered scene-referred (in ACEScct, through that same transform),
+    // so its sources come in as they were shot: camera RAW and other scene-referred footage with all its light, above
+    // the display's white too, and pictures made for a display back through the transform as before.
     std::string outputName, displayId;
     double displayPeak = 100;
     OutputTransformKind outputKind = OutputTransformKind::Filmic;
@@ -1477,8 +1480,14 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
             ungraded = p;
             withoutGrades(ungraded);
             source = &ungraded;
-            sourceSeq = ungraded.findSequence(s.id);
-            if (!sourceSeq) return fail("The sequence is not in the project");
+            Sequence* plain = ungraded.findSequence(s.id);
+            if (!plain) return fail("The sequence is not in the project");
+            if (!scene) {
+                // (the transform the master names: Montage's filmic one for the sequence's display)
+                plain->workingSpace = "acescct";
+                plain->outputTransform.clear();
+            }
+            sourceSeq = plain;
         }
         for (FrameTime t : settings.targetFrames) {
             if (t < first || t >= end) return fail("Target frame " + std::to_string(t) + " is outside what is exported");
@@ -1490,14 +1499,15 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
     } else if (!settings.targetFrames.empty()) {
         return fail("Target frames are for IMF Application #5 masters");
     }
+    const bool sceneRender = scene || (aces && !settings.graded);
     auto acesAt = [&](int64_t k) {
         Image frame;
         if (k < programme) {
             RenderOptions ao = o;
-            if (scene) ao.outputSpace = "aces2065-1";
+            if (sceneRender) ao.outputSpace = "aces2065-1";
             frame = renderProgramFrame(*source, *sourceSeq, first + k, ao);
             if (frame.width != fw || frame.height != fh) frame = resizeImage(frame, fw, fh);
-            if (!scene) inverseOutputTransform(frame, seqSpace, *acesSpace, peakNits, OutputTransformKind::Filmic);
+            if (!sceneRender) inverseOutputTransform(frame, seqSpace, *acesSpace, peakNits, OutputTransformKind::Filmic);
         }
         std::vector<float> rgba(size_t(W) * size_t(H) * 4, 0.0f);
         for (size_t i = 3; i < rgba.size(); i += 4) rgba[i] = 1.0f;
