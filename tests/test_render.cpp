@@ -22631,6 +22631,29 @@ colorspaces:
             worstC = std::max({worstC, std::fabs((b[2] - yb) - (a[2] - ya)), std::fabs((b[0] - yb) - (a[0] - ya))});
         }
         QVERIFY2(worstY < 1e-4f && worstC < 1e-4f, qPrintable(QString("%1 %2").arg(worstY).arg(worstC)));
+
+        // Switched off, a splitter gives the whole picture on each output and its combiner takes each whole picture's
+        // own channel: with nothing between, the picture as it came; with the gain on the first branch, Y′ from the
+        // gained picture and Cb and Cr from the others, as when split.
+        auto node = [](Sequence& seq, int key) -> GradeNode& { return *const_cast<GradeNode*>(findGradeNode(seq.videoTracks[0].clips[0].grade, key)); };
+        node(y, ys).enabled = false;
+        QVERIFY2(gradeWorst(frame(y), lumaGained) < 1e-4f, qPrintable(QString::number(gradeWorst(frame(y), lumaGained))));
+        yc.effects.clear();
+        QVERIFY2(gradeWorst(frame(y), plain) < 1e-5f, qPrintable(QString::number(gradeWorst(frame(y), plain))));
+        // A switched-off combiner gives the picture its splitter took: the branches' work left out.
+        yc.effects.push_back(luma);
+        node(y, ys).enabled = true;
+        node(y, ys + 4).enabled = false;
+        QCOMPARE(node(y, ys + 4).kind, std::string("combiner"));
+        QVERIFY2(gradeWorst(frame(y), plain) < 1e-6f, qPrintable(QString::number(gradeWorst(frame(y), plain))));
+        // R, G and B the same: the splitter off, each branch's grade on the whole picture and its own channel kept, as
+        // when split; the combiner off, the picture as it came.
+        node(s, split).enabled = false;
+        const Image wholeGraded = frame(s);
+        for (int k = 0; k < 3; ++k) QVERIFY2(gradeWorst(wholeGraded, ref[k], k) < 1e-5f, qPrintable(QString::number(gradeWorst(wholeGraded, ref[k], k))));
+        node(s, split).enabled = true;
+        node(s, split + 4).enabled = false;
+        QVERIFY2(gradeWorst(frame(s), plain) < 1e-6f, qPrintable(QString::number(gradeWorst(frame(s), plain))));
     }
 
     void gradeCompoundNodes() {
@@ -27587,6 +27610,45 @@ colorspaces:
         const Image dubbed = renderProgramFrame(old, s, 2, o);
         e.params["faces"] = Param(0.0);
         QVERIFY(renderProgramFrame(old, s, 2, o).px == dubbed.px);
+    }
+
+    void lipSyncEveryFaceFirstTrackDeleted() {
+        // Every Face with the first face's track deleted and the second's still there: the second face still speaks, so
+        // the effect goes on to draw (here, with no models, a delivery says it needs them); with the largest face alone,
+        // or with every face's track deleted, it has nothing to speak and leaves the picture as it is, saying nothing.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        MediaItem m;
+        QVERIFY(probeMedia(MONTAGE_TEST_DATA_DIR "/faces/jfk-color.jpg", m));
+        m.id = p.newId();
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, 25, {TrackKind::Video, 0}, {}, false).ok);
+        QVERIFY(!s.audioTracks.empty());
+        Effect ls = makeEffect("lip_sync", p.newId());
+        ls.strings["track"] = "999999";  // (a track since deleted)
+        ls.strings["track_2"] = std::to_string(s.audioTracks[0].id);
+        ls.params["faces"] = Param(1.0);
+        s.videoTracks[0].clips.at(0).effects.push_back(ls);
+        Effect& e = s.videoTracks[0].clips.at(0).effects.back();
+        QCOMPARE(lipSyncTrack(s, lipSyncTrackId(e, 0)), -1);
+        QCOMPARE(lipSyncTrack(s, lipSyncTrackId(e, 1)), 1);
+        const bool models = lipSyncAvailable() && lipSyncModel().installed();  // (without it, the note)
+        auto issue = [&] {
+            RenderIssues issues;
+            RenderOptions o;
+            o.highQuality = true;
+            o.issues = &issues;
+            const Image img = renderProgramFrame(p, s, 2, o);
+            if (img.empty()) return std::string("(no picture)");
+            return issues.reason();
+        };
+        if (!models) QVERIFY2(issue().find("Lip Sync needs its models") != std::string::npos, issue().c_str());
+        e.params["faces"] = Param(0.0);
+        QVERIFY2(issue().empty(), issue().c_str());
+        e.params["faces"] = Param(1.0);
+        e.strings["track_2"] = "999998";
+        QVERIFY2(issue().empty(), issue().c_str());
     }
 
     void monitorCalibration() {

@@ -26,6 +26,10 @@ struct Stream {
     std::vector<Image> more;
     std::vector<float> key;
     bool hasPic = false;
+    // A whole picture where channels were split: from a switched-off splitter (each of its outputs), on through the
+    // nodes after it. A combiner takes a whole picture's own channel (R, G or B; Y′, Cb or Cr from its colour), so a
+    // splitter switched off leaves the picture as it came, the branches' work done on the whole picture.
+    bool whole = false;
 };
 
 // A key's value at pixel i (empty: 1).
@@ -156,6 +160,11 @@ struct Runner {
             }
             return source;
         };
+        auto wholeFrom = [&](const GradeLink* l) {
+            if (!l || !l->from) return false;
+            auto it = out.find(l->from);
+            return it != out.end() && it->second.whole;
+        };
         auto keyFrom = [&](const GradeLink* l) -> const std::vector<float>* {
             if (!l || !l->from) return nullptr;
             auto it = out.find(l->from);
@@ -181,6 +190,7 @@ struct Runner {
                 const GradeLink* in = gradeLinkInto(g, key, 0);
                 st.pic = pictureFrom(in);
                 st.hasPic = true;
+                st.whole = wholeFrom(in);
                 if (!n->enabled) {
                     capture(key, st.pic);
                     out[key] = std::move(st);
@@ -263,6 +273,7 @@ struct Runner {
                 if (!n->enabled) {
                     st.pic = in;
                     st.more = {in, in};
+                    st.whole = true;
                 } else {
                     const bool ycc = gradeChannels(*n) == "ycbcr";
                     Image ch[3] = {Image(W, H, Image::Uninitialized{}), Image(W, H, Image::Uninitialized{}), Image(W, H, Image::Uninitialized{})};
@@ -288,10 +299,29 @@ struct Runner {
             } else if (n->kind == "combiner") {
                 // Each input gives its channel (R, G, B, or Y′, Cb, Cr from its grey); the first its alpha.
                 const Image* in[3];
-                for (int c = 0; c < 3; ++c) in[c] = &pictureFrom(gradeLinkInto(g, key, c));
+                bool whole[3];
+                for (int c = 0; c < 3; ++c) {
+                    in[c] = &pictureFrom(gradeLinkInto(g, key, c));
+                    whole[c] = wholeFrom(gradeLinkInto(g, key, c));
+                }
                 st.hasPic = true;
                 if (!n->enabled) {
+                    // Switched off: the picture its splitter took (found back along its first input through the
+                    // correctors and compounds between), so the split's work is left out and the picture passes as it
+                    // came; with no splitter before it, its first input.
                     st.pic = *in[0];
+                    const GradeLink* l = gradeLinkInto(g, key, 0);
+                    for (int steps = 0; l && l->from && steps <= int(g.nodes.size()); ++steps) {
+                        const GradeNode* up = findGradeNode(g, l->from);
+                        if (!up) break;
+                        if (up->kind == "splitter") {
+                            st.pic = pictureFrom(gradeLinkInto(g, up->key, 0));
+                            st.whole = wholeFrom(gradeLinkInto(g, up->key, 0));
+                            break;
+                        }
+                        if (up->kind != "corrector" && up->kind != "compound") break;
+                        l = gradeLinkInto(g, up->key, 0);
+                    }
                 } else {
                     const bool ycc = gradeChannels(*n) == "ycbcr";
                     st.pic = Image(W, H, Image::Uninitialized{});
@@ -300,7 +330,15 @@ struct Runner {
                         for (int c = 0; c < 3; ++c) {
                             const float* p = &in[c]->px[i * 4];
                             const float inv = p[3] > 0 ? 1 / p[3] : 0;
-                            v[c] = ycc ? (kKr * p[0] + kKg * p[1] + kKb * p[2]) * inv : p[c] * inv;
+                            if (!ycc) {
+                                v[c] = p[c] * inv;
+                            } else if (!whole[c]) {
+                                v[c] = (kKr * p[0] + kKg * p[1] + kKb * p[2]) * inv;  // (a channel's grey)
+                            } else {
+                                // (a whole picture: its own Y′, Cb or Cr, the colour differences about a half grey)
+                                const float y = kKr * p[0] + kKg * p[1] + kKb * p[2];
+                                v[c] = (c == 0 ? y : c == 1 ? (p[2] - y) / (2 * (1 - kKb)) + 0.5f * p[3] : (p[0] - y) / (2 * (1 - kKr)) + 0.5f * p[3]) * inv;
+                            }
                         }
                         if (ycc) {
                             const float y = v[0], cb = v[1] - 0.5f, cr = v[2] - 0.5f;
@@ -317,12 +355,14 @@ struct Runner {
             } else if (n->kind == "compound") {
                 // Its inside on its picture; its key the key of the node its inside's output takes.
                 const Image& in = pictureFrom(gradeLinkInto(g, key, 0));
+                const bool wholeIn = wholeFrom(gradeLinkInto(g, key, 0));
                 if (!n->enabled) {
                     st.pic = in;
                     st.hasPic = true;
                 } else {
                     st = runScope(n->inner, in);
                 }
+                st.whole = wholeIn;
                 capture(key, st.pic);
             } else {
                 // Parallel: each branch where its key is, else their average. Layer: each over the ones before it, with its
@@ -333,6 +373,7 @@ struct Runner {
                     // (switched off: its first input as it comes, with its key)
                     const GradeLink* first = ins.empty() ? nullptr : ins.front();
                     st.pic = pictureFrom(first);
+                    st.whole = wholeFrom(first);
                     if (first && first->from)
                         if (auto it = out.find(first->from); it != out.end()) st.key = it->second.key;
                     capture(key, st.pic);
@@ -347,6 +388,7 @@ struct Runner {
                     keys.push_back(it == out.end() ? nullptr : &it->second.key);
                 }
                 st.pic = *pics.front();
+                st.whole = std::all_of(ins.begin(), ins.end(), [&](const GradeLink* l) { return wholeFrom(l); });
                 // Its key, for an outside node or a key mixer: where any input's is (an input straight from the picture
                 // coming in changes nothing, so adds none; a node with no key of its own makes it everywhere).
                 {

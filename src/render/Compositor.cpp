@@ -446,7 +446,8 @@ void applyLipSync(const Project& p, const Sequence& seq, const Clip& c, const Ef
     // Each face's track, by its order from the left (the first's for the rest).
     std::vector<int> tracks;
     for (int k = 0; k < (every ? 4 : 1); ++k) tracks.push_back(lipSyncTrack(seq, lipSyncTrackId(e, k)));
-    if (tracks[0] < 0) return;  // (its track deleted: nothing to speak)
+    // (every track deleted: nothing to speak; with Every Face, the faces whose tracks remain still speak)
+    if (std::none_of(tracks.begin(), tracks.end(), [](int t) { return t >= 0; })) return;
     if (!lipSyncAvailable() || !lipSyncModel().installed() || !faceModel().installed() || !faceMeshModel().installed()) {
         if (o.issues && o.highQuality) o.issues->note("Lip Sync needs its models: add the effect once in the app or run scripts/fetch-models.sh --lipsync");
         return;
