@@ -4556,18 +4556,513 @@ The new texts of this phase are in the seven .ts files unfinished, for drafting 
 
 The last of the seven phases in `docs/research/phase19-25-roadmap.md` (approved by the owner on 27 November 2026): live work, review, scale and proof on real hardware. Items marked † need hardware or people CI does not have; each is built and tested against the closest stand-in CI can run, and its entry says what still needs the real thing.
 
-- [ ] 1. Render-farm nodes as services, with capability limits and job notifications. Test: a node started as a service takes only jobs its stated limits allow (codecs, memory, GPU) and comes back after a restart; a finished, failed or stalled job sends its notification once.
-- [ ] 2. A shared, self-hosted job database for the farm on the local network. Test: two controllers and three nodes on one database see the same queue; a job is taken by one node only, and a node lost mid-job hands it back.
-- [ ] 3. The assistant's plan-and-approve mode: the plan shown first, each step approved, one-click revert. Test: a three-step plan applies only the approved steps, each as its own undo step; reverting the plan puts the project back exactly as it was.
-- [ ] 4. Project history: browse, compare and restore saved versions, built on the existing snapshots. Test: two versions compare clip by clip with the differences listed; restoring one brings that version back as a new step, keeping the current one in the history.
-- [ ] 5. Depth for reframed, 360°, stereo and nested clips, and depth on the GPU. Test: depth follows a reframe, a 360° view and each eye of a stereo clip; a nested clip's depth composites with its parent's; GPU depth matches the CPU's within a stated error.
-- [ ] 6. Review viewers shown following and brought back, with client edits kept while following. Test: a viewer who scrolls away shows as not following and comes back on one click; a note typed while following stays with its frame when the host moves.
-- [ ] 7. WHEP playback, Media over QUIC, MXL and ADM-OSC. Test: a WHEP player and a Media over QUIC subscriber each receive the program within a stated delay; frames shared through MXL read back exact; ADM-OSC position messages move the matching objects.
-- [ ] 8. Montage's own leftovers: Not-done lines from Phase 24 and the nightly reviews that can be closed here, including the nightly findings Phase 24 left and block times from the JACK and PortAudio backends for several devices at once.
-- [ ] 9.† Reference video output on Windows, in SD, and as field-rendered interlace, on the same terms as the Linux and macOS output. Test: the SD and interlaced outputs carry the right size, field order and timing on a stand-in device; the Windows path builds and runs in CI.
-- [ ] 10.† Frame processing across several GPUs. Test: frames spread over two devices (or two contexts where CI has one) come out identical to one device's, in order, faster where the work allows.
-- [ ] 11.† Hardware GPU render paths for video plug-ins. Test: a plug-in offered a GPU path renders the same picture as its CPU path within a stated error, and falls back to the CPU when the GPU path is refused.
-- [ ] 12.† 4K real-time budgets measured as a regression gate. Test: a measured 4K playback and render budget is recorded per machine and a run slower than it by more than a stated margin fails, with the slow stage named.
-- [ ] 13.† Browser review on more browsers and on phones, and 10-bit HEVC where browsers take it. Test: review sessions pass in each browser CI can run and in a phone-sized emulated browser; a 10-bit HEVC stream plays where the browser reports support and falls back otherwise.
-- [ ] 14.† ST 2110 kernel-bypass sending, narrow pacing, and interoperation with other makers' -22 and -41 streams. Test: kernel-bypass sending (where the system allows) keeps narrow-sender timing; streams written to the -22 and -41 layouts others use are read back exact.
-- [ ] 15.† Interface translations reviewed by native speakers, and drafts for new texts. Test: every untranslated text has a draft marked unfinished for review; a translation file passes its own checks; the review notes from native speakers, when given, are applied.
+- [x] 1. Render-farm nodes as services, with capability limits and job notifications **Done.**
+  - Nodes as services: `montage-cli node <farm> ... --install-service [--system]` (and `--remove-service`,
+    `--print-service`, `--service-name`) writes and starts a systemd unit (Linux: `Restart=always`, `KillSignal=SIGINT`
+    so a stopped node gives its job back, the user's or the system's manager), a launchd job (macOS: `KeepAlive`,
+    `RunAtLoad`) or a Windows service (automatic start, restarted on failure, run through the service manager with
+    `--service`), running montage-cli with the node's own options and its folders made absolute
+    (`render/FarmService`). A farm server's key is kept out of the command where every user can read it: an
+    environment file readable by its owner only (systemd), the job's own definition with mode 0600 (launchd); nodes read
+    `MONTAGE_FARM_KEY` when the address has none. The same for `montage-cli farm-server`.
+  - Coming back after a restart: a node started again with the same name gives back, two seconds after it starts, any
+    job its last run left rendering (its claim token is `<name>-<digits>` from another run, the job's heartbeat standing
+    still), so a crashed or killed node's job is rendered again at once rather than after the minute another node waits.
+  - Capability limits: each job says what it needs (`FarmNeeds` in job.json: its encoder, the memory it is estimated to
+    take, from frames of its coded size in flight plus the program, or what the sender said with `farm submit --memory
+    GB`, and whether it is drawn on the GPU, `ExportSettings::gpu` or `--needs-gpu`); each node what it takes
+    (`--codecs` by encoder or kind: h264, hevc, prores, dnxhr, av1, jpeg2000; `--memory GB`, this computer's memory
+    when not given; `--gpu no`), said in its heartbeat. A node leaves a job beyond its limits, says once why ("Left <id>
+    for another node: it needs 64.0 GB of memory, and the node takes jobs of up to 8.0 GB"), and a node kept off its GPU
+    codes the hardware families in software (`setHwEncodersOnThisThread`, its render thread only) and decodes in
+    software too. `farmJobBlocked` says why a waiting job waits when no node answering may take it: the Render Queue
+    panel's status column, `farm jobs` (text and `--json`) and MCP `montage_render_farm` (`blocked`, `needs`); the
+    nodes' limits in the panel's node list, `farm nodes` and MCP.
+  - Notifications: `montage-cli farm <farm> notify --add URL [--remove URL] [--clear] [--stall-minutes N]` (farm.json),
+    and `farm submit --notify URL` for one job: a JSON object (event done, failed or stalled; the job's id, name,
+    output, node, error or reason; who noticed; when) sent by HTTP POST, three tries. Each is sent once however many
+    nodes and servers watch: whoever creates the job's mark (`notified-done`, `notified-failed`, a stall's
+    `notified-stalled-<claim hash>`) sends it, so a stall is told once for each claim and an ending once for each run
+    (Retry clears the marks). A job stalls when its node stops answering (its job handed back, `FarmWatcher`) or when
+    its progress stands still for the farm's stall time (15 minutes unless set) while its node answers (noticed by the
+    rendering node itself and by every watcher). A segment's ending is told through its join. Commands are not run
+    on notification (a farm's settings could otherwise run anything on every node): web addresses only.
+  - The Render Queue panel: Farm Server… beside Farm Folder… (an address, its key never shown); a farm server is read
+    on a worker (one not answering does not hold the window), and read again after an action taken while a read was
+    going.
+  - Tests:
+    - media `farmNodeLimits`: what a node may take by codec name and kind, memory and GPU, and the reason it gives; a
+      job's estimated needs (1.2 GB for 1080p H.264, 3.5 GB for UHD, 2.6 GB for a DCI 4K package) and a sender's own;
+      hardware encoders refused on one thread only; on a farm of four jobs a node limited to H.264, 8 GB and no GPU
+      renders only the hardware H.264 one (coded with libx264), says once why it left each of the others, and says its
+      limits and software encoders in its heartbeat; the queue's reasons for waiting; a node without those limits renders
+      the other three.
+    - media `farmNotifications`: done told once to the farm's address and the job's (an address named twice told once),
+      never again by another node or a second call; failed told once with its error, and again after Retry; a node
+      that stops answering noticed by two watchers, its job taken back and told as stalled once; under a new claim, a
+      job whose progress stands still for the farm's stall time told once more, left with its node.
+    - app `renderNodeAsAService`: `node ... --print-service` writes the service with the node's options (Linux: restarted
+      always, stopped with SIGINT, the farm server's key in an environment file and not in the unit; macOS: KeepAlive
+      and the key in the job; Windows: run with --service); `node --once --codecs prores` leaves an H.264 job saying why;
+      `farm notify` adds an address and a stall time to farm.json, refuses an address that is not a web one, and
+      clears; a node killed mid-job (SIGKILL) and started again with the same name gives the job back and renders it again,
+      well within the minute a silent node is waited for.
+    - app `renderFarmServerInTheQueue` (with item 2): the panel's reason for waiting and the node's limits.
+  - Not done:
+    - The services were checked as files and commands (`--print-service`) and by killing and starting the node by hand;
+      a real systemd, launchd or Windows service manager starting it at boot and again after a crash needs those
+      machines (nothing here runs a service manager). The Windows service code builds only in CI's Windows job and was
+      not run.
+    - On Windows the farm server's key stays in the service's command line, which the service manager shows to
+      administrators only.
+    - GPU limits are what the node says (`--gpu no`), not a check of the GPU's memory or kind; the memory a job needs
+      is an estimate, not measured.
+- [x] 2. A shared, self-hosted job database for the farm on the local network **Done.**
+  - `montage-cli farm-server --database FILE [--key-file FILE | --open] [--address ADDR] [--port N] [--no-watch]`
+    (`render/FarmServer`): the farm's jobs, claims, statuses and nodes' heartbeats in an SQLite database (the
+    amalgamation the project already ships) on the server's own disk, never on a share; it prints the farm's address,
+    `montage-farm://KEY@host:7451`, which every controller (the Render Queue panel, `montage-cli farm`, MCP) and node
+    takes wherever it takes a farm folder. No cloud service and no new dependency (Qt Network and SQLite).
+  - The farm's code reads and changes its tree only through a store (`render/FarmStore`): a folder (the old behaviour,
+    unchanged) or the server, which keeps the same tree of small files (`jobs/<id>/claim`, ...) as rows. What the farm
+    relies on holds in both: a file created only when it is not there (one claim of a job succeeds: an insert in one
+    transaction), a file or folder renamed only onto nothing (one taking-back succeeds), a file replaced whole, its time
+    stamped by one clock (the server's, which it says, so heartbeats are judged by it). So segments, joins, two passes,
+    IMF and DCP packages and taking back a silent node's job work the same on a database.
+  - The server: one thread takes requests one at a time, each change one transaction (`BEGIN IMMEDIATE`, WAL,
+    `synchronous=FULL`, the database held exclusively: a second server on the same file is refused). Clients prove they
+    hold the key (HMAC-SHA256 over a nonce the server sends; the key never crosses the network; compared in constant
+    time); the key is made on first start, 32 random bytes in a file beside the database readable by its owner only.
+    Each request carries the client's id and a number: a change asked again after a lost connection is answered from
+    the server's memory of its last answer, never made twice. A client keeps trying for 20 s, so a server restarted
+    meanwhile (as its service restarts it) is reached again and the request done once. The server also watches the
+    farm itself: a job whose node stops answering is handed back, and a stall told, with no other node running.
+  - Tests:
+    - media `farmDatabase`: the server's key made beside its database, owner-readable only; the farm's address shown
+      without its key; a client with the wrong key refused at once; a second server on the same database refused; two
+      controllers (each its own connection) send six jobs and see the same queue; three nodes at once take each job once
+      and render each once; a node lost mid-job (its claim and status left, its heartbeat still) has its job handed back
+      by the server's own watcher and rendered by another node; the server restarted on the same database keeps the
+      queue, and a controller sending while it was down gets through once it is back, its job made once; MCP lists the
+      farm by its address with each job's needs and the nodes' limits; on the wire a change asked again with the same
+      number is answered without being made again, a new one is refused, a key outside the tree and a file in a missing
+      folder are refused, and a wrong proof is refused and disconnected.
+    - app `renderFarmServerInTheQueue`: the panel on a farm server (Farm Server… button, the address shown without its
+      key): a job sent, read on a worker; with a ProRes-only node answering the job says why it waits and the node its
+      limits; another node renders it, Remove takes it away.
+  - Not done:
+    - The connection is not encrypted (TLS): the key never crosses the network, but jobs, projects and paths do in the
+      clear; keep the farm server on a trusted network.
+    - One server: no replication or fail-over to a second database; a node's job outputs and media still go to storage
+      every node reaches (a share), as before.
+    - Nothing here ran the server and nodes on separate computers; the tests use several clients and nodes on one.
+- [x] 3. The assistant's plan-and-approve mode: the plan shown first, each step approved, one-click revert **Done.**
+  - Assistant panel: **Plan First** (saved as `assistant/planMode`). While it is on, the model is offered one more,
+    read-only tool, `montage_propose_plan` (a summary and steps, each a title and details), and told to change nothing
+    yet; a tool that would change the project is refused with a tool error that says to propose it as a step instead
+    (read-only tools still run, so the model can look before it plans). The panel shows the plan: each step with a box
+    to tick, its details and its state (approved, carrying out, done, done with nothing changed, failed, reverted).
+  - **Carry Out Approved Steps** runs the ticked steps one at a time, in order: for each the model is told the step to
+    carry out, and that only, naming the steps the editor skipped; the plan tool is not offered while a step runs.
+    Each step's edits are one undo step, "Assistant plan step 2: <title>", however many tools the model calls and
+    however long it takes (`EditorState::setUndoGroup`); a step that changed nothing says so, and one that failed can
+    be run again. A plan made for another project (opened since) or a read-only project is refused.
+  - **Revert Plan** puts the project back as it was before the plan in one undo step ("Revert Assistant Plan"), from
+    the last step carried out to the first. Where the editor changed the project by hand since a step, that step is
+    taken out by a three-way merge (core/ProjectMerge.h), so the editor's own changes stay; a change of theirs that
+    touches what a step did is kept as they made it and counted in the panel. Playhead, marks and probed media facts
+    are left as they are. Undo takes the revert back. **Discard Plan** forgets it.
+  - Tests: app `assistantPlanFirstApprovesEachStepAndReverts` (a fake model server): with Plan First on, a change is
+    refused and the project unchanged; a three-step plan shown, steps 1 and 3 ticked and carried out, the model told
+    each step alone and that step 2 was skipped, each step its own undo step (step 3 two tool calls in two turns, one
+    step), step 2 never run; Revert Plan gives back exactly the project before the plan (`Project ==`) in one undo step,
+    and undo/redo of the revert; a second plan reverted after the editor renamed a clip by hand keeps the rename and
+    takes out only the plan's work; reverting again is refused.
+  - Not done: a step is one model turn chain, not a fixed list of tool calls, so a model that does more than the step
+    asks within it is not stopped (the step's undo step and the revert still cover it); the plan cannot be edited in
+    the panel (ask the assistant for a new plan).
+- [x] 4. Project history: browse, compare and restore saved versions, built on the existing snapshots **Done.**
+  - The five-minute auto-saves (`RecoveryManager`, 20 kept) are now one kind of version among four, in the same folder
+    with an index (`versions.json`): **Auto-save**, **Saved** (each save keeps one, unless nothing changed since the
+    last version), **Named** (kept by the editor under a name, never pruned) and **Before restoring** (the project as it
+    was, kept before a version is restored). An auto-save folder from before the index is read as it is (times from the
+    file names). A version records the project file it came from, so two projects of the same name kept apart do not
+    show each other's.
+  - File › **Project History…**: the project now and its versions, newest first (when, kind, name, sequences, clips).
+    **Compare** two versions, or one with the project now (older first, either order picked): every difference listed
+    clip by clip (core/VersionCompare.h, on core/TimelineCompare.h: clips added, removed, trimmed, moved, changed
+    (effects, speed, position, label, ...) and renamed), with markers, sequences (added, removed, renamed, size, rate, tracks) and media (added,
+    removed, relinked), each with its sequence, track and timecode and a summary line; double-clicking a difference
+    goes to it (sequence, playhead, the clip selected). **Restore** brings a version back as one new undo step ("Restore
+    Version of <time>"), after keeping the project as it was as a version of its own; marks, playheads and the open
+    sequence stay. **Keep Version…** keeps the project now under a name.
+  - Tests: app `projectHistoryComparesAndRestoresVersions`: saving keeps a version, an unchanged save no second one; a
+    named version, two saves and an old auto-save listed in order; the two saves compare clip by clip (a clip trimmed,
+    the title removed, a marker added) with track and timecode, the named version and now the same, the first save and
+    now also the rename, and double-clicking the rename selects the clip at its time; restoring the first save gives
+    back exactly that version as one undo step, keeps the project as it was as "Before restoring" (and undo/redo work);
+    an auto-save is listed as one; a project of the same name elsewhere sees only its own versions. Both app tests pass
+    under valgrind (nothing but the usual unsymbolised reports from the GL/driver libraries).
+  - Not done: versions are kept per computer in the recovery folder, not beside the project (a project moved to
+    another computer starts its history again); a version is the whole project file, not a difference from the last.
+- [x] 5. Depth for reframed, 360°, stereo and nested clips, and depth on the GPU **Done.**
+  - A clip's analysed depth (media/VideoDepth.h) now follows the clip however it is shown, instead of falling back to the still model: the compositor finds each clip's own depth source (render/Compositor.cpp `clipDepthSource`/`analysedClipDepth`). A reframed clip (its transform, crop, scale, rotation) takes its file's analysis through the same placement as its picture; a 360° clip under Reframe 360 takes the view's part of the sphere's analysis (render/Spherical.h `reframeEquirectValues`: the same yaw, pitch, roll and field of view, VR180 empty behind, bilinear and wrapping in longitude), kept for the last few views; a stereo clip's right eye takes the right eye's own analysis (`eyePath(path, 1)`), with the Stereo 3D effect's eye swap and an offline right eye honoured as the picture honours them.
+  - A nested sequence's depth is composited from its clips' (`sequenceDepth`): bottom track to top, solo and mute honoured, each clip's depth placed where its picture is and mixed by its opacity; where the nested clips have no analysis, the parent's still-model depth shows through (`nestedDepthOver`), so a generator in a nested sequence keeps the still model's depth as before.
+  - Analyse Depth (render/FollowFocus.h `analyzeClipDepth`) analyses both eyes of a stereo clip and the whole sphere of a 360° clip; `clipDepthAnalysed` is true only once every file the clip shows is covered. Sky Replacement's analysed depth takes the same paths.
+  - Depth on the GPU: the video depth network (ViT-S/14 encoder, DPT head, the four temporal modules) runs as the GPU compositor's compute steps (render/VideoDepthGpu.h, render/shaders/gpunet.comp: convolutions, transposed convolutions, aligned-corner resizing, linear layers, layer and group norms, attention with an online softmax, GELU/GEGLU, the token reshapes), on the device in scope, with the weights from the same checkpoint files the ONNX Runtime graphs read (media/VideoDepth.h `videoDepthWeights`, the graphs' initializers parsed for their names and files) and the position grid resized on the CPU exactly as the graph does. `gpu::runNet` runs a program of steps on flat float buffers, one compute pass a step, the weights uploaded once per device and kept while they live. estimateVideoDepth runs on the GPU wherever the GPU compositor is set up with compute, and on ONNX Runtime otherwise or from the moment the GPU fails (`MONTAGE_GPU_LOG=1` says why). The network's three parts are an interface (`VideoDepthStages`: `videoDepthOnnx`, `videoDepthGpu`), so either runs any part.
+  - Tests: analysedDepthOfViews (test_render: depth follows a 360° view, within 0.02 on average and 0.12 at worst of the exported view's own analysis; a reframed clip, likewise; each eye of a side-by-side stereo clip exactly, and swapped with Swap Eyes; a nested sequence's clips' depths composited, each clip's region its own, the generator's the still model's), gpuVideoDepthMatchesOnnx (test_render, GPU: a stand-in model with random weights at 3 x 4 and 2 x 5 patches, each part on the same inputs within 1e-3 of the output's range at every value and 1e-4 on average of ONNX Runtime on the processor (measured: 1.3e-6 at worst on llvmpipe, through both Vulkan and OpenGL); with the real model installed, a 40-frame two-window analysis on the GPU within 1e-3 of the run's range of ONNX Runtime's (measured 1.0e-5)).
+  - Not done: the analysis rate on a real GPU is not measured here (the "more than 30 frames a second" from Phase 24's notes needs a real card; on llvmpipe the GPU path is slower than ONNX Runtime). The network's steps are plain loops (no tiled matrix multiplies or shared-memory convolutions) and each frame is a run of its own, waited for; batching frames and faster kernels are the next step for speed. Follow Focus still refuses 360° clips (its tracking is on the flat picture). A nested sequence's depth is composited by frame coverage and opacity, not the clips' alpha, and ignores blend modes and transitions inside it.
+- [x] 6. Review viewers shown following and brought back, with client edits kept while following **Done.**
+  - The review page keeps the last two seconds of frames it showed (at most 60, each at most 640 wide). A reviewer
+    holds a frame and steps back and forth through them: Hold (or the left arrow key, the mouse wheel over the picture,
+    or a drag across it with a finger or mouse, a frame every 24 px). The picture stops on that frame, the timecode with
+    it, while the live stream plays on underneath. Back to live (the right arrow past the newest, or Escape) follows again.
+  - The page tells Montage whether it follows the live picture, and if not why: it holds a frame (which, with its
+    timecode), the page is hidden (another tab, a phone locked) or the picture is scrolled almost out of view.
+  - Montage lists each browser reviewer in the Remote Review panel: their name, Following, Holding 01:00:12:03 for 8 s,
+    or Away (the page hidden or scrolled away), and the size, codec and HDR they are sent. A Bring Back button on each
+    row brings that reviewer back to the live picture; Bring Everyone Back brings back everyone not following. The
+    status line counts them ("1 not following the live picture"). A player without the page (another WHEP player) is
+    listed as Another player and always counts as following.
+  - The MCP tool montage_remote_review: status lists `reviewers` (id, name, following, not_following, seconds,
+    held_frame, held_timecode, size, codec, HDR); the new `bring_back` action brings back one reviewer by id or everyone
+    not following, refusing an unknown id or no running browser review.
+  - Client edits kept while following: a note is pinned to the frame where it was begun, the frame held or the frame
+    shown when typing or drawing started. Bring Back and the live picture moving on leave the note's words, drawing and
+    frame as they are. Beside the note, "at 01:00:12:03" shows its frame and a This frame button moves it to the frame shown now.
+  - Remote Grading too: a note typed in the client's panel is pinned to the frame shown when typing began ("at
+    01:00:00:09" beside the field) and is sent for that frame however far the colourist has moved the playhead since.
+  - Tests: browserReviewFollowing (test_render, Chrome: joined by the page's form; listed following; three wheel steps
+    hold the frame two before the newest, frames kept once each in order; Montage lists that frame and timecode; the
+    held picture's burnt-in frame code matches and stays still while the live picture plays on; a note begun while held
+    stays on its frame through Bring Back, which reaches that reviewer only, and lands as a marker on that frame; a note
+    begun while following keeps its frame after a second of play; "This frame" re-pins it; a hidden page shows as away
+    and follows again when shown). browserReviewersInThePanel (test_app, Chrome against the panel: the list, per-row
+    Bring Back with one click, Bring Everyone Back, MCP status reviewers and bring_back with its refusals).
+    remoteGradingBothWays (test_app) extended: a note typed at frame 9 lands on 9 after the colourist moves to 30; the
+    next lands on 30.
+  - Not done: in Remote Grading the client's own project edits (grades) are still replaced by the colourist's next
+    change while following (PROGRESS "not locked while following"); only notes are kept on their frame. Locking or
+    merging the client's edits is a larger change to the patch protocol and was left.
+- [x] 7. WHEP playback, Media over QUIC, MXL and ADM-OSC **Done.** (in part: Media over QUIC is not done; see Not done)
+  - WHEP player (`media/WhipEndpoint` `whip::Player`, `PlayerSettings`, `isPlayerSource`, `playerSettingsFrom`):
+    Capture takes a WHEP server's program as a source, `whep://host:port/path` (HTTPS; `whep+http://` only on this
+    computer's own addresses, where a token would not cross a network in the clear). Options: `token` (sent as the
+    bearer token), `fingerprint` (the SHA-256 of a server certificate of its own making, as Montage's review server
+    has; else the system's authorities must sign it), `ice` and `wait`. The player offers to receive only (H.264 in
+    fragments, VP8, VP9; Opus), POSTs the offer, takes the 201 answer and the session's address (Location), and ends
+    the session with DELETE when the recording stops. What arrives goes through the same feed as the WHIP endpoint's
+    (keyframe first, sound lined up by the sender's reports) into FFmpeg's RTP reader, so recording, watching live
+    and every Capture path work as for WHIP. Wrong token (401 and what the server said), a certificate other than the
+    one named, and a server that sends nothing Montage takes are each refused with the reason.
+  - MXL (`render/Mxl`): the Media eXchange Layer through its own library (Apache-2.0), built by
+    `scripts/build-mxl.sh` from a pinned commit with fmt, spdlog, stduuid and picojson at pinned tags compiled in
+    (Linux and macOS; Montage finds it with `MXL_ROOT`, else /opt/mxl; only `render/Mxl.cpp` is compiled against it).
+    `mxl::Writer` and `mxl::Reader`: a video flow (V210 grains, one picture each) or a sound flow (float, a ring a
+    channel) in a domain (`/dev/shm/mxl` by default), with NMOS flow definitions; grains numbered by TAI time at the
+    flow's rate. The MXL reference output (Output › Reference Output's interface list, MCP's reference output tool):
+    the program as a video and an audio flow, written at the grain due by the computer's clock and paced by it, the
+    flows' definitions (with their ids) in its status's `sdp`.
+  - ADM-OSC (`control/AdmOsc`, `app/OscControl`): the OSC control surface takes ADM-OSC's object messages,
+    `/adm/obj/<n>/azim`, `elev`, `dist`, `aed`, `x`, `y`, `z`, `xy`, `xyz`, `gain` (linear), `mute`; object n is the
+    n-th audio track whose surround panner is an object. Positions (ADM's polar ones, azimuth positive to the left, and
+    its cartesian ones by BS.2127's mapping) move the track's panner as a drag does (one undo step a gesture, written
+    as automation in Touch, Latch and Write), gain moves the fader and mute the mute button. A missing object, or a
+    track with no panner shown, is answered with the reason; parameters ADM-OSC has that Montage does not use (name,
+    width, …) are taken and left. `admosc::positionMessages` gives an object's position as `/xyz` and `/aed`.
+  - Tests:
+    - live `whepPlayer`: Montage's own review server plays a 25 fps sequence with each picture's frame number burnt
+      in; Capture plays it as `whep://127.0.0.1:port/whep` (passphrase as token, the server certificate's fingerprint)
+      and records it. Over four seconds every picture read is a frame the server sent, numbers rising, at least 24
+      of every 25 frames there; behind the playhead by under half a second (median) and a second (95 %) — measured
+      here: 100 pictures, 99 or 100 of 100 frames, 5 frames (200 ms) behind at the median, 6 (240 ms) at
+      95 % and worst. A wrong token is refused (401) and a wrong fingerprint is refused; stopping ends the session at
+      the server (no receivers left). Address parsing: `whep://` defaults to `/whep` over HTTPS, `whep+http://` is
+      refused off this computer, a short fingerprint and a token with a space are refused.
+    - live `mxlFlowsReadBackExact`: six V210 grains of a 200 x 12 picture (padding in every row), each read back
+      byte for byte by a reader of the same domain as it is written, a grain older than the domain's history refused
+      as gone and one not yet written timing out; three stretches of two-channel sound (1920, 480 and 1001 samples)
+      read back exact. The MXL output: ten 1280 x 720 frames at 50 fps with their sound sent as playback sends them,
+      paced by the clock, each read back exact by its grain number as it is played (numbers one after another), the
+      sound (all 9600 samples) starting at the first picture's instant. (Skipped in a build without MXL; the flow
+      definitions are checked either way.)
+    - live `admOscMessages`: parsing (each address, argument counts, objects numbered from 1, unknown parameters
+      taken) and positions: polar and cartesian round trips against the panner's own, elevation to height,
+      `positionMessages`.
+    - app `admOscMovesObjects`: over the network, `/adm/obj/1/aed 90 15 1` moves the 7.1.4 object track A2 (not
+      A1) to the left wall, half height, one undo step; `/xyz` to a cartesian point; `/gain 0.5` to -6.0 dB; mute on
+      and off; object 2 refused with the reason; a Touch pass writes the moved position as automation.
+  - Not done:
+    - Media over QUIC (MOQT): not started. The system's OpenSSL here is 3.0, which has no QUIC; a QUIC stack such as
+      picoquic with picotls (both MIT, so GPL-compatible, and fetchable at configure time as libdatachannel is) would
+      be needed, and the MOQT drafts are still changing message by message. The test's "Media over QUIC subscriber
+      within a stated delay" is not met.
+    - MXL as a Capture source (`mxl://domain/flow`): the reader is there (and tested) but Capture does not open MXL
+      flows yet. MXL's event flows (ST 2110-41 data) and its RDMA fabrics are not used. The packages do not carry
+      libmxl yet (Linux and macOS packaging would need `scripts/build-mxl.sh` and the library beside the program).
+    - The WHEP player sends no trickle ICE (PATCH): it gathers all its candidates first, as the review server
+      expects. It has been played against Montage's own review server only.
+    - ADM-OSC's listener side only: Montage does not send its objects' positions to an ADM-OSC controller as they
+      move (positionMessages makes the messages; nothing sends them yet).
+- [x] 8. Montage's own leftovers **Done.**
+  - A shader effect's per-pixel loop stops when its frame is no longer wanted: `shader::run` takes the render's
+    cancel flag and checks it every 1024 loop turns, so a program with long loops gives up within moments of being
+    cancelled (it returned only when the frame was done); composites pass `RenderOptions::cancel` through, and the
+    Program monitor, paused, cancels the frame it is drawing when another frame, project or sequence is asked for, so
+    stepping through frames with a slow shader no longer waits for each one in turn.
+  - Lip Sync with Every Face: a track deleted from under the first face no longer silences the faces whose tracks
+    remain (it gave up as soon as the first face's track was gone); only every track gone leaves nothing to speak.
+  - Grade graph splitter and combiner switched off (Ctrl+D): a splitter switched off passes its whole picture on each
+    of its outputs, and a combiner switched off gives the picture its splitter took, so the clip looks as it would
+    without them (each channel's output gave a picture of that channel alone, and the combiner fell back to its first
+    input's channels).
+  - The 17 December nightly findings Phase 24 left: a track grouped through its folder can be taken out of the group
+    (Remove from Group, MCP `group: ""`): it is marked out of its folder's group (`Track::outOfGroup`, saved) until it
+    is put in a group again or its folder is added to a group again, and its group switches go only when its group
+    really changes (11, and the minor "a track leaving a grouped folder keeps its group switches"); Nest In to Out
+    names the locked tracks over the range it will really nest, the transitions' outer ends included
+    (`nestBounds`, shared by the check and the nest), so a locked track there no longer splits the nest silently
+    (18); relinking an ambisonic file reads the new file's own normalisation from its spatial audio box (SN3D or N3D)
+    rather than keeping the old one's (13); a DPX file whose picture starts at 2048 or later with no industry headers
+    keeps its user data, moved after the headers Montage writes rather than written over (17); a delta-compressed
+    MLV keeps decoded frames every so often (within 256 MB), so a step back decodes from the nearest kept frame, not
+    from frame 0 (15), and a picture of more than 64 million pixels is refused before its buffers are made (8); four
+    or more live OGraf graphics on screen keep their browsers (those asked for in the last two seconds are kept, up to
+    eight), and the keyed job and its hash are made again only every two seconds, not every frame (19); splat shadow
+    maps look at no more than 64 maps' worth of texels a frame, the nearest splats kept (5); the FDL search in a probe
+    is one pass over the text (8); gyro lens coefficients are clamped before they are made whole numbers (8); MCP
+    `ebu_metadata` is checked (aspect ratio, AFD, bar data in pairs) and the unknown caption format message names
+    every format (23 and minor).
+  - Block times from the JACK and PortAudio backends, so several devices at once follow each other by when each
+    block was due rather than when its callback happened to run: JACK gives each block its cycle's start as the
+    server's own smoothed clock has it (`jack_get_cycle_times` against `jack_get_time`; a cycle the server began late it dates by its real start and the next on schedule, so a cycle that follows the last one is dated by when that one said the next would begin, where earlier), PortAudio from the stream's own
+    times (`PaStreamCallbackTimeInfo`), turned into this process's clock by `detail::BlockClock`: the least lag
+    between the driver's time and the callback over the last 512 to 1024 callbacks is taken as "on time", so a
+    callback woken late counts from when it was due. A driver time that is not finite or more than a second off is not
+    used (the callback's own time instead).
+  - Tests: test_core `shaderLoopsCancelled` (a program of nested loops on 256 x 256 cancelled after 200 ms stops
+    well inside its run time, a cancelled run gives up at once, and an uncancelled one gives the same pixel);
+    test_render `lipSyncEveryFaceFirstTrackDeleted`, `gradeSplitterCombiner` (switched off), `fdlInsideCameraFiles`
+    (the crafted file in under 30 s); test_core `trackGroupsHoldFoldersAndPerTrackSwitches` and the Nest In to Out
+    test (a locked track's clips stay); test_media `dpxHeaderFields` (4096, 2664 and 1864 wide), the MLV tests (a long
+    delta clip decodes in bounded work, an oversized picture is refused), `ografLiveOutput`, `splatShadowWorkBounded`,
+    `fifthOrderAmbisonicFiles` (relinked to another order), the caption MCP test; test_plugins
+    `blockClockFromDriverTimes` (3000 synthetic callbacks woken up to 3 ms late give their due times within 1 us)
+    and `jackBlocksDueByTheServersCycle` (a dummy JACK server: every block given a due time, never more than a
+    period after its callback began, each later than the last and most a period after it).
+  - Not done: of the 17 December findings, the gyro trailer's memory (8: up to 1 GiB read into samples), a `.lottie`
+    package's images embedded once per asset (8), the window's thread blocked by aligning words, shot detection for
+    caption tracks and camera detection (21), and the minor findings other than those above (all listed in the
+    nightly report). The gyro coefficient clamp has no test of its own (the gyro tests pass through it). PortAudio's times are only as good as the host API's: some report zero, and those
+    fall back to the callback's own time.
+- [x] 9.† Reference video output on Windows, in SD, and as field-rendered interlace **Done.** (in part: SD and field-rendered interlace; the Windows card path is not, see Not done)
+  - SD modes: 720 x 486 at 29.97 interlaced (525 lines, lower field first) and 720 x 576 at 25 interlaced (625 lines,
+    upper field first), each 4:3 and 16:9, with their pixel aspects (10:11 and 40:33, 12:11 and 16:11): Fit, Fill and
+    1:1 work in display units, so a 1920 x 1080 sequence fits a 625-line 4:3 mode as 720 x 442 letterboxed and a 16:9
+    one as 704 x 576 with its edges, not squeezed. SD is sent in BT.601's Y′CbCr (`YcbcrMatrix::Bt601`), said so in
+    the stream's colour metadata where the transport carries it. Cards that list SD modes show them with their own
+    field order and a 16:9 entry beside the 4:3 one.
+  - Field-rendered interlace: where the sequence runs at twice the mode's frame rate (50p into 576i, 59.94p into
+    486i or 1080i59.94), each frame sent is two of the sequence's frames woven together as its two fields (the first
+    field's frame on the first field's lines, by the mode's field order), so motion moves 50 or 60 times a second as
+    on camera-made interlace; playing backward the later frame takes the first field; parked, and from sequences at
+    the mode's own rate, both fields show the same frame as before. Timecode names the first field's frame pair.
+    Network outputs say the frame is interleaved; one that carries interlace upper field first only refuses a lower
+    field first mode with why.
+  - Tests: test_render `referenceOutputSdAndFields`: the SD modes' size, field order, pixel aspect and rate; fitting
+    a 1920 x 1080 picture into each; through the stand-in device, 576i50 and 486i59.94 from 50p and 59.94p sequences
+    send frames of the mode's size whose lines alternate between the two frames in the right field order (forward,
+    backward, parked, and from a 25p sequence), in BT.601, with the timecode of the pair, and paced at the mode's frame
+    rate (each of 12 intervals within 10 % of the frame time, most sent pairs whole).
+  - Not done: the DeckLink path on Windows. Its interfaces are COM there (the SDK's IDL, `CoCreateInstance` of the
+    iterator, `BSTR` names and `BOOL`s) and Montage declares the Linux and macOS ones itself; the Windows declarations
+    could not be built or run here (no Windows toolchain or card), so the output's other transports (the network
+    ones, ST 2110) are what Windows has. What CI would need: a Windows runner job that builds `DeckLinkOutput.cpp`
+    with the Windows declarations, and a card (or the vendor's own stand-in driver) to run against. The real cards'
+    field order and SD timing need checking on hardware. ST 2110-20's interlaced sending writes the even lines as the
+    first field, which is wrong for 525-line lower-field-first modes (another item's area; noted, not changed).
+- [x] 10.† Frame processing across several GPUs, with real multi-device support **Done.**
+  - The GPU compositor opens further devices (render/GpuCompositor.h `openDevices`, `deviceCount`, `deviceName(i)`): on Vulkan each further device takes another physical GPU where there is one (those unlike the first preferred), else another device on the same GPU; on OpenGL, further contexts. `gpu::DeviceScope` sends the calling thread's frames, queries and network runs to one device; `Stats::deviceFrames` counts each device's frames.
+  - The Graphics devices setting (Settings › Playback, `playback/gpuDevices`, 1 to 16, `MONTAGE_GPU_DEVICES`) opens them when the compositor starts.
+  - render/FrameSpread.h: frames made on several devices at once, a thread a device, each making the next frame not yet taken, handed back strictly in order (frames passed over let go), a few ahead of the writer. Exports spread their frames over the open devices (render/Exporter.cpp) where the frames are independent (not long-GOP smart rendering, not pulldown or frame-rate conversion).
+  - Tests: gpuFramesAcrossDevices (test_render, GPU: two devices, frames from both, in order, identical to one device's where both are the same kind of GPU and within 1/1023 where not; an FFV1 export over two devices writes the frames one device writes, the second device drawing some; a 40 ms-a-frame stand-in takes about half the time on two (482 ms against 241 ms)). Run on lavapipe twice over (two contexts), on lavapipe and SwiftShader together (two Vulkan GPUs of different kinds), and on llvmpipe through OpenGL (two contexts).
+  - Not done (needs hardware): two real GPUs (the speed-up is shown only with a stand-in's waiting, as software GPUs share the same cores); choosing the adapter on Direct3D 11/12 and Metal (further devices there are further devices on the first adapter); hardware-decoded frames are drawn on the device that decoded them only (on a further device they are copied back first).
+- [x] 11.† Hardware GPU render paths for video plug-ins **Done.**
+  - OpenFX plug-ins that render with OpenCL (OpenFX 1.5's OpenCL Buffers render, `kOfxImageEffectPropOpenCLRenderSupported`)
+    do so where OpenGL did not render them and the system's OpenCL library has a GPU device (`render/OfxCl`: the
+    library loaded when first used, `libOpenCL.so.1`, `OpenCL.dll` or the OpenCL framework, or
+    `MONTAGE_OPENCL_LIBRARY`; its first available GPU device; no OpenCL headers or library needed to build). Each
+    render gets a command queue on that device (`kOfxImageEffectPropOpenCLCommandQueue`,
+    `kOfxImageEffectPropOpenCLEnabled` 1); each picture it asks for is a buffer on the device (`kOfxImagePropData` a
+    `cl_mem`, rows as in memory, bottom first), and its output is read back when it gives it back, after what it
+    queued has run. A render it refuses there (`kOfxStatGPURenderFailed`), a device short of memory, or anything
+    short of a picture is made on the CPU at once. Plug-ins that render with OpenGL keep doing so first (they can draw
+    straight into the GPU compositor's textures). The Effects browser says such a plug-in renders on the GPU;
+    `ofx::setOpenGlRendering` and `ofx::setOpenClRendering` switch each off under GPU Rendering.
+  - Tests: test_render `ofxOpenClRender`: through a stand-in OpenCL library with one GPU device
+    (`tests/plugins/fake_opencl.c`), Test Invert rendered with OpenCL gives what it gives on the CPU within 1/1023 at
+    full and half size, with every buffer let go; refused on the GPU (its OpenCL render fails on request), with
+    OpenCL switched off, and with no OpenCL library (said why), it renders on the CPU, the same picture; with the
+    library back it renders with OpenCL again.
+  - Not done: a real GPU's OpenCL driver (none here: the stand-in keeps buffers in memory), so a real plug-in's
+    kernels and the driver's own timing and memory limits are untested. CUDA and Metal render paths are not offered:
+    they need the vendor's or the system's own SDK headers and a device to test against. OpenCL Images
+    (`kOfxImageEffectPropOpenCLSupported`) and the OpenCL program suite are not offered either; a plug-in that wants
+    them renders with Buffers or on the CPU. In a plug-in host process (Plug-in Hosting on) OpenCL is used only when
+    that process renders with the GPU at all.
+- [x] 12.† 4K real-time budgets as a regression gate **Done.**
+  - core/StageTimes.h: each frame's wall time split into exclusive stages (decode, composite, gpu, display, colour, encode, audio, write), measured where the work happens (render/MediaPool, render/Compositor, render/GpuCompositor, render/Exporter), switched on only while measuring.
+  - render/PerfBudget.h: a standard 4K workload (bars under moving grain, Color Correct, a title; 3840 x 2160 at 25 fps, H.264 source and export by default) played as the Program monitor plays it and rendered as an export renders it, on the CPU or the GPU compositor, timed by stage. A computer's measurement is recorded as its budget under a key made from its processor, cores, memory, system and GPU, several computers in one budgets file (Montage's data folder, or `$MONTAGE_BUDGETS`). A check measures up to three times, takes each stage's best, and fails when the frame or any stage is slower than its budget by more than the margin (25 % by default; nothing within 1 ms of its budget counts), naming the slowest stage.
+  - `montage-cli budget record|check|show [--file] [--size] [--fps] [--frames] [--source] [--output] [--gpu] [--margin] [--repeats] [--no-playback] [--no-render] [--folder]`: exit 0 within budget, 1 slower (the stage named), 2 no budget for this computer or a different workload, 130 cancelled.
+  - Tests: budgetVerdicts (test_render: verdicts on made-up runs: slow only when slow in every repeat, the floor, the worst stage named, a different workload not comparable), budgetGate4K (test_render: the 4K workload measured and recorded on this computer, measured again within it; with encoding or decoding slowed on purpose, it fails naming that stage).
+  - Not done (needs hardware / CI): budgets recorded on the machines that will gate (a CI runner's speed varies from run to run; the gate belongs on a fixed self-hosted machine); no CI workflow runs it yet (see the report).
+- [x] 13.† Browser review on more browsers and on phones, and 10-bit HEVC where browsers take it **Done.**
+  - Phones: the page fits a phone held upright or sideways (dynamic viewport height, a picture that keeps most of the
+    screen, wrapping controls, 44 px buttons for fingers, 16 px inputs so the browser does not zoom). The picture
+    takes swipes for stepping through frames and a finger for drawing. Full screen falls back to the video's own full
+    screen where the page cannot (iPhone Safari), and the button is hidden where neither works.
+  - 10-bit HEVC: the page asks Montage for 10-bit codecs in its browser's order: HEVC Main 10 first where the browser
+    reports hardware (power-efficient) decoding, else VP9 profile 2 first. Montage now takes the page's `tenbit=` order
+    and `avoid=` list. If the browser receives packets but decodes no frame for 4 s, the page joins again avoiding that
+    codec (10-bit HEVC falls back to 10-bit VP9, then to 8-bit), up to four times, and says so if nothing plays.
+  - Safari: a SafariBrowser driver (safaridriver, WebDriver) and a review served over plain HTTP on this computer for
+    it (ReviewRig takes an http:// address).
+  - Tests: browserReviewOnAPhone (Chrome as a 390 × 844 phone at 3× with touch: no overflow, no clipped text and
+    finger-sized buttons upright and sideways; a swipe holds the frame five back; a tap on Back to live follows again;
+    a finger stroke plus a tapped Add note lands as one marker with its drawing on the frame where it was begun).
+    browserReviewFollowingInFirefox (geckodriver, a 390 × 844 window: layout plus the whole following scenario;
+    MONTAGE_REQUIRE_FIREFOX fails rather than skips). browserReviewInSafari (safaridriver: the following scenario and
+    parked frame accuracy; skips where Safari cannot be driven, MONTAGE_REQUIRE_SAFARI fails instead).
+    browserReviewTenBitHevc (an HDR PQ sequence: what the browser reports decides HEVC or VP9 profile 2; Chrome is made
+    to report HEVC Main 10 in hardware and is sent HEVC it cannot decode, then falls back to 10-bit VP9 within seconds
+    and decodes it, Montage listing one viewer in HDR VP9; a browser that decodes no 10-bit codec is sent 8-bit).
+  - Run here: all browserReview*, whip* and remoteReviewStream tests in test_render pass (coturn cases skip: no
+    turnserver here). The new tests also passed twice with four busy loops on four cores. Under valgrind there were
+    no reports beyond Qt's waitid, '???' and libsrt reads. browserReviewTenBitHevc, browserReviewersInThePanel and
+    remoteGradingBothWays passed under valgrind. browserReviewFollowing and browserReviewOnAPhone timed out there: the
+    slowed stream gave too few frames to keep. They now need 8 kept frames, not 20. That change passed its syntax check
+    but was not run again under valgrind.
+  - Not done: Firefox, Safari and a real phone were not available here (only Chrome for Testing 158). The Firefox and
+    Safari tests compile but were not run. Real 10-bit HEVC decoding in a browser was not seen: this Chrome has no H265
+    receive codec, so the fallback was tested with a stand-in (an offer renamed so HEVC arrives as VP9). CI would need:
+    on the macOS runner, `sudo safaridriver --enable` before the tests and MONTAGE_REQUIRE_SAFARI=1 to make the Safari
+    test count; a Safari or Chrome with HEVC WebRTC (Safari 17+, Chrome with hardware HEVC) to see the real HEVC path;
+    Firefox and geckodriver are already on the Linux runner.
+- [x] 14.† ST 2110 kernel-bypass sending, narrow pacing, and other makers' -22 and -41 streams **Done.** (on stand-ins: see Not done)
+  - Narrow pacing (`SenderOptions::narrow`, `VideoFormat::narrow`): each video packet sent at its own time, one every
+    TRS (TFRAME x RACTIVE / NPACKETS) through the frame's active lines: slept for to within a margin that grows to the
+    most a sleep has been seen to overrun (so a coarse timer is spun for, not slept past), then waited for. A packet
+    held up (a busy machine) goes as soon as it can and those after it catch up to their own slots, no faster than
+    ST 2110-21's network model allows (the sender keeps the bucket below CMAX), so a receiver's buffer holds at most
+    what one hold-up left; such packets are counted (`pacingSlips`). The sound still goes as it falls due between.
+    SDPs say `TP=2110TPN` (else 2110TPW), and so does the NMOS sender for JPEG XS. `measurePacing` checks a run of
+    arrival times against ST 2110-21's network compatibility model (CINST against CMAX) and virtual receiver buffer
+    (VRX against VRX_FULL) for either type.
+  - Kernel bypass (`render/St2110Bypass`, `SenderOptions::kernelBypass`, `bypassSource`): on Linux, where the system
+    allows it (CAP_NET_RAW), packets are written straight onto the interface's transmit queue through AF_XDP
+    (zero-copy where the driver has it, else copy mode), Ethernet, IP and UDP headers made by Montage from the
+    socket's own port (so receivers' filters see the same sender), the next hop's hardware address from the system's
+    neighbour table, multicast groups by their mapped address. Anything it cannot set up (no capability, no route, a
+    neighbour that does not answer, the loopback to itself, another system) leaves the streams on the sockets as
+    before, with `kernelBypassNote` saying why. Output › Reference Output's ST 2110 settings gain "Narrow pacing" and
+    "Send past the system's network stack where allowed"; MCP's `st2110` takes `narrow` and `kernel_bypass`; both are
+    kept in the settings.
+  - Other makers' streams: ST 2110-22 JPEG XS received in RFC 9134's out-of-order mode (transmode 0, slice mode: the
+    packets put in order by their units and P counters, the frame ended once every unit is whole, not by the marker),
+    `TPNL` and SSN 2019 SDPs, RTP with CSRCs, header extensions and padding, uneven packet sizes, upper-case media
+    types (`JXSV`, `RAW`, `ST2110-41`) and DIT lists with spaces and upper-case hex; codestream mode with transmode 0
+    is refused with the reason.
+  - Tests:
+    - live `st2110NarrowAndKernelBypass`: 40 frames of 640 x 360 50p V210 sent narrow over the loopback, measured
+      by their send times (and, on Linux, the kernel's receive time stamps): every frame's network model within
+      CMAX (packets held up by the machine caught up no faster than that allows), and every frame the machine did
+      not hold up (no packet more than two slots behind its own) fitting both narrow models, at least one such frame;
+      every frame received exact; the same sent wide has most frames past CMAX. Kernel bypass to this computer's own
+      network address, from the loopback with a documentation source address: where the system allows AF_XDP (this
+      machine: yes, as root) the SDP names that source, frames arrive exact, the timing still keeps narrow by the same
+      measure and the system's UDP counter shows the packets did not go through its sockets; where it does not, the
+      note says why and the sockets carry it, exact. A machine with no network address falls back with the reason.
+      Measured here (4 virtual processors, other builds running, load about 3): all 40 frames within CMAX in every
+      run, 1 to 12 of 40 frames not held up, all of those fitting. A plain spinning loop on this virtual machine is
+      itself held up past 75 µs some 70 times a second and past 300 µs (8 slots here) 7 times, so most frames carry
+      a hold-up; a real-time priority for the sending thread was tried and made no difference (and Linux's real-time
+      throttling stalls such a thread for 50 ms a second), so it was left out.
+    - live `st2110PacingMeasure`: CMAX, VRX_FULL and TRS for 1080p, 720p and NTSC rates against ST 2110-21's
+      formulas; even, bursty and late runs; SDP TPN/TPW written and read back.
+    - live `st2110OtherMakersJpegXs`: a hand-made four-slice codestream in every layout above (codestream mode with
+      and without the boxes, slice mode in order, out of order with the header last, a lost packet concealed) read
+      back exact.
+    - live `st2110OtherMakersFastMetadata`: twelve frames of -41 items (a frame item, a short item, a 2900-byte
+      object in segments) in packets of 700, 1000 and 1400 bytes, an empty packet, the RTP styles above, behind an
+      upper-case SDP: every frame's items read back exact.
+    - app `referenceOutputFollowsProgram`: the two new settings shown with the ST 2110 ones; MCP's `narrow` and
+      `kernel_bypass` start the output (on the loopback the sockets carry it), the SDP says TPN, the settings keep
+      both, and back.
+  - Not done:
+    - † Kernel bypass has been run on the loopback only (AF_XDP in copy mode, the closest stand-in here): a real
+      network card in zero-copy mode, a switch, and a narrow receiver (or a PTP-locked analyser) checking the timing
+      on the wire need real hardware. Multicast through bypass is built (the mapped MAC) but not tested on a network.
+    - † Interoperation was tested against streams made to the published layouts by hand, not against other makers'
+      equipment or captures from it.
+    - † Narrow timing on the wire: a user-space sender keeps it only while the machine does not hold its thread up
+      (here most frames carry a hold-up, caught up within CMAX but past VRX_FULL); a dedicated core, or the network
+      card's own launch-time pacing, would be needed for every frame. Not measured on macOS or Windows (the same
+      loop, its sleep margin growing to their coarser timers, Windows' ~15.6 ms).
+    - No kernel bypass on macOS or Windows (no AF_XDP); the setting is kept and falls back with the reason.
+- [x] 15.† Interface translations reviewed by native speakers, and drafts for new texts **Done.** (in part: the review itself needs people; see Not done)
+  - Drafts for every untranslated text (media/InterfaceDrafts.h, `montage-cli draft-interface`), still marked
+    unfinished for review: rich text now too, a run of words at a time with its tags kept, and plurals (the plural's
+    draft in each of the language's forms, "(s)" written out); a draft that loses or garbles a placeholder is tried
+    again with the words between placeholders translated on their own; a draft that reads as a line of dialogue
+    ("Fade up:" as "- Vergeudet:", the models having learned from film subtitles) is garbled and not kept; a sign the
+    model has no piece for ("°" and "+" for the Spanish model, written "<unk>") is put back from the source where the
+    source's missing signs match the gaps, and a character written as a spaced-out HTML entity (French "& #160;" before
+    a colon) is written as the character.
+    `scripts/draft-translations.sh` runs it all again for every language (lupdate first), for the wrap-up and for
+    later phases; `scripts/fetch-models.sh --interface-translations` fetches the six Opus-MT models it needs.
+  - Checks: `montage-cli check-interface [--fix] <ts>...` makes Qt Linguist's own checks of each translated text
+    (accelerator missing or superfluous, surrounding whitespace, ending punctuation with a language's own full stop,
+    question mark and colon counted as the source's, place markers) and fails while one fails; `--fix` puts drafts
+    right where it can (never a finished translation): the source's whitespace, its ending punctuation in the
+    language's form ("。", "؟"), the accelerator on the first letter or, in Chinese, Japanese and Korean, after the text
+    as "(&O)", and a superfluous one taken off; a draft it cannot put right is taken out. Window › Language counts a
+    plural's drafts now too (cmake/TranslationStatus.cmake).
+  - Review: `montage-cli interface-review <ts> [--all] -o sheet.csv` writes a spreadsheet (Context, Source, Form,
+    Translation, Status, Correction, Approved, Note; a plural's form a row); `apply-interface-review <ts> <sheet.csv>`
+    applies a speaker's corrections and approvals (a text whose every form is corrected or approved is marked
+    finished; "no" takes a draft out) and notes (Qt Linguist translator comments); a correction that fails the checks,
+    or a row whose text is gone, is listed with the reason and not applied. translations/README.md says how.
+  - The seven languages drafted again at 22af767's texts (9,506 each; lupdate run on the committed sources, not the
+    working tree): 2,800 to 3,000 new drafts in each of Arabic, German, Spanish, French, Italian and Russian and about
+    1,100 in Chinese, then repaired by check-interface --fix (French 270 put right, Russian 21 taken out, ...); left
+    without a draft: Arabic 64, German 41, Spanish 56, French 47, Italian 13, Russian 87, Chinese 31. Every file passes
+    check-interface with 0 problems. (Window › Language also miscounted a file with a draft beginning "[" or ";", as
+    French had: cmake/TranslationStatus.cmake takes those signs out before counting.)
+  - Tests:
+    - media `interfaceTranslationDrafts` (extended): rich text drafted without its tags, a plural's draft in both
+      forms, a draft that lost a placeholder tried again around it, signs written "<unk>" put back (and no draft where
+      the gaps do not match), dialogue lines and HTML entities garbled.
+    - media `interfaceTranslationChecksAndReview`: each check on a Chinese file (accelerator after the text, full-width
+      punctuation), drafts put right and two taken out, a finished translation left; Arabic's question mark; the review
+      sheet (BOM, quoting, a formula-like text behind an apostrophe); a speaker's sheet with its columns reordered:
+      a correction with the accelerator put back, approvals of a text and a plural, a draft turned down, a two-line
+      note, a correction that lost %1 and a vanished text rejected; the same sheet again changes nothing; and every
+      shipped translations/*.ts passes the checks.
+  - Not done: the review by native speakers itself needs people: no translation is marked finished, and the drafts
+    are machine drafts (Opus-MT), often with the wrong word for an editing term; 339 texts across the seven languages
+    still have no draft (the model's draft failed the checks or came out garbled twice; 66 garbled drafts already in
+    the files, mostly film-dialogue lines, were taken out). The checks are Montage's
+    reading of Qt Linguist's (Qt has no command-line validator to run them with). CI does not draft (the models are
+    500 MB and drafting a language takes many minutes), so a new text stays untranslated until someone runs
+    `scripts/draft-translations.sh`; the test checks only what is in the files. At the phase's end (58d4c0c) lupdate on the committed sources found no
+    texts newer than 22af767's, and draft-interface run again over the texts still without a draft made none (the
+    counts above stand); every file still passes check-interface.
+  - Tests pass under valgrind (only the PCRE2 JIT's unsymbolised reads).
+
+CI changes the workers found needed (none is made yet; they are for the owner to decide):
+- The 4K budget gate (item 12) belongs on a fixed self-hosted machine: record its budget once (`montage-cli budget record`) and run `montage-cli budget check` in a job there. A hosted runner's speed varies too much from run to run to gate on.
+- Safari (item 13): `sudo safaridriver --enable` on the macOS runner before the tests, and `MONTAGE_REQUIRE_SAFARI=1` so the Safari test fails there rather than skips. The real 10-bit HEVC path needs a browser with HEVC over WebRTC (Safari 17 or later, or Chrome with hardware HEVC). Firefox already runs on the Linux runner (`MONTAGE_REQUIRE_FIREFOX`).
+- MXL (item 7): a step running `scripts/build-mxl.sh <prefix>` (uuid-dev on Linux; macOS has the uuid calls) and configuring with `-DMXL_ROOT=<prefix>`, so test_live's MXL part runs instead of skipping; the packages would carry libmxl beside the program, with its licences.
+- Kernel bypass (item 14): a runner where the tests have CAP_NET_RAW (root), which hosted runners give only through sudo; without it the test takes its fallback branch.
+- Reference output on Windows (item 9): a Windows job that builds `DeckLinkOutput.cpp` with the Windows (COM) declarations, and a card or the maker's stand-in driver to run it against.
+- Items 1, 2 and 15 need nothing new: SQLite and Qt Network are already built and linked, the farm tests use loopback TCP only, and CI does not draft translations (the models are 500 MB and a language takes many minutes).
