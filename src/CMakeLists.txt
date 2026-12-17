@@ -276,6 +276,7 @@ add_library(montage_engine STATIC
   render/QualityCheck.h render/QualityCheck.cpp
   render/FocusCheck.h render/FocusCheck.cpp
   render/EncodeCompare.h render/EncodeCompare.cpp
+  render/VmafConvert.cpp
   render/LongGopCopy.h render/LongGopCopy.cpp
   render/HrdCheck.h render/HrdCheck.cpp render/NalBits.h
   render/SdhDraft.h render/SdhDraft.cpp
@@ -336,6 +337,7 @@ add_library(montage_engine STATIC
   render/Ac3.h render/Ac3.cpp
   render/TsSegments.h render/TsSegments.cpp
   render/LivePackage.h render/LivePackage.cpp
+  render/LiveShots.h render/LiveShots.cpp
   render/Scte35.h render/Scte35.cpp
   render/GradeGraph.h render/GradeGraph.cpp
   render/CompositeRender.h render/CompositeRender.cpp

@@ -47,6 +47,7 @@
 #include "media/Loudness.h"
 #include "render/Ac3.h"
 #include "render/ImageSubtitles.h"
+#include "render/LiveShots.h"
 #include "render/Scte35.h"
 #include "render/TsSegments.h"
 
@@ -411,6 +412,11 @@ struct Rendition {
     bool ended = false;             // its playlist ended (kept so when the others' are written after)
     // Pictures.
     StreamingRung rung;
+    int64_t rate = 0;               // the bit rate it is coded at now (set per shot: the shot's; else the rung's)
+    // The decoder's buffer as the stream has filled it (bits, at the rung's peak rate, after the last picture taken
+    // out; -1 before the first): an encoder started again for a new rate starts from it, so the stream stays within
+    // the buffer across the change.
+    double vbvFill = -1;
     int width = 0, height = 0;
     AVCodecContext* enc = nullptr;
     SwsContext* sws = nullptr;
@@ -488,6 +494,7 @@ struct LivePackager::State {
     double segSeconds = 2, partSeconds = 2, partTarget = 2, soundPartTarget = 2;
     bool parts = false, ts = false, cmaf = true;
     std::vector<float> interleaved;
+    std::unique_ptr<LiveShotMeter> shotMeter;  // (rungs set per shot)
     std::vector<LiveSoundTrack> tracks;  // (soundTracks: the feed's; empty, one; under m)
     bool tracksStated = false;
     std::vector<LiveSoundTrack> trackList;  // (the packager thread's copy, taken as it opens)
@@ -582,7 +589,7 @@ struct LivePackager::State {
         e->color_primaries = AVCOL_PRI_BT709, e->color_trc = AVCOL_TRC_BT709, e->colorspace = AVCOL_SPC_BT709;
         e->color_range = AVCOL_RANGE_MPEG;
         e->chroma_sample_location = AVCHROMA_LOC_LEFT;
-        e->bit_rate = r.rung.bitrate;
+        e->bit_rate = r.rate > 0 ? r.rate : r.rung.bitrate;
         if (r.rung.codec != "libsvtav1") e->rc_max_rate = r.rung.bitrate * 3 / 2;
         e->rc_buffer_size = int(std::min<int64_t>(INT32_MAX, r.rung.bitrate));
         e->gop_size = int(segFrames * 2 + 1);  // (keyframes where forced: each segment's first picture)
@@ -604,8 +611,20 @@ struct LivePackager::State {
             av_dict_set(&opts, "preset", preset.c_str(), 0);
             av_dict_set(&opts, "tune", "zerolatency", 0);
             av_dict_set(&opts, "forced-idr", "1", 0);
-            av_dict_set(&opts, r.rung.codec == "libx264" ? "x264-params" : "x265-params",
-                        r.rung.codec == "libx264" ? "scenecut=0:open-gop=0" : "log-level=error:scenecut=0:open-gop=0", 0);
+            std::string params = r.rung.codec == "libx264" ? "scenecut=0:open-gop=0" : "log-level=error:scenecut=0:open-gop=0";
+            if (r.vbvFill >= 0 && set.perShot) {
+                // (started again: the buffer as full as the stream left it, a picture's worth of the peak rate on)
+                const double peak = double(e->rc_max_rate), size = double(e->rc_buffer_size);
+                const double full = std::clamp((r.vbvFill + peak * fps.den / std::max(1, fps.num)) / std::max(1.0, size), 0.05, 1.0);
+                if (r.rung.codec == "libx264") {
+                    e->rc_initial_buffer_occupancy = int(full * size);
+                } else {
+                    char init[32];
+                    std::snprintf(init, sizeof init, ":vbv-init=%.4f", full);
+                    params += init;
+                }
+            }
+            av_dict_set(&opts, r.rung.codec == "libx264" ? "x264-params" : "x265-params", params.c_str(), 0);
         }
         const int rc = avcodec_open2(e, codec, &opts);
         av_dict_free(&opts);
@@ -660,6 +679,7 @@ struct LivePackager::State {
                 return fail(std::string("MPEG-TS segments carry H.264, not ") + (rung.codec == "libx265" ? "HEVC" : "AV1") + ": choose CMAF segments");
             auto r = std::make_unique<Rendition>();
             r->rung = rung;
+            r->rate = rung.bitrate;
             r->width = std::min(rung.width > 0 ? rung.width : f->width, f->width) & ~1;
             r->height = rung.height > 0 ? std::min(rung.height, f->height) & ~1 : int(std::lround(double(r->width) * f->height / f->width / 2)) * 2;
             r->name = "v" + std::to_string(video.size() + 1) + "_" + std::to_string(r->height) + "p_" +
@@ -1568,6 +1588,11 @@ struct LivePackager::State {
             if (rc == AVERROR(EAGAIN) || rc == AVERROR_EOF) return true;
             if (rc < 0) return fail("Encoding failed: " + averr(rc));
             if (r.pkt->duration <= 0) r.pkt->duration = 1;
+            if (r.enc->rc_max_rate > 0 && r.enc->rc_buffer_size > 0) {
+                const double size = double(r.enc->rc_buffer_size);
+                r.vbvFill = r.vbvFill < 0 ? 0.9 * size : std::min(size, r.vbvFill + double(r.enc->rc_max_rate) * double(r.pkt->duration) * fps.den / std::max(1, fps.num));
+                r.vbvFill -= double(r.pkt->size) * 8;
+            }
             const int64_t i = r.pkt->pts;
             const int64_t k = i / segFrames + 1;
             const int j = int((i % segFrames) / partFrames);
@@ -1608,6 +1633,29 @@ struct LivePackager::State {
         }
     }
 
+    // An encoder's headers less what may change with its rate and is not in its stream's configuration: HEVC's SEI
+    // (x265 states its settings there), so a new encoder for a new rate is known to code on with the same parameter
+    // sets.
+    static std::vector<uint8_t> parameterSets(const Rendition& r) {
+        const uint8_t* p = r.enc->extradata;
+        const size_t n = size_t(std::max(0, r.enc->extradata_size));
+        if (r.rung.codec != "libx265") return std::vector<uint8_t>(p, p + n);
+        std::vector<uint8_t> out;
+        size_t i = 0;
+        auto startCode = [&](size_t at) { return at + 3 <= n && p[at] == 0 && p[at + 1] == 0 && p[at + 2] == 1; };
+        while (i < n && !startCode(i)) ++i;
+        while (i < n) {
+            size_t j = i + 3;
+            while (j < n && !startCode(j)) ++j;
+            size_t end = j;
+            while (end > i + 3 && j < n && p[end - 1] == 0) --end;  // (a four-byte start code's leading zero)
+            const int type = i + 3 < n ? (p[i + 3] >> 1) & 63 : -1;
+            if (type != 39 && type != 40) out.insert(out.end(), p + i, p + end);
+            i = j;
+        }
+        return out;
+    }
+
     bool encodePicture(const AVFrame* f) {
         const int64_t index = (f->pts == AV_NOPTS_VALUE ? 0 : f->pts) - firstPicture;
         if (index < 0) return true;
@@ -1640,20 +1688,57 @@ struct LivePackager::State {
                 if (p.placedAt != index) signal(p, true, index);
         const bool cueHere =
             std::any_of(placed.begin(), placed.end(), [&](const Placed& p) { return !p.cancelled && (p.frame == index || p.back == index); });
-        const bool start = segment != before || cueHere;
+        // (rungs set per shot: a shot's start a keyframe too, and the rate for the shot as measured so far)
+        bool shotStart = false;
+        double scale = 1;
+        if (set.perShot) {
+            std::string why;
+            if (!shotMeter) {
+                shotMeter = std::make_unique<LiveShotMeter>();
+                if (!shotMeter->open(fps.num, fps.den, {}, &why)) return fail(why);
+            }
+            shotStart = shotMeter->add(f, &why);
+            if (!why.empty()) return fail(why);
+            scale = shotMeter->multiplier();
+            std::lock_guard lock(m);
+            st.shots = shotMeter->shots();
+            if (shotStart) {
+                st.shotList.push_back({index, seconds(index), 0, 1});
+                if (st.shotList.size() > 100) st.shotList.erase(st.shotList.begin());
+            }
+            if (!st.shotList.empty()) st.shotList.back().difficulty = shotMeter->shotDifficulty(), st.shotList.back().scale = scale;
+        }
+        const bool start = segment != before || cueHere || shotStart;
         encodedSegment = segment;
         encodedEnd = seconds(index + 1);
         bool returned = false;
         for (Placed& p : placed)
             if (p.back >= 0 && p.back <= index && !p.returned) p.returned = returned = true;
         if (returned) publishCues();
+        bool ratesMoved = false;
         for (auto& v : video) {
             Rendition& r = *v;
-            if (start && before >= 0 && r.rung.codec == "libsvtav1") {
-                // (the segment's pictures all out, then a new encoder whose first picture is a keyframe)
+            // (set per shot: H.264 and HEVC rungs; AV1's, SVT-AV1 in low delay holding no peak rate, keep theirs)
+            const bool shotRate = set.perShot && r.rung.codec != "libsvtav1";
+            const int64_t want = shotRate ? std::max<int64_t>(1000, std::llround(double(r.rung.bitrate) * scale)) : r.rung.bitrate;
+            const bool moved = want != r.rate && (shotStart || std::abs(want - r.rate) * 20 > r.rung.bitrate);
+            // (a new encoder: SVT-AV1's at every keyframe; set per shot, at each shot's start, so the shot's rate
+            // control starts afresh rather than paying back what the last shot took, and HEVC's for a new rate at a
+            // segment's start, as its encoder takes none while it runs)
+            const bool restart = start && before >= 0 &&
+                                 (r.rung.codec == "libsvtav1" || (shotRate && shotStart) || (r.rung.codec == "libx265" && moved));
+            if (restart) {
+                // (the pictures before all out, then a new encoder whose first picture is a keyframe)
                 avcodec_send_frame(r.enc, nullptr);
                 if (!takeVideo(r)) return false;
+                const std::vector<uint8_t> was = parameterSets(r);
+                if (moved) r.rate = want, ratesMoved = true;
                 if (!openVideoEncoder(r)) return false;
+                if (shotRate && parameterSets(r) != was) return fail("The " + r.rung.codec + " encoder's parameter sets changed with its rate");
+            } else if (moved && r.rung.codec == "libx264") {
+                // (x264 takes a new rate as it runs: FFmpeg reconfigures it at the next picture)
+                r.rate = r.enc->bit_rate = want;
+                ratesMoved = true;
             }
             const int key[3] = {f->width, f->height, f->format};
             if (!r.sws || std::memcmp(key, r.swsKey, sizeof key) != 0) {
@@ -1669,6 +1754,11 @@ struct LivePackager::State {
             r.frame->pict_type = start ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
             if (int rc = avcodec_send_frame(r.enc, r.frame); rc < 0) return fail("Encoding failed: " + averr(rc));
             if (!takeVideo(r)) return false;
+        }
+        if (ratesMoved || (set.perShot && st.rungRates.empty())) {
+            std::lock_guard lock(m);
+            st.rungRates.clear();
+            for (auto& v : video) st.rungRates.push_back(v->rate > 0 ? v->rate : v->rung.bitrate);
         }
         return true;
     }

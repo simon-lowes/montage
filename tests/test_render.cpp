@@ -1687,7 +1687,8 @@ private slots:
 
     // Phase 15 #3: VMAF, built with Montage (libvmaf v3.2.1, its v1 model built in), scores as libvmaf's own vmaf
     // program does (built by the tests from the same sources: MONTAGE_TEST_VMAF_TOOL), frame by frame within 1e-4, on
-    // 8- and 10-bit 4:2:0 and 8-bit 4:4:4. HDR is left unscored, with a warning, while libvmaf has no HDR model.
+    // 8- and 10-bit 4:2:0 and 8-bit 4:4:4. HDR goes to the HDR model (hdrQualityScore), or is left unscored, with a
+    // note, in a build without it.
     void vmafMatchesItsTool() {
         if (!vmafAvailable()) QSKIP("Montage is built without libvmaf (MONTAGE_WITH_VMAF)");
         QCOMPARE(QString::fromStdString(vmafVersion()), QStringLiteral("v3.2.1"));
@@ -1875,6 +1876,218 @@ private slots:
         const EncodeComparison c = compareEncodeFiles(upright.toStdString(), upright.toStdString(), o);
         QVERIFY2(c.ok && c.vmafScored, c.error.c_str());
         QCOMPARE(QString::fromStdString(c.vmafModel), QStringLiteral("vmaf_v1.0.16_3d0h"));
+    }
+
+    // Phase 24 #10: an HDR-aware quality score. libvmaf's HDR v1 model (hdr_vmaf_v1.1.8, in libvmaf's repository and
+    // no release yet) is carried by Montage, and both pictures of each pair are made into what it was trained on (its
+    // conversion target: PQ, BT.2020, ICtCp, limited range, 4:2:0, 16 bits, the shorter side at 1080) by the published
+    // formulas, as libvmaf's own conversion makes them. The conversion keeps a grey's PQ signal as its I and sets Ct and
+    // Cp to neutral, takes SDR white to 100 cd/m², and scales to the model's display size as libvmaf's policy does;
+    // the score of the converted pictures is libvmaf's own vmaf program's, frame for frame; the score ranks three
+    // known impairments of an HDR clip in order; on SDR material it ranks them as the SDR v1 model does, within a few
+    // points of it; and Compare Encode now scores HDR files with it.
+    void hdrQualityScore() {
+        if (!vmafAvailable()) QSKIP("Montage is built without libvmaf (MONTAGE_WITH_VMAF)");
+        QVERIFY(vmafModelBuiltIn("hdr_vmaf_v1.1.8_3d0h") && vmafModelBuiltIn("hdr_vmaf_v1.1.8_3d0h_2160"));
+        QCOMPARE(int(vmafCarriedModels().size()), 4);
+        {
+            QualityPicture q;
+            q.width = 320, q.height = 180, q.transfer = "pq";
+            QCOMPARE(QString::fromStdString(vmafModelFor(q, {})), QStringLiteral("hdr_vmaf_v1.1.8_3d0h"));
+            q.transfer = "hlg", q.width = 3840, q.height = 2160;
+            QCOMPARE(QString::fromStdString(vmafModelFor(q, {})), QStringLiteral("hdr_vmaf_v1.1.8_3d0h_2160"));
+        }
+        // The target the model declares.
+        VmafTarget t;
+        QVERIFY(vmafTargetFromJson(vmafModelJson("hdr_vmaf_v1.1.8_3d0h"), t));
+        QVERIFY(t.enabled && t.transfer == "pq" && t.primaries == "bt2020" && t.matrix == "ictcp" && !t.fullRange);
+        QCOMPARE(t.bits, 16);
+        QCOMPARE(t.display, 1080);
+        QCOMPARE(t.log2ChromaW + t.log2ChromaH, 2);
+        VmafTarget none;
+        QVERIFY(!vmafTargetFromJson(vmafModelJson("vmaf_v1.0.16_3d0h"), none) && !none.enabled);
+        // Display sizes as libvmaf's policy has them: the shorter side made 1080, the longer in proportion and even.
+        int ow = 0, oh = 0;
+        QVERIFY(vmafDisplaySize(320, 180, 1080, ow, oh) && ow == 1920 && oh == 1080);
+        QVERIFY(vmafDisplaySize(3840, 2160, 1080, ow, oh) && ow == 1920 && oh == 1080);
+        QVERIFY(vmafDisplaySize(1080, 1920, 1080, ow, oh) && ow == 1080 && oh == 1920);
+        QVERIFY(vmafDisplaySize(1000, 1000, 1080, ow, oh) && ow == 1080 && oh == 1080);
+        QVERIFY(vmafDisplaySize(1998, 1080, 1080, ow, oh) && ow == 1998 && oh == 1080);
+        QVERIFY(vmafDisplaySize(400, 300, 1080, ow, oh) && ow == 1440 && oh == 1080);
+        QVERIFY(!vmafDisplaySize(1000, 200, 1080, ow, oh));  // (wider than 4:1)
+
+        // A flat grey: PQ's signal comes through as I, and Ct and Cp are neutral; SDR's grey is its BT.1886 light
+        // (white at 100 cd/m²) through PQ.
+        auto flat = [](int w, int h, int bits, const std::string& transfer, int luma) {
+            QualityPicture p;
+            p.width = w, p.height = h, p.bits = bits, p.transfer = transfer;
+            p.primaries = transfer == "bt1886" ? "bt709" : "bt2020";
+            p.kr = transfer == "bt1886" ? 0.2126 : 0.2627, p.kb = transfer == "bt1886" ? 0.0722 : 0.0593;
+            p.plane[0].assign(size_t(w) * h, uint16_t(luma));
+            p.plane[1].assign(size_t(p.planeWidth(1)) * p.planeHeight(1), uint16_t(128 << (bits - 8)));
+            p.plane[2] = p.plane[1];
+            return p;
+        };
+        for (const int code : {64, 300, 512, 721, 940}) {
+            const QualityPicture c = vmafConvertPicture(flat(64, 36, 10, "pq", code), t, 64, 36);
+            const double signal = (code - 64) / 876.0;
+            QVERIFY2(std::abs(c.plane[0][100] - (16 + 219 * signal) * 256) <= 2, qPrintable(QString::number(c.plane[0][100])));
+            QVERIFY(std::abs(int(c.plane[1][10]) - 32768) <= 1 && std::abs(int(c.plane[2][10]) - 32768) <= 1);
+        }
+        {
+            const QualityPicture c = vmafConvertPicture(flat(64, 36, 8, "bt1886", 180), t, 64, 36);
+            const double nits = 100 * std::pow((180 - 16) / 219.0, 2.4);
+            const double m1 = 2610.0 / 16384, m2 = 2523.0 / 4096 * 128, c1 = 3424.0 / 4096, c2 = 2413.0 / 4096 * 32, c3 = 2392.0 / 4096 * 32;
+            const double y = std::pow(nits / 10000, m1), pq = std::pow((c1 + c2 * y) / (1 + c3 * y), m2);
+            QVERIFY2(std::abs(c.plane[0][100] - (16 + 219 * pq) * 256) <= 2, qPrintable(QString::number(c.plane[0][100])));
+            QVERIFY(std::abs(int(c.plane[1][10]) - 32768) <= 2 && std::abs(int(c.plane[2][10]) - 32768) <= 2);
+        }
+
+        // A moving texture, impaired by k (0: not): each step more softening and more noise, so each is worse than the
+        // one before. PQ at 10 bits with highlights to about 1000 cd/m², or SDR at 8.
+        auto picture = [](int frame, int w, int h, bool hdr, int k) {
+            QualityPicture p;
+            p.width = w, p.height = h, p.bits = hdr ? 10 : 8;
+            p.transfer = hdr ? "pq" : "bt1886", p.primaries = hdr ? "bt2020" : "bt709";
+            p.kr = hdr ? 0.2627 : 0.2126, p.kb = hdr ? 0.0593 : 0.0722;
+            const double scale = hdr ? 4 : 1;
+            std::vector<double> s(size_t(w) * h);
+            for (int r = 0; r < h; ++r)
+                for (int c = 0; c < w; ++c) {
+                    const double wave = 0.5 + 0.5 * std::sin((c + 3 * frame) * 0.21 * 320 / w) * std::cos((r - 2 * frame) * 0.17 * 180 / h);
+                    double v = hdr ? 0.12 + 0.42 * wave : 0.08 + 0.85 * wave;
+                    // (a highlight: about 1000 cd/m² in PQ)
+                    const double dx = c - w * 0.7 - frame, dy = r - h * 0.35;
+                    if (dx * dx + dy * dy < double(h * h) / 64) v = hdr ? 0.75 : 1.0;
+                    s[size_t(r) * w + c] = v;
+                }
+            if (k > 0) {
+                // (a [1 2 1] softening along rows and columns, mixed in more with each step, and noise growing with it)
+                const double mix = 0.3 * k, amp = 0.004 * k;
+                std::vector<double> soft(s.size());
+                for (int r = 0; r < h; ++r)
+                    for (int c = 0; c < w; ++c) {
+                        double sum = 0;
+                        for (int dy = -1; dy <= 1; ++dy)
+                            for (int dx = -1; dx <= 1; ++dx)
+                                sum += (2 - std::abs(dx)) * (2 - std::abs(dy)) * s[size_t(std::clamp(r + dy, 0, h - 1)) * w + size_t(std::clamp(c + dx, 0, w - 1))];
+                        soft[size_t(r) * w + c] = sum / 16;
+                    }
+                uint32_t rnd = 991u + uint32_t(frame) * 7919u + uint32_t(k);
+                for (size_t i = 0; i < s.size(); ++i) {
+                    rnd = rnd * 1664525u + 1013904223u;
+                    s[i] = (1 - mix) * s[i] + mix * soft[i] + (double(rnd >> 8) / 16777216.0 - 0.5) * 2 * amp;
+                }
+            }
+            p.plane[0].resize(s.size());
+            for (size_t i = 0; i < s.size(); ++i) p.plane[0][i] = uint16_t(std::clamp(std::lround((16 + 219 * s[i]) * scale), 0L, long(p.peak())));
+            const int cw = p.planeWidth(1), ch = p.planeHeight(1);
+            p.plane[1].resize(size_t(cw) * ch), p.plane[2].resize(size_t(cw) * ch);
+            for (int r = 0; r < ch; ++r)
+                for (int c = 0; c < cw; ++c) {
+                    p.plane[1][size_t(r) * cw + c] = uint16_t(std::lround((128 + 30 * std::sin((c + frame) * 0.1 * 160 / cw)) * scale));
+                    p.plane[2][size_t(r) * cw + c] = uint16_t(std::lround((128 + 30 * std::cos((r + frame) * 0.13 * 90 / ch)) * scale));
+                }
+            return p;
+        };
+        const int frames = 6;
+        auto score = [&](const std::string& model, int w, int h, bool hdr, int k, std::vector<double>* each = nullptr) {
+            VmafMeter m;
+            std::string why;
+            if (!m.open(model, 0, &why)) return -1.0;
+            for (int f = 0; f < frames; ++f)
+                if (!m.add(picture(f, w, h, hdr, 0), picture(f, w, h, hdr, k))) return -2.0;
+            std::vector<double> s;
+            if (!m.finish(s) || s.size() != size_t(frames)) return -3.0;
+            if (each) *each = s;
+            double sum = 0;
+            for (double v : s) sum += v;
+            return sum / frames;
+        };
+        // HDR: the impairments in order, each clearly worse, and the untouched clip at the top.
+        const std::string hdrModel = "hdr_vmaf_v1.1.8_3d0h";
+        double hdr[4];
+        for (int k = 0; k < 4; ++k) hdr[k] = score(hdrModel, 480, 270, true, k);
+        qInfo("HDR VMAF of the HDR clip: %.3f %.3f %.3f %.3f", hdr[0], hdr[1], hdr[2], hdr[3]);
+        QVERIFY2(hdr[0] > 99, QByteArray::number(hdr[0]));
+        QVERIFY2(hdr[1] > hdr[2] + 3 && hdr[2] > hdr[3] + 3, qPrintable(QStringLiteral("%1 %2 %3").arg(hdr[1]).arg(hdr[2]).arg(hdr[3])));
+        QVERIFY(hdr[3] > 0 && hdr[1] < 99);
+        // SDR material, at 1080 lines: the HDR score ranks the impairments as the SDR v1 model does and lies within 7
+        // points of it (0.3, 2.9 and 5.6 when this was written: the HDR model marks the same faults a little less).
+        double sdr[4], hdrOfSdr[4];
+        for (int k = 1; k < 4; ++k) {
+            sdr[k] = score("vmaf_v1.0.16_3d0h", 1920, 1080, false, k);
+            hdrOfSdr[k] = score(hdrModel, 1920, 1080, false, k);
+            qInfo("impairment %d on SDR: SDR VMAF %.3f, HDR VMAF %.3f", k, sdr[k], hdrOfSdr[k]);
+            QVERIFY(sdr[k] > 0 && hdrOfSdr[k] > 0);
+            QVERIFY2(std::abs(sdr[k] - hdrOfSdr[k]) < 7, qPrintable(QStringLiteral("%1 vs %2").arg(sdr[k]).arg(hdrOfSdr[k])));
+        }
+        QVERIFY(sdr[1] > sdr[2] && sdr[2] > sdr[3]);
+        QVERIFY(hdrOfSdr[1] > hdrOfSdr[2] && hdrOfSdr[2] > hdrOfSdr[3]);
+
+        // The converted pictures scored by libvmaf's own vmaf program (built from the same sources) with the model's
+        // JSON file: the same, frame for frame.
+#ifdef MONTAGE_TEST_VMAF_TOOL
+        const QString tool = QStringLiteral(MONTAGE_TEST_VMAF_TOOL);
+#else
+        const QString tool = qEnvironmentVariable("MONTAGE_TEST_VMAF");
+#endif
+        if (!tool.isEmpty() && QFileInfo::exists(tool)) {
+            QTemporaryDir dir;
+            const QString json = dir.filePath("hdr.json"), ref = dir.filePath("ref.yuv"), dist = dir.filePath("dist.yuv"), out = dir.filePath("out.json");
+            {
+                QFile f(json);
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(QByteArray::fromStdString(vmafModelJson(hdrModel)));
+            }
+            QFile rf(ref), df(dist);
+            QVERIFY(rf.open(QIODevice::WriteOnly) && df.open(QIODevice::WriteOnly));
+            for (int f = 0; f < frames; ++f)
+                for (int which = 0; which < 2; ++which) {
+                    const QualityPicture c = vmafConvertPicture(picture(f, 480, 270, true, which ? 2 : 0), t, 1920, 1080);
+                    for (int pl = 0; pl < 3; ++pl)
+                        (which ? df : rf).write(reinterpret_cast<const char*>(c.plane[pl].data()), qint64(c.plane[pl].size() * 2));
+                }
+            rf.close(), df.close();
+            QProcess pr;
+            pr.start(tool, {"-r", ref, "-d", dist, "-w", "1920", "-h", "1080", "-p", "420", "-b", "16", "-m", "path=" + json, "--json", "-o", out, "-q"});
+            QVERIFY2(pr.waitForFinished(300000) && pr.exitCode() == 0, pr.readAllStandardError().constData());
+            QFile jf(out);
+            QVERIFY(jf.open(QIODevice::ReadOnly));
+            const QJsonArray list = QJsonDocument::fromJson(jf.readAll()).object().value("frames").toArray();
+            std::vector<double> ours;
+            score(hdrModel, 480, 270, true, 2, &ours);
+            QCOMPARE(list.size(), frames);
+            for (int i = 0; i < frames; ++i) {
+                const double theirs = list[i].toObject().value("metrics").toObject().value("vmaf").toDouble();
+                QVERIFY2(std::abs(ours[size_t(i)] - theirs) < 1e-4, qPrintable(QString::number(ours[size_t(i)], 'f', 6) + " vs " + QString::number(theirs, 'f', 6)));
+            }
+        }
+
+        // Compare Encode on a PQ file: scored with the HDR model, and the impaired file lower than a copy of itself.
+        QTemporaryDir dir;
+        auto writeY4m10 = [&](const QString& path, int k) {
+            QFile f(path);
+            if (!f.open(QIODevice::WriteOnly)) return false;
+            f.write("YUV4MPEG2 W480 H270 F25:1 Ip A1:1 C420p10\n");
+            for (int i = 0; i < frames; ++i) {
+                const QualityPicture p = picture(i, 480, 270, true, k);
+                f.write("FRAME\n");
+                for (int pl = 0; pl < 3; ++pl) f.write(reinterpret_cast<const char*>(p.plane[pl].data()), qint64(p.plane[pl].size() * 2));
+            }
+            return true;
+        };
+        const QString ref = dir.filePath("ref.y4m"), dist = dir.filePath("dist.y4m");
+        QVERIFY(writeY4m10(ref, 0) && writeY4m10(dist, 2));
+        CompareOptions o;
+        o.search = 0;
+        o.assumeTransfer = "pq";
+        o.assumePrimaries = "bt2020";
+        const EncodeComparison c = compareEncodeFiles(ref.toStdString(), dist.toStdString(), o);
+        QVERIFY2(c.ok && c.vmafScored, c.error.c_str());
+        QCOMPARE(QString::fromStdString(c.vmafModel), QStringLiteral("hdr_vmaf_v1.1.8_3d0h"));
+        QVERIFY(c.vmafNote.empty());
+        QVERIFY2(std::abs(c.mean.vmaf - hdr[2]) < 0.5, qPrintable(QStringLiteral("%1 vs %2").arg(c.mean.vmaf).arg(hdr[2])));
     }
 
     // Phase 15 #3: the sequence an encode is compared with has its chroma made by the export's own scaler, so a
@@ -41736,6 +41949,133 @@ private slots:
         for (int i = 0; i < uris.size(); ++i) {
             QCOMPARE(uris[i], QString("seg%1.ts").arg(sequence + i, 5, 10, QChar('0')));
             QCOMPARE(gap[i], i == 1 || i == 2);
+        }
+    }
+
+    // Phase 24 #10: live rungs set per shot. A feed of four two-second shots, easy (broad shapes moving slowly) and
+    // hard (fine detail moving fast) in turn, is packaged twice at the same rungs (H.264 and HEVC, and AV1 where
+    // SVT-AV1 is built): set per shot and not. Set per shot, each shot is found where it starts (and starts on a
+    // keyframe); the H.264 and HEVC rungs give the hard shots more bits than the easy ones, and each shot about the
+    // rate its difficulty set; the easy shot after a hard one is not starved as it is without (the encoder paying
+    // back what the hard shot took); every second stays within the rung's peak rate (1.5 times its rate) and buffer
+    // (a second of its rate), so what the playlists state still holds; AV1 rungs keep their rate; and every rendition
+    // decodes whole.
+    void livePerShotRates() {
+        const int w = 320, h = 180, frames = 200;
+        std::vector<StreamingRung> rungs = {{w, h, 250000, "libx264"}, {w, h, 250000, "libx265"}};
+        if (avcodec_find_encoder_by_name("libsvtav1")) rungs.push_back({w, h, 250000, "libsvtav1"});
+        auto picture = [&](int f, AVFrame* pic) {
+            const bool hard = (f / 50) % 2 == 1;
+            for (int r = 0; r < h; ++r)
+                for (int c = 0; c < w; ++c) {
+                    double v;
+                    if (hard) {
+                        const double x = c + 2.5 * f, y = r - 1.5 * f;
+                        v = 0.5 + 0.22 * std::sin(x * 0.9 + y * 0.4) + 0.18 * std::sin(x * 1.7 - y * 1.3) + 0.08 * std::sin(x * 0.13) * std::cos(y * 0.11);
+                        v += (double((uint32_t(c * 73856093u) ^ uint32_t(r * 19349663u) ^ uint32_t(f * 83492791u)) % 1000) / 1000.0 - 0.5) * 0.10;
+                    } else {
+                        const double x = c + 0.5 * f, y = r + 0.25 * f;
+                        v = 0.5 + 0.30 * std::sin(x * 0.031 + y * 0.017) + 0.12 * std::sin(x * 0.07) * std::cos(y * 0.05);
+                    }
+                    pic->data[0][r * pic->linesize[0] + c] = uint8_t(std::clamp(16 + 219 * v, 16.0, 235.0));
+                }
+            for (int r = 0; r < h / 2; ++r)
+                for (int c = 0; c < w / 2; ++c) {
+                    pic->data[1][r * pic->linesize[1] + c] = uint8_t(128 + int((hard ? 40 : 20) * std::sin((c + f) * (hard ? 0.3 : 0.05))));
+                    pic->data[2][r * pic->linesize[2] + c] = uint8_t(128 + int((hard ? 40 : 20) * std::cos((r + f) * (hard ? 0.37 : 0.06))));
+                }
+        };
+        struct Run {
+            LiveStatus st;
+            std::vector<std::vector<int64_t>> bits;  // a rung's, by frame
+        };
+        auto run = [&](bool perShot, const QString& folder, Run& out) -> QString {
+            LiveSettings ls;
+            ls.folder = folder.toStdString();
+            ls.rungs = rungs;
+            ls.segmentSeconds = 1;
+            ls.window = 20;
+            ls.audioCodec = "none";
+            ls.preset = "ultrafast";
+            ls.dash = false;
+            ls.perShot = perShot;
+            std::string err;
+            LivePackager packager;
+            if (!packager.start(ls, &err)) return QString::fromStdString(err);
+            AVFrame* pic = av_frame_alloc();
+            pic->format = AV_PIX_FMT_YUV420P, pic->width = w, pic->height = h;
+            if (av_frame_get_buffer(pic, 0) < 0) return "no picture";
+            for (int f = 0; f < frames; ++f) {
+                if (av_frame_make_writable(pic) < 0) return "no picture";
+                picture(f, pic);
+                pic->pts = f;
+                packager.picture(pic, 25, 1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            }
+            av_frame_free(&pic);
+            packager.finish();
+            out.st = packager.status();
+            if (!out.st.error.empty()) return QString::fromStdString(out.st.error);
+            if (out.st.dropped) return QStringLiteral("%1 pictures dropped").arg(out.st.dropped);
+            for (size_t i = 0; i < rungs.size(); ++i) {
+                const QString name = QStringLiteral("v%1_180p_%2").arg(i + 1).arg(rungs[i].codec == "libx264" ? "h264" : rungs[i].codec == "libx265" ? "hevc" : "av1");
+                const QString joined = folder + "/" + name + ".mp4";
+                if (!joinStreamingRendition(folder + "/" + name, joined)) return "cannot join " + name;
+                out.bits.push_back(videoSampleBits(joined, 25));
+                if (out.bits.back().size() != size_t(frames)) return QStringLiteral("%1 has %2 pictures").arg(name).arg(out.bits.back().size());
+                const int decoded = scaledY4m(joined, w, h, folder + "/" + name + ".y4m");
+                if (decoded != frames) return QStringLiteral("%1 decodes to %2 pictures").arg(name).arg(decoded);
+            }
+            return {};
+        };
+        QTemporaryDir dir;
+        Run on, off;
+        QString why = run(true, dir.filePath("on"), on);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        why = run(false, dir.filePath("off"), off);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        // The shots, where they start.
+        QCOMPARE(on.st.shots, int64_t(4));
+        QCOMPARE(int(on.st.shotList.size()), 4);
+        for (int i = 0; i < 4; ++i) QCOMPARE(on.st.shotList[size_t(i)].frame, int64_t(50 * i));
+        QVERIFY(on.st.shotList[1].difficulty > 2 * on.st.shotList[0].difficulty);
+        QVERIFY(on.st.shotList[1].scale > 1.2 && on.st.shotList[2].scale < 0.8);
+        QCOMPARE(off.st.shots, int64_t(0));
+        QCOMPARE(int(on.st.rungRates.size()), int(rungs.size()));
+        auto shotBits = [](const std::vector<int64_t>& b, int shot) {
+            return std::accumulate(b.begin() + 50 * shot, b.begin() + 50 * (shot + 1), int64_t(0));
+        };
+        for (size_t i = 0; i < rungs.size(); ++i) {
+            const QByteArray name = QByteArray::fromStdString(rungs[i].codec);
+            qInfo("%s per shot: %lld %lld %lld %lld; not: %lld %lld %lld %lld", name.constData(),
+                  (long long)shotBits(on.bits[i], 0), (long long)shotBits(on.bits[i], 1), (long long)shotBits(on.bits[i], 2), (long long)shotBits(on.bits[i], 3),
+                  (long long)shotBits(off.bits[i], 0), (long long)shotBits(off.bits[i], 1), (long long)shotBits(off.bits[i], 2), (long long)shotBits(off.bits[i], 3));
+            const int64_t total = std::accumulate(on.bits[i].begin(), on.bits[i].end(), int64_t(0));
+            qInfo("%s per shot: %.0f bits a second over the feed; scales %.2f %.2f %.2f %.2f", name.constData(), double(total) / 8,
+                  on.st.shotList[0].scale, on.st.shotList[1].scale, on.st.shotList[2].scale, on.st.shotList[3].scale);
+            if (rungs[i].codec == "libsvtav1") {
+                // (AV1 rungs keep their rate)
+                QCOMPARE(on.st.rungRates[i], rungs[i].bitrate);
+                continue;
+            }
+            // Set per shot, each hard shot is given more bits than each easy shot, by half again at least, and each
+            // shot after the first about its own rate (the rung's times its scale, within a third).
+            for (const int hard : {1, 3})
+                for (const int easy : {0, 2})
+                    QVERIFY2(shotBits(on.bits[i], hard) > shotBits(on.bits[i], easy) * 3 / 2, name.constData());
+            for (int shot = 1; shot < 4; ++shot) {
+                const double target = double(rungs[i].bitrate) * on.st.shotList[size_t(shot)].scale * 2;
+                QVERIFY2(std::abs(double(shotBits(on.bits[i], shot)) - target) < target / 3, qPrintable(QStringLiteral("%1 shot %2").arg(name.constData()).arg(shot)));
+            }
+            // The easy shot after a hard one keeps its share: without rungs set per shot the encoder pays back there what
+            // the hard shot took, and gives it less.
+            QVERIFY2(shotBits(on.bits[i], 2) > shotBits(off.bits[i], 2) * 3 / 2, name.constData());
+            // Within the peak and the buffer, over every second.
+            const double peak = 1.5 * double(rungs[i].bitrate) + double(rungs[i].bitrate);
+            for (int f = 0; f + 25 <= frames; ++f) {
+                const int64_t second = std::accumulate(on.bits[i].begin() + f, on.bits[i].begin() + f + 25, int64_t(0));
+                QVERIFY2(double(second) <= peak, qPrintable(QStringLiteral("%1 at %2: %3").arg(name.constData()).arg(f).arg(second)));
+            }
         }
     }
 

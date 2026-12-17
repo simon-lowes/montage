@@ -656,6 +656,39 @@ if(MONTAGE_WITH_VMAF)
       COMMENT "Embedding VMAF model ${name}" VERBATIM)
     list(APPEND MONTAGE_VMAF_MODEL_SOURCES ${out})
   endforeach()
+  # The HDR v1 models (hdr_vmaf_v1.1.8, Netflix, BSD-2-Clause-Patent as the rest of the repository), which libvmaf's
+  # repository has had since its merge of 26 October 2026 and no release yet carries: fetched from that commit by
+  # their hashes and embedded the same way, for render/EncodeCompare to load (it makes their pictures as their
+  # conversion target asks, which libvmaf 3.2.1 cannot).
+  set(MONTAGE_VMAF_HDR_COMMIT 74f930d17de8c58e7c2ce55e2b897b0030ebd8ef)
+  set(MONTAGE_VMAF_HDR_MODELS
+    hdr_vmaf_v1.1.8_3d0h 10c9ad02b10ebf77507cf2ba5825c9b60d0a1d95c811e5f382085bb9f26103ad
+    hdr_vmaf_v1.1.8_3d0h_2160 6e1bb29ade13e1cad05e1d13fed2ad76fc8e3d3621bd5e02ab23e5c98c0afffd
+    hdr_vmaf_v1.1.8_5d0h f2ca19c167c31c7e6b9d567770ee151a727757e601bcb954c2228c33768d6af8
+    hdr_vmaf_v1.1.8_1d5h_2160 53d36d3173012efa6eb65ada92aa3967d3caceee68d088275b2a51a320948510)
+  list(LENGTH MONTAGE_VMAF_HDR_MODELS MONTAGE_VMAF_HDR_COUNT)
+  math(EXPR MONTAGE_VMAF_HDR_LAST "${MONTAGE_VMAF_HDR_COUNT} - 1")
+  foreach(i RANGE 0 ${MONTAGE_VMAF_HDR_LAST} 2)
+    math(EXPR j "${i} + 1")
+    list(GET MONTAGE_VMAF_HDR_MODELS ${i} name)
+    list(GET MONTAGE_VMAF_HDR_MODELS ${j} hash)
+    set(json ${MONTAGE_VMAF_GEN}/hdr/${name}.json)
+    if(NOT EXISTS ${json})
+      file(DOWNLOAD https://raw.githubusercontent.com/Netflix/vmaf/${MONTAGE_VMAF_HDR_COMMIT}/model/hdr_vmaf_v1.1.8/${name}.json
+           ${json} EXPECTED_HASH SHA256=${hash} STATUS status)
+      list(GET status 0 code)
+      if(NOT code EQUAL 0)
+        file(REMOVE ${json})
+        message(FATAL_ERROR "Cannot fetch the VMAF model ${name}: ${status}")
+      endif()
+    endif()
+    set(out ${MONTAGE_VMAF_GEN}/${name}.json.c)
+    add_custom_command(OUTPUT ${out}
+      COMMAND ${CMAKE_COMMAND} -DIN=${json} -DOUT=${out} -P ${CMAKE_SOURCE_DIR}/third_party/libvmaf/embed-model.cmake
+      DEPENDS ${json} ${CMAKE_SOURCE_DIR}/third_party/libvmaf/embed-model.cmake
+      COMMENT "Embedding VMAF model ${name}" VERBATIM)
+    list(APPEND MONTAGE_VMAF_MODEL_SOURCES ${out})
+  endforeach()
   file(READ ${vmaf_SOURCE_DIR}/libvmaf/include/libvmaf/version.h.in MONTAGE_VMAF_VERSION_H)
   string(REPLACE "@VMAF_API_VERSION_MAJOR@" 3 MONTAGE_VMAF_VERSION_H "${MONTAGE_VMAF_VERSION_H}")
   string(REPLACE "@VMAF_API_VERSION_MINOR@" 2 MONTAGE_VMAF_VERSION_H "${MONTAGE_VMAF_VERSION_H}")
