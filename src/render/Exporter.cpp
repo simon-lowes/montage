@@ -74,6 +74,8 @@
 #include "render/DialogueLoudness.h"
 #include "render/Ac3.h"
 #include "render/LoudnessReport.h"
+#include "render/Dmcvt.h"
+#include "render/TimeLabels.h"
 #include "media/SuperScale.h"
 #include "media/ThreadScheduling.h"
 #include "media/Decoder.h"
@@ -2967,6 +2969,49 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         const std::string stem = exportSidecarStem(s.path, exportIsImageSequence(s));
         std::string e;
         if (!writeHdr10PlusJson(stem + ".hdr10plus.json", hdr10, din, dout, &e)) qWarning("Dynamic HDR metadata JSON not written beside %s: %s", s.path.c_str(), e.c_str());
+    }
+    // Time labels and ST 2094-60 levels beside the file (like the JSON: not written is warned about, the export kept).
+    // At another rate each delivered frame is labelled as the programme frame it shows (an in-between's first).
+    const bool wantLevels = s.hdrSdrLevels && outSpace.hdr() && wantVideo;
+    if ((s.timeLabels && wantVideo) || wantLevels) {
+        const std::string stem = exportSidecarStem(s.path, exportIsImageSequence(s));
+        std::vector<TimeLabel> labels;
+        if (s.timeLabels) {
+            labels = sequenceTimeLabels(p, seq, in, out);
+            if (conv.active())
+                labels = deliveredTimeLabels(labels, dout - din, [&](int64_t o) { return deliveredPicture(conv, o, out - in).a; });
+            QFile f(QString::fromStdString(timeLabelsSidecarPath(stem)));
+            const QByteArray json = timeLabelsJson(labels);
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(json) != json.size())
+                qWarning("Time labels not written beside %s", s.path.c_str());
+        }
+        if (wantLevels) {
+            // (each scene's adaptive HDR metadata: the one carried in the video when it is, else analysed now)
+            std::vector<HdrSdrLevels> scenes;
+            std::string e;
+            bool ok = true;
+            if (!adaptive.empty()) {
+                for (const AdaptiveHdrScene& sc : adaptive) {
+                    const FrameTime a = std::max(sc.start, din), b = std::min(sc.end, dout);
+                    if (b <= a) continue;
+                    HdrSdrLevels l = hdrSdrLevelsOf(sc.md, outSpace, peakNits, W, H);
+                    l.start = a - din;
+                    l.duration = b - a;
+                    scenes.push_back(l);
+                }
+            } else if ((ok = hdrSdrLevelsForRange(p, seq, in, out, outSpace, peakNits, scenes, &e))) {
+                for (HdrSdrLevels& l : scenes) {
+                    l.width = W, l.height = H;
+                    if (!conv.active()) continue;
+                    const int64_t a = deliveredFrameOf(conv, l.start), b = l.start + l.duration >= out - in ? dout - din
+                                                                                                        : deliveredFrameOf(conv, l.start + l.duration);
+                    l.start = a, l.duration = b - a;
+                }
+                std::erase_if(scenes, [](const HdrSdrLevels& l) { return l.duration <= 0; });
+            }
+            if (!ok || !writeDmcvtMxf(stem + ".dmcvt.mxf", dseq.fps, dout - din, scenes, labels, &e))
+                qWarning("HDR/SDR reference levels not written beside %s: %s", s.path.c_str(), e.c_str());
+        }
     }
     // The loudness report beside the file (like the JSON: not written is warned about, the export kept).
     if (reportMeter) {

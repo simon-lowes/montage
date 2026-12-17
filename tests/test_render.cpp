@@ -94,6 +94,8 @@
 #include "media/ContentCredentials.h"
 #include "render/HrdCheck.h"
 #include "render/IngestProfile.h"
+#include "render/Dmcvt.h"
+#include "render/TimeLabels.h"
 #include "render/Iab.h"
 #include "render/ImageSubtitles.h"
 #include "media/TextReader.h"
@@ -42211,6 +42213,239 @@ private slots:
                 QVERIFY2(double(second) <= peak, qPrintable(QStringLiteral("%1 at %2: %3").arg(name.constData()).arg(f).arg(second)));
             }
         }
+    }
+
+    // An ST 2094-60 application set: the standard's informative example encodes to the items it lists and reads back,
+    // and the checker names each rule a set breaks. (The example is not consistent with itself: it states a length of
+    // 151 bytes where its items come to 243, and gives 721 and 1007 for HDRDiffuseWhite and
+    // HDRLevelForSDRExtendedRangeMax with the bytes 021D and 03FB; the lengths and values are what is written.)
+    void hdrSdrLevelsSetEncoding() {
+        HdrSdrLevels l;
+        l.start = 0, l.duration = 16;
+        l.width = 1920, l.height = 1080;
+        l.maxLuminance = 1000, l.minLuminance = 0.005;
+        l.transfer = 0, l.range = 0;
+        l.hdrDiffuseWhite = 721, l.sdrDiffuseWhite = 889;
+        l.hdrReference = 396, l.sdrReference = 436;
+        l.hdrForSdrMax = 771;
+        l.hdrExtendedMin = 4, l.sdrExtendedMin = 4;
+        l.hdrForSdrExtendedMax = 1007, l.sdrExtendedMax = 1006;
+        // (the key, a four-byte length, then each item: its tag, length and value)
+        const QByteArray want = QByteArray::fromHex(
+                "060e2b34025301010531020500000000" "830000f3"
+                "3601000106" "3602000100" "360400040000000" "0" "3605000400000010"
+                "3606000c" "00000002" "00000002" "0000" "0000"
+                "3607000c" "00000002" "00000002" "077f" "0437"
+                "3608000100"
+                "36090038" "00000006" "00000008" "00001ba800002710" "00000b6800002710" "000006a400002710"
+                "00001f2200002710" "0000051e00002710" "000001cc00002710"
+                "360a0018" "00000002" "00000008" "00000c3700002710" "00000cda00002710"
+                "360b0008" "000186a000000064"
+                "360c0008" "0000003200002710"
+                "3642000100" "3643000100"
+                "3644000202d1" "364500020379" "36460002018c" "3647000201b4" "364800020303" "3649000203ac"
+                "364a000104" "364b000104" "364c000203ef" "364d000203ee");
+        const std::vector<uint8_t> set = hdrSdrLevelsSet(l);
+        QCOMPARE(QByteArray(reinterpret_cast<const char*>(set.data()), qsizetype(set.size())).toHex(), want.toHex());
+        QCOMPARE(set.size(), size_t(16 + 4 + 243));
+        HdrSdrLevels back;
+        size_t used = 0;
+        QVERIFY(parseHdrSdrLevelsSet(set.data(), set.size(), back, &used));
+        QCOMPARE(used, set.size());
+        QVERIFY(back == l);
+        QVERIFY(hdrSdrLevelsProblems(l).empty());
+        // Cut short, it is not a set.
+        QVERIFY(!parseHdrSdrLevelsSet(set.data(), set.size() - 3, back));
+        // The rules: an SDR diffuse white at the nominal maximum puts the HDR one where that maximum maps; the
+        // anchors rise; extended anchors only in narrow range.
+        HdrSdrLevels bad = l;
+        bad.sdrDiffuseWhite = 940;
+        QCOMPARE(int(hdrSdrLevelsProblems(bad).size()), 1);
+        bad.hdrDiffuseWhite = bad.hdrForSdrMax;
+        QVERIFY(hdrSdrLevelsProblems(bad).empty());
+        bad = l;
+        bad.hdrReference = 800;  // (above the diffuse white)
+        QVERIFY(!hdrSdrLevelsProblems(bad).empty());
+        bad = l;
+        bad.range = 1;
+        QVERIFY(!hdrSdrLevelsProblems(bad).empty());
+        bad.hdrExtendedMin = bad.sdrExtendedMin = bad.hdrForSdrExtendedMax = bad.sdrExtendedMax = -1;
+        QVERIFY(hdrSdrLevelsProblems(bad).empty());
+        // Without the optional anchors the set is shorter and still reads back.
+        const std::vector<uint8_t> brief = hdrSdrLevelsSet(bad);
+        QVERIFY(brief.size() < set.size());
+        QVERIFY(parseHdrSdrLevelsSet(brief.data(), brief.size(), back) && back == bad);
+    }
+
+    // An HDR export with its levels and time labels: the ST 2094-60 metadata of each scene goes beside the file in an
+    // ST 2094-2 track file and reads back on every frame; the time labels (the tape and timecode each frame came from)
+    // go beside it as ST 2120-1 JSON and in that MXF as ST 2134 DMS-TLC, an import of the file reads them, and a
+    // delivery from the imported file still names the first source.
+    void hdrSdrLevelsAndTimeLabels() {
+        QTemporaryDir dir;
+        auto path = [&](const char* name) { return (dir.path() + "/" + name).toStdString(); };
+        std::string err;
+        // A camera file: 40 frames at 25 fps starting at 10:00:00:00, from tape REEL7.
+        MediaItem camera;
+        {
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 128, s.height = 72, s.fps = Rational{25, 1};
+            s.videoTracks[0].clips.push_back(makeGeneratorClip(p, "gradient", 40));
+            ExportSettings st;
+            st.path = path("camera.mp4");
+            st.videoCodec = "libx264";
+            st.audioCodec = "none";
+            st.preset = "ultrafast";
+            st.startTimecode = "10:00:00:00";
+            QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+            QVERIFY2(probeMedia(st.path, camera, &err), err.c_str());
+            QCOMPARE(camera.timecode, 36000.0);
+            camera.metadata["tape"] = "REEL7";
+        }
+        Project p = makeDefaultProject();
+        camera.id = p.newId();
+        p.media.push_back(camera);
+        Sequence& s = *p.active();
+        s.width = 128, s.height = 72, s.fps = Rational{25, 1};
+        s.colorSpace = "rec2100pq";
+        s.hdrPeakNits = 1000;
+        // Fifteen frames of the camera file from its sixth (all within SDR's range), then fifteen of bars two stops up,
+        // their highlights four times reference white.
+        QVERIFY(edit::placeMedia(p, s, camera.id, 0, 5, 20, {TrackKind::Video, 0}, {}, false, true, false).ok);
+        Clip bars = makeGeneratorClip(p, "bars", 15);
+        bars.start = 15;
+        bars.name = "Bars";
+        Effect up = makeEffect(p, "color_correct");
+        up.params["exposure"] = Param(2.0);
+        bars.effects.push_back(up);
+        s.videoTracks[0].clips.push_back(bars);
+        QCOMPARE(s.videoTracks[0].clips.size(), size_t(2));
+
+        // The labels: the camera frames as one label at the source's timecode, the bars as another without one.
+        const std::vector<TimeLabel> labels = sequenceTimeLabels(p, s, 0, 30);
+        QCOMPARE(labels.size(), size_t(2));
+        QVERIFY(labels[0].count == 0 && labels[0].duration == 15 && labels[0].sourceName == "REEL7");
+        QVERIFY(labels[0].identifier == "camera.mp4" && labels[0].identifierKind == "FileName");
+        QVERIFY(labels[0].hasTimecode() && labels[0].timecode == 900005 && labels[0].roundedBase == 25 && !labels[0].dropFrame);
+        QVERIFY(labels[1].count == 15 && labels[1].duration == 15 && labels[1].sourceName == "Bars" && !labels[1].hasTimecode());
+        // A frame between is inferred from the label it falls in.
+        TimeLabel at;
+        QVERIFY(timeLabelAt(labels, 7, at));
+        QCOMPARE(QString::fromStdString(timeLabelTimecode(at)), QStringLiteral("10:00:00:12"));
+        QVERIFY(!timeLabelAt(labels, 30, at));
+        // The JSON reads back as it was written, and a reader keeps items it does not know.
+        {
+            std::vector<TimeLabel> back;
+            QVERIFY2(parseTimeLabelsJson(timeLabelsJson(labels), back, &err), err.c_str());
+            QVERIFY(back == labels);
+            QJsonArray seq = QJsonDocument::fromJson(timeLabelsJson(labels)).array();
+            QJsonObject first = seq[0].toObject();
+            first["TLCLocation"] = QJsonObject{{"Latitude", 51.5}};
+            seq[0] = first;
+            QVERIFY(parseTimeLabelsJson(QJsonDocument(seq).toJson(), back) && back[0].other.contains("TLCLocation"));
+            QVERIFY(QJsonDocument::fromJson(timeLabelsJson(back)).array()[0].toObject().contains("TLCLocation"));
+            // ST 2134's rate written as a string reads as the same rate.
+            QVERIFY(parseTimeLabelsJson(R"([{"TLCMediaCount":{"TLCCount":0},"TLCBasicTimecode":{"ItemRate":"30000/1001",
+                    "BasicTimecodeStart":{"Frames":10},"BasicTimecodeRoundedBase":30,"BasicTimecodeDropFrame":true}}])", back));
+            QVERIFY(back.size() == 1 && back[0].rate == (Rational{30000, 1001}) && back[0].timecode == 10 && back[0].dropFrame);
+            QVERIFY(!parseTimeLabelsJson("{\"no\":", back, &err));
+        }
+        // Delivered at another rate, each delivered frame labelled as the programme frame it shows.
+        {
+            const std::vector<TimeLabel> same = deliveredTimeLabels(labels, 30, [](int64_t o) { return o; });
+            QVERIFY(same == labels);
+            const std::vector<TimeLabel> faster = deliveredTimeLabels(labels, 15, [](int64_t o) { return 2 * o; });
+            QCOMPARE(faster.size(), size_t(15));
+            QVERIFY(faster[3].count == 3 && faster[3].timecode == 900011 && faster[3].duration == 1);
+        }
+
+        ExportSettings st;
+        st.path = path("delivery.mp4");
+        st.videoCodec = "libx265";
+        st.audioCodec = "none";
+        st.preset = "ultrafast";
+        st.crf = 20;
+        st.adaptiveHdr = true;
+        st.hdrSdrLevels = true;
+        st.timeLabels = true;
+        QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+
+        // The levels: one set on every frame, its scene's, keeping the standard's rules.
+        DmcvtTrackFile track;
+        QVERIFY2(readDmcvtMxf(path("delivery.dmcvt.mxf"), track, &err), err.c_str());
+        QVERIFY(track.rate == (Rational{25, 1}) && track.duration == 30);
+        QCOMPARE(track.applicationId, 6);
+        QCOMPARE(track.applicationVersion, 0);
+        QCOMPARE(track.frames.size(), size_t(30));
+        for (size_t f = 0; f < 30; ++f) {
+            QCOMPARE(track.frames[f].size(), size_t(1));
+            const HdrSdrLevels& l = track.frames[f][0];
+            QCOMPARE(l.start, int64_t(f < 15 ? 0 : 15));
+            QCOMPARE(l.duration, int64_t(15));
+            QVERIFY(l == track.frames[f < 15 ? 0 : 15][0]);
+            QVERIFY(l.width == 128 && l.height == 72 && l.transfer == 1 && l.range == 0 && l.maxLuminance == 1000);
+            const auto problems = hdrSdrLevelsProblems(l);
+            QVERIFY2(problems.empty(), problems.empty() ? "" : problems[0].c_str());
+        }
+        // (the camera scene goes to SDR as it is, SDR's maximum at HDR reference white; the bright scene's highlights
+        // are rolled off into SDR's range, its maximum reached higher up the HDR range)
+        const HdrSdrLevels &a = track.frames[0][0], &b = track.frames[15][0];
+        QVERIFY2(a.hdrForSdrMax == a.hdrDiffuseWhite && b.hdrForSdrMax > a.hdrForSdrMax + 20,
+                 qPrintable(QStringLiteral("%1 %2 %3").arg(a.hdrDiffuseWhite).arg(a.hdrForSdrMax).arg(b.hdrForSdrMax)));
+        // FFmpeg reads the track file as one data stream of 30 elements.
+        {
+            AVFormatContext* fmt = nullptr;
+            QCOMPARE(avformat_open_input(&fmt, path("delivery.dmcvt.mxf").c_str(), nullptr, nullptr), 0);
+            avformat_find_stream_info(fmt, nullptr);
+            QCOMPARE(int(fmt->nb_streams), 1);
+            QCOMPARE(fmt->streams[0]->codecpar->codec_type, AVMEDIA_TYPE_DATA);
+            AVPacket* pkt = av_packet_alloc();
+            int elements = 0;
+            while (av_read_frame(fmt, pkt) >= 0) {
+                ++elements;
+                av_packet_unref(pkt);
+            }
+            av_packet_free(&pkt);
+            avformat_close_input(&fmt);
+            QCOMPARE(elements, 30);
+        }
+
+        // The labels beside the file and in the track file, both as written.
+        QVERIFY(track.labels == labels);
+        std::vector<TimeLabel> beside;
+        QVERIFY(readTimeLabels(st.path, beside) && beside == labels);
+        QVERIFY(QFile::exists(QString::fromStdString(path("delivery.tlx.json"))));
+        std::vector<TimeLabel> inMxf;
+        QVERIFY(readTimeLabels(path("delivery.dmcvt.mxf"), inMxf) && inMxf == labels);
+        // Imported: the delivery has no timecode of its own, so takes its first frame's source timecode, and its tape.
+        MediaItem delivered;
+        QVERIFY2(probeMedia(st.path, delivered, &err), err.c_str());
+        QVERIFY2(std::abs(delivered.timecode - 900005.0 / 25) < 1e-9, qPrintable(QString::number(delivered.timecode, 'f', 6)));
+        QCOMPARE(QString::fromStdString(delivered.metadata["tape"]), QStringLiteral("REEL7"));
+        // Cut into another sequence from its fourth frame: the new delivery's labels still name the camera file's
+        // tape and timecode, then the bars.
+        {
+            Project q = makeDefaultProject();
+            delivered.id = q.newId();
+            q.media.push_back(delivered);
+            Sequence& r = *q.active();
+            r.width = 128, r.height = 72, r.fps = Rational{25, 1};
+            QVERIFY(edit::placeMedia(q, r, delivered.id, 0, 3, 25, {TrackKind::Video, 0}, {}, false, true, false).ok);
+            const std::vector<TimeLabel> again = sequenceTimeLabels(q, r, 0, 22);
+            QCOMPARE(again.size(), size_t(2));
+            QVERIFY(again[0].count == 0 && again[0].duration == 12 && again[0].sourceName == "REEL7" && again[0].timecode == 900008);
+            QVERIFY(again[1].count == 12 && again[1].duration == 10 && again[1].sourceName == "Bars");
+        }
+        // Not for an SDR delivery, and nothing beside the file when neither is asked for.
+        ExportSettings sdr = st;
+        sdr.path = path("plain.mp4");
+        sdr.colorSpace = "rec709";
+        sdr.adaptiveHdr = false;
+        sdr.timeLabels = false;
+        QVERIFY2(exportSequence(p, s, sdr, nullptr, nullptr, &err), err.c_str());
+        QVERIFY(!QFile::exists(QString::fromStdString(path("plain.dmcvt.mxf"))));
+        QVERIFY(!QFile::exists(QString::fromStdString(path("plain.tlx.json"))));
     }
 
     // The origin against connections that never finish a request: each let go after 10 s, and a full house makes room

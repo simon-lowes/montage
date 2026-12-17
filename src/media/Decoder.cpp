@@ -30,6 +30,7 @@
 #include <QColorSpace>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QString>
 #include <QtCore/qfloat16.h>
 #include <algorithm>
@@ -62,6 +63,7 @@ extern "C" {
 #include "HwAccel.h"
 #include "HwVulkan.h"
 #include "render/AdaptiveHdr.h"
+#include "render/TimeLabels.h"
 #include "render/ColorSpace.h"
 #include "render/HdrStill.h"
 #include "media/GainMap.h"
@@ -1013,6 +1015,20 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         if (tc && fr.num > 0 && fr.den > 0 && av_timecode_init_from_string(&parsed, fr, tc->value, nullptr) == 0) {
             m.timecode = double(parsed.start) * fr.den / fr.num;
             if (std::strchr(tc->value, ';')) m.metadata["timecode_drop"] = "1";  // (so logs written of it say drop-frame too)
+        }
+        // Time labels beside the file (ST 2120-1 JSON) or in its MXF header (ST 2134): what each of its frames came
+        // from, kept with it (and passed on when it is delivered again). Without its own timecode the file takes its
+        // first frame's source timecode, and without a tape name its first frame's source.
+        if (std::vector<TimeLabel> labels; readTimeLabels(file, labels)) {
+            m.metadata["time_labels"] = QJsonDocument::fromJson(timeLabelsJson(labels)).toJson(QJsonDocument::Compact).toStdString();
+            TimeLabel first;
+            if (timeLabelAt(labels, 0, first)) {
+                if (m.timecode < 0 && first.hasTimecode()) {
+                    m.timecode = double(first.timecode) * first.rate.den / first.rate.num;
+                    if (first.dropFrame) m.metadata["timecode_drop"] = "1";
+                }
+                if (!first.sourceName.empty() && !m.metadata.count("tape")) m.metadata["tape"] = first.sourceName;
+            }
         }
         if (dur <= 0 && st->duration > 0) dur = double(st->duration) * av_q2d(st->time_base);
     }

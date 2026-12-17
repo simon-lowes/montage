@@ -171,6 +171,14 @@ struct ExportSettings {
     // gain curve to its SDR rendition (its SDR trim, else Montage's own mapping), carried in HEVC and AV1 video on every
     // frame so displays of any headroom tone map it as the grade did.
     bool adaptiveHdr = false;
+    // SMPTE ST 2094-60 HDR/SDR reference levels (PQ and HLG exports, render/Dmcvt.h): each scene's diffuse white,
+    // reference grey and the HDR levels the SDR range maps to, from its adaptive HDR analysis, beside the file as an
+    // ST 2094-2 MXF track file of the metadata frame by frame (name.dmcvt.mxf), the time labels in it too when
+    // timeLabels is on.
+    bool hdrSdrLevels = false;
+    // Time labels (render/TimeLabels.h): the source and source timecode each delivered frame came from, beside the
+    // file as SMPTE ST 2120-1 JSON (name.tlx.json), which an import of the file reads back.
+    bool timeLabels = false;
     // Loudness normalisation: the mix is measured first (ITU-R BS.1770) and
     // brought to this integrated loudness, with a limiter holding peaks under
     // the ceiling. 0 = off; e.g. -14 LUFS for streaming, -23 for EBU R128.

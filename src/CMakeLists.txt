@@ -339,6 +339,8 @@ add_library(montage_engine STATIC
   render/LivePackage.h render/LivePackage.cpp
   render/LiveShots.h render/LiveShots.cpp
   render/IngestProfile.h render/IngestProfile.cpp
+  render/TimeLabels.h render/TimeLabels.cpp
+  render/Dmcvt.h render/Dmcvt.cpp
   render/Scte35.h render/Scte35.cpp
   render/GradeGraph.h render/GradeGraph.cpp
   render/CompositeRender.h render/CompositeRender.cpp
