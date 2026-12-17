@@ -5327,6 +5327,81 @@ private slots:
         QCOMPARE(shader::compile(many + "void main() {}\n")->line, 16);
     }
 
+    void shaderPowOfNegatives() {
+        // pow of a negative number: to a whole power as arithmetic has it (the square of uv.x - 0.5 in a vignette),
+        // to any other power 0, the same on the CPU as the GPU's code says.
+        auto red = [](const std::string& expression) {
+            const auto c = shader::compile("void main() {\n    fragColor = vec4(" + expression + ");\n}\n");
+            if (!c->ok) {
+                qWarning("%s", c->error.c_str());
+                return -100.0f;
+            }
+            std::vector<float> out(4, -100.0f);
+            if (!shader::run(*c, {}, shader::valueBlock(*c, {}, 1, 1, 0, 0), 1, 1, 0, 1, out.data())) return -100.0f;
+            return out[0];
+        };
+        QVERIFY(std::fabs(red("pow(-0.3, 2.0)") - 0.09f) < 1e-6f);
+        QVERIFY(std::fabs(red("pow(-0.5, 3.0)") + 0.125f) < 1e-6f);
+        QVERIFY(std::fabs(red("pow(-2.0, -1.0)") + 0.5f) < 1e-6f);
+        QCOMPARE(red("pow(-0.5, 2.5) + 1.0"), 1.0f);
+        QVERIFY(std::fabs(red("pow(vec2(-0.5, 0.25), vec2(2.0, 0.5)).y") - 0.5f) < 1e-6f);
+        QVERIFY(std::fabs(red("pow(vec2(-0.5, 0.25), vec2(2.0, 0.5)).x") - 0.25f) < 1e-6f);
+        QVERIFY(std::fabs(red("pow(0.25, 0.5)") - 0.5f) < 1e-6f);
+        const auto c = shader::compile("void main() {\n    fragColor = vec4(pow(-0.3, 2.0));\n}\n");
+        QVERIFY(c->ok && c->glsl.find("montagePow(") != std::string::npos);
+    }
+
+    void shaderProgramDeepCode() {
+        // Code nested or chained past what a program needs is refused with a message, read on a thread with a small
+        // stack (a worker's) without running out of it: brackets, blocks and signs 300 deep, and an expression joining
+        // 5,000 terms, or 600 through a function it calls. As deep as real code goes, it reads and runs.
+        auto compiled = [](const std::string& body, const std::string& head = {}) {
+            std::shared_ptr<const shader::Compiled> c;
+            QThread* t = QThread::create([&] { c = shader::compile(head + "void main() {\n" + body + "\n}\n"); });
+            t->setStackSize(512 * 1024);
+            t->start();
+            t->wait();
+            delete t;
+            return c;
+        };
+        auto refused = [&](const std::string& body, const char* why, const std::string& head = {}) {
+            const auto c = compiled(body, head);
+            if (!c || c->ok || c->error.find(why) == std::string::npos) {
+                qWarning("%s", c ? c->error.c_str() : "(nothing)");
+                return false;
+            }
+            return true;
+        };
+        auto red = [&](const std::string& body, const std::string& head = {}) {
+            const auto c = compiled(body, head);
+            if (!c || !c->ok) {
+                qWarning("%s", c ? c->error.c_str() : "(nothing)");
+                return -1.0f;
+            }
+            std::vector<float> out(4, -1.0f);
+            if (!shader::run(*c, {}, shader::valueBlock(*c, {}, 1, 1, 0, 0), 1, 1, 0, 1, out.data())) return -1.0f;
+            return out[0];
+        };
+        auto repeat = [](const std::string& s, int n) {
+            std::string out;
+            for (int i = 0; i < n; ++i) out += s;
+            return out;
+        };
+        QVERIFY(refused("fragColor = vec4(" + repeat("(", 300) + "0.5" + repeat(")", 300) + ");", "nests more than 64"));
+        QVERIFY(refused("fragColor = vec4(" + repeat("(", 20000) + "0.5" + repeat(")", 20000) + ");", "nests more than 64"));
+        QVERIFY(refused(repeat("{", 300) + repeat("}", 300), "nests more than 64"));
+        QVERIFY(refused("fragColor = vec4(" + repeat("- ", 300) + "0.5);", "nests more than 64"));
+        QVERIFY(refused("float x = 0.001;\nfragColor = vec4(x" + repeat(" + x", 5000) + ");", "joins more than 512"));
+        QVERIFY(refused("vec4 v = vec4(0.0);\nfragColor = v" + repeat(".xyzw", 600) + ";", "joins more than 512"));
+        const std::string sum = "float f(float x) {\n    return x" + repeat(" + x", 300) + ";\n}\n";
+        QVERIFY(refused("fragColor = vec4(f(0.001)" + repeat(" + 0.001", 300) + ");", "joins more than 512", sum));
+        // What real code does: 30 deep, 400 terms, a function of 300 called within 100 more.
+        QCOMPARE(red("fragColor = vec4(" + repeat("(", 30) + "0.5" + repeat(")", 30) + ");"), 0.5f);
+        QVERIFY(std::fabs(red("float x = 0.001;\nfragColor = vec4(x" + repeat(" + x", 399) + ");") - 0.4f) < 1e-4f);
+        QVERIFY(std::fabs(red("fragColor = vec4(f(0.001)" + repeat(" + 0.001", 100) + ");", sum) - 0.401f) < 1e-4f);
+        QCOMPARE(red(repeat("{", 30) + "fragColor = vec4(0.25);" + repeat("}", 30)), 0.25f);
+    }
+
     void compositeGraphEdits() {
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
